@@ -48,6 +48,8 @@
  * from the running and suspended jobs.
  */
 
+#include <string>
+
 #include "sge_select_queue.h"
 #include "sgeobj/tom/ocs_tom_RDE.h"
 #include "sgeobj/tom/ocs_tom_AR.h"
@@ -68,7 +70,8 @@
 #include "tom/ocs_List.h"
 
 /* those are for treating resource utilization */
-bool utilization_print_to_dstring(ocs::tom::ConstElement<ocs::tom::RUE> this_elem, dstring *string);
+std::string &
+ocs_utilization_append(std::string &out, ocs::tom::ConstElement<ocs::tom::RUE> this_elem);
 
 int
 utilization_add(ocs::tom::Element<ocs::tom::RUE> cr, uint64_t start_time, uint64_t duration, double utilization,

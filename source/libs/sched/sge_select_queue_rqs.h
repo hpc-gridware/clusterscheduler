@@ -47,6 +47,8 @@
  * exists for.
  */
 
+#include <string>
+
 #include "sge_select_queue.h"
 
 #include "sgeobj/tom/ocs_tom_QU.h"
@@ -58,12 +60,13 @@ parallel_rqs_slots_by_time(sge_assignment_t *a, int *slots, ocs::tom::Element<oc
                            bool is_master_queue);
 
 void parallel_check_and_debit_rqs_slots(sge_assignment_t *a, const char *host, const char *queue,
-      int *slots, dstring *rule_name, dstring *rue_name, dstring *limit_name);
+      int *slots, std::string &rule_name, std::string &rue_name, std::string &limit_name);
 
 void parallel_revert_rqs_slot_debitation(sge_assignment_t *a, const char *host, const char *queue,
-      int slots, dstring *rule_name, dstring *rue_name, dstring *limit_name);
+      int slots, std::string &rule_name, std::string &rue_name, std::string &limit_name);
 
 /* sequential assignments */
 dispatch_t rqs_by_slots(sge_assignment_t *a, const char *queue, const char *host,
-  uint64_t *tt_rqs_all, bool *is_global, dstring *rue_string, dstring *limit_name, dstring *rule_name, uint64_t tt_best);
+  uint64_t *tt_rqs_all, bool *is_global, std::string &rue_string, std::string &limit_name, std::string &rule_name,
+  uint64_t tt_best);
 

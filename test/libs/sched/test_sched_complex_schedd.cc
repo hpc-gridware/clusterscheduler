@@ -103,11 +103,11 @@ queue_attribute_without_value(const char *attrname, const ocs::CEntry::Type type
    queue->set<QU_qname>("all.q");
    queue->set<QU_qhostname>(ocs::tom::Host("host1"));
 
-   DSTRING_STATIC(reason, 256);
+   std::string reason;
    poison_stack();
    return get_attribute(attrname, ocs::tom::ConstList<ocs::tom::CE>(), ocs::tom::ConstList<ocs::tom::RUE>(),
                         ocs::tom::ConstList<ocs::tom::HL>(), *centry_list, ocs::tom::ConstList<ocs::tom::CE>(),
-                        *queue, DOMINANT_LAYER_QUEUE, 1.0, &reason, false, 0, 0);
+                        *queue, DOMINANT_LAYER_QUEUE, 1.0, reason, false, 0, 0);
 }
 
 /**
@@ -169,10 +169,10 @@ host_consumable(const double capacity) {
    auto rue = rue_list->emplace_back<RUE_name>("big_mem");
    rue.set<RUE_utilized_now>(0.0);
 
-   DSTRING_STATIC(reason, 256);
+   std::string reason;
    return get_attribute("big_mem", *config_list, *rue_list, ocs::tom::ConstList<ocs::tom::HL>(), *centry_list,
                         ocs::tom::ConstList<ocs::tom::CE>(), ocs::tom::ConstElement<ocs::tom::QU>(),
-                        DOMINANT_LAYER_HOST, 1.0, &reason, false, 0, 0);
+                        DOMINANT_LAYER_HOST, 1.0, reason, false, 0, 0);
 }
 
 /**

@@ -314,11 +314,8 @@ namespace {
     */
    template <typename Print>
    std::string printed(Print &&print) {
-      dstring buffer = DSTRING_INIT;
-      print(&buffer);
-      const char *text = sge_dstring_get_string(&buffer);
-      std::string out = text != nullptr ? text : "";
-      sge_dstring_free(&buffer);
+      std::string out;
+      print(out);
       return out;
    }
 
@@ -855,14 +852,15 @@ test_write_to() {
    const ocs::tom::ElementData *const_first = first;
 
    // the old writers wrote the text of the print cores at level 0
-   const std::optional<std::string> old_list = printed([&](dstring *b) { ocs::tom::print_list(b, lp, 0); });
-   const std::optional<std::string> old_elem = printed([&](dstring *b) { ocs::tom::print_elem(b, first, 0); });
-   const std::optional<std::string> old_where = printed([&](dstring *b) { ocs::tom::print_where(b, where.get(), 0); });
-   const std::optional<std::string> old_what = printed([&](dstring *b) { ocs::tom::print_what(b, what.get(), 0); });
+   const std::optional<std::string> old_list = printed([&](std::string &b) { ocs::tom::print_list(b, lp, 0); });
+   const std::optional<std::string> old_elem = printed([&](std::string &b) { ocs::tom::print_elem(b, first, 0); });
+   const std::optional<std::string> old_where =
+      printed([&](std::string &b) { ocs::tom::print_where(b, where.get(), 0); });
+   const std::optional<std::string> old_what = printed([&](std::string &b) { ocs::tom::print_what(b, what.get(), 0); });
    const std::optional<std::string> old_jobs =
-      printed([&](dstring *b) { ocs::tom::print_list(b, jobs.get().raw(), 0); });
+      printed([&](std::string &b) { ocs::tom::print_list(b, jobs.get().raw(), 0); });
    const std::optional<std::string> old_single =
-      printed([&](dstring *b) { ocs::tom::print_elem(b, single.get().raw(), 0); });
+      printed([&](std::string &b) { ocs::tom::print_elem(b, single.get().raw(), 0); });
    const bool list =
       old_list && !old_list->empty() && written([&](FILE *fp) { ocs::tom::write_to(fp, lp); }) == old_list &&
       written([&](FILE *fp) { ocs::tom::write_to(fp, ocs::tom::ConstRawList(lp)); }) == old_list &&

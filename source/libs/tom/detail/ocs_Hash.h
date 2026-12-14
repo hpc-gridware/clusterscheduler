@@ -39,8 +39,7 @@
 
 #include <cstddef>
 #include <cstdint>
-
-#include "uti/sge_dstring.h"
+#include <string>
 
 #include "tom/ocs_Types.h"
 #include "tom/detail/ocs_HashP.h"
@@ -108,7 +107,7 @@ namespace ocs::tom::detail {
 
    HashKey hash_key(const ocs::tom::ElementData *ep, int pos, char *host_key);
 
-   const char *hash_statistics(tom_htable ht, dstring *buffer);
+   std::string &hash_statistics_append(std::string &out, tom_htable ht);
 
    void hash_recreate_after_sort(ocs::tom::ListData *lp);
 } // namespace ocs::tom::detail

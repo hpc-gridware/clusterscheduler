@@ -589,6 +589,8 @@ ocs::ClassicReportingFileWriter::reporting_write_consumables(ocs::tom::ListPtr<o
                                                              const ocs::tom::ConstElement<ocs::tom::JB> job) const {
    DENTER(TOP_LAYER);
 
+   // the utilization as text, reused for every consumable; buffer is a dstring until this function is converted
+   std::string utilization;
    for (const auto cep : actual) {
       const char *name = cep.get<RUE_name>();
       bool log_variable = true;
@@ -621,7 +623,8 @@ ocs::ClassicReportingFileWriter::reporting_write_consumables(ocs::tom::ListPtr<o
          if (tep) {
             sge_dstring_append(buffer, name);
             sge_dstring_append_char(buffer, '=');
-            utilization_print_to_dstring(cep, buffer);
+            utilization.clear();
+            sge_dstring_append(buffer, ocs_utilization_append(utilization, cep).c_str());
             sge_dstring_append_char(buffer, '=');
             centry_print_resource_to_dstring(tep, buffer);
 
@@ -841,14 +844,13 @@ ocs::ClassicReportingFileWriter::create_host_consumable_record(ocs::tom::ListPtr
  * @return the sharelog records as they go into the reporting file; empty when there is no share tree
  *
  * @note MT-NOTE: render_sharelog() is most probably MT safe
- *       (depends on sge_sharetree_print with uncertain MT safety)
+ *       (depends on ocs_sharetree_print_append() with uncertain MT safety)
  */
 std::string
 ocs::ClassicReportingFileWriter::render_sharelog(monitoring_t *monitor) {
    DENTER(TOP_LAYER);
 
    std::string ret;
-   dstring data_dstring = DSTRING_INIT;
    format_t format;
    char delim[2];
    delim[0] = REPORTING_DELIMITER;
@@ -870,28 +872,17 @@ ocs::ClassicReportingFileWriter::render_sharelog(monitoring_t *monitor) {
    const auto master_stree_list = ocs::DataStore::master_list<SGE_TYPE_SHARETREE>();
    const bool has_sharetree = !master_stree_list.empty();
    if (has_sharetree) {
-      // read lock: sge_sharetree_print() takes the lists writable for the usage decay, which it does not
+      // read lock: ocs_sharetree_print_append() takes the lists writable for the usage decay, which it does not
       // do here (decay_usage false)
       const auto master_user_list = ocs::DataStore::master_list_rw<SGE_TYPE_USER>(true);
       const auto master_userset_list = ocs::DataStore::master_list<SGE_TYPE_USERSET>();
       const auto master_project_list = ocs::DataStore::master_list_rw<SGE_TYPE_PROJECT>(true);
 
-      sge_sharetree_print(&data_dstring, nullptr, master_stree_list, master_user_list, master_project_list,
-                          master_userset_list,
-                          true, false, nullptr, &format);
+      ocs_sharetree_print_append(ret, master_stree_list, master_user_list, master_project_list, master_userset_list,
+                                 true, false, nullptr, &format);
    }
 
    global_lock.unlock();
-
-   if (has_sharetree) {
-      const char *data = sge_dstring_get_string(&data_dstring);
-      if (data != nullptr) {
-         ret = data;
-      }
-   }
-
-   /* cleanup */
-   sge_dstring_free(&data_dstring);
 
    DRETURN(ret);
 }

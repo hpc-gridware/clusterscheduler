@@ -72,13 +72,11 @@ std::string &
 ocs_double_append(std::string &out, double value, ocs::CEntry::Type type);
 
 // bridges for the callers that still write into a dstring (CS-3463): sge_jsv_script.cc in libs/sgeobj,
-// utilization_print_to_dstring() in libs/sched, sge_exec_job_get_limit() in execd
+// sge_exec_job_get_limit() in execd
 bool
 double_print_time_to_dstring(double value, dstring *string);
 bool
 double_print_time_to_dstring(double value, dstring *string, bool with_microseconds);
-bool
-double_print_to_dstring(double value, dstring *string);
 bool
 double_print_to_dstring(double value, dstring *string, ocs::CEntry::Type type);
 

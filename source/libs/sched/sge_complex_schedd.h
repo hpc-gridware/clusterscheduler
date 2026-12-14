@@ -48,6 +48,8 @@
  * for the scheduler to match a request against.
  */
 
+#include <string>
+
 #include "tom/ocs_Types.h"
 
 #include "sgeobj/ocs_CEntry.h"
@@ -86,11 +88,11 @@ ocs::tom::ElementPtr<ocs::tom::CE>
 get_attribute(const char *attrname, ocs::tom::ConstList<ocs::tom::CE> config_attr,
               ocs::tom::ConstList<ocs::tom::RUE> actual_attr, ocs::tom::ConstList<ocs::tom::HL> load_attr,
               ocs::tom::ConstList<ocs::tom::CE> centry_list, ocs::tom::ConstList<ocs::tom::CE> load_adjustments,
-              ocs::tom::ConstElement<ocs::tom::QU> queue, uint32_t layer, double lc_factor, dstring *reason,
+              ocs::tom::ConstElement<ocs::tom::QU> queue, uint32_t layer, double lc_factor, std::string &reason,
               bool zero_utilization, uint64_t start_time, uint64_t duration);
 
 int string_base_cmp(ocs::CEntry::Type type, const char *s1, const char *s2);
 int string_base_cmp_old(ocs::CEntry::Type type, const char *s1, const char *s2);
 
 bool request_cq_rejected(ocs::tom::ConstList<ocs::tom::CE> hard_resource_list, ocs::tom::ConstElement<ocs::tom::CQ> cq,
-                         ocs::tom::ConstList<ocs::tom::CE> centry_list, bool single_slot, dstring *unsatisfied);
+                         ocs::tom::ConstList<ocs::tom::CE> centry_list, bool single_slot, std::string &unsatisfied);

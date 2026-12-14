@@ -58,6 +58,7 @@
 #define NO_SGE_COMPILE_DEBUG
 #endif
 
+#include "uti/ocs_string_format.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -1407,32 +1408,28 @@ ocs::tom::detail::HashKey ocs::tom::detail::hash_key(const ocs::tom::ElementData
 
 
 /**
- * @brief Render fill level and collision statistics of a hash table
+ * @brief Append fill level and collision statistics of a hash table to a string
  *
- * @param ht the table to report on
- * @param[out] buffer receives the statistics
- * @return the statistics text, pointing into @p buffer
+ * @param out the string to append to; its content is kept
+ * @param ht the table to report on, or nullptr
+ * @return @p out
  */
-const char *
-ocs::tom::detail::hash_statistics(tom_htable ht, dstring *buffer) {
-   const char *ret = nullptr;
-
-   sge_dstring_clear(buffer);
-
+std::string &
+ocs::tom::detail::hash_statistics_append(std::string &out, tom_htable ht) {
    if (ht != nullptr) {
       const std::size_t keys = ocs::tom::detail::key_count(ht);
       const std::size_t buckets = ocs::tom::detail::key_buckets(ht);
-      ret = sge_dstring_sprintf(buffer, "Keys:\nsize: %zu, %zu entries, load %.2f", buckets, keys,
-                                buckets > 0 ? static_cast<double>(keys) / static_cast<double>(buckets) : 0.0);
+      ocs::uti::sprintf_append(out, "Keys:\nsize: %zu, %zu entries, load %.2f", buckets, keys,
+                               buckets > 0 ? static_cast<double>(keys) / static_cast<double>(buckets) : 0.0);
       if (!ht->unique) {
-         ret = sge_dstring_sprintf_append(buffer, "\nNon Unique Hash Access:\nsize: %zu, %zu entries",
-                                          ht->nuht.bucket_count(), ht->nuht.size());
+         ocs::uti::sprintf_append(out, "\nNon Unique Hash Access:\nsize: %zu, %zu entries",
+                                  ht->nuht.bucket_count(), ht->nuht.size());
       }
    } else {
-      ret = sge_dstring_copy_string(buffer, "no hash table");
+      out.append("no hash table");
    }
 
-   return ret;
+   return out;
 }
 
 /**

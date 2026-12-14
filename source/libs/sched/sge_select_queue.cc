@@ -250,7 +250,7 @@ sequential_update_host_order(ocs::tom::List<ocs::tom::EH> host_list, ocs::tom::L
 
 static int
 rsmap_same_slots(sge_assignment_t *a, ocs::tom::ConstList<ocs::tom::CE> total_list,
-                 ocs::tom::ConstList<ocs::tom::RUE> rue_list, dstring *reason);
+                 ocs::tom::ConstList<ocs::tom::RUE> rue_list, std::string &reason);
 
 /* -- base functions ---------------------------------------------- */
 
@@ -264,7 +264,7 @@ static dispatch_t
 rc_time_by_slots(sge_assignment_t *a, ocs::tom::List<ocs::tom::CE> requested,
                  ocs::tom::ConstList<ocs::tom::HL> load_attr, ocs::tom::ConstList<ocs::tom::CE> config_attr,
                  ocs::tom::ConstList<ocs::tom::RUE> actual_attr, ocs::tom::ConstElement<ocs::tom::EH> host,
-                 ocs::tom::ConstElement<ocs::tom::QU> queue, bool allow_non_requestable, dstring *reason, int slots,
+                 ocs::tom::ConstElement<ocs::tom::QU> queue, bool allow_non_requestable, std::string &reason, int slots,
                  uint32_t layer, double lc_factor, uint32_t tag, uint64_t *start_time, const char *object_name);
 
 
@@ -274,12 +274,12 @@ ri_slots_by_time(const sge_assignment_t *a, int *slots, ocs::tom::ConstList<ocs:
                  ocs::tom::ConstElement<ocs::tom::CE> request, ocs::tom::ConstList<ocs::tom::HL> load_attr,
                  ocs::tom::ConstList<ocs::tom::CE> total_list, ocs::tom::ConstList<ocs::tom::CE> additional_usage,
                  ocs::tom::ConstElement<ocs::tom::EH> host, ocs::tom::ConstElement<ocs::tom::QU> queue, uint32_t layer,
-                 double lc_factor, dstring *reason, bool allow_non_requestable, bool no_centry, const char *object_name,
-                 ocs::TopologyString& binding_inuse);
+                 double lc_factor, std::string &reason, bool allow_non_requestable, bool no_centry,
+                 const char *object_name, ocs::TopologyString& binding_inuse);
 
 static dispatch_t
 match_static_resource(int slots, ocs::tom::ConstElement<ocs::tom::CE> req_cplx,
-                      ocs::tom::ConstElement<ocs::tom::CE> src_cplx, dstring *reason, bool allow_non_requestable);
+                      ocs::tom::ConstElement<ocs::tom::CE> src_cplx, std::string &reason, bool allow_non_requestable);
 
 static int
 resource_cmp(uint32_t relop, double req, double src_dl);
@@ -1496,8 +1496,10 @@ sge_select_queue(const ocs::tom::List<ocs::tom::CE> requested_attr, const ocs::t
          lc_factor = ((double)ulc_factor)/100;
    }
 
+   // the reason is not reported here; the string allocates only if a text is written
+   std::string unused_reason;
    ret = rc_time_by_slots(&a, requested_attr, load_attr, config_attr, actual_attr,
-                     nullptr, nullptr, allow_non_requestable, nullptr, slots,
+                     nullptr, nullptr, allow_non_requestable, unused_reason, slots,
                           DOMINANT_LAYER_HOST, lc_factor, GLOBAL_TAG,
                           &start_time, SGE_GLOBAL_NAME);
 
@@ -1518,7 +1520,7 @@ sge_select_queue(const ocs::tom::List<ocs::tom::CE> requested_attr, const ocs::t
 
       ret = rc_time_by_slots(&a, requested_attr, load_attr, config_attr,
                              actual_attr, host, nullptr,
-                             allow_non_requestable, nullptr,
+                             allow_non_requestable, unused_reason,
                              slots, DOMINANT_LAYER_HOST, lc_factor, HOST_TAG,
                              &start_time, host.get<EH_name>());
 
@@ -1529,7 +1531,7 @@ sge_select_queue(const ocs::tom::List<ocs::tom::CE> requested_attr, const ocs::t
 
          ret = rc_time_by_slots(&a, requested_attr, nullptr, config_attr,
                                 actual_attr, nullptr, queue,
-                                allow_non_requestable, nullptr, slots, DOMINANT_LAYER_QUEUE,
+                                allow_non_requestable, unused_reason, slots, DOMINANT_LAYER_QUEUE,
                                 0, QUEUE_TAG, &start_time,  queue.get<QU_full_name>());
       }
    }
@@ -1560,7 +1562,7 @@ sge_select_queue(const ocs::tom::List<ocs::tom::CE> requested_attr, const ocs::t
  * @param host current host or an empty handle on global and queue level
  * @param queue current queue or an empty handle on global/host level
  * @param allow_non_requestable allow none requestable?
- * @param reason error message
+ * @param[in,out] reason receives the reason of a mismatch; some paths replace its content, others append to it
  * @param slots number of slots the job is looking for, -1 to skip the slots and default requests
  * @param layer current layer flag
  * @param lc_factor load correction factor
@@ -1581,9 +1583,9 @@ static dispatch_t
 rc_time_by_slots(sge_assignment_t *a, const ocs::tom::List<ocs::tom::CE> requested,
                  const ocs::tom::ConstList<ocs::tom::HL> load_attr, const ocs::tom::ConstList<ocs::tom::CE> config_attr,
                  const ocs::tom::ConstList<ocs::tom::RUE> actual_attr, const ocs::tom::ConstElement<ocs::tom::EH> host,
-                 const ocs::tom::ConstElement<ocs::tom::QU> queue, const bool allow_non_requestable, dstring *reason,
-                 int slots, const uint32_t layer, const double lc_factor, const uint32_t tag, uint64_t *start_time,
-                 const char *object_name) {
+                 const ocs::tom::ConstElement<ocs::tom::QU> queue, const bool allow_non_requestable,
+                 std::string &reason, int slots, const uint32_t layer, const double lc_factor, const uint32_t tag,
+                 uint64_t *start_time, const char *object_name) {
    DENTER(TOP_LAYER);
    uint64_t latest_time = DISPATCH_TIME_NOW;
    uint64_t tmp_start;
@@ -1641,10 +1643,10 @@ rc_time_by_slots(sge_assignment_t *a, const ocs::tom::List<ocs::tom::CE> request
                /* ignore default request if the value is 0 */
                if ((def_req != nullptr && dval != 0.0) ||
                    centry.get<CE_relop>() == CMPLXEXCL_OP) {
-                  dstring tmp_reason;
-                  char tmp_reason_buf[2048];
-
-                  sge_dstring_init(&tmp_reason, tmp_reason_buf, sizeof(tmp_reason_buf));
+                  // kept per thread and reused: this runs per default request and object, so it allocates only
+                  // until the buffer is large enough; ri_time_by_slots() does not call rc_time_by_slots()
+                  static thread_local std::string tmp_reason;
+                  tmp_reason.clear();
 
                   /* build the default request - the same element serves every attribute */
                   if (!a->default_request) {
@@ -1658,13 +1660,12 @@ rc_time_by_slots(sge_assignment_t *a, const ocs::tom::List<ocs::tom::CE> request
 
                   tmp_start = *start_time;
                   ff = ri_time_by_slots(a, *a->default_request, load_attr, config_attr, actual_attr,
-                                        host, queue, &tmp_reason, true, slots,
+                                        host, queue, tmp_reason, true, slots,
                                         layer, lc_factor, &tmp_start, object_name, binding_inuse);
 
                   if (ff != DISPATCH_OK) {
                      /* useless to continue in these cases */
-                     sge_dstring_append(reason, MSG_SCHEDD_FORDEFAULTREQUEST);
-                     sge_dstring_append_dstring(reason, &tmp_reason);
+                     reason.append(MSG_SCHEDD_FORDEFAULTREQUEST).append(tmp_reason);
                      DRETURN(ff);
                   }
 
@@ -1706,7 +1707,8 @@ rc_time_by_slots(sge_assignment_t *a, const ocs::tom::List<ocs::tom::CE> request
 
          case DISPATCH_MISSING_ATTR : /* the requested element does not exist */
             if (tag == QUEUE_TAG && attr.get<CE_tagged>() == NO_TAG) {
-               sge_dstring_sprintf(reason, MSG_SCHEDD_JOBREQUESTSUNKNOWNRESOURCE_S, attr_name);
+               reason.clear();
+               ocs::uti::sprintf_append(reason, MSG_SCHEDD_JOBREQUESTSUNKNOWNRESOURCE_S, attr_name);
                DRETURN(DISPATCH_NEVER_CAT);
             }
 
@@ -1728,7 +1730,8 @@ rc_time_by_slots(sge_assignment_t *a, const ocs::tom::List<ocs::tom::CE> request
       int slots_with_binding = ocs::BindingSchedd::apply_strategy(a, 1, host, binding_inuse);
 
       if (slots_with_binding == 0) {
-         sge_dstring_sprintf(reason, SFN, MSG_SCHEDD_BINDINGREQNOTFULLFILLED);
+         reason.clear();
+         ocs::uti::sprintf_append(reason, SFN, MSG_SCHEDD_BINDINGREQNOTFULLFILLED);
          DRETURN(DISPATCH_NEVER_CAT);
       }
    }
@@ -1755,7 +1758,7 @@ rc_time_by_slots(sge_assignment_t *a, const ocs::tom::List<ocs::tom::CE> request
  */
 static dispatch_t
 match_static_resource(const int slots, const ocs::tom::ConstElement<ocs::tom::CE> req_cplx,
-                      const ocs::tom::ConstElement<ocs::tom::CE> src_cplx, dstring *reason,
+                      const ocs::tom::ConstElement<ocs::tom::CE> src_cplx, std::string &reason,
                       const bool allow_non_requestable) {
    DENTER(TOP_LAYER);
 
@@ -1765,17 +1768,18 @@ match_static_resource(const int slots, const ocs::tom::ConstElement<ocs::tom::CE
 
    /* check whether attrib is requestable */
    if (!allow_non_requestable && src_cplx.get<CE_requestable>() == REQU_NO) {
-      sge_dstring_append(reason, MSG_SCHEDD_JOBREQUESTSNONREQUESTABLERESOURCE);
-      sge_dstring_append(reason, src_cplx.get<CE_name>());
-      sge_dstring_append(reason, "\"");
+      reason.append(MSG_SCHEDD_JOBREQUESTSNONREQUESTABLERESOURCE);
+      if (const char *name = src_cplx.get<CE_name>(); name != nullptr) {
+         reason.append(name);
+      }
+      reason.push_back('"');
       DRETURN(DISPATCH_NEVER_CAT);
    }
 
    match = compare_complexes(slots, req_cplx, src_cplx, availability_text, false, false);
 
    if (!match) {
-      sge_dstring_append(reason, MSG_SCHEDD_ITOFFERSONLY);
-      sge_dstring_append(reason, availability_text);
+      reason.append(MSG_SCHEDD_ITOFFERSONLY).append(availability_text);
       ret = DISPATCH_NEVER_CAT;
    }
 
@@ -2176,7 +2180,9 @@ compute_soft_violations(const sge_assignment_t *a, const ocs::tom::ConstElement<
    DENTER(TOP_LAYER);
 
    const char *queue_name = nullptr;
-   DSTRING_STATIC(reason, 1024 + 1);
+   // kept per thread and reused: this runs per object a job is matched against; the text is debug output only
+   static thread_local std::string reason;
+   reason.clear();
    unsigned int soft_violation = violation;
    uint64_t start_time = DISPATCH_TIME_NOW;
 
@@ -2191,7 +2197,7 @@ compute_soft_violations(const sge_assignment_t *a, const ocs::tom::ConstElement<
    /* count number of soft violations for _one_ slot of this job */
    for (auto attr : soft_requests) {
       ocs::TopologyString binding_inuse;
-      switch (ri_time_by_slots(a, attr, load_attr, config_attr, actual_attr, host, queue, &reason, false, 1, layer,
+      switch (ri_time_by_slots(a, attr, load_attr, config_attr, actual_attr, host, queue, reason, false, 1, layer,
                                lc_factor, &start_time, queue_name?queue_name:"no queue", binding_inuse)) {
             /* no match */
             case DISPATCH_NEVER_CAT:
@@ -2216,7 +2222,7 @@ compute_soft_violations(const sge_assignment_t *a, const ocs::tom::ConstElement<
 
    if (queue) {
       DPRINTF("queue %s does not fulfill soft %d requests (first: %s)\n", queue_name, soft_violation,
-              sge_dstring_get_string(&reason));
+              reason.c_str());
 
        // check whether queue fulfills soft queue request of the job (-q)
       auto qref_list = get_soft_queue_list(a->job);
@@ -3348,15 +3354,14 @@ bool cqueue_match_static_resource_list_rejected(sge_assignment_t *a, const char 
    bool rejected = false;
 
    if (hard_resource_list) {
-      dstring unsatisfied = DSTRING_INIT;
+      std::string unsatisfied;
       if (request_cq_rejected(hard_resource_list, cq, a->centry_list,
-                              (!a->pe_name || a->slots == 1)?true:false, &unsatisfied)) {
+                              (!a->pe_name || a->slots == 1)?true:false, unsatisfied)) {
          rejected = true;
          DPRINTF("Cluster Queue " SFQ " can not fulfill " SFN " resource request (-l " SFN ") that "
-                 "was requested by job " sge_u32 "\n", cqname, scope_name, sge_dstring_get_string(&unsatisfied), a->job_id);
+                 "was requested by job " sge_u32 "\n", cqname, scope_name, unsatisfied.c_str(), a->job_id);
          schedd_mes_add(a->monitor_alpp, a->monitor_next_run, a->job_id, SCHEDD_INFO_CANNOTRUNINQUEUE_SSS,
-                        sge_dstring_get_string(&unsatisfied), cqname, "of cluster queue");
-         sge_dstring_free(&unsatisfied);
+                        unsatisfied.c_str(), cqname, "of cluster queue");
       }
    }
 
@@ -3494,9 +3499,10 @@ sequential_tag_queues_suitable4job(sge_assignment_t *a) {
    // the cluster queues and hosts that passed the static matching
    ocs::tom::ListPtr<ocs::tom::CTI> unclear_cqueue_list;
    ocs::tom::ListPtr<ocs::tom::CTI> unclear_host_list;
-   dstring rule_name = DSTRING_INIT;
-   dstring rue_string = DSTRING_INIT;
-   dstring limit_name = DSTRING_INIT;
+   // the buffers of the resource quota code, reused for every queue instance of the job
+   std::string rule_name;
+   std::string rue_string;
+   std::string limit_name;
 
    category_use_t use_category;
    bool got_solution = false;
@@ -3572,7 +3578,8 @@ sequential_tag_queues_suitable4job(sge_assignment_t *a) {
          bool is_global;
          /* resource quota matching */
          if ((result = rqs_by_slots(a, cqname, eh_name, &tt_rqs, &is_global,
-                  &rue_string, &limit_name, &rule_name, got_solution?tt_best:std::numeric_limits<uint64_t>::max())) != DISPATCH_OK) {
+                  rue_string, limit_name, rule_name,
+                  got_solution?tt_best:std::numeric_limits<uint64_t>::max())) != DISPATCH_OK) {
             best_queue_result = find_best_result(result, best_queue_result);
             if (!is_global) {
                DPRINTF("no match due to GLOBAL RQS\n", eh_name);
@@ -3792,10 +3799,6 @@ sequential_tag_queues_suitable4job(sge_assignment_t *a) {
          use_category.cache.set<CCT_job_messages>(temp.clone());
       }
    }
-
-   sge_dstring_free(&rue_string);
-   sge_dstring_free(&limit_name);
-   sge_dstring_free(&rule_name);
 
    DRETURN(best_queue_result);
 }
@@ -4028,13 +4031,13 @@ typedef struct {
  * @param eh_name host name
  * @param queue_slots temporary queue data store
  * @param clear_QU_tag shall we clear the QU_tag attribute?
- * @param rule_name dstring buffer the RQS code works on (to avoid memory operations)
- * @param rue_name dstring buffer
- * @param limit_name dstring buffer
+ * @param rule_name buffer the RQS code works on, reused to avoid memory operations
+ * @param rue_name buffer the RQS code works on
+ * @param limit_name buffer the RQS code works on
  */
 static void
 parallel_revert_rqs(sge_assignment_t *a, const char *eh_name, std::vector<queue_slots_t> &queue_slots,
-                    bool clear_QU_tag, dstring *rule_name, dstring *rue_name, dstring *limit_name) {
+                    bool clear_QU_tag, std::string &rule_name, std::string &rue_name, std::string &limit_name) {
    DENTER(TOP_LAYER);
 
    for (queue_slots_t &queue_slot : queue_slots) {
@@ -4177,9 +4180,9 @@ parallel_get_minmax_slots_for_allocation_rules(sge_assignment_t *a, bool have_ma
  * @param have_master_and_slave_queue_request do we have (potentially disjoint) master and slave requests?
  * @param slave_hard_queue_list the slave hard queue list
  * @param queue_slots vector to temporarily store found queue slots (for possibly required reverting)
- * @param rule_name dstring buffer used in RQS code (to avoid malloc/free)
- * @param rue_name dstring buffer
- * @param limit_name dstring buffer
+ * @param rule_name buffer used in RQS code, reused to avoid malloc/free
+ * @param rue_name buffer used in RQS code
+ * @param limit_name buffer used in RQS code
  * @return the number of slots we could allocate
  */
 static int
@@ -4188,8 +4191,8 @@ parallel_allocate_queue_slots(sge_assignment_t *a, const char *eh_name, const bo
                               const int maxslots, const int accu_host_slots,
                               const bool have_master_and_slave_queue_request,
                               const ocs::tom::ConstList<ocs::tom::QR> slave_hard_queue_list,
-                              std::vector<queue_slots_t> &queue_slots, dstring *rule_name, dstring *rue_name,
-                              dstring *limit_name) {
+                              std::vector<queue_slots_t> &queue_slots, std::string &rule_name,
+                              std::string &rue_name, std::string &limit_name) {
    DENTER(TOP_LAYER);
 
    int rqs_hslots = 0;
@@ -4497,13 +4500,13 @@ parallel_tag_queues_suitable4job(sge_assignment_t *a, category_use_t *use_catego
       bool suited_as_master_host;
       bool have_master_host = false;
 
-      // For working on RQS, the following dstrings are required.
+      // For working on RQS, the following buffers are required.
       // We have them once here and pass them into the RQS functions
       // instead of having them locally in the RQS functions.
       // This avoids tons of malloc/free calls.
-      dstring rule_name = DSTRING_INIT;
-      dstring rue_name = DSTRING_INIT;
-      dstring limit_name = DSTRING_INIT;
+      std::string rule_name;
+      std::string rue_name;
+      std::string limit_name;
 
       // here we remember the master host, it is used when we are in the second round
       ocs::tom::ConstElement<ocs::tom::EH> master_host;
@@ -4594,7 +4597,7 @@ parallel_tag_queues_suitable4job(sge_assignment_t *a, category_use_t *use_catego
                                                            true, minslots_master,
                                                            MIN(hslots, maxslots_master), accu_host_slots,
                                                            have_master_and_slave_queue_request, slave_hard_queue_list,
-                                                           queue_slots, &rule_name, &rue_name, &limit_name);
+                                                           queue_slots, rule_name, rue_name, limit_name);
                      if (slots == 0) {
                         if (minslots_slaves > 0) {
                            DPRINTF("  -> allocate slots with (slave) allocation rule, as master alloc rule didn't give us slots\n");
@@ -4608,7 +4611,7 @@ parallel_tag_queues_suitable4job(sge_assignment_t *a, category_use_t *use_catego
                                                                  MIN(hslots, maxslots_slaves),
                                                                  accu_host_slots + minslots_master, have_master_and_slave_queue_request,
                                                                  slave_hard_queue_list,
-                                                                 queue_slots, &rule_name, &rue_name, &limit_name);
+                                                                 queue_slots, rule_name, rue_name, limit_name);
                         }
                      }
                   } else {
@@ -4619,7 +4622,7 @@ parallel_tag_queues_suitable4job(sge_assignment_t *a, category_use_t *use_catego
                                                            MIN(hslots, maxslots_slaves),
                                                            accu_host_slots, have_master_and_slave_queue_request,
                                                            slave_hard_queue_list,
-                                                           queue_slots, &rule_name, &rue_name, &limit_name);
+                                                           queue_slots, rule_name, rue_name, limit_name);
                   }
                   if (slots == 0) {
                      // We do not get any slots from this host.
@@ -4686,10 +4689,6 @@ parallel_tag_queues_suitable4job(sge_assignment_t *a, category_use_t *use_catego
       } while (do_round_robin && !done && last_accu_host_slots != accu_host_slots);
 
       unclear_cqueue_list.reset();
-
-      sge_dstring_free(&rule_name);
-      sge_dstring_free(&rue_name);
-      sge_dstring_free(&limit_name);
 
       // copy task-specific binding decision into the JG-element
       ocs::BindingSchedd::copy_strategy(a);
@@ -5565,8 +5564,9 @@ sequential_queue_time(uint64_t *start, sge_assignment_t *a, int *violations,
                       const ocs::tom::Element<ocs::tom::QU> qep) {
    DENTER(TOP_LAYER);
 
-   dstring reason;
-   char reason_buf[1024];
+   // kept per thread and reused: this runs per queue instance, so it allocates only until the buffer is large enough
+   static thread_local std::string reason;
+   reason.clear();
    dispatch_t result;
    uint64_t tmp_time = *start;
    auto hard_requests = job_get_hard_resource_listRW(a->job);
@@ -5574,11 +5574,9 @@ sequential_queue_time(uint64_t *start, sge_assignment_t *a, int *violations,
    auto actual_attr = qep.get<QU_resource_utilization>();
    auto qname = qep.get<QU_full_name>();
 
-   sge_dstring_init(&reason, reason_buf, sizeof(reason_buf));
-
    /* match the resources */
    result = rc_time_by_slots(a, hard_requests, nullptr, config_attr, actual_attr,
-                            nullptr, qep, false, &reason, 1, DOMINANT_LAYER_QUEUE,
+                            nullptr, qep, false, reason, 1, DOMINANT_LAYER_QUEUE,
                             0, QUEUE_TAG, &tmp_time, qname);
 
    if (result == DISPATCH_OK) {
@@ -5593,7 +5591,7 @@ sequential_queue_time(uint64_t *start, sge_assignment_t *a, int *violations,
          buff[strlen(buff) - 1] = 0;
       }
       schedd_mes_add(a->monitor_alpp, a->monitor_next_run, a->job_id,
-                     SCHEDD_INFO_CANNOTRUNINQUEUE_SSS, buff, qname, reason_buf);
+                     SCHEDD_INFO_CANNOTRUNINQUEUE_SSS, buff, qname, reason.c_str());
    }
 
    if (a->is_reservation && result == DISPATCH_OK) {
@@ -5651,9 +5649,9 @@ sequential_host_time(uint64_t *start, sge_assignment_t *a, int *violations,
    dispatch_t result;
    uint64_t tmp_time = *start;
    const char *eh_name = hep.get<EH_name>();
-   dstring reason; char reason_buf[1024];
-
-   sge_dstring_init(&reason, reason_buf, sizeof(reason_buf));
+   // kept per thread and reused: this runs per host, so it allocates only until the buffer is large enough
+   static thread_local std::string reason;
+   reason.clear();
 
    clear_resource_tags(hard_requests, HOST_TAG);
 
@@ -5666,7 +5664,7 @@ sequential_host_time(uint64_t *start, sge_assignment_t *a, int *violations,
 
    result = rc_time_by_slots(a, hard_requests, load_attr,
          config_attr, actual_attr, hep, nullptr, false,
-         &reason, 1, DOMINANT_LAYER_HOST,
+         reason, 1, DOMINANT_LAYER_HOST,
          lc_factor, HOST_TAG, &tmp_time, eh_name);
 
    // A same= constraint asks whether one group of instances can serve the request, which
@@ -5679,7 +5677,7 @@ sequential_host_time(uint64_t *start, sge_assignment_t *a, int *violations,
    // failure does not stop the job from starting. The job then ran with instances which did
    // not agree, or with none at all.
    if ((result == DISPATCH_OK || result == DISPATCH_MISSING_ATTR) &&
-       rsmap_same_slots(a, config_attr, actual_attr, &reason) == 0) {
+       rsmap_same_slots(a, config_attr, actual_attr, reason) == 0) {
       result = DISPATCH_NEVER_CAT;
    }
 
@@ -5694,7 +5692,7 @@ sequential_host_time(uint64_t *start, sge_assignment_t *a, int *violations,
       if (*buff && (buff[strlen(buff) - 1] == '\n'))
          buff[strlen(buff) - 1] = 0;
       schedd_mes_add(a->monitor_alpp, a->monitor_next_run, a->job_id,
-                     SCHEDD_INFO_CANNOTRUNATHOST_SSS, buff, eh_name, reason_buf);
+                     SCHEDD_INFO_CANNOTRUNATHOST_SSS, buff, eh_name, reason.c_str());
    }
 
    if (a->is_reservation && (result == DISPATCH_OK || result == DISPATCH_MISSING_ATTR)) {
@@ -5727,7 +5725,9 @@ static dispatch_t
 sequential_global_time(uint64_t *start, sge_assignment_t *a, int *violations) {
    DENTER(TOP_LAYER);
 
-   dstring reason; char reason_buf[1024];
+   // kept per thread and reused: this runs per job, so it allocates only until the buffer is large enough
+   static thread_local std::string reason;
+   reason.clear();
    dispatch_t result = DISPATCH_NEVER_CAT;
    uint64_t tmp_time = *start;
    auto hard_request = job_get_hard_resource_listRW(a->job);
@@ -5736,8 +5736,6 @@ sequential_global_time(uint64_t *start, sge_assignment_t *a, int *violations) {
    auto actual_attr = a->gep.get<EH_resource_utilization>();
    double lc_factor=0.0;
    uint32_t ulc_factor;
-
-   sge_dstring_init(&reason, reason_buf, sizeof(reason_buf));
 
    clear_resource_tags(hard_request, GLOBAL_TAG);
 
@@ -5753,7 +5751,7 @@ sequential_global_time(uint64_t *start, sge_assignment_t *a, int *violations) {
          lc_factor = ((double)ulc_factor)/100;
    }
 
-   result = rc_time_by_slots(a, hard_request, load_attr, config_attr, actual_attr, a->gep, nullptr, false, &reason,
+   result = rc_time_by_slots(a, hard_request, load_attr, config_attr, actual_attr, a->gep, nullptr, false, reason,
                              1, DOMINANT_LAYER_GLOBAL, lc_factor, GLOBAL_TAG, &tmp_time, SGE_GLOBAL_NAME);
 
    if ((result == DISPATCH_OK) || (result == DISPATCH_MISSING_ATTR)) {
@@ -5768,7 +5766,7 @@ sequential_global_time(uint64_t *start, sge_assignment_t *a, int *violations) {
          buff[strlen(buff) - 1] = 0;
       }
       schedd_mes_add(a->monitor_alpp, a->monitor_next_run, a->job_id,
-                     SCHEDD_INFO_CANNOTRUNGLOBALLY_SS, buff, reason_buf);
+                     SCHEDD_INFO_CANNOTRUNGLOBALLY_SS, buff, reason.c_str());
    }
 
    if (a->is_reservation && (result == DISPATCH_OK || result == DISPATCH_MISSING_ATTR)) {
@@ -5859,11 +5857,9 @@ static dispatch_t
 parallel_available_slots(sge_assignment_t *a, int *slots) {
    DENTER(TOP_LAYER);
 
-   dstring reason;
-   char reason_buf[1024];
+   // the reason is not reported here; the string allocates only if a text is written
+   std::string reason;
    dispatch_t result;
-
-   sge_dstring_init(&reason, reason_buf, sizeof(reason_buf));
 
    if ((result=pe_match_static(a)) != DISPATCH_OK) {
       DRETURN(result);
@@ -5876,7 +5872,7 @@ parallel_available_slots(sge_assignment_t *a, int *slots) {
    if (ri_slots_by_time(a, slots, a->pe.get<PE_resource_utilization>(),
                         ocs_assignment_implicit_slots_request(a), nullptr,
                         implicit_total_list, nullptr, nullptr, nullptr,
-                        0, 0, &reason, true, true, a->pe_name, binding_inuse) != DISPATCH_OK) {
+                        0, 0, reason, true, true, a->pe_name, binding_inuse) != DISPATCH_OK) {
       DRETURN(DISPATCH_NEVER_CAT);
    }
 
@@ -6007,7 +6003,7 @@ int sge_get_string_qattr(char *dst, const int dst_len, const char *attrname,
  * @param actual_attr usage of user consumables (`RUE`)
  * @param host the current host, or an empty handle on global level
  * @param queue the current queue, or an empty handle on host level
- * @param reason target for error message
+ * @param[in,out] reason receives the reason of a mismatch; some paths replace its content, others append to it
  * @param allow_non_requestable allow non requestable attributes?
  * @param slots the number of slots the job is looking for
  * @param layer the current layer
@@ -6026,9 +6022,9 @@ dispatch_t
 ri_time_by_slots(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::tom::CE> rep,
                  const ocs::tom::ConstList<ocs::tom::HL> load_attr, const ocs::tom::ConstList<ocs::tom::CE> config_attr,
                  const ocs::tom::ConstList<ocs::tom::RUE> actual_attr, const ocs::tom::ConstElement<ocs::tom::EH> host,
-                 const ocs::tom::ConstElement<ocs::tom::QU> queue, dstring *reason, const bool allow_non_requestable,
-                 const int slots, const uint32_t layer, const double lc_factor, uint64_t *start_time,
-                 const char *object_name, ocs::TopologyString &binding_inuse) {
+                 const ocs::tom::ConstElement<ocs::tom::QU> queue, std::string &reason,
+                 const bool allow_non_requestable, const int slots, const uint32_t layer, const double lc_factor,
+                 uint64_t *start_time, const char *object_name, ocs::TopologyString &binding_inuse) {
    DENTER(TOP_LAYER);
 
    const char *attrname;
@@ -6110,7 +6106,7 @@ ri_time_by_slots(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::to
    // Such a request has no amount either - CE_doubleval is not spooled - so it must be refused
    // rather than read as a request for nothing, which would match every host and book nothing.
    if (static_cast<ocs::CEntry::Type>(rep.get<CE_valtype>()) == ocs::CEntry::Type::NONE) {
-      sge_dstring_append(reason, MSG_SCHEDD_REQUESTNOTRESOLVED);
+      reason.append(MSG_SCHEDD_REQUESTNOTRESOLVED);
       DRETURN(DISPATCH_NEVER_CAT);
    }
    request = rep.get<CE_doubleval>();
@@ -6156,11 +6152,14 @@ ri_time_by_slots(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::to
             if (group_when == std::numeric_limits<uint64_t>::max()) {
                // the request can never be served here, so there is nothing to wait for
                if (same_given) {
-                  sge_dstring_sprintf(reason, MSG_SCHEDD_SAMEIDNOTFULLFILLED_SS, attrname, same_key.c_str());
+                  reason.clear();
+                  ocs::uti::sprintf_append(reason, MSG_SCHEDD_SAMEIDNOTFULLFILLED_SS, attrname, same_key.c_str());
                } else if (id_given) {
-                  sge_dstring_sprintf(reason, MSG_SCHEDD_IDNOTFULLFILLED_SS, attrname, id_key.c_str());
+                  reason.clear();
+                  ocs::uti::sprintf_append(reason, MSG_SCHEDD_IDNOTFULLFILLED_SS, attrname, id_key.c_str());
                } else {
-                  sge_dstring_sprintf(reason, MSG_SCHEDD_CHARNOTFULLFILLED_S, attrname);
+                  reason.clear();
+                  ocs::uti::sprintf_append(reason, MSG_SCHEDD_CHARNOTFULLFILLED_S, attrname);
                }
                DRETURN(DISPATCH_NEVER_CAT);
             }
@@ -6216,7 +6215,8 @@ ri_time_by_slots(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::to
       }
 
       if (ret != DISPATCH_OK) {
-         sge_dstring_sprintf(reason, MSG_SCHEDD_EXCLUSIVE_IN_USE_S, attrname);
+         reason.clear();
+         ocs::uti::sprintf_append(reason, MSG_SCHEDD_EXCLUSIVE_IN_USE_S, attrname);
       }
 
    } else {
@@ -6235,20 +6235,16 @@ ri_time_by_slots(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::to
       /* ensure resource is sufficient from now until finish */
       if (request * slots > total - util) {
          char dom_str[5];
-         dstring availability; char availability_text[2048];
-
-         sge_dstring_init(&availability, availability_text, sizeof(availability_text));
 
          ret = DISPATCH_NEVER_CAT;
 
          monitor_dominance(dom_str, DOMINANT_TYPE_CONSUMABLE | layer);
-         sge_dstring_sprintf(&availability, "%s:%s=%f", dom_str, attrname, total - util);
-         sge_dstring_append(reason, MSG_SCHEDD_ITOFFERSONLY);
-         sge_dstring_append(reason, availability_text);
+         reason.append(MSG_SCHEDD_ITOFFERSONLY);
+         ocs::uti::sprintf_append(reason, "%s:%s=%f", dom_str, attrname, total - util);
 
          if ((a->duration != DISPATCH_TIME_NOW) &&
              (request * slots <= total - utilization_max(a, host, actual_el, ready_time, DISPATCH_TIME_NOW, total, request, slots, false, binding_inuse))) {
-            sge_dstring_append(reason, MSG_SCHEDD_DUETORR);
+            reason.append(MSG_SCHEDD_DUETORR);
          }
       } else {
          ret = DISPATCH_OK;
@@ -6299,7 +6295,7 @@ ri_slots_by_time(const sge_assignment_t *a, int *slots, const ocs::tom::ConstLis
                  const ocs::tom::ConstList<ocs::tom::CE> total_list,
                  const ocs::tom::ConstList<ocs::tom::CE> additional_usage,
                  const ocs::tom::ConstElement<ocs::tom::EH> host, const ocs::tom::ConstElement<ocs::tom::QU> queue,
-                 const uint32_t layer, const double lc_factor, dstring *reason, const bool allow_non_requestable,
+                 const uint32_t layer, const double lc_factor, std::string &reason, const bool allow_non_requestable,
                  const bool no_centry, const char *object_name, ocs::TopologyString &binding_inuse) {
    DENTER(TOP_LAYER);
 
@@ -6380,7 +6376,8 @@ ri_slots_by_time(const sge_assignment_t *a, int *slots, const ocs::tom::ConstLis
       }
 
       if (ret != DISPATCH_OK) {
-         sge_dstring_sprintf(reason, MSG_SCHEDD_EXCLUSIVE_IN_USE_S, name);
+         reason.clear();
+         ocs::uti::sprintf_append(reason, MSG_SCHEDD_EXCLUSIVE_IN_USE_S, name);
       }
    } else {
       DPRINTF("\t\t%s: ri_slots_by_time: non exclusive request %s\n", object_name, name);
@@ -6447,11 +6444,10 @@ ri_slots_by_time(const sge_assignment_t *a, int *slots, const ocs::tom::ConstLis
 
       if (*slots == 0) {
          char dom_str[5];
-         DSTRING_STATIC(availability, 1024);
 
          monitor_dominance(dom_str, DOMINANT_TYPE_CONSUMABLE | layer);
-         sge_dstring_append(reason, MSG_SCHEDD_ITOFFERSONLY);
-         sge_dstring_append(reason, sge_dstring_sprintf(&availability, "%s:%s=%f", dom_str, name, (total - used)));
+         reason.append(MSG_SCHEDD_ITOFFERSONLY);
+         ocs::uti::sprintf_append(reason, "%s:%s=%f", dom_str, name, (total - used));
       }
 
       DPRINTF("\t\t%s: ri_slots_by_time: %s=%f has %d slots at time %s %s (avail: %f total: %f)\n",
@@ -6656,7 +6652,7 @@ rsmap_job_scope_key(sge_assignment_t *a, const ocs::tom::ConstElement<ocs::tom::
  */
 static int
 rsmap_same_slots(sge_assignment_t *a, const ocs::tom::ConstList<ocs::tom::CE> total_list,
-                 const ocs::tom::ConstList<ocs::tom::RUE> rue_list, dstring *reason) {
+                 const ocs::tom::ConstList<ocs::tom::RUE> rue_list, std::string &reason) {
    DENTER(TOP_LAYER);
    int max_slots = INT_MAX;
    // declared outside the loops so that their capacity is reused from one request to the next
@@ -6753,13 +6749,17 @@ rsmap_same_slots(sge_assignment_t *a, const ocs::tom::ConstList<ocs::tom::CE> to
 
          if (slots == 0) {
             if (job_scope) {
-               sge_dstring_sprintf(reason, MSG_SCHEDD_SAMEIDJOBNOTFULLFILLED_SS, name, same_key);
+               reason.clear();
+               ocs::uti::sprintf_append(reason, MSG_SCHEDD_SAMEIDJOBNOTFULLFILLED_SS, name, same_key);
             } else if (has_same) {
-               sge_dstring_sprintf(reason, MSG_SCHEDD_SAMEIDNOTFULLFILLED_SS, name, same_key);
+               reason.clear();
+               ocs::uti::sprintf_append(reason, MSG_SCHEDD_SAMEIDNOTFULLFILLED_SS, name, same_key);
             } else if (has_id) {
-               sge_dstring_sprintf(reason, MSG_SCHEDD_IDNOTFULLFILLED_SS, name, id_expr);
+               reason.clear();
+               ocs::uti::sprintf_append(reason, MSG_SCHEDD_IDNOTFULLFILLED_SS, name, id_expr);
             } else {
-               sge_dstring_sprintf(reason, MSG_SCHEDD_CHARNOTFULLFILLED_S, name);
+               reason.clear();
+               ocs::uti::sprintf_append(reason, MSG_SCHEDD_CHARNOTFULLFILLED_S, name);
             }
             DRETURN(0);
          }
@@ -6818,7 +6818,10 @@ parallel_rc_slots_by_time(sge_assignment_t *a, int *slots, const ocs::tom::Const
                           const char *object_name, const bool isRQ) {
    DENTER(TOP_LAYER);
 
-   DSTRING_STATIC(reason, 1024);
+   // kept per thread and reused: this runs per host and queue instance, so it allocates only until the buffer is large
+   // enough; nothing in here calls parallel_rc_slots_by_time() again
+   static thread_local std::string reason;
+   reason.clear();
    int available = 0;
    int max_available_slots = INT_MAX;
    dispatch_t result, ret = DISPATCH_OK;
@@ -6838,14 +6841,14 @@ parallel_rc_slots_by_time(sge_assignment_t *a, int *slots, const ocs::tom::Const
    if (tep) {
       result = ri_slots_by_time(a, &available, rue_list, ocs_assignment_implicit_slots_request(a),
                                 load_attr, total_list, nullptr, host, queue, layer, lc_factor,
-                                &reason, allow_non_requestable, false, object_name, binding_inuse);
+                                reason, allow_non_requestable, false, object_name, binding_inuse);
       if (result != DISPATCH_OK) {
          /* If the request is made from the resource quota module, this error message
           * is not informative and should not be displayed */
          if (!isRQ) {
             schedd_mes_add(a->monitor_alpp, a->monitor_next_run, a->job_id,
                            SCHEDD_INFO_CANNOTRUNINQUEUE_SSS, "slots=1",
-                           object_name, sge_dstring_get_string(&reason));
+                           object_name, reason.c_str());
          }
 
          // @todo CS-601 remove all tags. This could come from a host (but we don't have the object!)
@@ -6889,14 +6892,16 @@ parallel_rc_slots_by_time(sge_assignment_t *a, int *slots, const ocs::tom::Const
 
                result = ri_slots_by_time(a, &available, rue_list, *a->default_request, load_attr, total_list,
                                          nullptr, host, queue, layer, lc_factor,
-                                         &reason, allow_non_requestable, false, object_name, binding_inuse);
+                                         reason, allow_non_requestable, false, object_name, binding_inuse);
                if (result != DISPATCH_OK) {
                   if (!isRQ) {
-                     DSTRING_STATIC(dstr, 1024);
-                     const char *req_str = sge_dstring_sprintf(&dstr, "default request %s=%s", name, def_req);
+                     // schedd_mes_add() bounds the whole message by MAXMSGLEN; the buffer is kept per thread
+                     static thread_local std::string req_str;
+                     req_str.clear();
+                     ocs::uti::sprintf_append(req_str, "default request %s=%s", name, def_req);
                      schedd_mes_add(a->monitor_alpp, a->monitor_next_run, a->job_id,
-                                    SCHEDD_INFO_CANNOTRUNINQUEUE_SSS, req_str,
-                                    object_name, sge_dstring_get_string(&reason));
+                                    SCHEDD_INFO_CANNOTRUNINQUEUE_SSS, req_str.c_str(),
+                                    object_name, reason.c_str());
                   }
                   // @todo CS-601 remove all tags. This could come from a host (but we don't have the object!)
                   //              or a queue - we have it
@@ -6998,7 +7003,7 @@ parallel_rc_slots_by_time(sge_assignment_t *a, int *slots, const ocs::tom::Const
          DPRINTF("    ==> %s: %s = %s = %f\n", object_name, name, req.get<CE_stringval>(), req.get<CE_doubleval>());
          result = ri_slots_by_time(a, &available, rue_list, req, load_attr, total_list, master_usage,
                                    host, queue, layer, lc_factor,
-                                   &reason, allow_non_requestable, false, object_name, binding_inuse);
+                                   reason, allow_non_requestable, false, object_name, binding_inuse);
          DPRINTF("  -> ri_slots_by_time returned %d\n", result);
          if (result == DISPATCH_NEVER_CAT || result == DISPATCH_NEVER_JOB) {
             // if we are checking global requests, and it is a CONSUMABLE_JOB:
@@ -7019,7 +7024,7 @@ parallel_rc_slots_by_time(sge_assignment_t *a, int *slots, const ocs::tom::Const
                req_str.clear();
                schedd_mes_add(a->monitor_alpp, a->monitor_next_run, a->job_id,
                               SCHEDD_INFO_CANNOTRUNINQUEUE_SSS, ocs_centry_list_append(req_str, requests).c_str(),
-                              object_name, sge_dstring_get_string(&reason));
+                              object_name, reason.c_str());
             }
             // @todo CS-601 do we want to untag in other situations, e.g. global requests do not match: untag all?
          }
@@ -7156,7 +7161,7 @@ parallel_rc_slots_by_time(sge_assignment_t *a, int *slots, const ocs::tom::Const
    // sitting beside it as a separate filter: one id can serve free/amount slots of a per slot
    // request, and either all or none of a request which takes its amount once.
    if (layer == DOMINANT_LAYER_HOST) {
-      int slots_with_same_id = rsmap_same_slots(a, total_list, rue_list, &reason);
+      int slots_with_same_id = rsmap_same_slots(a, total_list, rue_list, reason);
 
       if (slots_with_same_id == 0) {
          DRETURN(DISPATCH_NEVER_CAT);
@@ -7169,7 +7174,8 @@ parallel_rc_slots_by_time(sge_assignment_t *a, int *slots, const ocs::tom::Const
       int slots_with_binding = ocs::BindingSchedd::apply_strategy(a, max_available_slots, host, binding_inuse);
 
       if (slots_with_binding == 0) {
-         sge_dstring_sprintf(&reason, SFN, MSG_SCHEDD_BINDINGREQNOTFULLFILLED);
+         reason.clear();
+         ocs::uti::sprintf_append(reason, SFN, MSG_SCHEDD_BINDINGREQNOTFULLFILLED);
          DRETURN(DISPATCH_NEVER_CAT);
       }
       max_available_slots = std::min(max_available_slots, slots_with_binding);
@@ -7592,7 +7598,7 @@ sge_ar_swap_resource_lists(sge_assignment_t &a) {
  */
 dispatch_t
 parallel_limit_slots_by_time(sge_assignment_t *a, int *slots, const ocs::tom::ConstElement<ocs::tom::CE> centry,
-                             const ocs::tom::ConstElement<ocs::tom::RQRL> limit, dstring *rue_name,
+                             const ocs::tom::ConstElement<ocs::tom::RQRL> limit, const std::string &rue_name,
                              const ocs::tom::Element<ocs::tom::QU> qep, const bool need_master,
                              const bool is_master_queue) {
    DENTER(TOP_LAYER);
@@ -7607,7 +7613,7 @@ parallel_limit_slots_by_time(sge_assignment_t *a, int *slots, const ocs::tom::Co
    tmp_centry_list->push_back(std::move(tmp_centry_elem));
 
    /* create tmp_rue_list */
-   auto tmp_rue_elem = rue_list.find_first<RUE_name>(sge_dstring_get_string(rue_name)).clone();
+   auto tmp_rue_elem = rue_list.find_first<RUE_name>(rue_name.c_str()).clone();
    if (!tmp_rue_elem) {
       DPRINTF("RD: 1\n");
       tmp_rue_elem = ocs::tom::ElementPtr<ocs::tom::RUE>::create();

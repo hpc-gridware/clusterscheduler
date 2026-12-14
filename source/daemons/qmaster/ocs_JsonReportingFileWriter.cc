@@ -816,7 +816,7 @@ namespace ocs {
       } else {
          rapidjson::StringBuffer stringBuffer;
 
-         // read lock: sge_sharetree_print() takes the lists writable for the usage decay, which it does not
+         // read lock: ocs_sharetree_print_json() takes the lists writable for the usage decay, which it does not
          // do here (decay_usage false)
          const auto master_user_list = ocs::DataStore::master_list_rw<SGE_TYPE_USER>(true);
          const auto master_userset_list = ocs::DataStore::master_list<SGE_TYPE_USERSET>();
@@ -834,9 +834,8 @@ namespace ocs {
          format.line_prefix = "sharelog";
 
          /* dump the sharetree data */
-         sge_sharetree_print(nullptr, &stringBuffer, master_stree_list, master_user_list, master_project_list,
-                             master_userset_list,
-                             true, false, nullptr, &format);
+         ocs_sharetree_print_json(stringBuffer, master_stree_list, master_user_list, master_project_list,
+                                  master_userset_list, true, false, nullptr, &format);
 
          global_lock.unlock();
 
@@ -946,9 +945,8 @@ namespace ocs {
                writer.Key(name);
                writer.StartObject();
 
-               DSTRING_STATIC(dstr, 512);
-               utilization_print_to_dstring(cep, &dstr);
-               write_json(writer, "utilization", sge_dstring_get_string(&dstr));
+               std::string utilization;
+               write_json(writer, "utilization", ocs_utilization_append(utilization, cep).c_str());
 
                std::string capacity;
                write_json(writer, "capacity", ocs_centry_resource_append(capacity, tep).c_str());

@@ -40,7 +40,6 @@
 
 #include "uti/ocs_Tokenizer.h"
 #include "uti/ocs_parse_number.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_io.h"
 #include "uti/sge_log.h"
 #include "uti/sge_profiling.h"
@@ -188,7 +187,8 @@ namespace ocs::tom {
             fail("dumping a null element");
          }
 
-         dstring dstr = DSTRING_INIT;
+         // reused for every string field, so that its capacity carries over
+         std::string escaped;
          int ret = fprintf(fp, "%s{ \n", space);
          ret = 0;
          for (const auto f : ocs::tom::present_fields(ep->descr)) {
@@ -212,14 +212,13 @@ namespace ocs::tom {
                   bool first = true;
                   for (const std::string_view tok : ocs::uti::Tokens(value.str, "\"")) {
                      if (!first) {
-                        sge_dstring_append(&dstr, "\\\"");
+                        escaped.append("\\\"");
                      }
-                     sge_dstring_nappend(&dstr, tok.data(), tok.size());
+                     escaped.append(tok);
                      first = false;
                   }
-                  const char *str = sge_dstring_get_string(&dstr);
-                  ret = fprintf(fp, "%s/* %-20.20s */ \"%s\"\n", space, name, str != nullptr ? str : "");
-                  sge_dstring_clear(&dstr);
+                  ret = fprintf(fp, "%s/* %-20.20s */ \"%s\"\n", space, name, escaped.c_str());
+                  escaped.clear();
                   break;
                }
                case MT_HOST:
@@ -261,7 +260,6 @@ namespace ocs::tom {
                   break;
             }
          }
-         sge_dstring_free(&dstr);
          ret = fprintf(fp, "%s}\n", space);
          return ret == EOF ? -1 : 0;
       }

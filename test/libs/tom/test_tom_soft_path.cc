@@ -58,7 +58,6 @@
 #include "tom/ocs_PrintCore.h"
 #include "tom/ocs_Raw.h"
 #include "tom/ocs_SelectCore.h"
-#include "uti/sge_dstring.h"
 
 #include "ocs_module_test.h"
 #include "ocs_test_model.h"
@@ -986,10 +985,7 @@ namespace legacy_cores {
       ocs::tom::emplace_back_in<US_entries, UE_name>(sets->first, "alice");
       std::string text = text_of([&](FILE *fp) { ocs::tom::write_to(fp, ocs::tom::ConstRawList(sets)); });
       text += text_of([&](FILE *fp) { ocs::tom::write_to(fp, ocs::tom::ConstRawElement(sets->first)); });
-      dstring buffer = DSTRING_INIT;
-      ocs::tom::print_elem(&buffer, sets->first, 0);
-      text += sge_dstring_get_string(&buffer) != nullptr ? sge_dstring_get_string(&buffer) : "";
-      sge_dstring_free(&buffer);
+      ocs::tom::print_elem(text, sets->first, 0);
       text += text_of([&](FILE *fp) { ocs::tom::write_to(fp, what_name); });
       const Where<US> where = field<US_name>() == "one" && (field<US_type>() > 3U || !field<US_name>().like("t*"));
       text += text_of([&](FILE *fp) { ocs::tom::write_to(fp, where.get()); });

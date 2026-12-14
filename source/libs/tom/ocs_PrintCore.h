@@ -32,8 +32,7 @@
  */
 
 #include <cstdio>
-
-#include "uti/sge_dstring.h"
+#include <string>
 
 #include "tom/ocs_Types.h"
 
@@ -46,7 +45,7 @@ namespace ocs::tom {
     * @param level the nesting level, three blanks each
     * @throw ListCoreError if @p ep is null
     */
-   void print_elem(dstring *buffer, const ocs::tom::ElementData *ep, int level);
+   void print_elem(std::string &buffer, const ocs::tom::ElementData *ep, int level);
 
    /**
     * @brief Append a list with its name, its number of elements and its elements as text, as lWriteListTo() did
@@ -55,7 +54,7 @@ namespace ocs::tom {
     * @param level the nesting level, three blanks each
     * @throw ListCoreError if @p lp is null
     */
-   void print_list(dstring *buffer, const ocs::tom::ListData *lp, int level);
+   void print_list(std::string &buffer, const ocs::tom::ListData *lp, int level);
 
    /**
     * @brief Append a selection with its nested selections as text, as lWriteWhatToDString() did
@@ -64,7 +63,7 @@ namespace ocs::tom {
     * @param level the nesting level, three blanks each
     * @throw ListCoreError if @p what is null
     */
-   void print_what(dstring *buffer, const ocs::tom::WhatData *what, int level);
+   void print_what(std::string &buffer, const ocs::tom::WhatData *what, int level);
 
    /**
     * @brief Append a condition as text, as lWriteWhereTo() did
@@ -77,29 +76,20 @@ namespace ocs::tom {
     * @param level the nesting level, three blanks each
     * @throw ListCoreError if @p cp is null
     */
-   void print_where(dstring *buffer, const ocs::tom::WhereData *cp, int level);
+   void print_where(std::string &buffer, const ocs::tom::WhereData *cp, int level);
 
    /**
-    * @brief Write the text a print function appends to a string into a stream, freeing the string also on an
-    *        exception
+    * @brief Write the text a print function appends to a string into a stream
     * @param fp the stream, or nullptr to write nothing
-    * @param print appends the text, e.g. a call of print_elem()
+    * @param print appends the text to the std::string it is given, e.g. a call of print_elem()
     * @throw whatever @p print throws; nothing is written then
     */
    template <typename Print>
    void print_to(FILE *fp, const Print &print) {
-      struct Text {
-         dstring buffer = DSTRING_INIT;   ///< the text
-
-         /** @brief Free the text */
-         ~Text() {
-            sge_dstring_free(&buffer);
-         }
-      } text;
-      print(&text.buffer);
-      const char *str = sge_dstring_get_string(&text.buffer);
-      if (fp != nullptr && str != nullptr) {
-         fputs(str, fp);
+      std::string text;
+      print(text);
+      if (fp != nullptr && !text.empty()) {
+         fputs(text.c_str(), fp);
       }
    }
 

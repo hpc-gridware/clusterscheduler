@@ -24,7 +24,7 @@
 #include <cstring>
 #include <string>
 
-#include "uti/sge_dstring.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 
 #include "tom/detail/ocs_ListP.h"
@@ -54,7 +54,7 @@ namespace ocs::tom {
        * @param lp the list, not nullptr
        * @param level the nesting level
        */
-      void append_list(dstring *buffer, const ocs::tom::ListData *lp, int level);
+      void append_list(std::string &buffer, const ocs::tom::ListData *lp, int level);
 
       /**
        * @brief Append an element without the check for null
@@ -62,59 +62,59 @@ namespace ocs::tom {
        * @param ep the element, not nullptr
        * @param level the nesting level
        */
-      void append_elem(dstring *buffer, const ocs::tom::ElementData *ep, const int level) {
+      void append_elem(std::string &buffer, const ocs::tom::ElementData *ep, const int level) {
          const std::string space = indent(level);
          const char *sp = space.c_str();
-         sge_dstring_sprintf_append(buffer, "%s-------------------------------\n", sp);
+         ocs::uti::sprintf_append(buffer, "%s-------------------------------\n", sp);
          for (const auto f : ocs::tom::present_fields(ep->descr)) {
             const char *name = ocs::tom::field_name(ep->descr[f.pos].nm);
             const ocs::tom::FieldValue &value = ocs::tom::detail::value(ep, f.pos);
             switch (mt_get_type(ep->descr[f.pos].mt)) {
                case MT_INT32:
-                  sge_dstring_sprintf_append(buffer, "%s%-20.20s (Integer) = %d\n", sp, name, value.i);
+                  ocs::uti::sprintf_append(buffer, "%s%-20.20s (Integer) = %d\n", sp, name, value.i);
                   break;
                case MT_UINT32:
-                  sge_dstring_sprintf_append(buffer, "%s%-20.20s (Ulong)   = " sge_u32 "\n", sp, name, value.ul);
+                  ocs::uti::sprintf_append(buffer, "%s%-20.20s (Ulong)   = " sge_u32 "\n", sp, name, value.ul);
                   break;
                case MT_UINT64:
-                  sge_dstring_sprintf_append(buffer, "%s%-20.20s (Ulong64) = " sge_u64 "\n", sp, name, value.ul64);
+                  ocs::uti::sprintf_append(buffer, "%s%-20.20s (Ulong64) = " sge_u64 "\n", sp, name, value.ul64);
                   break;
                case MT_STRING:
-                  sge_dstring_sprintf_append(buffer, "%s%-20.20s (String)  = %s\n", sp, name,
-                                             value.str != nullptr ? value.str : "(null)");
+                  ocs::uti::sprintf_append(buffer, "%s%-20.20s (String)  = %s\n", sp, name,
+                                           value.str != nullptr ? value.str : "(null)");
                   break;
                case MT_HOST:
-                  sge_dstring_sprintf_append(buffer, "%s%-20.20s (Host)    = %s\n", sp, name,
-                                             value.host != nullptr ? value.host : "(null)");
+                  ocs::uti::sprintf_append(buffer, "%s%-20.20s (Host)    = %s\n", sp, name,
+                                           value.host != nullptr ? value.host : "(null)");
                   break;
                case MT_LIST:
-                  sge_dstring_sprintf_append(buffer, "%s%-20.20s (List)    = %s\n", sp, name,
-                                             value.glp != nullptr ? "full {" : "empty");
+                  ocs::uti::sprintf_append(buffer, "%s%-20.20s (List)    = %s\n", sp, name,
+                                           value.glp != nullptr ? "full {" : "empty");
                   if (value.glp != nullptr) {
                      append_list(buffer, value.glp, level + 1);
-                     sge_dstring_sprintf_append(buffer, "%s}\n", sp);
+                     ocs::uti::sprintf_append(buffer, "%s}\n", sp);
                   }
                   break;
                case MT_OBJECT:
-                  sge_dstring_sprintf_append(buffer, "%s%-20.20s (Object)  = %s\n", sp, name,
-                                             value.obj != nullptr ? "object {" : "none");
+                  ocs::uti::sprintf_append(buffer, "%s%-20.20s (Object)  = %s\n", sp, name,
+                                           value.obj != nullptr ? "object {" : "none");
                   if (value.obj != nullptr) {
                      append_elem(buffer, value.obj, level + 1);
-                     sge_dstring_sprintf_append(buffer, "%s}\n", sp);
+                     ocs::uti::sprintf_append(buffer, "%s}\n", sp);
                   }
                   break;
                case MT_DOUBLE:
-                  sge_dstring_sprintf_append(buffer, "%s%-20.20s (Double)  = %f\n", sp, name, value.db);
+                  ocs::uti::sprintf_append(buffer, "%s%-20.20s (Double)  = %f\n", sp, name, value.db);
                   break;
                case MT_INT64:
-                  sge_dstring_sprintf_append(buffer, "%s%-20.20s (Long)    = %ld\n", sp, name, value.l);
+                  ocs::uti::sprintf_append(buffer, "%s%-20.20s (Long)    = %ld\n", sp, name, value.l);
                   break;
                case MT_BOOL:
-                  sge_dstring_sprintf_append(buffer, "%s%-20.20s (Bool)    = %s\n", sp, name,
-                                             value.b ? "true" : "false");
+                  ocs::uti::sprintf_append(buffer, "%s%-20.20s (Bool)    = %s\n", sp, name,
+                                           value.b ? "true" : "false");
                   break;
                case MT_REF:
-                  sge_dstring_sprintf_append(buffer, "%s%-20.20s (Ref)     = %p\n", sp, name, value.ref);
+                  ocs::uti::sprintf_append(buffer, "%s%-20.20s (Ref)     = %p\n", sp, name, value.ref);
                   break;
                default:
                   break;
@@ -122,10 +122,10 @@ namespace ocs::tom {
          }
       }
 
-      void append_list(dstring *buffer, const ocs::tom::ListData *lp, const int level) {
+      void append_list(std::string &buffer, const ocs::tom::ListData *lp, const int level) {
          const char *name = list_name(lp);
-         sge_dstring_sprintf_append(buffer, "\n%sList: <%s> #Elements: %d\n", indent(level).c_str(),
-                                    name != nullptr ? name : "nullptr", static_cast<int>(lp->nelem));
+         ocs::uti::sprintf_append(buffer, "\n%sList: <%s> #Elements: %d\n", indent(level).c_str(),
+                                  name != nullptr ? name : "nullptr", static_cast<int>(lp->nelem));
          for (const ocs::tom::ElementData *ep = lp->first; ep != nullptr; ep = ep->next) {
             append_elem(buffer, ep, level);
          }
@@ -137,9 +137,9 @@ namespace ocs::tom {
        * @param what the selection, not nullptr
        * @param level the nesting level
        */
-      void append_what(dstring *buffer, const ocs::tom::WhatData *what, const int level) {
+      void append_what(std::string &buffer, const ocs::tom::WhatData *what, const int level) {
          for (int i = 0; mt_get_type(what[i].mt) != MT_END; i++) {
-            sge_dstring_append(buffer, indent(level).c_str());
+            buffer.append(indent(level));
             const char *name;
             switch (what[i].pos) {
                case WHAT_NONE:
@@ -152,8 +152,8 @@ namespace ocs::tom {
                   name = ocs::tom::field_name(what[i].nm);
                   break;
             }
-            sge_dstring_sprintf_append(buffer, "nm: %6d %-20.20s mt: %7d pos: %3d\n", what[i].nm, name, what[i].mt,
-                                       what[i].pos);
+            ocs::uti::sprintf_append(buffer, "nm: %6d %-20.20s mt: %7d pos: %3d\n", what[i].nm, name, what[i].mt,
+                                     what[i].pos);
             if (what[i].ep != nullptr) {
                append_what(buffer, what[i].ep, level + 1);
             }
@@ -198,7 +198,7 @@ namespace ocs::tom {
        * @param cp the condition, or nullptr
        * @param level the nesting level
        */
-      void append_where(dstring *buffer, const ocs::tom::WhereData *cp, const int level) {
+      void append_where(std::string &buffer, const ocs::tom::WhereData *cp, const int level) {
          if (cp == nullptr) {
             return;
          }
@@ -221,7 +221,7 @@ namespace ocs::tom {
                snprintf(out, sizeof(out), "%s %s(%d) ", sp, ocs::tom::field_name(cp->operand.cmp.nm),
                         cp->operand.cmp.nm);
                if (cp->op == SUBSCOPE) {
-                  sge_dstring_sprintf_append(buffer, "%s ->\n", out);
+                  ocs::uti::sprintf_append(buffer, "%s ->\n", out);
                   append_where(buffer, cp->operand.cmp.val.cp, level + 1);
                } else {
                   const std::size_t used = strlen(out);
@@ -230,33 +230,33 @@ namespace ocs::tom {
                const ocs::tom::FieldValue &val = cp->operand.cmp.val;
                switch (mt_get_type(cp->operand.cmp.mt)) {
                   case MT_INT32:
-                     sge_dstring_sprintf_append(buffer, "%s %d\n", out, val.i);
+                     ocs::uti::sprintf_append(buffer, "%s %d\n", out, val.i);
                      break;
                   case MT_UINT32:
-                     sge_dstring_sprintf_append(buffer, "%s " sge_u32 "\n", out, val.ul);
+                     ocs::uti::sprintf_append(buffer, "%s " sge_u32 "\n", out, val.ul);
                      break;
                   case MT_UINT64:
-                     sge_dstring_sprintf_append(buffer, "%s " sge_u64 "\n", out, val.ul64);
+                     ocs::uti::sprintf_append(buffer, "%s " sge_u64 "\n", out, val.ul64);
                      break;
                   case MT_STRING:
-                     sge_dstring_sprintf_append(buffer, "%s \"%s\"\n", out, val.str);
+                     ocs::uti::sprintf_append(buffer, "%s \"%s\"\n", out, val.str);
                      break;
                   case MT_HOST:
-                     sge_dstring_sprintf_append(buffer, "%s \"%s\"\n", out, val.host);
+                     ocs::uti::sprintf_append(buffer, "%s \"%s\"\n", out, val.host);
                      break;
                   case MT_LIST:
                      break;
                   case MT_DOUBLE:
-                     sge_dstring_sprintf_append(buffer, "%s %f\n", out, val.db);
+                     ocs::uti::sprintf_append(buffer, "%s %f\n", out, val.db);
                      break;
                   case MT_INT64:
-                     sge_dstring_sprintf_append(buffer, "%s %ld\n", out, val.l);
+                     ocs::uti::sprintf_append(buffer, "%s %ld\n", out, val.l);
                      break;
                   case MT_BOOL:
-                     sge_dstring_sprintf_append(buffer, "%s %s\n", out, val.b ? "true" : "false");
+                     ocs::uti::sprintf_append(buffer, "%s %s\n", out, val.b ? "true" : "false");
                      break;
                   case MT_REF:
-                     sge_dstring_sprintf_append(buffer, "%s %p\n", out, val.ref);
+                     ocs::uti::sprintf_append(buffer, "%s %p\n", out, val.ref);
                      break;
                   default:
                      return;
@@ -265,16 +265,16 @@ namespace ocs::tom {
             }
             case AND:
             case OR:
-               sge_dstring_sprintf_append(buffer, "%s(\n", sp);
+               ocs::uti::sprintf_append(buffer, "%s(\n", sp);
                append_where(buffer, cp->operand.log.first, level + 1);
-               sge_dstring_sprintf_append(buffer, "%s%s\n", sp, cp->op == AND ? "&&" : "||");
+               ocs::uti::sprintf_append(buffer, "%s%s\n", sp, cp->op == AND ? "&&" : "||");
                append_where(buffer, cp->operand.log.second, level + 1);
-               sge_dstring_sprintf_append(buffer, "%s)\n", sp);
+               ocs::uti::sprintf_append(buffer, "%s)\n", sp);
                break;
             case NEG:
-               sge_dstring_sprintf_append(buffer, "%s!(\n", sp);
+               ocs::uti::sprintf_append(buffer, "%s!(\n", sp);
                append_where(buffer, cp->operand.log.first, level + 1);
-               sge_dstring_sprintf_append(buffer, "%s)\n", sp);
+               ocs::uti::sprintf_append(buffer, "%s)\n", sp);
                break;
             default:
                return;
@@ -283,28 +283,28 @@ namespace ocs::tom {
 
    } // namespace
 
-   void print_elem(dstring *buffer, const ocs::tom::ElementData *ep, const int level) {
+   void print_elem(std::string &buffer, const ocs::tom::ElementData *ep, const int level) {
       if (ep == nullptr) {
          throw ListCoreError("printing a null element");
       }
       append_elem(buffer, ep, level);
    }
 
-   void print_list(dstring *buffer, const ocs::tom::ListData *lp, const int level) {
+   void print_list(std::string &buffer, const ocs::tom::ListData *lp, const int level) {
       if (lp == nullptr) {
          throw ListCoreError("printing a null list");
       }
       append_list(buffer, lp, level);
    }
 
-   void print_what(dstring *buffer, const ocs::tom::WhatData *what, const int level) {
+   void print_what(std::string &buffer, const ocs::tom::WhatData *what, const int level) {
       if (what == nullptr) {
          throw ListCoreError("printing a null selection");
       }
       append_what(buffer, what, level);
    }
 
-   void print_where(dstring *buffer, const ocs::tom::WhereData *cp, const int level) {
+   void print_where(std::string &buffer, const ocs::tom::WhereData *cp, const int level) {
       if (cp == nullptr) {
          throw ListCoreError("printing a null condition");
       }

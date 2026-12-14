@@ -214,7 +214,7 @@ void monitor_dominance(char *str, uint32_t mask) {
  * @param queue the current queue, or nullptr, if one works on hosts
  * @param layer the current layer
  * @param lc_factor the load correction value
- * @param reason space for error messages or nullptr
+ * @param[out] reason receives the error message, replacing its content; left as it is without an error
  * @param load_adjustments the load adjustments to apply, or nullptr to have
  *                         them fetched from the scheduler configuration
  * @param zero_utilization ignore the current utilization and report the value
@@ -228,7 +228,7 @@ ocs::tom::ElementPtr<ocs::tom::CE>
 get_attribute(const char *attrname, const ocs::tom::ConstList<ocs::tom::CE> config_attr,
               const ocs::tom::ConstList<ocs::tom::RUE> actual_attr, const ocs::tom::ConstList<ocs::tom::HL> load_attr,
               const ocs::tom::ConstList<ocs::tom::CE> centry_list, ocs::tom::ConstList<ocs::tom::CE> load_adjustments,
-              const ocs::tom::ConstElement<ocs::tom::QU> queue, uint32_t layer, double lc_factor, dstring *reason,
+              const ocs::tom::ConstElement<ocs::tom::QU> queue, uint32_t layer, double lc_factor, std::string &reason,
               bool zero_utilization, uint64_t start_time, uint64_t duration) {
    DENTER(BASIS_LAYER);
 
@@ -285,7 +285,8 @@ get_attribute(const char *attrname, const ocs::tom::ConstList<ocs::tom::CE> conf
             ocs::uti::sprintf_append(pj_stringval, "%8.3f", pj_doubleval);
             cplx_el->set<CE_pj_stringval>(pj_stringval.c_str());
          } else {
-            sge_dstring_sprintf(reason, MSG_ATTRIB_ACTUALELEMENTTOATTRIBXMISSING_S, attrname);
+            reason.clear();
+            ocs::uti::sprintf_append(reason, MSG_ATTRIB_ACTUALELEMENTTOATTRIBXMISSING_S, attrname);
             DRETURN(ocs::tom::ElementPtr<ocs::tom::CE>());
          }
       } else {
@@ -1164,6 +1165,8 @@ get_attribute_by_name(const ocs::tom::ConstElement<ocs::tom::EH> global, const o
    DENTER(BASIS_LAYER);
 
    ocs::tom::ElementPtr<ocs::tom::CE> ret_el;
+   // the error text of get_attribute() is not reported here; the string allocates only if a text is written
+   std::string unused_reason;
 
    if (global != nullptr) {
       double lc_factor = 0;
@@ -1178,8 +1181,8 @@ get_attribute_by_name(const ocs::tom::ConstElement<ocs::tom::EH> global, const o
          }   
       }
       ret_el = get_attribute(attrname, config_attr, actual_attr, load_attr, centry_list, load_adjustments,
-                             ocs::tom::ConstElement<ocs::tom::QU>(), DOMINANT_LAYER_GLOBAL, lc_factor, nullptr, false,
-                             start_time, duration);
+                             ocs::tom::ConstElement<ocs::tom::QU>(), DOMINANT_LAYER_GLOBAL, lc_factor, unused_reason,
+                             false, start_time, duration);
    } 
 
    if (host != nullptr) {   
@@ -1195,8 +1198,8 @@ get_attribute_by_name(const ocs::tom::ConstElement<ocs::tom::EH> global, const o
          }
       }
       auto host_el = get_attribute(attrname, config_attr, actual_attr, load_attr, centry_list, load_adjustments,
-                                   ocs::tom::ConstElement<ocs::tom::QU>(), DOMINANT_LAYER_HOST, lc_factor, nullptr,
-                                   false, start_time, duration);
+                                   ocs::tom::ConstElement<ocs::tom::QU>(), DOMINANT_LAYER_HOST, lc_factor,
+                                   unused_reason, false, start_time, duration);
       // the host value wins unless the global one has the higher priority; the loser is freed with its handle
       if (host_el != nullptr && (ret_el == nullptr || !is_attr_prior(ret_el.get(), host_el.get()))) {
          ret_el = std::move(host_el);
@@ -1208,8 +1211,8 @@ get_attribute_by_name(const ocs::tom::ConstElement<ocs::tom::EH> global, const o
       const auto actual_attr = queue.get<QU_resource_utilization>();
       
       auto queue_el = get_attribute(attrname, config_attr, actual_attr, ocs::tom::ConstList<ocs::tom::HL>(), centry_list,
-                                    load_adjustments, queue, DOMINANT_LAYER_QUEUE, 0.0, nullptr, false, start_time,
-                                    duration);
+                                    load_adjustments, queue, DOMINANT_LAYER_QUEUE, 0.0, unused_reason, false,
+                                    start_time, duration);
       if (queue_el != nullptr && (ret_el == nullptr || !is_attr_prior(ret_el.get(), queue_el.get()))) {
          ret_el = std::move(queue_el);
       }
@@ -1230,7 +1233,7 @@ get_attribute_by_name(const ocs::tom::ConstElement<ocs::tom::EH> global, const o
  * @param centry_list complex entry list (CE)
  * @param single_slot true to match for a single slot only, false to take the
  *                    whole slot range of the job into account
- * @param unsatisfied diagnosis information, if rejected
+ * @param[out] unsatisfied receives the diagnosis, replacing its content, if rejected; left as it is otherwise
  *
  * @return true, if the cluster queue is ruled out
  *
@@ -1238,7 +1241,8 @@ get_attribute_by_name(const ocs::tom::ConstElement<ocs::tom::EH> global, const o
  */
 bool request_cq_rejected(const ocs::tom::ConstList<ocs::tom::CE> hard_resource_list,
                          const ocs::tom::ConstElement<ocs::tom::CQ> cq,
-                         const ocs::tom::ConstList<ocs::tom::CE> centry_list, bool single_slot, dstring *unsatisfied) {
+                         const ocs::tom::ConstList<ocs::tom::CE> centry_list, bool single_slot,
+                         std::string &unsatisfied) {
    DENTER(TOP_LAYER);
 
    const char *name, *request, *offer;
@@ -1253,7 +1257,8 @@ bool request_cq_rejected(const ocs::tom::ConstList<ocs::tom::CE> hard_resource_l
 
       const auto ce = centry_list.find_first<CE_name>(name);
       if (ce == nullptr) {
-         sge_dstring_sprintf(unsatisfied, "unknown: " SFN, name);
+         unsatisfied.clear();
+         ocs::uti::sprintf_append(unsatisfied, "unknown: " SFN, name);
          DRETURN(true);
       }
 
@@ -1332,7 +1337,8 @@ bool request_cq_rejected(const ocs::tom::ConstList<ocs::tom::CE> hard_resource_l
 
       if (rejected) {
          DPRINTF("cluster queue \"%s\" will never match due to -l %s=%s\n", cq.get<CQ_name>(), name, request);
-         sge_dstring_sprintf(unsatisfied, SFN "=" SFN, name, request);
+         unsatisfied.clear();
+         ocs::uti::sprintf_append(unsatisfied, SFN "=" SFN, name, request);
          DRETURN(true);
       }
 

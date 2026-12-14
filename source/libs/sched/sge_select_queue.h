@@ -58,6 +58,7 @@
 
 #include <limits>
 #include <type_traits>
+#include <string>
 
 #ifndef __SGE_H
 #   include "uti/sge.h"
@@ -369,7 +370,7 @@ dispatch_t
 ri_time_by_slots(const sge_assignment_t *a, ocs::tom::ConstElement<ocs::tom::CE> request,
                  ocs::tom::ConstList<ocs::tom::HL> load_attr, ocs::tom::ConstList<ocs::tom::CE> config_attr,
                  ocs::tom::ConstList<ocs::tom::RUE> actual_attr, ocs::tom::ConstElement<ocs::tom::EH> host,
-                 ocs::tom::ConstElement<ocs::tom::QU> queue, dstring *reason, bool allow_non_requestable, int slots,
+                 ocs::tom::ConstElement<ocs::tom::QU> queue, std::string &reason, bool allow_non_requestable, int slots,
                  uint32_t layer, double lc_factor, uint64_t *start_time, const char *object_name,
                  ocs::TopologyString& binding_inuse);
 
@@ -380,5 +381,5 @@ sge_ar_swap_resource_lists(sge_assignment_t &a);
 
 dispatch_t
 parallel_limit_slots_by_time(sge_assignment_t *a, int *slots, ocs::tom::ConstElement<ocs::tom::CE> centry,
-                             ocs::tom::ConstElement<ocs::tom::RQRL> limit, dstring *rue_name,
+                             ocs::tom::ConstElement<ocs::tom::RQRL> limit, const std::string &rue_name,
                              ocs::tom::Element<ocs::tom::QU> qep, bool need_master, bool is_master_queue);

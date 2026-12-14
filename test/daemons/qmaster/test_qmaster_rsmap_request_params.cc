@@ -267,15 +267,15 @@ match_for_reservation(const Setup &s) {
 
    const auto host = s.host_list->front();
    const auto request = job_get_hard_resource_list(*s.job).front();
-   DSTRING_STATIC(reason, 1024);
+   std::string reason;
    uint64_t start_time = DISPATCH_TIME_QUEUE_END;
    ocs::TopologyString binding_inuse;
    const dispatch_t result =
       ri_time_by_slots(&a, request, ocs::tom::ConstList<ocs::tom::HL>(), host.get<EH_consumable_config_list>(),
-                       host.get<EH_resource_utilization>(), host, ocs::tom::ConstElement<ocs::tom::QU>(), &reason,
+                       host.get<EH_resource_utilization>(), host, ocs::tom::ConstElement<ocs::tom::QU>(), reason,
                        false, 1, DOMINANT_LAYER_HOST, 0.0, &start_time, "h1", binding_inuse);
    if (result != DISPATCH_OK) {
-      printf("      ri_time_by_slots: %d, %s\n", result, sge_dstring_get_string(&reason));
+      printf("      ri_time_by_slots: %d, %s\n", result, reason.c_str());
    }
 
    assignment_release(&a);

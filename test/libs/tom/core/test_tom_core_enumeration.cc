@@ -47,6 +47,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <span>
+#include <string>
 
 /** @brief Make this translation unit the one that defines the descriptors
  *
@@ -57,7 +58,6 @@
 #define __SGE_GDI_LIBRARY_HOME_OBJECT_FILE__
 
 #include "uti/sge_component.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
 
@@ -306,14 +306,11 @@ static bool test_what_simple() {
  * @return 0 if both print the same, as strcmp() otherwise
  */
 static int enumeration_compare(const ocs::tom::WhatData *what1, const ocs::tom::WhatData *what2) {
-   dstring str1 = DSTRING_INIT;
-   dstring str2 = DSTRING_INIT;
-   ocs::tom::print_what(&str1, what1, 0);
-   ocs::tom::print_what(&str2, what2, 0);
-   const int ret = strcmp(sge_dstring_get_string(&str1), sge_dstring_get_string(&str2));
-   sge_dstring_free(&str1);
-   sge_dstring_free(&str2);
-   return ret;
+   std::string str1;
+   std::string str2;
+   ocs::tom::print_what(str1, what1, 0);
+   ocs::tom::print_what(str2, what2, 0);
+   return strcmp(str1.c_str(), str2.c_str());
 }
 
 /**

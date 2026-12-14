@@ -39,9 +39,9 @@
 #include <cstdlib>
 #include <unistd.h>
 #include <cstring>
+#include <string>
 
 #include "uti/ocs_parse_number.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_language.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdio.h"
@@ -287,7 +287,8 @@ int main(int argc, char **argv) {
    FILE *outfile = nullptr;
    const char *output_mode = "a";
 
-   dstring output_dstring = DSTRING_INIT;
+   // reused for every round, so that its capacity carries over
+   std::string output;
 
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    
@@ -382,7 +383,7 @@ int main(int argc, char **argv) {
    }
 
    if (header) {
-      print_hdr(&output_dstring, &format);
+      ocs_sharetree_print_hdr_append(output, &format);
    }
 
    while (count == -1 || count-- > 0) {
@@ -390,21 +391,19 @@ int main(int argc, char **argv) {
 
       sconf_set_config(config, nullptr);
 
-      sge_sharetree_print(&output_dstring, nullptr, *sharetree, *users, *projects, *usersets, group_nodes, decay_usage,
-                          names,
-                          &format);
+      ocs_sharetree_print_append(output, *sharetree, *users, *projects, *usersets, group_nodes, decay_usage, names,
+                                 &format);
 
       if (count && strlen(format.rec_delim)) {
-	      sge_dstring_sprintf_append(&output_dstring, "%s", format.rec_delim);
+	      output.append(format.rec_delim);
       }
 
       outfile = open_output(ofile, output_mode);
-      fwrite(sge_dstring_get_string(&output_dstring), 
-             sge_dstring_strlen(&output_dstring), 1, outfile);
+      fwrite(output.data(), output.size(), 1, outfile);
       outfile = close_output(outfile);
 
       free_lists(sharetree, users, projects, usersets, config);
-      sge_dstring_clear(&output_dstring);
+      output.clear();
 
       if (count) {
          sleep(interval);
@@ -412,8 +411,6 @@ int main(int argc, char **argv) {
    }
 
    ocs::gdi::ClientBase::shutdown();
-
-   sge_dstring_free(&output_dstring);
 
    DRETURN(0);
 }

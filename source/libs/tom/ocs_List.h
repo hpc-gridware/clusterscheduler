@@ -814,7 +814,7 @@ namespace ocs::tom {
          if (lp_ == nullptr) [[unlikely]] {
             throw_field_exception(FieldException::Reason::EmptyHandle, NoName, T::descriptor.e);
          }
-         print_to(fp, [this](dstring *buffer) { print_list(buffer, lp_, 0); });
+         print_to(fp, [this](std::string &buffer) { print_list(buffer, lp_, 0); });
       }
 
    protected:

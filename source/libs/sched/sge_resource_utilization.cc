@@ -119,7 +119,8 @@ utilization_find_time_or_prevstart_or_prev(ocs::tom::ConstList<ocs::tom::RDE> di
 
 static int
 rqs_add_job_utilization(ocs::tom::ConstElement<ocs::tom::JB> jep, ocs::tom::ConstElement<ocs::tom::PE> pe,
-                        uint32_t task_id, const char *type, ocs::tom::Element<ocs::tom::RQR> rule, dstring rue_name,
+                        uint32_t task_id, const char *type, ocs::tom::Element<ocs::tom::RQR> rule,
+                        const std::string &rue_name,
                         ocs::tom::ConstList<ocs::tom::CE> centry_list, int slots, const char *obj_name,
                         uint64_t start_time, uint64_t duration, bool is_master_task, bool do_per_host_booking);
 
@@ -135,22 +136,21 @@ static void utilization_print(ocs::tom::ConstElement<ocs::tom::RUE> cr, const ch
 static bool print_resource_utilization = getenv("SGE_PRINT_RESOURCE_UTILIZATION") == nullptr ? false : true;
 
 /**
- * @brief Print resource utilization to dstring
+ * @brief Append the current utilization of a resource as a plain number (`%f`) to a string
  *
- * Print resource utlilzation as plain number to dstring.
+ * @param out the string to append to; its content is kept
+ * @param this_elem the resource utilization (RUE); an empty handle appends nothing
  *
- * @param this_elem A RUE element
- * @param string The string
+ * @return @p out
  *
- * @return error state true  - success false - error
- *
- * @note MT-NOTE: utilization_print_to_dstring() is MT safe
+ * @note MT-NOTE: ocs_utilization_append() is MT safe
  */
-bool utilization_print_to_dstring(const ocs::tom::ConstElement<ocs::tom::RUE> this_elem, dstring *string) {
-   if (this_elem == nullptr || string == nullptr) {
-      return true;
+std::string &
+ocs_utilization_append(std::string &out, const ocs::tom::ConstElement<ocs::tom::RUE> this_elem) {
+   if (this_elem) {
+      ocs_double_append(out, this_elem.get<RUE_utilized_now>());
    }
-   return double_print_to_dstring(this_elem.get<RUE_utilized_now>(), string);
+   return out;
 }
 
 
@@ -1486,7 +1486,8 @@ int add_job_utilization(const sge_assignment_t *a, const char *type, bool for_jo
    if (a->ar_id == 0) {
       /* debit non-AR-job */
 
-      dstring rue_name = DSTRING_INIT;
+      // reused for every resource quota rule of every granted queue
+      std::string rue_name;
       /* parallel environment  */
       if (a->pe) {
          utilization_add(a->pe.get<PE_resource_utilization>().front(), a->start, a->duration, a->slots,
@@ -1547,11 +1548,11 @@ int add_job_utilization(const sge_assignment_t *a, const char *type, bool for_jo
                continue;
             }
 
-            const auto rule = rqs_get_matching_rule(rqs, a->user, a->group, a->grp_list, a->project, pe, eh_name,
-                                                    queue.c_str(), a->acl_list, a->hgrp_list, nullptr);
+            const auto rule = ocs_rqs_matching_rule(rqs, a->user, a->group, a->grp_list, a->project, pe, eh_name,
+                                                    queue.c_str(), a->acl_list, a->hgrp_list);
             if (rule != nullptr) {
 
-               rqs_get_rue_string(&rue_name, rule, a->user, a->project, eh_name, queue.c_str(), pe);
+               ocs_rqs_rue_name(rue_name, rule, a->user, a->project, eh_name, queue.c_str(), pe);
 
                rqs_add_job_utilization(a->job, a->pe, a->ja_task_id, type, rule, rue_name,
                                        a->centry_list, slots, rqs.get<RQS_name>(),
@@ -1562,8 +1563,6 @@ int add_job_utilization(const sge_assignment_t *a, const char *type, bool for_jo
          is_master_task = false;
          do_per_global_host_booking = false;
       }
-
-      sge_dstring_free(&rue_name);
    } else {
       /* debit AR-job */
       if (a->ar != nullptr) {
@@ -1896,7 +1895,8 @@ rc_add_job_utilization(const ocs::tom::ConstElement<ocs::tom::JG> gdil, const oc
 static int
 rqs_add_job_utilization(const ocs::tom::ConstElement<ocs::tom::JB> jep, const ocs::tom::ConstElement<ocs::tom::PE> pe,
                         const uint32_t task_id, const char *type, const ocs::tom::Element<ocs::tom::RQR> rule,
-                        const dstring rue_name, const ocs::tom::ConstList<ocs::tom::CE> centry_list, const int slots,
+                        const std::string &rue_name, const ocs::tom::ConstList<ocs::tom::CE> centry_list,
+                        const int slots,
                         const char *obj_name, const uint64_t start_time, const uint64_t duration,
                         const bool is_master_task, const bool do_per_host_booking) {
    DENTER(TOP_LAYER);
@@ -1920,9 +1920,9 @@ rqs_add_job_utilization(const ocs::tom::ConstElement<ocs::tom::JB> jep, const oc
          uint32_t consumable = raw_centry.get<CE_consumable>();
 
          if (consumable != CONSUMABLE_NO) {
-            rue_elem = limit.find_first_in_rw<RQRL_usage, RUE_name>(sge_dstring_get_string(&rue_name));
+            rue_elem = limit.find_first_in_rw<RQRL_usage, RUE_name>(rue_name.c_str());
             if (rue_elem == nullptr) {
-               rue_elem = limit.emplace_back_in<RQRL_usage, RUE_name>(sge_dstring_get_string(&rue_name));
+               rue_elem = limit.emplace_back_in<RQRL_usage, RUE_name>(rue_name.c_str());
                /* RUE_utilized_now is implicitly set to zero */
             }
          }

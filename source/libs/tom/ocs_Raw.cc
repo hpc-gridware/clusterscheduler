@@ -542,19 +542,19 @@ namespace ocs::tom {
    }
 
    void write_to(FILE *fp, const ConstRawList list) {
-      write_text(fp, [list](dstring *buffer) { print_list(buffer, list.raw(), 0); });
+      write_text(fp, [list](std::string &buffer) { print_list(buffer, list.raw(), 0); });
    }
 
    void write_to(FILE *fp, const ConstRawElement element) {
-      write_text(fp, [element](dstring *buffer) { print_elem(buffer, element.raw(), 0); });
+      write_text(fp, [element](std::string &buffer) { print_elem(buffer, element.raw(), 0); });
    }
 
    void write_to(FILE *fp, const ocs::tom::WhereData *where) {
-      write_text(fp, [where](dstring *buffer) { print_where(buffer, where, 0); });
+      write_text(fp, [where](std::string &buffer) { print_where(buffer, where, 0); });
    }
 
    void write_to(FILE *fp, const ocs::tom::WhatData *what) {
-      write_text(fp, [what](dstring *buffer) { print_what(buffer, what, 0); });
+      write_text(fp, [what](std::string &buffer) { print_what(buffer, what, 0); });
    }
 
    void free_raw_list(ocs::tom::ListData *&lp) noexcept {

@@ -37,6 +37,7 @@
  */
 
 #include <climits>
+#include <string>
 
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -112,8 +113,10 @@ static dispatch_t rqs_limitation_reached(sge_assignment_t *a, const ocs::tom::El
    DENTER(TOP_LAYER);
    dispatch_t ret = DISPATCH_MISSING_ATTR;
    const auto exec_host = ocs::tom::ConstElement<ocs::tom::EH>::from_typed(host_list_locate(a->host_list, host));
-   dstring rue_name = DSTRING_INIT;
-   dstring reason = DSTRING_INIT;
+   // kept per thread and reused: this runs per rule and queue instance, so it allocates only until the buffers are
+   // large enough; nothing in here calls rqs_limitation_reached() again
+   static thread_local std::string rue_name;
+   static thread_local std::string reason;
 
    // the limits are changed: rqs_set_dynamical_limit() caches the evaluated value of a dynamic limit in RQRL_dvalue
    for (const auto limit : rule.get<RQR_limit>()) {
@@ -184,19 +187,19 @@ static dispatch_t rqs_limitation_reached(sge_assignment_t *a, const ocs::tom::El
 
          /* create tmp_rue_list */
          auto tmp_rue_list = ocs::tom::ListPtr<ocs::tom::RUE>::create("");
-         rqs_get_rue_string(&rue_name, rule, a->user, a->project, host, queue, nullptr);
-         const auto rue = rue_list.find_first<RUE_name>(sge_dstring_get_string(&rue_name));
+         ocs_rqs_rue_name(rue_name, rule, a->user, a->project, host, queue, nullptr);
+         const auto rue = rue_list.find_first<RUE_name>(rue_name.c_str());
          auto tmp_rue_elem = rue != nullptr ? rue.clone() : ocs::tom::ElementPtr<ocs::tom::RUE>::create();
          tmp_rue_elem->set<RUE_name>(limit_name);
          tmp_rue_list->push_back(std::move(tmp_rue_elem));
 
-         sge_dstring_clear(&reason);
+         reason.clear();
          ocs::TopologyString binding_inuse;
          ret = ri_time_by_slots(a, job_centry, nullptr, tmp_centry_list.get(), tmp_rue_list.get(),
-                                nullptr, nullptr, &reason, false, 1,
+                                nullptr, nullptr, reason, false, 1,
                                 DOMINANT_LAYER_RQS, 0.0, &tmp_time, SGE_RQS_NAME, binding_inuse);
          if (ret != DISPATCH_OK) {
-            DPRINTF("denied because: %s\n", sge_dstring_get_string(&reason));
+            DPRINTF("denied because: %s\n", reason.c_str());
             break;
          }
 
@@ -205,9 +208,6 @@ static dispatch_t rqs_limitation_reached(sge_assignment_t *a, const ocs::tom::El
          }
       }
    }
-
-   sge_dstring_free(&reason);
-   sge_dstring_free(&rue_name);
 
    DRETURN(ret);
 }
@@ -232,7 +232,7 @@ static dispatch_t rqs_limitation_reached(sge_assignment_t *a, const ocs::tom::El
  * @note MT-NOTE: rqs_exceeded_sort_out() is MT safe
  */
 static bool rqs_exceeded_sort_out(sge_assignment_t *a, const ocs::tom::ConstElement<ocs::tom::RQR> rule,
-                                  const dstring *rule_name, const char *queue_name, const char *host_name) {
+                                  const std::string &rule_name, const char *queue_name, const char *host_name) {
    DENTER(TOP_LAYER);
 
    bool cq_global = is_cqueue_global(rule);
@@ -241,7 +241,7 @@ static bool rqs_exceeded_sort_out(sge_assignment_t *a, const ocs::tom::ConstElem
    if ((!cq_global && !eh_global) || (cq_global && eh_global &&
          (is_cqueue_expand(rule) || is_host_expand(rule)))) { /* failure at queue instance limit */
       DPRINTF("QUEUE INSTANCE: resource quota set %s deny job execution on %s@%s\n",
-              sge_dstring_get_string(rule_name), queue_name, host_name);
+              rule_name.c_str(), queue_name, host_name);
       DRETURN(false);
    }
 
@@ -250,23 +250,24 @@ static bool rqs_exceeded_sort_out(sge_assignment_t *a, const ocs::tom::ConstElem
 
       rqs_can_optimize(rule, &host_shadowed, &queue_shadowed, a);
       if (!host_shadowed && !queue_shadowed) {
-         DPRINTF("GLOBAL: resource quota set %s deny job execution globally\n", sge_dstring_get_string(rule_name));
+         DPRINTF("GLOBAL: resource quota set %s deny job execution globally\n", rule_name.c_str());
          DRETURN(true);
       }
 
       if (host_shadowed && queue_shadowed) {
          rqs_excluded_cqueues(rule, a);
          rqs_excluded_hosts(rule, a);
-         DPRINTF("QUEUE INSTANCE: resource quota set %s deny job execution on %s@%s\n", sge_dstring_get_string(rule_name), queue_name, host_name);
+         DPRINTF("QUEUE INSTANCE: resource quota set %s deny job execution on %s@%s\n", rule_name.c_str(), queue_name,
+                 host_name);
          DRETURN(false);
       }
 
       if (queue_shadowed) {
          rqs_excluded_cqueues(rule, a);
-         DPRINTF("QUEUE: resource quota set %s deny job execution in all its queues\n", sge_dstring_get_string(rule_name));
+         DPRINTF("QUEUE: resource quota set %s deny job execution in all its queues\n", rule_name.c_str());
       } else { /* must be host_shadowed */
          rqs_excluded_hosts(rule, a);
-         DPRINTF("HOST: resource quota set %s deny job execution in all its queues\n", sge_dstring_get_string(rule_name));
+         DPRINTF("HOST: resource quota set %s deny job execution in all its queues\n", rule_name.c_str());
       }
 
       DRETURN(false);
@@ -275,7 +276,8 @@ static bool rqs_exceeded_sort_out(sge_assignment_t *a, const ocs::tom::ConstElem
    if (!cq_global) { /* failure at a cluster queue limit */
 
       if (host_shadowed(rule, a)) {
-         DPRINTF("QUEUE INSTANCE: resource quota set %s deny job execution on %s@%s\n", sge_dstring_get_string(rule_name), queue_name, host_name);
+         DPRINTF("QUEUE INSTANCE: resource quota set %s deny job execution on %s@%s\n", rule_name.c_str(), queue_name,
+                 host_name);
          DRETURN(false);
       }
 
@@ -284,10 +286,10 @@ static bool rqs_exceeded_sort_out(sge_assignment_t *a, const ocs::tom::ConstElem
             a->skip_cqueue_list = ocs::tom::ListPtr<ocs::tom::CTI>::create("");
          }
          a->skip_cqueue_list->emplace_back<CTI_name>(queue_name);
-         DPRINTF("QUEUE: resource quota set %s deny job execution in queue %s\n", sge_dstring_get_string(rule_name), queue_name);
+         DPRINTF("QUEUE: resource quota set %s deny job execution in queue %s\n", rule_name.c_str(), queue_name);
       } else {
          rqs_expand_cqueues(rule, a);
-         DPRINTF("QUEUE: resource quota set %s deny job execution in all its queues\n", sge_dstring_get_string(rule_name));
+         DPRINTF("QUEUE: resource quota set %s deny job execution in all its queues\n", rule_name.c_str());
       }
 
       DRETURN(false);
@@ -297,7 +299,8 @@ static bool rqs_exceeded_sort_out(sge_assignment_t *a, const ocs::tom::ConstElem
    { /* failure at a host limit */
 
       if (cqueue_shadowed(rule, a)) {
-         DPRINTF("QUEUE INSTANCE: resource quota set %s deny job execution on %s@%s\n", sge_dstring_get_string(rule_name), queue_name, host_name);
+         DPRINTF("QUEUE INSTANCE: resource quota set %s deny job execution on %s@%s\n", rule_name.c_str(), queue_name,
+                 host_name);
          DRETURN(false);
       }
 
@@ -306,10 +309,10 @@ static bool rqs_exceeded_sort_out(sge_assignment_t *a, const ocs::tom::ConstElem
             a->skip_host_list = ocs::tom::ListPtr<ocs::tom::CTI>::create("");
          }
          a->skip_host_list->emplace_back<CTI_name>(host_name);
-         DPRINTF("HOST: resource quota set %s deny job execution at host %s\n", sge_dstring_get_string(rule_name), host_name);
+         DPRINTF("HOST: resource quota set %s deny job execution at host %s\n", rule_name.c_str(), host_name);
       } else {
          rqs_expand_hosts(rule, a);
-         DPRINTF("HOST: resource quota set %s deny job execution at all its hosts\n", sge_dstring_get_string(rule_name));
+         DPRINTF("HOST: resource quota set %s deny job execution at all its hosts\n", rule_name.c_str());
       }
 
       DRETURN(false);
@@ -332,7 +335,7 @@ static bool rqs_exceeded_sort_out(sge_assignment_t *a, const ocs::tom::ConstElem
  * @note MT-NOTE: rqs_exceeded_sort_out_par() is MT safe
  */
 static void rqs_exceeded_sort_out_par(sge_assignment_t *a, const ocs::tom::ConstElement<ocs::tom::RQR> rule,
-                                      const dstring *rule_name, const char *queue_name, const char *host_name) {
+                                      const std::string &rule_name, const char *queue_name, const char *host_name) {
    if (rqs_exceeded_sort_out(a, rule, rule_name, queue_name, host_name)) {
       rqs_expand_hosts(rule, a);
    }
@@ -374,10 +377,11 @@ parallel_rqs_slots_by_time(sge_assignment_t *a, int *slots, const ocs::tom::Elem
       const char* project = a->project;
       const char* pe = a->pe_name;
       ocs::tom::Element<ocs::tom::RQL> rql;
-      // @todo can we used static dstrings? What size would be needed?
-      dstring dstr_rule_name = DSTRING_INIT;
-      dstring dstr_rue_string = DSTRING_INIT;
-      dstring dstr_limit_name = DSTRING_INIT;
+      // kept per thread and reused: this runs per queue instance, so it allocates only until the buffers are large
+      // enough; nothing in here calls parallel_rqs_slots_by_time() again
+      static thread_local std::string rule_name;
+      static thread_local std::string rue_string;
+      static thread_local std::string limit_name_buffer;
       const auto exec_host = ocs::tom::ConstElement<ocs::tom::EH>::from_typed(host_list_locate(a->host_list, host));
 
       SCHED_PROF_INC(a->pi, par_rqs);
@@ -387,13 +391,14 @@ parallel_rqs_slots_by_time(sge_assignment_t *a, int *slots, const ocs::tom::Elem
          if (!rqs.get<RQS_enabled>()) {
             continue;
          }
-         sge_dstring_clear(&dstr_rule_name);
-         const auto rule = rqs_get_matching_rule(rqs, user, group, grp_list, project, pe, host, queue, a->acl_list,
-                                                 a->hgrp_list, &dstr_rule_name);
+         rule_name.clear();
+         const auto rule = ocs_rqs_matching_rule(rqs, user, group, grp_list, project, pe, host, queue, a->acl_list,
+                                                 a->hgrp_list, rule_name);
          if (rule != nullptr) {
-            const char *limit_s;
-            rqs_get_rue_string(&dstr_rue_string, rule, user, project, host, queue, pe);
-            limit_s = sge_dstring_sprintf(&dstr_limit_name, "%s=%s", sge_dstring_get_string(&dstr_rule_name), sge_dstring_get_string(&dstr_rue_string));
+            ocs_rqs_rue_name(rue_string, rule, user, project, host, queue, pe);
+            limit_name_buffer.assign(rule_name).append(1, '=').append(rue_string);
+            // stays valid for this rule: limit_name_buffer is not written again before the next rule
+            const char *limit_s = limit_name_buffer.c_str();
 
             /* reuse earlier result */
             if ((rql=a->limit_list->find_first<RQL_name>(limit_s))) {
@@ -434,13 +439,13 @@ parallel_rqs_slots_by_time(sge_assignment_t *a, int *slots, const ocs::tom::Elem
                   /* found a rule, now check limit */
                   if (raw_centry.get<CE_consumable>()) {
 
-                     rqs_get_rue_string(&dstr_rue_string, rule, user, project, host, queue, pe);
+                     ocs_rqs_rue_name(rue_string, rule, user, project, host, queue, pe);
 
                      if (rqs_set_dynamical_limit(limit, ocs::tom::ConstElement<ocs::tom::EH>::from_typed(a->gep), exec_host,
                                                  a->centry_list)) {
                         int tttslots = INT_MAX;
                         result = parallel_limit_slots_by_time(a, &tttslots, raw_centry,
-                                                              limit, &dstr_rue_string, qep,
+                                                              limit, rue_string, qep,
                                                               need_master, is_master_queue);
                         ttslots = std::min(ttslots, tttslots);
                         if (result == DISPATCH_NOT_AT_TIME) {
@@ -527,8 +532,8 @@ parallel_rqs_slots_by_time(sge_assignment_t *a, int *slots, const ocs::tom::Elem
                DPRINTF("RQS PARALLEL SORT OUT\n");
                schedd_mes_add(a->monitor_alpp, a->monitor_next_run, a->job_id,
                               SCHEDD_INFO_CANNOTRUNRQSGLOBAL_SS,
-                     sge_dstring_get_string(&dstr_rue_string), sge_dstring_get_string(&dstr_rule_name));
-               rqs_exceeded_sort_out_par(a, rule, &dstr_rule_name, queue, host);
+                              rue_string.c_str(), rule_name.c_str());
+               rqs_exceeded_sort_out_par(a, rule, rule_name, queue, host);
             }
 
             if (result != DISPATCH_OK || tslots == 0) {
@@ -536,9 +541,6 @@ parallel_rqs_slots_by_time(sge_assignment_t *a, int *slots, const ocs::tom::Elem
             }
          }
       }
-      sge_dstring_free(&dstr_rue_string);
-      sge_dstring_free(&dstr_rule_name);
-      sge_dstring_free(&dstr_limit_name);
    }
 
    *slots = tslots;
@@ -631,7 +633,7 @@ static void rqs_can_optimize(const ocs::tom::ConstElement<ocs::tom::RQR> rule, b
  */
 void
 parallel_check_and_debit_rqs_slots(sge_assignment_t *a, const char *host, const char *queue, int *slots,
-                                   dstring *rule_name, dstring *rue_name, dstring *limit_name) {
+                                   std::string &rule_name, std::string &rue_name, std::string &limit_name) {
    DENTER(TOP_LAYER);
    const char* user = a->user;
    const char* group = a->group;
@@ -646,14 +648,14 @@ parallel_check_and_debit_rqs_slots(sge_assignment_t *a, const char *host, const 
       if (!rqs.get<RQS_enabled>()) {
          continue;
       }
-      sge_dstring_clear(rule_name);
+      rule_name.clear();
       const ocs::tom::ConstElement<ocs::tom::RQR> rule =
-         rqs_get_matching_rule(rqs, user, group, grp_list, project, pe, host, queue, a->acl_list, a->hgrp_list,
+         ocs_rqs_matching_rule(rqs, user, group, grp_list, project, pe, host, queue, a->acl_list, a->hgrp_list,
                                rule_name);
       if (rule != nullptr) {
-         rqs_get_rue_string(rue_name, rule, user, project, host, queue, pe);
-         sge_dstring_sprintf(limit_name, "%s=%s", sge_dstring_get_string(rule_name), sge_dstring_get_string(rue_name));
-         if (const auto rql = a->limit_list->find_first<RQL_name>(sge_dstring_get_string(limit_name));
+         ocs_rqs_rue_name(rue_name, rule, user, project, host, queue, pe);
+         limit_name.assign(rule_name).append(1, '=').append(rue_name);
+         if (const auto rql = a->limit_list->find_first<RQL_name>(limit_name.c_str());
              rql != nullptr) {
             *slots = std::min(*slots, rql.get<RQL_slots>());
          } else {
@@ -677,15 +679,15 @@ parallel_check_and_debit_rqs_slots(sge_assignment_t *a, const char *host, const 
             continue;
          }
 
-         sge_dstring_clear(rule_name);
+         rule_name.clear();
          const ocs::tom::ConstElement<ocs::tom::RQR> rule =
-            rqs_get_matching_rule(rqs, user, group, grp_list, project, pe, host, queue, a->acl_list, a->hgrp_list,
+            ocs_rqs_matching_rule(rqs, user, group, grp_list, project, pe, host, queue, a->acl_list, a->hgrp_list,
                                   rule_name);
          if (rule != nullptr) {
-            rqs_get_rue_string(rue_name, rule, user, project, host, queue, pe);
-            sge_dstring_sprintf(limit_name, "%s=%s", sge_dstring_get_string(rule_name), sge_dstring_get_string(rue_name));
+            ocs_rqs_rue_name(rue_name, rule, user, project, host, queue, pe);
+            limit_name.assign(rule_name).append(1, '=').append(rue_name);
             const auto rql =
-                  a->limit_list->find_first<RQL_name>(sge_dstring_get_string(limit_name));
+                  a->limit_list->find_first<RQL_name>(limit_name.c_str());
             rql.set<RQL_slots>(rql.get<RQL_slots>() - *slots);
          }
       }
@@ -713,7 +715,8 @@ parallel_check_and_debit_rqs_slots(sge_assignment_t *a, const char *host, const 
  */
 void
 parallel_revert_rqs_slot_debitation(sge_assignment_t *a, const char *host, const char *queue,
-                                    int slots, dstring *rule_name, dstring *rue_name, dstring *limit_name) {
+                                    int slots, std::string &rule_name, std::string &rue_name,
+                                    std::string &limit_name) {
    DENTER(TOP_LAYER);
 
    for (const auto rqs : ocs::tom::ConstList<ocs::tom::RQS>(a->rqs_list)) {
@@ -724,20 +727,20 @@ parallel_revert_rqs_slot_debitation(sge_assignment_t *a, const char *host, const
       }
 
       // find the rule
-      sge_dstring_clear(rule_name);
+      rule_name.clear();
       const char* user = a->user;
       const char* group = a->group;
       const auto grp_list = a->grp_list;
       const char* project = a->project;
       const char* pe = a->pe_name;
       const ocs::tom::ConstElement<ocs::tom::RQR> rule =
-         rqs_get_matching_rule(rqs, user, group, grp_list, project, pe, host, queue, a->acl_list, a->hgrp_list,
+         ocs_rqs_matching_rule(rqs, user, group, grp_list, project, pe, host, queue, a->acl_list, a->hgrp_list,
                                rule_name);
       if (rule != nullptr) {
-         rqs_get_rue_string(rue_name, rule, user, project, host, queue, pe);
-         sge_dstring_sprintf(limit_name, "%s=%s", sge_dstring_get_string(rule_name), sge_dstring_get_string(rue_name));
-         const auto rql = a->limit_list->find_first<RQL_name>(sge_dstring_get_string(limit_name));
-         DPRINTF("limit: %s %d <--- %d\n", sge_dstring_get_string(limit_name), rql.get<RQL_slots>(),
+         ocs_rqs_rue_name(rue_name, rule, user, project, host, queue, pe);
+         limit_name.assign(rule_name).append(1, '=').append(rue_name);
+         const auto rql = a->limit_list->find_first<RQL_name>(limit_name.c_str());
+         DPRINTF("limit: %s %d <--- %d\n", limit_name.c_str(), rql.get<RQL_slots>(),
                  rql.get<RQL_slots>()+slots);
          rql.set<RQL_slots>(rql.get<RQL_slots>() + slots);
       }
@@ -771,7 +774,8 @@ parallel_revert_rqs_slot_debitation(sge_assignment_t *a, const char *host, const
  * @note MT-NOTE: rqs_by_slots() is MT safe
  */
 dispatch_t rqs_by_slots(sge_assignment_t *a, const char *queue, const char *host,
-                        uint64_t *tt_rqs_all, bool *is_global, dstring *rue_string, dstring *limit_name, dstring *rule_name, uint64_t tt_best) {
+                        uint64_t *tt_rqs_all, bool *is_global, std::string &rue_string, std::string &limit_name,
+                        std::string &rule_name, uint64_t tt_best) {
    DENTER(TOP_LAYER);
 
    dispatch_t result = DISPATCH_OK;
@@ -794,17 +798,17 @@ dispatch_t rqs_by_slots(sge_assignment_t *a, const char *queue, const char *host
          continue;
       }
 
-      sge_dstring_clear(rule_name);
-      const auto rule = rqs_get_matching_rule(rqs, user, group, grp_list, project, nullptr, host, queue, a->acl_list,
+      rule_name.clear();
+      const auto rule = ocs_rqs_matching_rule(rqs, user, group, grp_list, project, nullptr, host, queue, a->acl_list,
                                               a->hgrp_list, rule_name);
       if (rule != nullptr) {
          const char *limit;
          ocs::tom::Element<ocs::tom::RQL> rql;
 
          /* need unique identifier for cache */
-         rqs_get_rue_string(rue_string, rule, user, project, host, queue, nullptr);
-         sge_dstring_sprintf(limit_name, "%s=%s", sge_dstring_get_string(rule_name), sge_dstring_get_string(rue_string));
-         limit = sge_dstring_get_string(limit_name);
+         ocs_rqs_rue_name(rue_string, rule, user, project, host, queue, nullptr);
+         limit_name.assign(rule_name).append(1, '=').append(rue_string);
+         limit = limit_name.c_str();
 
          /* check limit or reuse earlier results */
          if ((rql=a->limit_list->find_first<RQL_name>(limit))) {
@@ -826,7 +830,7 @@ dispatch_t rqs_by_slots(sge_assignment_t *a, const char *queue, const char *host
             if (result != DISPATCH_OK && result != DISPATCH_MISSING_ATTR) {
                schedd_mes_add(a->monitor_alpp, a->monitor_next_run, a->job_id,
                               SCHEDD_INFO_CANNOTRUNRQSGLOBAL_SS,
-                     sge_dstring_get_string(rue_string), sge_dstring_get_string(rule_name));
+                     rue_string.c_str(), rule_name.c_str());
                if (rqs_exceeded_sort_out(a, rule, rule_name, queue, host)) {
                   *is_global = true;
                }

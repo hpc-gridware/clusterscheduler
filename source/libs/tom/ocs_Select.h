@@ -251,7 +251,7 @@ namespace ocs::tom {
          if (cp_ == nullptr) [[unlikely]] {
             throw_field_exception(FieldException::Reason::EmptyHandle, NoName, T::descriptor.e);
          }
-         print_to(fp, [this](dstring *buffer) { print_where(buffer, cp_, 0); });
+         print_to(fp, [this](std::string &buffer) { print_where(buffer, cp_, 0); });
       }
 
       /**
@@ -675,7 +675,7 @@ namespace ocs::tom {
          if (ep_ == nullptr) [[unlikely]] {
             throw_field_exception(FieldException::Reason::EmptyHandle, NoName, T::descriptor.e);
          }
-         print_to(fp, [this](dstring *buffer) { print_what(buffer, ep_, 0); });
+         print_to(fp, [this](std::string &buffer) { print_what(buffer, ep_, 0); });
       }
 
       /**

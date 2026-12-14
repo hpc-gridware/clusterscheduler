@@ -47,6 +47,7 @@
 #include <pthread.h>
 
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_string_format.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
@@ -191,11 +192,11 @@ get_usage_value(const ocs::tom::ConstList<ocs::tom::UA> usage, const char *name)
  * @return nothing
  */
 static void
-print_field(dstring *out, rapidjson::Writer<rapidjson::StringBuffer> *writer, const item_t *field,
+print_field(std::string *out, rapidjson::Writer<rapidjson::StringBuffer> *writer, const item_t *field,
             const format_t *format) {
    // print item name (key in case of json)
    if (out != nullptr && format->name_format) {
-      sge_dstring_sprintf_append(out, "%s=", field->name);
+      ocs::uti::sprintf_append(*out, "%s=", field->name);
    }
    if (writer != nullptr) {
       writer->Key(field->name);
@@ -205,7 +206,7 @@ print_field(dstring *out, rapidjson::Writer<rapidjson::StringBuffer> *writer, co
    switch (field->type) {
       case ULONG_T:
          if (out != nullptr) {
-            sge_dstring_sprintf_append(out, sge_u32, *static_cast<uint32_t *>(field->val));
+            ocs::uti::append_number(*out, *static_cast<uint32_t *>(field->val));
          }
          if (writer != nullptr) {
             writer->Uint64(*(uint32_t *) field->val);
@@ -215,9 +216,9 @@ print_field(dstring *out, rapidjson::Writer<rapidjson::StringBuffer> *writer, co
          uint64_t t = *(uint64_t *) field->val;
          if (out != nullptr) {
             if (t && format->format_times) {
-               sge_dstring_sprintf_append(out, format->str_format, ocs_ctime64(t).c_str());
+               ocs::uti::sprintf_append(*out, format->str_format, ocs_ctime64(t).c_str());
             } else {
-               sge_dstring_sprintf_append(out, sge_u64, t);
+               ocs::uti::append_number(*out, t);
             }
          }
          if (writer != nullptr) {
@@ -227,7 +228,7 @@ print_field(dstring *out, rapidjson::Writer<rapidjson::StringBuffer> *writer, co
          break;
       case DOUBLE_T:
          if (out != nullptr) {
-            sge_dstring_sprintf_append(out, "%f", *(double *) field->val);
+            ocs::uti::sprintf_append(*out, "%f", *(double *) field->val);
          }
          if (writer != nullptr) {
             writer->Double(*(double *) field->val);
@@ -235,7 +236,7 @@ print_field(dstring *out, rapidjson::Writer<rapidjson::StringBuffer> *writer, co
          break;
       case STRING_T:
          if (out != nullptr) {
-            sge_dstring_sprintf_append(out, format->str_format, *(char **) field->val);
+            ocs::uti::sprintf_append(*out, format->str_format, *(char **) field->val);
          }
          if (writer != nullptr) {
             writer->String(*(char **) field->val);
@@ -243,8 +244,9 @@ print_field(dstring *out, rapidjson::Writer<rapidjson::StringBuffer> *writer, co
          break;
    }
 
-   if (out) {
-      sge_dstring_sprintf_append(out, "%s", format->delim);
+   if (out != nullptr) {
+      // through the format, so that a missing delimiter is written as "(null)" as before
+      ocs::uti::sprintf_append(*out, "%s", format->delim);
    }
 }
 
@@ -261,7 +263,7 @@ print_field(dstring *out, rapidjson::Writer<rapidjson::StringBuffer> *writer, co
  * @param parent_node_names the full name of the parent node
  */
 static void
-print_node(dstring *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom::ConstElement<ocs::tom::STN> node,
+print_node(std::string *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom::ConstElement<ocs::tom::STN> node,
            const ocs::tom::ConstElement<ocs::tom::UU> user, const ocs::tom::ConstElement<ocs::tom::PR> project,
            const char **names, const format_t *format, const ocs::tom::ConstElement<ocs::tom::STN> parent,
            const char *parent_node_names) {
@@ -270,7 +272,8 @@ print_node(dstring *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom::Co
       ocs::tom::ConstList<ocs::tom::UA> usage;
       ocs::tom::ConstList<ocs::tom::UA> ltusage;
       int i, fields_printed=0;
-      dstring node_name_dstring = DSTRING_INIT;
+      // node_name, which the item table reads, points into this string until the node is printed
+      std::string node_name_buffer;
       rapidjson::Writer<rapidjson::StringBuffer> *writer = nullptr;
       if (jsonBuffer != nullptr) {
          // we write multiple lines into the buffer, start a new line
@@ -298,11 +301,12 @@ print_node(dstring *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom::Co
        * but it is possible to create nodes /project1/Root
        */
       if (!parent) {
-         sge_dstring_sprintf(&node_name_dstring, "/");
+         node_name_buffer = "/";
       } else {
-         sge_dstring_sprintf(&node_name_dstring, "%s/%s", parent_node_names, node.get<STN_name>());
+         // through the format, so that a node without a name is written as "(null)" as before
+         ocs::uti::sprintf_append(node_name_buffer, "%s/%s", parent_node_names, node.get<STN_name>());
       }
-      node_name = sge_dstring_get_string(&node_name_dstring);
+      node_name = node_name_buffer.c_str();
 
       user_name = user ? user.get<UU_name>() : "";
       project_name = project ? project.get<PR_name>() : "";
@@ -360,7 +364,6 @@ print_node(dstring *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom::Co
             name++;
          }
          if (!found) {
-            sge_dstring_free(&node_name_dstring);
             // the writer was created above and must not leak on this path
             delete writer;
             DRETURN_VOID;
@@ -370,7 +373,7 @@ print_node(dstring *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom::Co
       /* print line prefix */
       if (format->line_prefix != nullptr) {
          if (out != nullptr) {
-            sge_dstring_append(out, format->line_prefix);
+            out->append(format->line_prefix);
          }
          if (writer != nullptr) {
             writer->StartObject();
@@ -400,14 +403,13 @@ print_node(dstring *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom::Co
 
       if (fields_printed) {
          if (out != nullptr) {
-            sge_dstring_sprintf_append(out, "%s", format->line_delim);
+            ocs::uti::sprintf_append(*out, "%s", format->line_delim);
          }
          if (writer != nullptr) {
             writer->EndObject();
          }
       }
 
-      sge_dstring_free(&node_name_dstring);
       if (writer != nullptr) {
          delete writer;
       }
@@ -431,14 +433,13 @@ print_node(dstring *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom::Co
  * @param parent_node_names the full name of the parent node
  */
 static void
-print_nodes(dstring *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom::ConstElement<ocs::tom::STN> node,
+print_nodes(std::string *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom::ConstElement<ocs::tom::STN> node,
             const ocs::tom::ConstElement<ocs::tom::STN> parent, ocs::tom::ConstElement<ocs::tom::PR> project,
             const ocs::tom::ConstList<ocs::tom::UU> users, const ocs::tom::ConstList<ocs::tom::PR> projects,
             const bool group_nodes, const char **names, const format_t *format, const char *parent_node_names) {
    DENTER(TOP_LAYER);
    ocs::tom::ConstElement<ocs::tom::UU> user;
    auto children = node.get<STN_children>();
-   dstring node_name_dstring = DSTRING_INIT;
 
    if (!project) {
       project = projects.find_first<PR_name>(node.get<STN_name>());
@@ -452,101 +453,43 @@ print_nodes(dstring *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom::C
       print_node(out, jsonBuffer, node, user, project, names, format, parent, parent_node_names);
    }
 
-   for (auto child : children) {
-      /* we want to name the Root node simply /, instead of /Root */
-      if (!parent) {
-         sge_dstring_sprintf(&node_name_dstring, "");
-      } else {
-         sge_dstring_sprintf(&node_name_dstring, "%s/%s", parent_node_names, node.get<STN_name>());
+   if (children) {
+      // the full name of this node, the parent name of all its children; the root node is named simply / instead
+      // of /Root, so its children get the empty parent name
+      std::string node_name_buffer;
+      if (parent) {
+         ocs::uti::sprintf_append(node_name_buffer, "%s/%s", parent_node_names, node.get<STN_name>());
       }
-      print_nodes(out, jsonBuffer, child, node, project, users, projects,
-                  group_nodes, names, format, sge_dstring_get_string(&node_name_dstring));
+      for (auto child : children) {
+         print_nodes(out, jsonBuffer, child, node, project, users, projects, group_nodes, names, format,
+                     node_name_buffer.c_str());
+      }
    }
 
-   sge_dstring_free(&node_name_dstring);
    DRETURN_VOID;
 }
 
-/* ------------- public functions ---------------- */
-
 /**
- * @brief Print a header for the sharetree dump
+ * @brief Dump sharetree information as text and/or as JSON
  *
- * Prints a header for data output using the sge_sharetree_print function.
+ * The common part of ocs_sharetree_print_append() and ocs_sharetree_print_json(), see there.
  *
- * @param out dstring into which data will be written
+ * @param out the text form is appended here, or nullptr
+ * @param jsonBuffer the JSON form is appended here, or nullptr
+ * @param sharetree_in the share tree to dump
+ * @param users the user list
+ * @param projects the project list
+ * @param usersets the userset list
+ * @param group_nodes print the inner nodes too, not only the leaves
+ * @param decay_usage apply the configured usage decay before printing
+ * @param names the full names of the nodes to print, nullptr terminated; nullptr prints every node
  * @param format format description
- *
- * @note MT-NOTE: print_hdr() is MT-safe
- *
- * @see #sge_sharetree_print
  */
-void print_hdr(dstring *out, const format_t *format) {
-   DENTER(TOP_LAYER);
-
-   int i;
-
-   ocs::uti::ScopedMutex print_lock("sharetree_printing", &mtx);
-   
-   if (format->field_names) {
-      for (const std::string_view field : ocs::uti::Tokens(format->field_names, ",")) {
-         for (i=0; i<items; i++) {
-            if (field == item[i].name) {
-               sge_dstring_sprintf_append(out, "%s%s", item[i].name,
-                                          format->delim);
-               break;
-            }
-         }
-      }
-   } else {
-      for (i=0; i<items; i++) {
-         sge_dstring_sprintf_append(out, "%s%s", item[i].name, format->delim);
-      }
-   }
-
-   sge_dstring_sprintf_append(out, "%s", format->line_delim);
-   sge_dstring_sprintf_append(out, "%s", format->rec_delim);
-
-   print_lock.unlock();
-   DRETURN_VOID;
-}
-
-/**
- * @brief Dump sharetree information to a dstring
- *
- * Dumps information about a sharetree into a given dstring. Information
- * is appended.
- * Outputs information like times, node (user/project) names, configured
- * shares, actually received shares, targeted shares, usage information
- * like cpu, memory and io.
- * It is possible to restrict the number of fields that are output.
- * Header information and formatting can be configured.
- *
- * @param[out] out          dstring into which the text form is written
- * @param[out] jsonBuffer    buffer receiving the JSON form, or nullptr
- * @param[in]  sharetree_in  the share tree to dump
- * @param[in]  users         the user list
- * @param[in]  projects      the project list
- * @param[in]  usersets      the userset list, to resolve the members of a
- *                           node that stands for a userset
- * @param[in]  group_nodes   sum the usage of a node's children into the node
- *                           instead of printing them separately
- * @param[in]  decay_usage   apply the configured usage decay before printing,
- *                           so the values are the ones the policy currently
- *                           works with
- * @param[in]  names         fields to output
- * @param[in]  format        format description
- *
- * @note MT-NOTE: sge_sharetree_print() is  MT-safe
- *
- * @see #print_hdr
- */
-void sge_sharetree_print(dstring *out, rapidjson::StringBuffer *jsonBuffer,
-                         const ocs::tom::ConstList<ocs::tom::STN> sharetree_in,
-                         const ocs::tom::List<ocs::tom::UU> users,
-                         const ocs::tom::List<ocs::tom::PR> projects,
-                         const ocs::tom::ConstList<ocs::tom::US> usersets, const bool group_nodes,
-                         const bool decay_usage, const char **names, const format_t *format) {
+static void
+sharetree_print(std::string *out, rapidjson::StringBuffer *jsonBuffer,
+                const ocs::tom::ConstList<ocs::tom::STN> sharetree_in, const ocs::tom::List<ocs::tom::UU> users,
+                const ocs::tom::List<ocs::tom::PR> projects, const ocs::tom::ConstList<ocs::tom::US> usersets,
+                const bool group_nodes, const bool decay_usage, const char **names, const format_t *format) {
    DENTER(TOP_LAYER);
 
    uint64_t curr_time = 0;
@@ -587,3 +530,108 @@ void sge_sharetree_print(dstring *out, rapidjson::StringBuffer *jsonBuffer,
    DRETURN_VOID;
 }
 
+/* ------------- public functions ---------------- */
+
+/**
+ * @brief Append a header for the sharetree dump to a string
+ *
+ * The header names the fields that ocs_sharetree_print_append() prints with the same format.
+ *
+ * @param out the string to append to; its content is kept
+ * @param format format description
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_sharetree_print_hdr_append() is MT-safe
+ *
+ * @see #ocs_sharetree_print_append
+ */
+std::string &
+ocs_sharetree_print_hdr_append(std::string &out, const format_t *format) {
+   DENTER(TOP_LAYER);
+
+   ocs::uti::ScopedMutex print_lock("sharetree_printing", &mtx);
+
+   // the delimiters through the format, so that a missing one is written as "(null)" as before
+   if (format->field_names) {
+      for (const std::string_view field : ocs::uti::Tokens(format->field_names, ",")) {
+         for (int i = 0; i < items; i++) {
+            if (field == item[i].name) {
+               ocs::uti::sprintf_append(out, "%s%s", item[i].name, format->delim);
+               break;
+            }
+         }
+      }
+   } else {
+      for (int i = 0; i < items; i++) {
+         ocs::uti::sprintf_append(out, "%s%s", item[i].name, format->delim);
+      }
+   }
+
+   ocs::uti::sprintf_append(out, "%s", format->line_delim);
+   ocs::uti::sprintf_append(out, "%s", format->rec_delim);
+
+   print_lock.unlock();
+   DRETURN(out);
+}
+
+/**
+ * @brief Append sharetree information as text to a string
+ *
+ * Outputs information like times, node (user/project) names, configured
+ * shares, actually received shares, targeted shares, usage information
+ * like cpu, memory and io.
+ * It is possible to restrict the number of fields that are output.
+ * Header information and formatting can be configured.
+ *
+ * @param out the string to append to; its content is kept
+ * @param sharetree_in the share tree to dump
+ * @param users the user list
+ * @param projects the project list
+ * @param usersets the userset list, to resolve the members of a node that stands for a userset
+ * @param group_nodes print the inner nodes too, not only the leaves
+ * @param decay_usage apply the configured usage decay before printing, so the values are the ones the policy
+ *                    currently works with
+ * @param names the full names of the nodes to print, nullptr terminated; nullptr prints every node
+ * @param format format description
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_sharetree_print_append() is MT-safe
+ *
+ * @see #ocs_sharetree_print_hdr_append, #ocs_sharetree_print_json
+ */
+std::string &
+ocs_sharetree_print_append(std::string &out, const ocs::tom::ConstList<ocs::tom::STN> sharetree_in,
+                           const ocs::tom::List<ocs::tom::UU> users, const ocs::tom::List<ocs::tom::PR> projects,
+                           const ocs::tom::ConstList<ocs::tom::US> usersets, const bool group_nodes,
+                           const bool decay_usage, const char **names, const format_t *format) {
+   sharetree_print(&out, nullptr, sharetree_in, users, projects, usersets, group_nodes, decay_usage, names, format);
+   return out;
+}
+
+/**
+ * @brief Append sharetree information as JSON to a buffer, one object per node and line
+ *
+ * The same information as ocs_sharetree_print_append() writes as text.
+ *
+ * @param jsonBuffer the buffer to append to
+ * @param sharetree_in the share tree to dump
+ * @param users the user list
+ * @param projects the project list
+ * @param usersets the userset list, to resolve the members of a node that stands for a userset
+ * @param group_nodes print the inner nodes too, not only the leaves
+ * @param decay_usage apply the configured usage decay before printing
+ * @param names the full names of the nodes to print, nullptr terminated; nullptr prints every node
+ * @param format format description; its delimiters are not used
+ *
+ * @note MT-NOTE: ocs_sharetree_print_json() is MT-safe
+ *
+ * @see #ocs_sharetree_print_append
+ */
+void
+ocs_sharetree_print_json(rapidjson::StringBuffer &jsonBuffer, const ocs::tom::ConstList<ocs::tom::STN> sharetree_in,
+                         const ocs::tom::List<ocs::tom::UU> users, const ocs::tom::List<ocs::tom::PR> projects,
+                         const ocs::tom::ConstList<ocs::tom::US> usersets, const bool group_nodes,
+                         const bool decay_usage, const char **names, const format_t *format) {
+   sharetree_print(nullptr, &jsonBuffer, sharetree_in, users, projects, usersets, group_nodes, decay_usage, names,
+                   format);
+}

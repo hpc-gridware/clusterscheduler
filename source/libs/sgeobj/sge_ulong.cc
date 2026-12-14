@@ -289,23 +289,6 @@ bool double_print_time_to_dstring(const double value, dstring *string, const boo
 }
 
 /**
- * @brief Append a double in the `%f` format to a dstring, a bridge over ocs_double_append()
- *
- * Goes with its last caller (CS-3463).
- *
- * @param value the value to render
- * @param[out] string receives the text, appended; nothing happens for nullptr
- * @return true
- */
-bool double_print_to_dstring(const double value, dstring *string) {
-   if (string != nullptr) {
-      std::string text;
-      sge_dstring_append(string, ocs_double_append(text, value).c_str());
-   }
-   return true;
-}
-
-/**
  * @brief Append a double the way its resource type is written to a dstring, a bridge over ocs_double_append()
  *
  * Goes with its last caller (CS-3463).

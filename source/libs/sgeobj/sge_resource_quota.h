@@ -105,10 +105,6 @@ bool rqs_xattr_pre_gdi(ocs::tom::ListData *this_list, ocs::tom::ListPtr<ocs::tom
 bool ocs_rqs_rue_name(std::string &name, ocs::tom::ConstElement<ocs::tom::RQR> rule, const char *user,
                       const char *project, const char *host, const char *queue, const char *pe);
 
-// bridge for libs/sched, which still writes into a dstring (CS-3463, step 2.8)
-bool rqs_get_rue_string(dstring *name, ocs::tom::ConstElement<ocs::tom::RQR> rule, const char *user,
-                        const char *project, const char *host, const char *queue, const char *pe);
-
 int rqs_debit_rule_usage(ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::ConstElement<ocs::tom::PE> pe,
                          ocs::tom::Element<ocs::tom::RQR> rule, const char *rue_name, int slots,
                          ocs::tom::ConstList<ocs::tom::CE> centry_list, const char *obj_name, bool is_master_task,
@@ -136,16 +132,6 @@ ocs::tom::Element<ocs::tom::RQR> ocs_rqs_matching_rule(ocs::tom::ConstElement<oc
                                                        const char *queue,
                                                        ocs::tom::ConstList<ocs::tom::US> userset_list,
                                                        ocs::tom::ConstList<ocs::tom::HGRP> hgroup_list);
-
-// bridge for libs/sched, which still writes into a dstring (CS-3463, step 2.8)
-ocs::tom::Element<ocs::tom::RQR> rqs_get_matching_rule(ocs::tom::ConstElement<ocs::tom::RQS> rqs, const char *user,
-                                                       const char *group,
-                                                       ocs::tom::ConstList<ocs::tom::ST> grp_list,
-                                                       const char *project, const char *pe, const char *host,
-                                                       const char *queue,
-                                                       ocs::tom::ConstList<ocs::tom::US> userset_list,
-                                                       ocs::tom::ConstList<ocs::tom::HGRP> hgroup_list,
-                                                       dstring *rule_name);
 
 bool rqs_is_matching_rule(ocs::tom::ConstElement<ocs::tom::RQR> rule, const char *user, const char *group,
                           ocs::tom::ConstList<ocs::tom::ST> grp_list, const char *project, const char *pe,

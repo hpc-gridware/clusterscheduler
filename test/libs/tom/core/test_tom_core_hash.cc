@@ -75,6 +75,7 @@
 #define __SGE_GDI_LIBRARY_HOME_OBJECT_FILE__
 
 #include "tom/detail/ocs_Hash.h"
+#include "tom/detail/ocs_ListP.h"
 #include "tom/ocs_Types.h"
 #include "tom/ocs_ElementCore.h"
 #include "tom/ocs_ListCore.h"
@@ -272,7 +273,7 @@ static ocs::tom::ElementData *find_key(const ocs::tom::RawList lp, const int key
 }
 
 /**
- * @brief Correctness checks T01-T10, separated from the benchmark timing so that the output is not mixed
+ * @brief Correctness checks T01-T13, separated from the benchmark timing so that the output is not mixed
  * @param num_objects the number of elements to build
  * @param num_names the number of names in the non unique hash
  */
@@ -285,6 +286,24 @@ static void check_correctness(const int num_objects, const int num_names) {
 
    fill_list(lp, num_objects, num_names);
    CHECK(1, "list contains num_objects elements after build", static_cast<int>(lp.size()) == num_objects);
+
+   {
+      // hash_statistics_append() appends and keeps what the string held; the bucket counts depend on the table
+      // implementation, the rest of the text is pinned
+      const std::string entries = ", " + std::to_string(num_objects) + " entries, load ";
+      std::string text = "prefix:";
+      ocs::tom::detail::hash_statistics_append(text, list_hash_table(lp.raw(), ocs::tom::field_pos(DESCR, NM_ULONG)));
+      CHECK(11, "statistics of a unique table: appended, keys and entries, no non unique part",
+            text.starts_with("prefix:Keys:\nsize: ") && text.find(entries) != std::string::npos &&
+               text.find("Non Unique") == std::string::npos);
+      text.clear();
+      ocs::tom::detail::hash_statistics_append(text, list_hash_table(lp.raw(), ocs::tom::field_pos(DESCR, NM_STRING)));
+      CHECK(12, "statistics of a non unique table: keys and the non unique part",
+            text.starts_with("Keys:\nsize: ") && text.find("\nNon Unique Hash Access:\nsize: ") != std::string::npos &&
+               text.ends_with(" entries"));
+      text = "x";
+      CHECK(13, "statistics of no table", ocs::tom::detail::hash_statistics_append(text, nullptr) == "xno hash table");
+   }
 
    {
       const auto copy = ocs::tom::clone(lp.raw(), ocs::tom::Hashing::On);
@@ -376,7 +395,7 @@ static BenchTimes do_test(const bool unique_hash, const bool non_unique_hash,
 #endif
 #ifdef HASH_STATISTICS
    tom_htable cht;
-   dstring stat_dstring = DSTRING_INIT;
+   std::string stat_text;
 #endif
 
    auto owner = make_hashed_list("test list", unique_hash, non_unique_hash);
@@ -384,7 +403,7 @@ static BenchTimes do_test(const bool unique_hash, const bool non_unique_hash,
    const int pos_string = ocs::tom::field_pos(DESCR, NM_STRING);
 #ifdef HASH_STATISTICS
    cht = list_hash_table(lp, 1);
-   printf("%s\n", ocs::tom::detail::hash_statistics(cht, &stat_dstring));
+   printf("%s\n", ocs::tom::detail::hash_statistics_append(stat_text, cht).c_str());
 #endif
 
    clock_gettime(CLOCK_MONOTONIC, &ts0);
@@ -483,8 +502,8 @@ static BenchTimes do_test(const bool unique_hash, const bool non_unique_hash,
    );
 
 #ifdef HASH_STATISTICS
-   printf("%s\n", ocs::tom::detail::hash_statistics(cht, &stat_dstring));
-   sge_dstring_free(&stat_dstring);
+   stat_text.clear();
+   printf("%s\n", ocs::tom::detail::hash_statistics_append(stat_text, cht).c_str());
 #endif
 
    return bt;

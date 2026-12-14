@@ -50,7 +50,8 @@
 #include "sgeobj/tom/ocs_tom_UU.h"
 #include "tom/ocs_List.h"
 
-#include "uti/sge_dstring.h"
+#include <string>
+
 #include "rapidjson/writer.h"
 
 /** @brief How a share tree dump is formatted */
@@ -65,11 +66,17 @@ typedef struct {
    const char *line_prefix;  ///< String put in front of every line
 } format_t;
 
-void 
-print_hdr(dstring *out, const format_t *format);
+std::string &
+ocs_sharetree_print_hdr_append(std::string &out, const format_t *format);
+
+std::string &
+ocs_sharetree_print_append(std::string &out, ocs::tom::ConstList<ocs::tom::STN> sharetree_in,
+                           ocs::tom::List<ocs::tom::UU> users, ocs::tom::List<ocs::tom::PR> projects,
+                           ocs::tom::ConstList<ocs::tom::US> usersets, bool group_nodes, bool decay_usage,
+                           const char **names, const format_t *format);
 
 void
-sge_sharetree_print(dstring *out, rapidjson::StringBuffer *jsonBuffer, ocs::tom::ConstList<ocs::tom::STN> sharetree_in,
-                    ocs::tom::List<ocs::tom::UU> users, ocs::tom::List<ocs::tom::PR> projects,
-                    ocs::tom::ConstList<ocs::tom::US> usersets, bool group_nodes, bool decay_usage, const char **names,
-                    const format_t *format);
+ocs_sharetree_print_json(rapidjson::StringBuffer &jsonBuffer, ocs::tom::ConstList<ocs::tom::STN> sharetree_in,
+                         ocs::tom::List<ocs::tom::UU> users, ocs::tom::List<ocs::tom::PR> projects,
+                         ocs::tom::ConstList<ocs::tom::US> usersets, bool group_nodes, bool decay_usage,
+                         const char **names, const format_t *format);

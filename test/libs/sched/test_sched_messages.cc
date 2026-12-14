@@ -38,8 +38,17 @@
 #include "sgeobj/tom/ocs_tom_model.h"
 #include "sgeobj/tom/ocs_tom_AN.h"
 #include "tom/ocs_List.h"
+#include "sgeobj/tom/ocs_tom_PR.h"
+#include "sgeobj/tom/ocs_tom_RUE.h"
+#include "sgeobj/tom/ocs_tom_STN.h"
+#include "sgeobj/tom/ocs_tom_US.h"
+#include "sgeobj/tom/ocs_tom_UU.h"
+
+#include "rapidjson/stringbuffer.h"
 
 #include "schedd_message.h"
+#include "sge_resource_utilization.h"
+#include "sge_sharetree_printing.h"
 #include "sge_schedd_text.h"
 
 #include "ocs_test_model.h"
@@ -146,6 +155,86 @@ test_bound() {
 }
 
 /**
+ * @brief The text of the current utilization of a resource (CS-3463)
+ *
+ * Pins what ocs_utilization_append() writes into the classic reporting file: the `%f` text of
+ * RUE_utilized_now, appended, and nothing for an empty handle.
+ */
+static void
+test_utilization_text() {
+   auto rue = ocs::tom::ElementPtr<ocs::tom::RUE>::create();
+   rue->set<RUE_name>("slots");
+   rue->set<RUE_utilized_now>(2.5);
+
+   std::string text = "slots=";
+   check("U01", "the utilization is appended as %f", same(ocs_utilization_append(text, *rue), "slots=2.500000"));
+   text = "x";
+   check("U02", "an empty handle appends nothing",
+         same(ocs_utilization_append(text, ocs::tom::ConstElement<ocs::tom::RUE>()), "x"));
+}
+
+/**
+ * @brief The text and the JSON form of the share tree dump (CS-3463)
+ *
+ * A root with two leaves, one standing for a known user, printed with a field selection that leaves
+ * out the times and the computed shares, so the text is fixed. Pins the header, the node names
+ * (the root is "/", its children "/<name>"), the user of a leaf, the delimiters, appending to what the
+ * string held, the selection by node names and the JSON lines.
+ */
+static void
+test_sharetree_print() {
+   auto tree = ocs::tom::ListPtr<ocs::tom::STN>::create("sharetree");
+   auto root = tree->emplace_back<STN_name>("Root");
+   root.set<STN_shares>(1);
+   root.emplace_back_in<STN_children, STN_name>("user1").set<STN_shares>(10);
+   root.emplace_back_in<STN_children, STN_name>("other").set<STN_shares>(20);
+
+   auto users = ocs::tom::ListPtr<ocs::tom::UU>::create("users");
+   users->emplace_back<UU_name>("user1");
+   auto projects = ocs::tom::ListPtr<ocs::tom::PR>::create("projects");
+   auto usersets = ocs::tom::ListPtr<ocs::tom::US>::create("usersets");
+
+   format_t format;
+   format.name_format = true;
+   format.format_times = false;
+   format.delim = ";";
+   format.line_delim = "\n";
+   format.rec_delim = "\n";
+   format.str_format = "%s";
+   format.field_names = "node_name,user_name,project_name,shares";
+   format.line_prefix = nullptr;
+
+   std::string text = "x";
+   ocs_sharetree_print_hdr_append(text, &format);
+   check("S01", "the header names the selected fields and is appended",
+         same(text, "xnode_name;user_name;project_name;shares;\n\n"));
+
+   text = "x";
+   ocs_sharetree_print_append(text, *tree, *users, *projects, *usersets, true, false, nullptr, &format);
+   check("S02", "every node, the root as /, a leaf with its user, appended",
+         same(text, "xnode_name=/;user_name=;project_name=;shares=1;\n"
+                    "node_name=/user1;user_name=user1;project_name=;shares=10;\n"
+                    "node_name=/other;user_name=;project_name=;shares=20;\n"));
+
+   const char *names[] = {"/other", nullptr};
+   format.name_format = false;
+   format.line_prefix = "sharelog";
+   text.clear();
+   ocs_sharetree_print_append(text, *tree, *users, *projects, *usersets, true, false, names, &format);
+   check("S03", "only the named node, without field names, with the line prefix",
+         same(text, "sharelog/other;;;20;\n"));
+
+   rapidjson::StringBuffer json;
+   format.field_names = "node_name,shares";
+   ocs_sharetree_print_json(json, *tree, *users, *projects, *usersets, true, false, nullptr, &format);
+   const std::string json_text = json.GetString();
+   check("S04", "one JSON object per node and line",
+         json_text.find("\"type\":\"sharelog\",\"node_name\":\"/\",\"shares\":1}\n{") != std::string::npos &&
+            json_text.find("\"node_name\":\"/user1\",\"shares\":10}\n{") != std::string::npos &&
+            json_text.ends_with("\"node_name\":\"/other\",\"shares\":20}"));
+}
+
+/**
  * @brief Run the tests
  * @return 0 if all checks held, 1 otherwise
  */
@@ -156,6 +245,8 @@ int main(int /*argc*/, char * /*argv*/[]) {
 
    test_short_messages();
    test_bound();
+   test_utilization_text();
+   test_sharetree_print();
 
    printf("\n%s: %d failure(s)\n", failures == 0 ? "PASSED" : "FAILED", failures);
    DRETURN(failures == 0 ? 0 : 1);

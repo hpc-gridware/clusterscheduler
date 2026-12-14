@@ -741,33 +741,6 @@ bool ocs_rqs_rue_name(std::string &name, const ocs::tom::ConstElement<ocs::tom::
 }
 
 /**
- * @brief Creates a rue name in a dstring, a bridge over ocs_rqs_rue_name()
- *
- * Goes with its last caller in libs/sched (CS-3463, step 2.8).
- *
- * @param[out] name receives the rue name, replacing its content; left as it is for an empty rule
- * @param rule resource quota rule (RQR), may be an empty handle
- * @param user user name
- * @param project project name
- * @param host host name
- * @param queue queue name
- * @param pe pe name
- *
- * @return false for an empty rule, true otherwise
- *
- * @note MT-NOTE: rqs_get_rue_string() is MT safe
- */
-bool rqs_get_rue_string(dstring *name, const ocs::tom::ConstElement<ocs::tom::RQR> rule, const char *user,
-                        const char *project, const char *host, const char *queue, const char *pe) {
-   std::string text;
-   if (!ocs_rqs_rue_name(text, rule, user, project, host, queue, pe)) {
-      return false;
-   }
-   sge_dstring_copy_string(name, text.c_str());
-   return true;
-}
-
-/**
  * @brief Debit slots in all relevant rule sets
  *
  * iterater over all rules in the given rule set and debit the amount of slots
@@ -954,47 +927,6 @@ ocs::tom::Element<ocs::tom::RQR> ocs_rqs_matching_rule(const ocs::tom::ConstElem
    int index = 0;
    return rqs_find_matching_rule(rqs, user, group, grp_list, project, pe, host, queue, userset_list, hgroup_list,
                                  index);
-}
-
-/**
- * @brief Find the relevant rule for a job request, its name into a dstring; a bridge over ocs_rqs_matching_rule()
- *
- * Goes with its last caller in libs/sched (CS-3463, step 2.8).
- *
- * @param rqs rule set (RQS)
- * @param user user name
- * @param group the user's primary group
- * @param grp_list the user's supplementary groups (ST), may be an empty handle
- * @param project project name
- * @param pe pe name
- * @param host host name
- * @param queue queue name
- * @param userset_list master user set list (US)
- * @param hgroup_list master host group list (HGRP)
- * @param[out] rule_name receives the name of the matching rule, replacing its content; may be nullptr
- *
- * @return the matching rule, an empty handle if no rule matches
- *
- * @note MT-NOTE: rqs_get_matching_rule() is MT safe
- */
-ocs::tom::Element<ocs::tom::RQR> rqs_get_matching_rule(const ocs::tom::ConstElement<ocs::tom::RQS> rqs,
-                                                       const char *user, const char *group,
-                                                       const ocs::tom::ConstList<ocs::tom::ST> grp_list,
-                                                       const char *project, const char *pe, const char *host,
-                                                       const char *queue,
-                                                       const ocs::tom::ConstList<ocs::tom::US> userset_list,
-                                                       const ocs::tom::ConstList<ocs::tom::HGRP> hgroup_list,
-                                                       dstring *rule_name) {
-   if (rule_name == nullptr) {
-      return ocs_rqs_matching_rule(rqs, user, group, grp_list, project, pe, host, queue, userset_list, hgroup_list);
-   }
-   std::string name;
-   const auto rule = ocs_rqs_matching_rule(rqs, user, group, grp_list, project, pe, host, queue, userset_list,
-                                           hgroup_list, name);
-   if (rule) {
-      sge_dstring_copy_string(rule_name, name.c_str());
-   }
-   return rule;
 }
 
 /**
