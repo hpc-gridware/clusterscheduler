@@ -152,8 +152,8 @@ static void rmon_helper_key_destroy(void *ctx) {
  * 'rmon_enable()'. Both globals are read without a lock by the inline
  * 'rmon_condition()'. 'rmon_menter()' and 'rmon_mexit()' are called through
  * ocs::uti::TraceScope, which the macro 'DENTER' creates: its constructor
- * writes the entry, its destructor the exit, so 'DRETURN'/'DRETURN_VOID' are
- * plain returns.
+ * writes the entry, its destructor the exit. 'DRETURN'/'DRETURN_VOID' only
+ * store their line in the scope, so the exit names the return point.
  */
 
 // rmon_condition() is inline in sge_rmon_monitoring_level.h
@@ -182,7 +182,7 @@ ocs::uti::TraceScope::write_enter(const char *const name, const bool with_thread
  *
  * @param func name of the function
  * @param file source file of the DENTER
- * @param line source line of the DENTER
+ * @param line line of the DRETURN that left the function, else that of the DENTER
  * @param with_thread true to look up the component's thread name and id, false to write none
  */
 void

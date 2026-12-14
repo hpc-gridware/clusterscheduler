@@ -64,19 +64,20 @@
    static const char *SGE_FUNC = program; \
    static const int xaybzc = layer; \
    rmon_mopen(); \
-   const ocs::uti::TraceScope ocs_trace_scope_(xaybzc, SGE_FUNC, __func__, __FILE__, __LINE__, true)
+   ocs::uti::TraceScope ocs_trace_scope_(xaybzc, SGE_FUNC, __func__, __FILE__, __LINE__, true)
 
 /** @brief Trace entry into a function, and its exit when the function is left
  *
  * Must be the first statement of the function. It creates an ocs::uti::TraceScope, which writes the entry if
- * #TRACE is switched on for the layer and the matching exit when the function is left in any way, so
- * #DRETURN and #DRETURN_VOID are plain returns.
+ * #TRACE is switched on for the layer and the matching exit when the function is left in any way. #DRETURN and
+ * #DRETURN_VOID are therefore optional: they record their own line for the exit, a plain return leaves the line
+ * of the DENTER in it.
  *
  * @param layer debug layer this translation unit belongs to
  */
 #define DENTER(layer) \
    static const int xaybzc = layer; \
-   const ocs::uti::TraceScope ocs_trace_scope_(xaybzc, __func__, __func__, __FILE__, __LINE__, true)
+   ocs::uti::TraceScope ocs_trace_scope_(xaybzc, __func__, __func__, __FILE__, __LINE__, true)
 
 /** @brief As #DENTER, but without the thread name in the output
  *
@@ -86,27 +87,42 @@
  */
 #define DENTER_(layer) \
    static const int xaybzc = layer; \
-   const ocs::uti::TraceScope ocs_trace_scope_(xaybzc, __func__, __func__, __FILE__, __LINE__, false)
+   ocs::uti::TraceScope ocs_trace_scope_(xaybzc, __func__, __func__, __FILE__, __LINE__, false)
 
-/** @brief Return @p ret; a plain return, the TraceScope of #DENTER writes the exit
+/** @brief Return @p ret and record this line as the return point for the trace exit
+ *
+ * Optional since CS-3533: the TraceScope of #DENTER writes the exit on every way out of the function. DRETURN
+ * stores its line in the scope, without a condition, so the exit names the return point; a plain return leaves
+ * the line of the DENTER in the exit. Needs a #DENTER in the function, so the pair is enforced by the compiler.
+ * Expands to one statement, also usable as the body of an `if` without braces.
  *
  * @param ret the value to return
  */
-#define DRETURN(ret) return ret
+#define DRETURN(ret) \
+   do { \
+      ocs_trace_scope_.exit_line = __LINE__; \
+      return ret; \
+   } while (0)
 
-/** @brief As #DRETURN; the exit is written as the #DENTER_ asked for
+/** @brief As #DRETURN, for a function that began with #DENTER_
  *
  * @param ret the value to return
  */
-#define DRETURN_(ret) return ret
+#define DRETURN_(ret) DRETURN(ret)
 
-/** @brief Return from a void function; a plain return, the TraceScope of #DENTER writes the exit
+/** @brief Return from a void function and record this line as the return point for the trace exit
+ *
+ * Optional like #DRETURN; needs a #DENTER in the function.
  */
-#define DRETURN_VOID return
+#define DRETURN_VOID \
+   do { \
+      ocs_trace_scope_.exit_line = __LINE__; \
+      return; \
+   } while (0)
 
-/** @brief As #DRETURN_VOID; the exit is written as the #DENTER_ asked for
+/** @brief As #DRETURN_VOID, for a function that began with #DENTER_
  */
-#define DRETURN_VOID_ return
+#define DRETURN_VOID_ DRETURN_VOID
 
 /** @brief Trace that execution reached this point
  */

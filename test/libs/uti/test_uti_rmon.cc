@@ -219,6 +219,31 @@ rmon_t_switch_on() {
    DRETURN_VOID;
 }
 
+/// source lines of rmon_t_lines(), set when it runs; the parent calls it too, untraced, to learn them
+static int s_line_denter = 0;
+static int s_line_if = 0;
+static int s_line_else = 0;
+
+/**
+ * @brief Traced function with a DRETURN as the body of an `if` and of an `else`, and a plain return
+ *
+ * The line numbers are taken relative to __LINE__, so the layout of the function body must not change.
+ *
+ * @param i 0 takes the `if`, 1 the `else`, any other value the plain return
+ * @return 10, 11 or 12
+ */
+static int
+rmon_t_lines(const int i) {
+   DENTER(TOP_LAYER); s_line_denter = __LINE__;
+   s_line_if = __LINE__ + 3;
+   s_line_else = __LINE__ + 4;
+   if (i == 0)
+      DRETURN(10);
+   else if (i == 1)
+      DRETURN(11);
+   return 12;
+}
+
 /**
  * @brief The traced part of the balance check, run in a child process
  *
@@ -241,9 +266,10 @@ balanced_child_main() {
    }
    sum += rmon_t_underscore(0) + rmon_t_underscore(1);
    sum += rmon_t_outer();
+   sum += rmon_t_lines(0) + rmon_t_lines(1) + rmon_t_lines(2);
    rmon_t_switch_off();
    rmon_t_switch_on();
-   DRETURN(sum == 1 + 2 + 3 + 10 + 1 + 3 + 3 ? 0 : 1);
+   DRETURN(sum == 1 + 2 + 3 + 10 + 1 + 3 + 3 + 10 + 11 + 12 ? 0 : 1);
 }
 
 /**
@@ -353,6 +379,28 @@ balanced(const std::vector<std::string> &lines, const std::string &func, const i
 }
 
 /**
+ * @brief Count the exit records of a function that name a given line
+ *
+ * @param lines the trace
+ * @param func the function name
+ * @param line the source line the exit has to name
+ * @return the number of such exit records
+ */
+static int
+exits_at(const std::vector<std::string> &lines, const std::string &func, const int line) {
+   const std::string head = "<-- " + func + "() ";
+   const std::string tail = " " + std::to_string(line) + " }";
+   int n = 0;
+   for (const auto &l : lines) {
+      if (l.find(head) != std::string::npos && l.size() >= tail.size() &&
+          l.compare(l.size() - tail.size(), tail.size(), tail) == 0) {
+         ++n;
+      }
+   }
+   return n;
+}
+
+/**
  * @brief Entry and exit records stay balanced on every way out of a function (CS-3533)
  */
 static void
@@ -383,6 +431,13 @@ test_trace_balanced() {
    CHECK(12, "the exit is written after the return expression was evaluated",
          balanced(lines, "rmon_t_outer", 1) && outer_enter >= 0 && outer_enter < last_inner_exit &&
          last_inner_exit < outer_exit);
+   rmon_t_lines(0); // untraced in this process, sets the line numbers to compare with
+   CHECK(17, "the exit after a DRETURN as the body of an if names the line of that DRETURN",
+         balanced(lines, "rmon_t_lines", 3) && exits_at(lines, "rmon_t_lines", s_line_if) == 1);
+   CHECK(18, "the exit after a DRETURN as the body of an else names the line of that DRETURN",
+         exits_at(lines, "rmon_t_lines", s_line_else) == 1);
+   CHECK(19, "the exit after a plain return names the line of the DENTER",
+         exits_at(lines, "rmon_t_lines", s_line_denter) == 1);
 }
 
 /**
@@ -418,8 +473,9 @@ int main(int argc, char *argv[]) {
        "DENTER writes the exit through a scope object on every way out of the function",
        {"run traced functions with several returns, an exception, the `_` variants and a switch of monitoring",
         "in a child process with TRACE on for the top layer, and read its trace file"},
-       "every function has as many exits as entries, and the exit follows the return expression",
-       {}, {3, 4, 5, 6, 7, 8, 9, 10, 11, 12}, test_trace_balanced},
+       "every function has as many exits as entries, the exit follows the return expression and names the line "
+       "of the DRETURN, or of the DENTER after a plain return",
+       {}, {3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17, 18, 19}, test_trace_balanced},
       {"RMON-03", "no trace records while tracing is off (CS-3533)",
        "DENTER and DRETURN write nothing unless TRACE is on for the layer",
        {"run the same child without SGE_DEBUG_LEVEL and with only INFOPRINT on"},
