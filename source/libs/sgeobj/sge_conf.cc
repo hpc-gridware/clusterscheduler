@@ -1521,7 +1521,7 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
          {
             std::string ijs_escape_char_val;
             if (parse_string_param(s, "ijs_escape_char", ijs_escape_char_val)) {
-               if (ijs_escape_char_val == "none" || ijs_escape_char_val.empty()) {
+               if (strcasecmp(ijs_escape_char_val.c_str(), NONE_STR) == 0 || ijs_escape_char_val.empty()) {
                   qmaster_conf.s_ijs_escape_char = '\0';
                } else {
                   qmaster_conf.s_ijs_escape_char = ijs_escape_char_val[0];
