@@ -55,6 +55,7 @@
 #include "tom/ocs_Types.h"
 #include "gdi/ocs_gdi_Packet.h"
 #include "sgeobj/tom/ocs_tom_SPP.h"
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_ProgName.h"
 #include "uti/sge_rmon_macros.h"
 #include "tom/ocs_List.h"
@@ -219,19 +220,19 @@ namespace ocs {
       void set_output_format(const OutputFormat format) { output_format_ = format; }
 
       /// @return true when one unreadable item must reject the whole batch
-      [[nodiscard]] bool is_strict() const { return (mode_ & MODE_STRICT) != 0; }
+      [[nodiscard]] bool is_strict() const { return ocs::uti::has_all(mode_, MODE_STRICT); }
 
       /// @return true when nothing may be changed
-      [[nodiscard]] bool is_dry() const { return (mode_ & MODE_DRY) != 0; }
+      [[nodiscard]] bool is_dry() const { return ocs::uti::has_all(mode_, MODE_DRY); }
 
       /// @return true when the text is what a read handed out, see MODE_ROUND_TRIP
-      [[nodiscard]] bool is_round_trip() const { return (mode_ & MODE_ROUND_TRIP) != 0; }
+      [[nodiscard]] bool is_round_trip() const { return ocs::uti::has_all(mode_, MODE_ROUND_TRIP); }
 
       /// @return true when an item's text holds a list of objects, see MODE_LIST
-      [[nodiscard]] bool is_list() const { return (mode_ & MODE_LIST) != 0; }
+      [[nodiscard]] bool is_list() const { return ocs::uti::has_all(mode_, MODE_LIST); }
 
       /// @return true when what the text omits is to be deleted, see MODE_REPLACE
-      [[nodiscard]] bool is_replace() const { return (mode_ & MODE_REPLACE) != 0; }
+      [[nodiscard]] bool is_replace() const { return ocs::uti::has_all(mode_, MODE_REPLACE); }
 
       ocs::tom::ListPtr<ocs::tom::SPP> get_bundle() override;
 

@@ -42,6 +42,7 @@
 #include <tuple>
 #include <utility>
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_TerminationManager.h"
 #include "uti/ocs_cond.h"
@@ -433,7 +434,7 @@ int main(int argc, const char **argv) {
       if (sync_opt != SYNC_NO) {
 
          // JOB START: just wait for the first task to start
-         if ((sync_opt & SYNC_JOB_START) == SYNC_JOB_START) {
+         if (ocs::uti::has_all(sync_opt, SYNC_JOB_START)) {
             tmp_ret = japi_wait(DRMAA_JOB_IDS_SESSION_ANY, &jobid, &stat, DRMAA_TIMEOUT_WAIT_FOREVER, JAPI_JOB_START, &event, nullptr, &diag);
 
             if (tmp_ret != DRMAA_ERRNO_SUCCESS) {
@@ -452,7 +453,7 @@ int main(int argc, const char **argv) {
          }
 
          // JOB END: Now wait for the end of *all* tasks
-         if ((sync_opt & SYNC_JOB_END) == SYNC_JOB_END) {
+         if (ocs::uti::has_all(sync_opt, SYNC_JOB_END)) {
             for (count = 0; count < num_tasks; count++) {
                // Rather than using japi_synchronize on ALL for bulk jobs, we use japi_wait on ANY num_tasks times because with synchronize, we would
                // have to wait for all the tasks to finish before we know if any finished.

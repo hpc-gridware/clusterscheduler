@@ -177,7 +177,7 @@ void ocs::QStatJobViewBase::show_job(OutputBuffer &out, const ocs::tom::ConstLis
    // the tasks of a qalter request (FLG_QALTER) are hold changes that carry only JAT_task_number and JAT_hold, not
    // tasks of the job: the task rows, which read state, times and resources, are not shown for them
    report_task_list_started(out, job);
-   if (job.has<JB_ja_tasks>() && !(flags & FLG_QALTER)) {
+   if (job.has<JB_ja_tasks>() && !ocs::uti::has_all(flags, FLG_QALTER)) {
       // the tasks in the order of their numbers; the job is the caller's and is not sorted itself
       std::vector<ocs::tom::ConstElement<ocs::tom::JAT>> ja_tasks;
       for (const ocs::tom::ConstElement<ocs::tom::JAT> ja_task : job.get<JB_ja_tasks>()) {

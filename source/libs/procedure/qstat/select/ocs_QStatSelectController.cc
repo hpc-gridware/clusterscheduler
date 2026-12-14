@@ -22,6 +22,7 @@
  * @brief Controller of `qselect`: runs the request and drives the view
  */
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "sgeobj/sge_cqueue.h"
@@ -48,7 +49,7 @@ void ocs::QStatSelectController::process_request(QStatParameter &parameter, QSta
 
    for (const auto cqueue : model.get_cqueue_list()) {
       for (const auto qep : cqueue.get<CQ_qinstances>()) {
-         if ((qep.get<QU_tag>() & TAG_SHOW_IT) == TAG_SHOW_IT) {
+         if (ocs::uti::has_all(qep.get<QU_tag>(), TAG_SHOW_IT)) {
             if (const char *qname = qep.get<QU_full_name>(); qname != nullptr) {
                view.report_queue(out_, qname);
             }

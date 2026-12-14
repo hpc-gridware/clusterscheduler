@@ -25,6 +25,7 @@
 #include <cerrno>
 #include <format>
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "sgeobj/ocs_PriorityKey.h"
@@ -45,7 +46,7 @@ void ocs::QStatDefaultViewJSON::report_started(OutputBuffer &out, QStatParameter
    out.indent(indent).append("\"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n");
    out.indent(indent)
       .append(R"("$id": "https://raw.githubusercontent.com/hpc-gridware/clusterscheduler/master/source/dist/util/resources/json-schemas/v9.2/ocs-qstat-)");
-   if (parameter.show_ & QSTAT_DISPLAY_FULL) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FULL)) {
       out.append("full");
    } else {
       out.append("reduced");
@@ -74,7 +75,7 @@ void ocs::QStatDefaultViewJSON::report_finished(OutputBuffer &out, QStatParamete
 
 void ocs::QStatDefaultViewJSON::report_queue_section_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
-   if (parameter.show_ & QSTAT_DISPLAY_FULL) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FULL)) {
       out.append(",\n").indent(indent).append("\"queues\": [\n");
       indent++;
    }
@@ -83,7 +84,7 @@ void ocs::QStatDefaultViewJSON::report_queue_section_started(OutputBuffer &out, 
 
 void ocs::QStatDefaultViewJSON::report_queue_section_finished(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
-   if (parameter.show_ & QSTAT_DISPLAY_FULL) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FULL)) {
       indent--;
       out.append("\n").indent(indent).append("]");
    }
@@ -121,7 +122,7 @@ void ocs::QStatDefaultViewJSON::report_queue_summary(OutputBuffer &out, const ch
 
 void ocs::QStatDefaultViewJSON::report_queue_started(OutputBuffer &out, const char *qname, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
-   if (parameter.show_ & QSTAT_DISPLAY_FULL) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FULL)) {
       within_queue_section = true;
       if (!first_queue) {
          out.append(",\n");
@@ -136,7 +137,7 @@ void ocs::QStatDefaultViewJSON::report_queue_started(OutputBuffer &out, const ch
 
 void ocs::QStatDefaultViewJSON::report_queue_finished(OutputBuffer &out, const char *qname, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
-   if (parameter.show_ & QSTAT_DISPLAY_FULL) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FULL)) {
       out.append("\n");
       indent--;
       out.indent(indent).append("}");
@@ -210,7 +211,7 @@ void ocs::QStatDefaultViewJSON::report_queue_jobs_started(OutputBuffer &out, con
    if (within_running_section) {
       DRETURN_VOID;
    }
-   if (parameter.show_ & QSTAT_DISPLAY_FULL) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FULL)) {
       if (first_queue) {
          out.append("\n");
          first_queue = false;
@@ -222,7 +223,7 @@ void ocs::QStatDefaultViewJSON::report_queue_jobs_started(OutputBuffer &out, con
    }
    out.indent(indent).append("\"jobs_running\": [");
    indent++;
-   if ((parameter.show_ & QSTAT_DISPLAY_FULL) == 0) {
+   if (!ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FULL)) {
       within_running_section = true;
    }
 
@@ -254,7 +255,7 @@ void ocs::QStatDefaultViewJSON::report_pending_jobs_started(OutputBuffer &out, Q
       within_running_section = false;
    }
 
-   if (parameter.show_ & QSTAT_DISPLAY_FULL) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FULL)) {
       if (first_queue) {
          out.append("\n");
          first_queue = false;
@@ -280,7 +281,7 @@ void ocs::QStatDefaultViewJSON::report_pending_jobs_finished(OutputBuffer &out) 
 
 void ocs::QStatDefaultViewJSON::report_finished_jobs_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
-   if (parameter.show_ & QSTAT_DISPLAY_FULL) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FULL)) {
       if (first_queue) {
          out.append("\n");
          first_queue = false;
@@ -309,7 +310,7 @@ void ocs::QStatDefaultViewJSON::report_finished_jobs_finished(OutputBuffer &out)
 
 void ocs::QStatDefaultViewJSON::report_error_jobs_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
-   if (parameter.show_ & QSTAT_DISPLAY_FULL) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FULL)) {
       if (first_queue) {
          out.append("\n");
          first_queue = false;
@@ -378,10 +379,10 @@ void ocs::QStatDefaultViewJSON::report_job(OutputBuffer &out, const uint32_t jid
                                            QStatParameter &parameter, QStatModelBase &model) {
    DENTER(TOP_LAYER);
 
-   const bool show_ext = (parameter.show_ & QSTAT_DISPLAY_EXTENDED) ? true : false;
-   const bool show_urg = (parameter.show_ & QSTAT_DISPLAY_URGENCY) ? true : false;
-   const bool show_pri = (parameter.show_ & QSTAT_DISPLAY_PRIORITY) ? true : false;
-   const bool show_tsk_ext = (parameter.show_ & QSTAT_DISPLAY_TASKS) ? true : false;
+   const bool show_ext = ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_EXTENDED) ? true : false;
+   const bool show_urg = ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_URGENCY) ? true : false;
+   const bool show_pri = ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_PRIORITY) ? true : false;
+   const bool show_tsk_ext = ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_TASKS) ? true : false;
    const bool show_time = !show_ext | show_tsk_ext | show_urg | show_pri;
 
    if (first_job) {
@@ -458,7 +459,7 @@ void ocs::QStatDefaultViewJSON::report_job(OutputBuffer &out, const uint32_t jid
          out.append(",\n").indent(indent).append("\"stickets\": ").format("{}", summary->stickets);
       }
    }
-   if ((parameter.group_opt_ & GROUP_NO_PETASK_GROUPS)) {
+   if (ocs::uti::has_all(parameter.group_opt_, GROUP_NO_PETASK_GROUPS)) {
       out.append(",\n").indent(indent).append("\"master\": ")
          .append(raw2quotedJSON(summary->master ? summary->master : ""));
    }

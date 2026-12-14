@@ -24,6 +24,7 @@
 
 #include <format>
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "qstat/group/ocs_QStatGroupViewJSON.h"
@@ -78,7 +79,7 @@ void ocs::QStatGroupViewJSON::report_cqueue(OutputBuffer &out, const char* cq_na
    out.indent(indent).append("\"temp_disabled\": ").format("{}", summary->temp_disabled).append(",\n");
    out.indent(indent).append("\"manual_intervention\": ").format("{}", summary->manual_intervention);
 
-   if (parameter.show_ & QSTAT_DISPLAY_EXTENDED) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_EXTENDED)) {
       out.append(",\n");
       out.indent(indent).append("\"suspend_manual\": ").format("{}", summary->suspend_manual).append(",\n");
       out.indent(indent).append("\"suspend_threshold\": ").format("{}", summary->suspend_threshold).append(",\n");

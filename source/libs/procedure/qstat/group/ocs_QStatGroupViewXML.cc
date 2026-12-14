@@ -22,6 +22,7 @@
  * @brief XML rendering of `qstat -g c`
  */
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "sgeobj/ocs_object_xml.h"
@@ -78,7 +79,7 @@ void ocs::QStatGroupViewXML::report_cqueue(OutputBuffer &out, const char *cq_nam
    xml_append_Attr_U(attributes, "temp_disabled", summary->temp_disabled);
    xml_append_Attr_U(attributes, "manual_intervention", summary->manual_intervention);
 
-   if ((parameter.show_ & QSTAT_DISPLAY_EXTENDED) == QSTAT_DISPLAY_EXTENDED) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_EXTENDED)) {
       xml_append_Attr_U(attributes, "suspend_manual", summary->suspend_manual);
       xml_append_Attr_U(attributes, "suspend_threshold", summary->suspend_threshold);
       xml_append_Attr_U(attributes, "suspend_on_subordinate", summary->suspend_on_subordinate);

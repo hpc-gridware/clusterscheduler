@@ -30,6 +30,7 @@
 #include <unistd.h>
 #include <vector>
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_edit.h"
 #include "uti/sge_tmpnam.h"
 #include "uti/sge_log.h"
@@ -108,7 +109,7 @@ qconf_apply_path_procedure(std::ostream &os, const QConfObj o, const char *path,
    param.set_mode((qconf_opt_strict ? ocs::QConfWriteParameter::MODE_STRICT : 0u) |
                   (qconf_opt_dry_run ? ocs::QConfWriteParameter::MODE_DRY : 0u) |
                   extra_mode);
-   const bool as_list = (extra_mode & ocs::QConfWriteParameter::MODE_LIST) != 0;
+   const bool as_list = ocs::uti::has_all(extra_mode, ocs::QConfWriteParameter::MODE_LIST);
    if (select != nullptr) {
       param.set_select(select);
    }

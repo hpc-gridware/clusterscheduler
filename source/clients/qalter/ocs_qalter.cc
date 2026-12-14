@@ -42,6 +42,7 @@
 #include <string>
 #include <vector>
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_TerminationManager.h"
 #include "uti/sge_bootstrap_files.h"
@@ -709,7 +710,7 @@ static ocs::tom::ListPtr<ocs::tom::AN> qalter_parse_job_parameter(const uint32_t
          uint32_t old_mail_opts;
     
          ul = ep.get<SPA_argval_lIntT>();
-         if  ((ul & NO_MAIL)) {
+         if  (ocs::uti::has_all(ul, NO_MAIL)) {
             job.set<JB_mail_options>(0);
          }
          else {

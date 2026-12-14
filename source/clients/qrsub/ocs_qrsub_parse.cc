@@ -41,6 +41,7 @@
 #include <cstdlib>
 #include <vector>
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_Pattern.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
@@ -318,7 +319,7 @@ bool sge_parse_qrsub(const ocs::tom::List<ocs::tom::SPA> pcmdline, ocs::tom::Lis
       uint32_t old_mail_opts;
 
       ul = ep.get<SPA_argval_lIntT>();
-      if  ((ul & NO_MAIL)) {
+      if  (ocs::uti::has_all(ul, NO_MAIL)) {
          ar.set<AR_mail_options>(0);
       } else {
          old_mail_opts = ar.get<AR_mail_options>();

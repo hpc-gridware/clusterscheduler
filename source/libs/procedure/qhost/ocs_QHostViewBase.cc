@@ -303,7 +303,7 @@ ocs::QHostViewBase::show_host_queues(OutputBuffer &out, const ocs::tom::ConstEle
    const auto cl = model.get_centry_list();
    uint32_t show = parameter.get_show();
 
-   if (!(show & QHOST_DISPLAY_QUEUES) && !(show & QHOST_DISPLAY_JOBS)) {
+   if (!ocs::uti::has_all(show, QHOST_DISPLAY_QUEUES) && !ocs::uti::has_all(show, QHOST_DISPLAY_JOBS)) {
       DRETURN_VOID;
    }
 
@@ -313,7 +313,7 @@ ocs::QHostViewBase::show_host_queues(OutputBuffer &out, const ocs::tom::ConstEle
       if (const auto qep = qinstance_list.find_first<QU_qhostname>(ocs::tom::Host(ehname)); qep != nullptr) {
          const char *qname = qep.get<QU_qname>();
 
-         if (show & QHOST_DISPLAY_QUEUES) {
+         if (ocs::uti::has_all(show, QHOST_DISPLAY_QUEUES)) {
             report_handler.queue_start(out, "   {:<20} ", qname);
 
             /*
@@ -355,8 +355,8 @@ ocs::QHostViewBase::show_host_queues(OutputBuffer &out, const ocs::tom::ConstEle
          ** tag all jobs, we have only fetched running jobs, so every job
          ** should be visible (necessary for the qstat printing functions)
          */
-         if (show & QHOST_DISPLAY_JOBS) {
-            uint32_t full_listing = (show & QHOST_DISPLAY_QUEUES) ?
+         if (ocs::uti::has_all(show, QHOST_DISPLAY_JOBS)) {
+            uint32_t full_listing = ocs::uti::has_all(show, QHOST_DISPLAY_QUEUES) ?
                                     QSTAT_DISPLAY_FULL : 0;
             full_listing = full_listing | QSTAT_DISPLAY_ALL;
             report_handler.show_jobs_per_queue(out, qep, 1, full_listing, "   ", GROUP_NO_PETASK_GROUPS, 10, parameter,
@@ -393,7 +393,7 @@ ocs::QHostViewBase::show_host_resources(OutputBuffer &out, const ocs::tom::Const
    const auto resl = parameter.get_resource_visible_list();
    uint32_t show = parameter.get_show();
 
-   if (!(show & QHOST_DISPLAY_RESOURCES)) {
+   if (!ocs::uti::has_all(show, QHOST_DISPLAY_RESOURCES)) {
       DRETURN_VOID;
    }
    const auto rlp = host_complexes2scheduler(host, ehl, cl, model.get_job_load_adjustments());
@@ -549,10 +549,10 @@ ocs::QHostViewBase::show_job(OutputBuffer &out, const ocs::tom::ConstElement<ocs
       queue_name = ocs_qinstance_name_append(queue_name_buffer, qep).c_str();
    }
 
-   sge_ext = ((full_listing & QSTAT_DISPLAY_EXTENDED) == QSTAT_DISPLAY_EXTENDED);
-   tsk_ext = (full_listing & QSTAT_DISPLAY_TASKS);
-   sge_urg = (full_listing & QSTAT_DISPLAY_URGENCY);
-   sge_pri = (full_listing & QSTAT_DISPLAY_PRIORITY);
+   sge_ext = ocs::uti::has_all(full_listing, QSTAT_DISPLAY_EXTENDED);
+   tsk_ext = ocs::uti::has_all(full_listing, QSTAT_DISPLAY_TASKS);
+   sge_urg = ocs::uti::has_all(full_listing, QSTAT_DISPLAY_URGENCY);
+   sge_pri = ocs::uti::has_all(full_listing, QSTAT_DISPLAY_PRIORITY);
    sge_time = !sge_ext;
    sge_time = sge_time | tsk_ext | sge_urg | sge_pri;
 
@@ -562,7 +562,7 @@ ocs::QHostViewBase::show_job(OutputBuffer &out, const ocs::tom::ConstElement<ocs
    std::string header;
 
    if (show_job_header_) {
-      if (!(full_listing & QSTAT_DISPLAY_FULL)) {
+      if (!ocs::uti::has_all(full_listing, QSTAT_DISPLAY_FULL)) {
          show_job_header_ = 0;
 
          header += indent;
@@ -616,7 +616,8 @@ ocs::QHostViewBase::show_job(OutputBuffer &out, const ocs::tom::ConstElement<ocs
          const auto queue_header = ocs::ascii_width("queue");
          header += std::vformat(fmt, std::make_format_args(queue_header));
 
-         header += std::format("{:<6} ", ocs::ascii_width((group_opt & GROUP_NO_PETASK_GROUPS) ? "master" : "slots"));
+         const bool master_column = ocs::uti::has_all(group_opt, GROUP_NO_PETASK_GROUPS);
+         header += std::format("{:<6} ", ocs::ascii_width(master_column ? "master" : "slots"));
          header += std::format("{:<10} ", ocs::ascii_width("ja-task-ID"));
 
          if (tsk_ext) {
@@ -747,17 +748,17 @@ ocs::QHostViewBase::show_job(OutputBuffer &out, const ocs::tom::ConstElement<ocs
    /* move status info into state info */
    jstate = jatep.get<JAT_state>();
    if (jatep.get<JAT_status>() == JTRANSFERING) {
-      jstate |= JTRANSFERING;
-      jstate &= ~JRUNNING;
+      jstate = ocs::uti::set_bits(jstate, JTRANSFERING);
+      jstate = ocs::uti::clear_bits(jstate, JRUNNING);
    }
 
    if (job.get<JB_jid_predecessor_list>() || jatep.get<JAT_hold>()) {
-      jstate |= JHELD;
+      jstate = ocs::uti::set_bits(jstate, JHELD);
    }
 
    if (jatep.get<JAT_job_restarted>()) {
-      jstate &= ~JWAITING;
-      jstate |= JMIGRATING;
+      jstate = ocs::uti::clear_bits(jstate, JWAITING);
+      jstate = ocs::uti::set_bits(jstate, JMIGRATING);
    }
 
    // XML and Plain with jobid: show job_state
@@ -925,12 +926,12 @@ ocs::QHostViewBase::show_job(OutputBuffer &out, const ocs::tom::ConstElement<ocs
    }
 
    /* if not full listing we need the queue's name in each line */
-   if (!(full_listing & QSTAT_DISPLAY_FULL)) {
+   if (!ocs::uti::has_all(full_listing, QSTAT_DISPLAY_FULL)) {
       std::string fmt = std::format("{{:<{}.{}}} ", queue_name_length, queue_name_length);
       report_handler.job_value(out, jid, fmt.c_str(), "queue_name", queue_name);
    }
 
-   if ((group_opt & GROUP_NO_PETASK_GROUPS)) {
+   if (ocs::uti::has_all(group_opt, GROUP_NO_PETASK_GROUPS)) {
       /* MASTER/SLAVE information needed only to show parallel job distribution */
       if (typeid(report_handler) == typeid(ocs::QHostViewXML) ||
           typeid(report_handler) == typeid(ocs::QHostViewJSON) || master) {
@@ -1012,7 +1013,7 @@ ocs::QHostViewBase::show_jobs_per_queue(OutputBuffer &out, const ocs::tom::Const
 
          if (ocs::uti::has_all(jstate, JSUSPENDED_ON_SUBORDINATE) ||
              ocs::uti::has_all(jstate, JSUSPENDED_ON_SLOTWISE_SUBORDINATE)) {
-            jatep.set<JAT_state>(jstate & ~JRUNNING);
+            jatep.set<JAT_state>(ocs::uti::clear_bits(jstate, JRUNNING));
          }
 
          const auto gdilep = jatep.get<JAT_granted_destin_identifier_list>().find_first<JG_qname>(qnm);
@@ -1022,7 +1023,7 @@ ocs::QHostViewBase::show_jobs_per_queue(OutputBuffer &out, const ocs::tom::Const
             int slots_per_line, slots_in_queue = gdilep.get<JG_slots>();
 
             job_tag = jatep.get<JAT_suitable>();
-            job_tag |= TAG_FOUND_IT;
+            job_tag = ocs::uti::set_bits(job_tag, TAG_FOUND_IT);
             jatep.set<JAT_suitable>(job_tag);
 
             master = !strcmp(qnm,
@@ -1038,9 +1039,9 @@ ocs::QHostViewBase::show_jobs_per_queue(OutputBuffer &out, const ocs::tom::Const
             }
 
             /* job distribution view ? */
-            if (!(group_opt & GROUP_NO_PETASK_GROUPS)) {
+            if (!ocs::uti::has_all(group_opt, GROUP_NO_PETASK_GROUPS)) {
                /* no - condensed ouput format */
-               if (!master && !(full_listing & QSTAT_DISPLAY_FULL)) {
+               if (!master && !ocs::uti::has_all(full_listing, QSTAT_DISPLAY_FULL)) {
                   /* skip all slave outputs except in full display mode */
                   continue;
                }
@@ -1049,7 +1050,7 @@ ocs::QHostViewBase::show_jobs_per_queue(OutputBuffer &out, const ocs::tom::Const
                lines_to_print = 1;
 
                /* always only show the number of job slots represented by the line */
-               if ((full_listing & QSTAT_DISPLAY_FULL)) {
+               if (ocs::uti::has_all(full_listing, QSTAT_DISPLAY_FULL)) {
                   slots_per_line = slots_in_queue;
                } else {
                   slots_per_line = sge_granted_slots(jatep.get<JAT_granted_destin_identifier_list>());
@@ -1064,8 +1065,8 @@ ocs::QHostViewBase::show_jobs_per_queue(OutputBuffer &out, const ocs::tom::Const
                int already_printed = 0;
 
                if (user_list.empty() ||
-                   (!user_list.empty() && (jatep.get<JAT_suitable>() & TAG_SELECT_IT))) {
-                  if (print_jobs_of_queue && (job_tag & TAG_SHOW_IT)) {
+                   (!user_list.empty() && ocs::uti::has_all(jatep.get<JAT_suitable>(), TAG_SELECT_IT))) {
+                  if (print_jobs_of_queue && ocs::uti::has_all(job_tag, TAG_SHOW_IT)) {
                      int different, print_jobid;
 
                      old_jid = jid;
@@ -1079,35 +1080,26 @@ ocs::QHostViewBase::show_jobs_per_queue(OutputBuffer &out, const ocs::tom::Const
                      if (different) {
                         print_jobid = 1;
                      } else {
-                        if (!(full_listing & QSTAT_DISPLAY_RUNNING)) {
+                        if (!ocs::uti::has_all(full_listing, QSTAT_DISPLAY_RUNNING)) {
                            print_jobid = master && (i == 0);
                         } else {
                            print_jobid = 0;
                         }
                      }
 
-                     if (!already_printed && (full_listing & QSTAT_DISPLAY_RUNNING) &&
-                         (jatep.get<JAT_state>() & JRUNNING)) {
+                     if (!already_printed && ocs::uti::has_all(full_listing, QSTAT_DISPLAY_RUNNING) &&
+                         ocs::uti::has_all(jatep.get<JAT_state>(), JRUNNING)) {
                         report_handler.show_job(out, jlep, jatep, qep, print_jobid,
                                       (master && different && (i == 0)) ? "MASTER" : "SLAVE", dyn_task_str,
                                       full_listing, slots_in_queue + slot_adjust, i, indent,
                                       group_opt, slots_per_line, queue_name_length, parameter, model, report_handler);
                         already_printed = 1;
                      }
-                     if (!already_printed && (full_listing & QSTAT_DISPLAY_SUSPENDED) &&
-                         ((jatep.get<JAT_state>() & JSUSPENDED) ||
-                          (jatep.get<JAT_state>() & JSUSPENDED_ON_THRESHOLD) ||
-                          (jatep.get<JAT_state>() & JSUSPENDED_ON_SUBORDINATE) ||
-                          (jatep.get<JAT_state>() & JSUSPENDED_ON_SLOTWISE_SUBORDINATE))) {
-                        report_handler.show_job(out, jlep, jatep, qep, print_jobid,
-                                      (master && different && (i == 0)) ? "MASTER" : "SLAVE", dyn_task_str,
-                                      full_listing, slots_in_queue + slot_adjust, i, indent,
-                                      group_opt, slots_per_line, queue_name_length, parameter, model, report_handler);
-                        already_printed = 1;
-                     }
-
-                     if (!already_printed && (full_listing & QSTAT_DISPLAY_USERHOLD) &&
-                         (jatep.get<JAT_hold>() & MINUS_H_TGT_USER)) {
+                     if (!already_printed && ocs::uti::has_all(full_listing, QSTAT_DISPLAY_SUSPENDED) &&
+                         (ocs::uti::has_all(jatep.get<JAT_state>(), JSUSPENDED) ||
+                          ocs::uti::has_all(jatep.get<JAT_state>(), JSUSPENDED_ON_THRESHOLD) ||
+                          ocs::uti::has_all(jatep.get<JAT_state>(), JSUSPENDED_ON_SUBORDINATE) ||
+                          ocs::uti::has_all(jatep.get<JAT_state>(), JSUSPENDED_ON_SLOTWISE_SUBORDINATE))) {
                         report_handler.show_job(out, jlep, jatep, qep, print_jobid,
                                       (master && different && (i == 0)) ? "MASTER" : "SLAVE", dyn_task_str,
                                       full_listing, slots_in_queue + slot_adjust, i, indent,
@@ -1115,8 +1107,8 @@ ocs::QHostViewBase::show_jobs_per_queue(OutputBuffer &out, const ocs::tom::Const
                         already_printed = 1;
                      }
 
-                     if (!already_printed && (full_listing & QSTAT_DISPLAY_OPERATORHOLD) &&
-                         (jatep.get<JAT_hold>() & MINUS_H_TGT_OPERATOR)) {
+                     if (!already_printed && ocs::uti::has_all(full_listing, QSTAT_DISPLAY_USERHOLD) &&
+                         ocs::uti::has_all(jatep.get<JAT_hold>(), MINUS_H_TGT_USER)) {
                         report_handler.show_job(out, jlep, jatep, qep, print_jobid,
                                       (master && different && (i == 0)) ? "MASTER" : "SLAVE", dyn_task_str,
                                       full_listing, slots_in_queue + slot_adjust, i, indent,
@@ -1124,8 +1116,8 @@ ocs::QHostViewBase::show_jobs_per_queue(OutputBuffer &out, const ocs::tom::Const
                         already_printed = 1;
                      }
 
-                     if (!already_printed && (full_listing & QSTAT_DISPLAY_SYSTEMHOLD) &&
-                         (jatep.get<JAT_hold>() & MINUS_H_TGT_SYSTEM)) {
+                     if (!already_printed && ocs::uti::has_all(full_listing, QSTAT_DISPLAY_OPERATORHOLD) &&
+                         ocs::uti::has_all(jatep.get<JAT_hold>(), MINUS_H_TGT_OPERATOR)) {
                         report_handler.show_job(out, jlep, jatep, qep, print_jobid,
                                       (master && different && (i == 0)) ? "MASTER" : "SLAVE", dyn_task_str,
                                       full_listing, slots_in_queue + slot_adjust, i, indent,
@@ -1133,8 +1125,17 @@ ocs::QHostViewBase::show_jobs_per_queue(OutputBuffer &out, const ocs::tom::Const
                         already_printed = 1;
                      }
 
-                     if (!already_printed && (full_listing & QSTAT_DISPLAY_JOBARRAYHOLD) &&
-                         (jatep.get<JAT_hold>() & MINUS_H_TGT_JA_AD)) {
+                     if (!already_printed && ocs::uti::has_all(full_listing, QSTAT_DISPLAY_SYSTEMHOLD) &&
+                         ocs::uti::has_all(jatep.get<JAT_hold>(), MINUS_H_TGT_SYSTEM)) {
+                        report_handler.show_job(out, jlep, jatep, qep, print_jobid,
+                                      (master && different && (i == 0)) ? "MASTER" : "SLAVE", dyn_task_str,
+                                      full_listing, slots_in_queue + slot_adjust, i, indent,
+                                      group_opt, slots_per_line, queue_name_length, parameter, model, report_handler);
+                        already_printed = 1;
+                     }
+
+                     if (!already_printed && ocs::uti::has_all(full_listing, QSTAT_DISPLAY_JOBARRAYHOLD) &&
+                         ocs::uti::has_all(jatep.get<JAT_hold>(), MINUS_H_TGT_JA_AD)) {
                         report_handler.show_job(out, jlep, jatep, qep, print_jobid,
                                       (master && different && (i == 0)) ? "MASTER" : "SLAVE", dyn_task_str,
                                       full_listing, slots_in_queue + slot_adjust, i, indent, group_opt,

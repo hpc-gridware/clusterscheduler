@@ -45,6 +45,7 @@
 #include <string>
 #include <vector>
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_io.h"
 #include "uti/sge_language.h"
 #include "uti/sge_log.h"
@@ -516,7 +517,7 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_job_parameter([[maybe_unused]] const u
 
    /* -h */
    while ((ep = cmdline.find_first<SPA_switch_val>("-h"))) {
-      if (ep.get<SPA_argval_lIntT>() & MINUS_H_TGT_USER) {
+      if (ocs::uti::has_all(ep.get<SPA_argval_lIntT>(), MINUS_H_TGT_USER)) {
          pjob->set<JB_ja_u_h_ids>(pjob->get<JB_ja_n_h_ids>().clone("task_id_range"));
          pjob->set<JB_ja_n_h_ids>(nullptr);
       }
@@ -588,7 +589,7 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_job_parameter([[maybe_unused]] const u
       uint32_t old_mail_opts;
 
       ul = ep.get<SPA_argval_lIntT>();
-      if  ((ul & NO_MAIL)) {
+      if  (ocs::uti::has_all(ul, NO_MAIL)) {
          pjob->set<JB_mail_options>(0);
       }
       else {
@@ -890,11 +891,11 @@ ocs::tom::ListPtr<ocs::tom::AN> parse_script_file(const uint32_t prog_number, co
    /* snprintf takes the nullptr terminator into account. */
    char error_string[MAX_STRING_SIZE];
 
-   if ((flags & FLG_IGN_NO_FILE) && sge_is_file(script_file) == 0) {
+   if (ocs::uti::has_all(flags, FLG_IGN_NO_FILE) && sge_is_file(script_file) == 0) {
       DRETURN(answer);
    }
 
-   if (!(flags & FLG_IGNORE_EMBEDED_OPTS)) {
+   if (!ocs::uti::has_all(flags, FLG_IGNORE_EMBEDED_OPTS)) {
       if (script_file && strcmp(script_file, "-")) {
          /* are we able to access this file? */
          if ((fp = fopen(script_file, "r")) == nullptr) {
@@ -1098,12 +1099,12 @@ ocs::tom::ListPtr<ocs::tom::AN> parse_script_file(const uint32_t prog_number, co
       }   
    }
 
-   if (!(flags & FLG_USE_NO_PSEUDOS)) {
+   if (!ocs::uti::has_all(flags, FLG_USE_NO_PSEUDOS)) {
       /*
       ** if script is not yet there we add it to the command line,
       ** except if the caller requests not to
       */
-      if (!(flags & FLG_DONT_ADD_SCRIPT)) {
+      if (!ocs::uti::has_all(flags, FLG_DONT_ADD_SCRIPT)) {
          if (!lpp_options->find_first<SPA_switch_val>(STR_PSEUDO_SCRIPT)) {
             ep_opt = sge_add_arg(lp_new_opts, 0, MT_STRING, STR_PSEUDO_SCRIPT, nullptr);
             ep_opt.set<SPA_argval_lStringT>(
@@ -1124,7 +1125,7 @@ ocs::tom::ListPtr<ocs::tom::AN> parse_script_file(const uint32_t prog_number, co
    if (!lpp_options) {
       lpp_options = std::move(lp_new_opts);
    } else {
-      if (flags & FLG_LOWER_PRIOR) {
+      if (ocs::uti::has_all(flags, FLG_LOWER_PRIOR)) {
          lp_new_opts->splice(std::move(lpp_options));
          lpp_options = std::move(lp_new_opts);
       } else {

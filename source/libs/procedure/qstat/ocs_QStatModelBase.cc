@@ -28,6 +28,7 @@
 #include <sstream>
 #include <stdexcept>
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge.h"
 #include "uti/ocs_Pattern.h"
 #include "uti/sge_rmon_macros.h"
@@ -119,9 +120,9 @@ void ocs::QStatModelBase::apply_state_filter(QStatParameter &parameter) {
          /* initialize bitmask */
          uint32_t rm_bits = 0;
          for (int i =0 ; flags[i] != 0; i++) {
-            rm_bits |= bits[i];
+            rm_bits = ocs::uti::set_bits(rm_bits, bits[i]);
          }
-         parameter.show_ &= ~rm_bits;
+         parameter.show_ = ocs::uti::clear_bits(parameter.show_, rm_bits);
 
          /*
           * search each 'flag' in argstr
@@ -133,7 +134,7 @@ void ocs::QStatModelBase::apply_state_filter(QStatParameter &parameter) {
             const char *s_before = s;
             for (int i = 0; flags[i] != nullptr; i++) {
                if (strncmp(s, flags[i], strlen(flags[i])) == 0) {
-                  parameter.show_ |= bits[i];
+                  parameter.show_ = ocs::uti::set_bits(parameter.show_, bits[i]);
                   s += strlen(flags[i]);
                }
             }
@@ -211,17 +212,17 @@ ocs::QStatModelBase::get_sub_job_filter(const QStatParameter &parameter) {
                               JB_ja_structure, JB_ja_tasks, JB_ja_n_h_ids, JB_ja_u_h_ids, JB_ja_o_h_ids,
                               JB_ja_s_h_ids, JB_ja_a_h_ids, JB_ja_template, JB_execution_time,
                               JB_request_set_list, JB_project, JB_jobshare, JB_checkpoint_name>();
-   if (parameter.show_ & QSTAT_DISPLAY_EXTENDED) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_EXTENDED)) {
       what = std::move(what).merge(ocs::tom::what<JB_department, JB_override_tickets>());
    }
-   if (parameter.show_ & QSTAT_DISPLAY_URGENCY) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_URGENCY)) {
       what = std::move(what).merge(
          ocs::tom::what<JB_deadline, JB_urgency>());
    }
-   if (parameter.show_ & QSTAT_DISPLAY_PRIORITY) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_PRIORITY)) {
       what = std::move(what).merge(ocs::tom::what<JB_nppri, JB_urgency, JB_priority>());
    }
-   if (parameter.show_ & QSTAT_DISPLAY_RESOURCES) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_RESOURCES)) {
       what = std::move(what).merge(ocs::tom::what<JB_checkpoint_name, JB_request_set_list, JB_jid_request_list,
                                                   JB_ja_ad_request_list, JB_binding>());
    }
@@ -236,13 +237,13 @@ ocs::tom::What<ocs::tom::JAT>
 ocs::QStatModelBase::get_sub_ja_task_template_filter(const QStatParameter &parameter) {
    auto what = ocs::tom::what<JAT_task_number, JAT_tickets, JAT_hold, JAT_state, JAT_status, JAT_job_restarted,
                               JAT_start_time>();
-   if (parameter.show_ & QSTAT_DISPLAY_EXTENDED) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_EXTENDED)) {
       what = std::move(what).merge(ocs::tom::what<JAT_scaled_usage_list, JAT_granted_pe>());
    }
-   if (parameter.show_ & QSTAT_DISPLAY_RESOURCES) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_RESOURCES)) {
       what = std::move(what).merge(ocs::tom::what<JAT_granted_pe>());
    }
-   if (parameter.show_ & QSTAT_DISPLAY_TASKS) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_TASKS)) {
       what = std::move(what).merge(ocs::tom::what<JAT_task_list, JAT_usage_list, JAT_scaled_usage_list>());
    }
    return what;
@@ -260,12 +261,12 @@ ocs::tom::What<ocs::tom::JAT>
 ocs::QStatModelBase::get_sub_ja_task_filter(const QStatParameter &parameter) {
    auto what = ocs::tom::what<JAT_task_number, JAT_status, JAT_granted_destin_identifier_list, JAT_suitable,
                               JAT_granted_pe, JAT_state, JAT_tickets, JAT_hold, JAT_job_restarted, JAT_start_time>();
-   if (parameter.show_ & QSTAT_DISPLAY_EXTENDED) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_EXTENDED)) {
       what = std::move(what).merge(
          ocs::tom::what<JAT_scaled_usage_list>().with<JAT_task_list>(
             ocs::tom::what<PET_granted_destin_identifier_list, PET_scaled_usage>()));
    }
-   if (parameter.show_ & QSTAT_DISPLAY_TASKS) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_TASKS)) {
       what = std::move(what).merge(ocs::tom::what<JAT_task_list, JAT_usage_list, JAT_scaled_usage_list>());
    }
    return what;
@@ -328,7 +329,7 @@ ocs::QStatModelBase::get_job_where(const QStatParameter &parameter) {
    auto jw = get_job_owner_where(parameter.get_user_list());
 
    // Pending jobs (all that are not running)
-   if ((parameter.show_ & QSTAT_DISPLAY_PENDING) == QSTAT_DISPLAY_PENDING) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_PENDING)) {
       constexpr uint32_t all_pending_flags = (QSTAT_DISPLAY_USERHOLD|QSTAT_DISPLAY_OPERATORHOLD|
                                               QSTAT_DISPLAY_SYSTEMHOLD|QSTAT_DISPLAY_JOBARRAYHOLD|QSTAT_DISPLAY_JOBHOLD|
                                               QSTAT_DISPLAY_STARTTIMEHOLD|QSTAT_DISPLAY_PEND_REMAIN);
@@ -347,44 +348,44 @@ ocs::QStatModelBase::get_job_where(const QStatParameter &parameter) {
          nw |= ocs::tom::field<JB_ja_o_h_ids>().any(ocs::tom::field<RN_min>() > 0U);
       } else {
          // User Hold
-         if ((parameter.show_ & QSTAT_DISPLAY_USERHOLD) == QSTAT_DISPLAY_USERHOLD) {
+         if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_USERHOLD)) {
             /* unenrolled jobs in user hold state ... */
             nw |= ocs::tom::field<JB_ja_u_h_ids>().any(ocs::tom::field<RN_min>() > 0U);
             /* ... or enrolled jobs with an user  hold */
             nw |= ocs::tom::field<JB_ja_tasks>().any(ocs::tom::field<JAT_hold>().has_all_bits(MINUS_H_TGT_USER));
          }
          // Operator Hold
-         if ((parameter.show_ & QSTAT_DISPLAY_OPERATORHOLD) == QSTAT_DISPLAY_OPERATORHOLD) {
+         if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_OPERATORHOLD)) {
             nw |= ocs::tom::field<JB_ja_o_h_ids>().any(ocs::tom::field<RN_min>() > 0U);
             nw |= ocs::tom::field<JB_ja_tasks>().any(ocs::tom::field<JAT_hold>().has_all_bits(MINUS_H_TGT_OPERATOR));
          }
          // System Hold
-         if ((parameter.show_ & QSTAT_DISPLAY_SYSTEMHOLD) == QSTAT_DISPLAY_SYSTEMHOLD) {
+         if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_SYSTEMHOLD)) {
             nw |= ocs::tom::field<JB_ja_s_h_ids>().any(ocs::tom::field<RN_min>() > 0U);
             nw |= ocs::tom::field<JB_ja_tasks>().any(ocs::tom::field<JAT_hold>().has_all_bits(MINUS_H_TGT_SYSTEM));
          }
          // Job Array Dependency Hold
-         if ((parameter.show_ & QSTAT_DISPLAY_JOBARRAYHOLD) == QSTAT_DISPLAY_JOBARRAYHOLD) {
+         if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_JOBARRAYHOLD)) {
             nw |= ocs::tom::field<JB_ja_a_h_ids>().any(ocs::tom::field<RN_min>() > 0U);
             nw |= ocs::tom::field<JB_ja_tasks>().any(ocs::tom::field<JAT_hold>().has_all_bits(MINUS_H_TGT_JA_AD));
          }
          /*
           * Start Time Hold
           */
-         if ((parameter.show_ & QSTAT_DISPLAY_STARTTIMEHOLD) == QSTAT_DISPLAY_STARTTIMEHOLD) {
+         if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_STARTTIMEHOLD)) {
             nw |= ocs::tom::field<JB_execution_time>() > std::uint64_t{0};
          }
          /*
           * Job Dependency Hold
           */
-         if ((parameter.show_ & QSTAT_DISPLAY_JOBHOLD) == QSTAT_DISPLAY_JOBHOLD) {
+         if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_JOBHOLD)) {
             nw |= ocs::tom::field<JB_jid_predecessor_list>().any(ocs::tom::field<JRE_job_number>() > 0U);
          }
          /*
           * Rescheduled and jobs in error state (not in hold/no start time/no dependency)
           * and regular pending jobs
           */
-         if ((parameter.show_ & QSTAT_DISPLAY_PEND_REMAIN) == QSTAT_DISPLAY_PEND_REMAIN) {
+         if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_PEND_REMAIN)) {
             nw |= ocs::tom::field<JB_ja_tasks>().any(ocs::tom::field<JAT_job_restarted>() != 0U);
             nw |= ocs::tom::field<JB_ja_tasks>().any(ocs::tom::field<JAT_state>().has_all_bits(JERROR));
             nw |= ocs::tom::field<JB_ja_n_h_ids>().any(ocs::tom::field<RN_min>() > 0U);
@@ -407,14 +408,14 @@ ocs::QStatModelBase::get_job_where(const QStatParameter &parameter) {
     *
     *    As a result to many jobs will be requested by qsub.
     */
-   if ((parameter.show_ & QSTAT_DISPLAY_RUNNING) == QSTAT_DISPLAY_RUNNING) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_RUNNING)) {
       nw |= (ocs::tom::field<JB_ja_tasks>().any(ocs::tom::field<JAT_status>().has_all_bits(JRUNNING)) ||
              ocs::tom::field<JB_ja_tasks>().any(ocs::tom::field<JAT_status>().has_all_bits(JTRANSFERING))) &&
             !ocs::tom::field<JB_ja_tasks>().any(ocs::tom::field<JAT_state>().has_all_bits(JSUSPENDED));
    }
 
    // Suspended jobs
-   if ((parameter.show_ & QSTAT_DISPLAY_SUSPENDED) == QSTAT_DISPLAY_SUSPENDED) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_SUSPENDED)) {
       nw |= ocs::tom::field<JB_ja_tasks>().any(ocs::tom::field<JAT_status>().has_all_bits(JRUNNING)) ||
             ocs::tom::field<JB_ja_tasks>().any(ocs::tom::field<JAT_status>().has_all_bits(JTRANSFERING)) ||
             ocs::tom::field<JB_ja_tasks>().any(ocs::tom::field<JAT_state>().has_all_bits(JSUSPENDED));
@@ -891,7 +892,7 @@ int ocs::QStatModelBase::select_by_qref_list(const ocs::tom::List<ocs::tom::CQ> 
                if (const auto qinstance = qinstance_list.find_first<QU_qhostname>(ocs::tom::Host(hostname));
                    qinstance != nullptr) {
                   const uint32_t tag = qinstance.get<QU_tag>();
-                  qinstance.set<QU_tag>(tag | TAG_SELECT_IT);
+                  qinstance.set<QU_tag>(ocs::uti::set_bits(tag, TAG_SELECT_IT));
                }
             }
          }
@@ -901,8 +902,8 @@ int ocs::QStatModelBase::select_by_qref_list(const ocs::tom::List<ocs::tom::CQ> 
          for (const auto qinstance : cqueue.get<CQ_qinstances>()) {
             uint32_t tag = qinstance.get<QU_tag>();
 
-            if (const bool selected = (tag & TAG_SELECT_IT) != 0; !selected) {
-               tag &= ~(TAG_SELECT_IT | TAG_SHOW_IT);
+            if (const bool selected = ocs::uti::has_all(tag, TAG_SELECT_IT); !selected) {
+               tag = ocs::uti::clear_bits(tag, TAG_SELECT_IT | TAG_SHOW_IT);
                qinstance.set<QU_tag>(tag);
             } else {
                ret++;
@@ -932,7 +933,7 @@ void ocs::QStatModelBase::filter_jobs(const QStatParameter &parameter) {
    // select all jobs which are not finished
    for (const auto jep : job_list) {
       for (const auto jatep : jep.get<JB_ja_tasks>()) {
-         if (!(jatep.get<JAT_status>() & JFINISHED))
+         if (!ocs::uti::has_all(jatep.get<JAT_status>(), JFINISHED))
             jatep.set<JAT_suitable>(TAG_SHOW_IT);
       }
    }
@@ -958,7 +959,7 @@ void ocs::QStatModelBase::filter_jobs(const QStatParameter &parameter) {
             if (match == 0) {
                for (const auto jatep : jep.get<JB_ja_tasks>()) {
                   jatep.set<JAT_suitable>(
-                                              jatep.get<JAT_suitable>() | TAG_SHOW_IT | TAG_SELECT_IT);
+                     ocs::uti::set_bits(jatep.get<JAT_suitable>(), TAG_SHOW_IT | TAG_SELECT_IT));
                }
             }
          }
@@ -979,7 +980,7 @@ void ocs::QStatModelBase::filter_jobs(const QStatParameter &parameter) {
          for (const auto cqueue : *cqueue_list_) {
             for (const auto qep : cqueue.get<CQ_qinstances>()) {
 
-               if (!(qep.get<QU_tag>() & TAG_SHOW_IT)) {
+               if (!ocs::uti::has_all(qep.get<QU_tag>(), TAG_SHOW_IT)) {
                   continue;
                }
 
@@ -1006,7 +1007,7 @@ void ocs::QStatModelBase::filter_jobs(const QStatParameter &parameter) {
                                (jatep.get<JAT_status>() == JTRANSFERING))) {
                DPRINTF("show task " sge_u32"." sge_u32"\n", jep.get<JB_job_number>(),
                        jatep.get<JAT_task_number>());
-               jatep.set<JAT_suitable>(jatep.get<JAT_suitable>() & ~TAG_SHOW_IT);
+               jatep.set<JAT_suitable>(ocs::uti::clear_bits(jatep.get<JAT_suitable>(), TAG_SHOW_IT));
             }
          }
          if (!show_job) {
@@ -1141,7 +1142,7 @@ bool ocs::QStatModelBase::is_cqueue_selected(const ocs::tom::List<ocs::tom::CQ> 
       bool tmp_a_qinstance_is_selected = false;
 
       for (const auto qep : qinstance_list) {
-         if (qep.get<QU_tag>() & TAG_SHOW_IT) {
+         if (ocs::uti::has_all(qep.get<QU_tag>(), TAG_SHOW_IT)) {
             tmp_a_qinstance_is_selected = true;
             break;
          }

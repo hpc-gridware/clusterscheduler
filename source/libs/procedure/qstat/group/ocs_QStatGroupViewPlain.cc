@@ -24,6 +24,7 @@
 
 #include <format>
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_FormatText.h"
 
@@ -46,7 +47,7 @@ void ocs::QStatGroupViewPlain::report_started(OutputBuffer &out, QStatParameter 
          ocs::ascii_width("TOTAL"),
          ocs::ascii_width("aoACDS"),
          ocs::ascii_width("cdsuE"));
-   const bool show_states = (parameter.show_ & QSTAT_DISPLAY_EXTENDED) ? true : false;
+   const bool show_states = ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_EXTENDED) ? true : false;
    if (show_states) {
       out.format(
               "{:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5}",
@@ -75,7 +76,7 @@ void ocs::QStatGroupViewPlain::report_finished(OutputBuffer &out, QStatParameter
 void ocs::QStatGroupViewPlain::report_cqueue(OutputBuffer &out, const char* cq_name, Summary *cqueue_summary,
                                              QStatParameter &parameter) {
    DENTER(TOP_LAYER);
-   const bool show_states = (parameter.show_ & QSTAT_DISPLAY_EXTENDED) ? true : false;
+   const bool show_states = ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_EXTENDED) ? true : false;
 
    int queue_length = parameter.get_longest_queue_length();
    out.format("{:<{}.{}s} ", ocs::ascii_width(cq_name), queue_length, queue_length);

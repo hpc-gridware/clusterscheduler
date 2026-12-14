@@ -26,6 +26,7 @@
 #include <string>
 #include <format>
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
@@ -364,7 +365,7 @@ void ocs::QStatJobViewPlain::report_job_finished(OutputBuffer &out, QStatParamet
 void ocs::QStatJobViewPlain::report_job_id(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job,
                                            int flags) {
    DENTER(TOP_LAYER);
-   if (!(flags & FLG_QALTER)) {
+   if (!ocs::uti::has_all(flags, FLG_QALTER)) {
       uint32_t jid = job.get<JB_job_number>();
       if (jid > 0) {
          out.format("{:<{}} {}\n", ocs::ascii_width("job_number:"), left_width, jid);

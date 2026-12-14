@@ -26,6 +26,7 @@
 #include <string>
 #include <vector>
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_bootstrap_files.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_io.h"
@@ -241,12 +242,12 @@ ocs::QHostParameterClient::parse_switch_list(const ocs::tom::List<ocs::tom::SPA>
       }
 
       if (parse_multi_stringlist_into(ppcmdline, "-F", alpp, resource_visible_list_)) {
-         show_ |= QHOST_DISPLAY_RESOURCES;
+         show_ = ocs::uti::set_bits(show_, QHOST_DISPLAY_RESOURCES);
          continue;
       }
       if (parse_flag(ppcmdline, "-q", alpp, &full)) {
          if(full) {
-            show_ |= QHOST_DISPLAY_QUEUES;
+            show_ = ocs::uti::set_bits(show_, QHOST_DISPLAY_QUEUES);
             full = 0;
          }
          continue;
@@ -254,7 +255,7 @@ ocs::QHostParameterClient::parse_switch_list(const ocs::tom::List<ocs::tom::SPA>
 
       if (parse_flag(ppcmdline, "-j", alpp, &full)) {
          if(full) {
-            show_ |= QHOST_DISPLAY_JOBS;
+            show_ = ocs::uti::set_bits(show_, QHOST_DISPLAY_JOBS);
             full = 0;
          }
          continue;
@@ -266,7 +267,7 @@ ocs::QHostParameterClient::parse_switch_list(const ocs::tom::List<ocs::tom::SPA>
       }
 
       if (parse_multi_stringlist_into(ppcmdline, "-u", alpp, user_name_list_)) {
-         show_ |= QHOST_DISPLAY_JOBS;
+         show_ = ocs::uti::set_bits(show_, QHOST_DISPLAY_JOBS);
          continue;
       }
 

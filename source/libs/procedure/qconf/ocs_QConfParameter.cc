@@ -22,6 +22,7 @@
  * @brief Parameters of `qconf`: which switch this call carries, and how it renders
  */
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "sgeobj/sge_str.h"
@@ -109,14 +110,14 @@ ocs::tom::ListPtr<ocs::tom::SPP> ocs::QConfParameter::get_bundle() {
 
    // -cb, -dry, -f, -strict and the client's SGE_SINGLE_LINE and MORE_INFO
    uint32_t flags = 0;
-   flags |= binding_ ? FLAG_BINDING : 0;
-   flags |= dry_run_ ? FLAG_DRY_RUN : 0;
-   flags |= force_ ? FLAG_FORCE : 0;
-   flags |= strict_ ? FLAG_STRICT : 0;
-   flags |= single_line_ ? FLAG_SINGLE_LINE : 0;
-   flags |= more_info_ ? FLAG_MORE_INFO : 0;
-   flags |= for_edit_ ? FLAG_FOR_EDIT : 0;
-   flags |= for_export_ ? FLAG_FOR_EXPORT : 0;
+   flags = ocs::uti::set_bits(flags, binding_ ? FLAG_BINDING : 0);
+   flags = ocs::uti::set_bits(flags, dry_run_ ? FLAG_DRY_RUN : 0);
+   flags = ocs::uti::set_bits(flags, force_ ? FLAG_FORCE : 0);
+   flags = ocs::uti::set_bits(flags, strict_ ? FLAG_STRICT : 0);
+   flags = ocs::uti::set_bits(flags, single_line_ ? FLAG_SINGLE_LINE : 0);
+   flags = ocs::uti::set_bits(flags, more_info_ ? FLAG_MORE_INFO : 0);
+   flags = ocs::uti::set_bits(flags, for_edit_ ? FLAG_FOR_EDIT : 0);
+   flags = ocs::uti::set_bits(flags, for_export_ ? FLAG_FOR_EXPORT : 0);
    auto flags_list = ocs::tom::ListPtr<ocs::tom::ULNG>::create("ulong_sublist");
    flags_list->emplace_back<ULNG_value>(flags);
    add_parameter_bundle(*bundle, INVOCATION_FLAGS, std::move(flags_list));
@@ -173,14 +174,14 @@ ocs::QConfParameter::set_bundle(const ocs::tom::List<ocs::tom::SPP> bundle) {
             flags_param.get<SPP_value_list>()).front();
       if (value != nullptr) {
          const uint32_t flags = value.get<ULNG_value>();
-         binding_ = (flags & FLAG_BINDING) != 0;
-         dry_run_ = (flags & FLAG_DRY_RUN) != 0;
-         force_ = (flags & FLAG_FORCE) != 0;
-         strict_ = (flags & FLAG_STRICT) != 0;
-         single_line_ = (flags & FLAG_SINGLE_LINE) != 0;
-         more_info_ = (flags & FLAG_MORE_INFO) != 0;
-         for_edit_ = (flags & FLAG_FOR_EDIT) != 0;
-         for_export_ = (flags & FLAG_FOR_EXPORT) != 0;
+         binding_ = ocs::uti::has_all(flags, FLAG_BINDING);
+         dry_run_ = ocs::uti::has_all(flags, FLAG_DRY_RUN);
+         force_ = ocs::uti::has_all(flags, FLAG_FORCE);
+         strict_ = ocs::uti::has_all(flags, FLAG_STRICT);
+         single_line_ = ocs::uti::has_all(flags, FLAG_SINGLE_LINE);
+         more_info_ = ocs::uti::has_all(flags, FLAG_MORE_INFO);
+         for_edit_ = ocs::uti::has_all(flags, FLAG_FOR_EDIT);
+         for_export_ = ocs::uti::has_all(flags, FLAG_FOR_EXPORT);
       }
    }
 

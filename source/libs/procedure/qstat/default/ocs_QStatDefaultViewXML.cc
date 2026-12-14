@@ -27,6 +27,7 @@
 #include <format>
 #include <string>
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_TerminationManager.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_log.h"
@@ -159,7 +160,7 @@ void ocs::QStatDefaultViewXML::report_queue_section_finished(OutputBuffer &out, 
 void ocs::QStatDefaultViewXML::report_queue_finished(OutputBuffer &out, const char* qname, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
 
-   if (parameter.show_ & QSTAT_DISPLAY_FULL) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FULL)) {
       if (queue_elem == nullptr) {
          DPRINTF("Illegal State: ctx->queue_elem is nullptr !!!\n");
          TerminationManager::trigger_abort();
@@ -191,7 +192,7 @@ void ocs::QStatDefaultViewXML::report_queue_started(OutputBuffer &out, const cha
    DENTER(TOP_LAYER);
 
 
-   if (parameter.show_ & QSTAT_DISPLAY_FULL) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FULL)) {
 
       if (queue_elem != nullptr) {
          DPRINTF("Illegal state: ctx->queue_elem has to be nullptr");
@@ -366,7 +367,7 @@ void ocs::QStatDefaultViewXML::report_queue_jobs_finished(OutputBuffer &out, con
 
    if (job_list->front() != nullptr) {
       // the element whose list takes the jobs
-      const auto &owner = (parameter.show_ & QSTAT_DISPLAY_FULL) ? queue_elem : queue_list_elem;
+      const auto &owner = ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FULL) ? queue_elem : queue_list_elem;
       auto l_job_list = owner->get_as<XMLE_List, ocs::tom::XMLE>();
       if (l_job_list == nullptr) {
          auto created = ocs::tom::ListPtr<ocs::tom::XMLE>::create("job_list");
@@ -476,10 +477,10 @@ void ocs::QStatDefaultViewXML::report_job(OutputBuffer &out, const uint32_t jid,
    const auto attribute_list = *attributes;
    job_elem->set<XMLE_List>(std::move(attributes));
 
-   sge_ext = (parameter.show_ & QSTAT_DISPLAY_EXTENDED) ? true : false;
-   tsk_ext = (parameter.show_ & QSTAT_DISPLAY_TASKS) ? true : false;
-   sge_urg = (parameter.show_ & QSTAT_DISPLAY_URGENCY) ? true : false;
-   sge_pri = (parameter.show_ & QSTAT_DISPLAY_PRIORITY) ? true : false;
+   sge_ext = ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_EXTENDED) ? true : false;
+   tsk_ext = ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_TASKS) ? true : false;
+   sge_urg = ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_URGENCY) ? true : false;
+   sge_pri = ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_PRIORITY) ? true : false;
    sge_time = !sge_ext;
    sge_time = sge_time | tsk_ext | sge_urg | sge_pri;
 
@@ -562,11 +563,11 @@ void ocs::QStatDefaultViewXML::report_job(OutputBuffer &out, const uint32_t jid,
    }
 
    /* if not full listing we need the queue's name in each line */
-   if (!(parameter.show_ & QSTAT_DISPLAY_FULL)) {
+   if (!ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FULL)) {
       xml_append_Attr_S(attribute_list, "queue_name", summary->queue);
    }
 
-   if ((parameter.group_opt_ & GROUP_NO_PETASK_GROUPS)) {
+   if (ocs::uti::has_all(parameter.group_opt_, GROUP_NO_PETASK_GROUPS)) {
       /* MASTER/SLAVE information needed only to show parallel job distribution */
       xml_append_Attr_S(attribute_list, "master", summary->master);
    }

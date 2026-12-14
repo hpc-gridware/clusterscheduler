@@ -25,6 +25,7 @@
 #include <cstring>
 #include <string>
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_component.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -146,7 +147,7 @@ qconf_control_kill_execds(const qconf_op &op, ocs::tom::ListPtr<ocs::tom::AN> *a
 
    int action_flag = EXECD_KILL;
    if (op.token == "-kej") {
-      action_flag |= JOB_KILL;
+      action_flag = ocs::uti::set_bits(action_flag, JOB_KILL);
    } else if (op.token != "-ke") {
       qconf_answer(alpp, ANSWER_QUALITY_ERROR, MSG_ANSWER_XISNOTAVALIDOPTIONY_SU, op.token.c_str(),
                    component_get_component_id());

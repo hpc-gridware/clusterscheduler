@@ -37,6 +37,7 @@
  */
 #include <cstring>
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_TerminationManager.h"
 #include "uti/sge_log.h"
 #include "uti/sge_profiling.h"
@@ -446,7 +447,7 @@ static ocs::tom::ListPtr<ocs::tom::AN> sge_parse_qmod(const ocs::tom::List<ocs::
 
       i = 0;
       while (options[i] != nullptr) {
-         if ((transitions[i] & QUEUE_DO_ACTION) == 0) {
+         if (!ocs::uti::has_all(transitions[i], QUEUE_DO_ACTION)) {
             parse_multi_jobtaskslist(cmdline, options[i], &alp, reflist, true, transitions[i]);
          } else {
             ocs::tom::ListPtr<ocs::tom::ST> queues;

@@ -22,6 +22,7 @@
  * @brief Server side model of `qhost`: reads the lists inside qmaster
  */
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "sgeobj/ocs_DataStore.h"
@@ -69,12 +70,12 @@ bool ocs::QHostModelServer::fetch_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_l
    const auto master_host_list = ocs::DataStore::master_list<SGE_TYPE_EXECHOST>();
    exec_host_list_ = ocs_procedure_select(master_host_list, get_host_where(hostname_list), get_host_what());
 
-   if (show & QHOST_DISPLAY_JOBS || show & QHOST_DISPLAY_QUEUES) {
+   if (ocs::uti::has_all(show, QHOST_DISPLAY_JOBS) || ocs::uti::has_all(show, QHOST_DISPLAY_QUEUES)) {
       const auto master_cqueue_list = ocs::DataStore::master_list<SGE_TYPE_CQUEUE>();
       queue_list_ = ocs_procedure_select(master_cqueue_list, ocs::tom::Where<ocs::tom::CQ>(), get_queue_what());
    }
 
-   if ((show & QHOST_DISPLAY_JOBS) == QHOST_DISPLAY_JOBS) {
+   if (ocs::uti::has_all(show, QHOST_DISPLAY_JOBS)) {
       const auto master_job_list = ocs::DataStore::master_list<SGE_TYPE_JOB>();
       job_list_ = ocs_procedure_select(master_job_list, get_job_where(user_name_list, show), get_job_what());
 

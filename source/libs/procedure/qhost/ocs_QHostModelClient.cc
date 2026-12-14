@@ -22,6 +22,7 @@
  * @brief Client side model of `qhost`: fetches the lists over GDI
  */
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_bootstrap_files.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_rmon_macros.h"
@@ -99,7 +100,7 @@ ocs::QHostModelClient::fetch_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
 
    // Queues
    int q_id = 0;
-   if (show & QHOST_DISPLAY_JOBS || show & QHOST_DISPLAY_QUEUES) {
+   if (ocs::uti::has_all(show, QHOST_DISPLAY_JOBS) || ocs::uti::has_all(show, QHOST_DISPLAY_QUEUES)) {
       // the selection of all fields, built for QU, takes all of a cluster queue
       const auto what = get_queue_what();
 
@@ -114,7 +115,7 @@ ocs::QHostModelClient::fetch_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
 
    // Jobs
    int j_id = 0;
-   if ((show & QHOST_DISPLAY_JOBS) == QHOST_DISPLAY_JOBS) {
+   if (ocs::uti::has_all(show, QHOST_DISPLAY_JOBS)) {
       const auto where = get_job_where(user_name_list, show);
       const auto what = get_job_what();
 
@@ -195,7 +196,7 @@ ocs::QHostModelClient::fetch_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
    }
 
    // Cluster queues
-   if (show & QHOST_DISPLAY_JOBS || show & QHOST_DISPLAY_QUEUES) {
+   if (ocs::uti::has_all(show, QHOST_DISPLAY_JOBS) || ocs::uti::has_all(show, QHOST_DISPLAY_QUEUES)) {
       queue_list_ = get_list_response<ocs::tom::CQ>(answer_list, gdi_multi, gdi::Target::CQ_LIST, q_id);
       if (answer_list_has_error(answer_list)) {
          answer_list_output(answer_list);
@@ -204,7 +205,7 @@ ocs::QHostModelClient::fetch_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
    }
 
    // Jobs
-   if ((show & QHOST_DISPLAY_JOBS) == QHOST_DISPLAY_JOBS) {
+   if (ocs::uti::has_all(show, QHOST_DISPLAY_JOBS)) {
       job_list_ = get_list_response<ocs::tom::JB>(answer_list, gdi_multi, gdi::Target::JB_LIST, j_id);
       if (answer_list_has_error(answer_list)) {
          answer_list_output(answer_list);

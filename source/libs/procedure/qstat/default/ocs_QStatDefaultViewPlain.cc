@@ -27,6 +27,7 @@
 #include <format>
 #include <string>
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
 #include "uti/ocs_FormatText.h"
@@ -69,7 +70,7 @@ inline void opti_print8(ocs::OutputBuffer &out, double value) {
  */
 void ocs::QStatDefaultViewPlain::show_header_with_title(OutputBuffer &out, const QStatParameter &parameter, const char *title) {
    DENTER(TOP_LAYER);
-   const bool sge_ext = (parameter.show_ & QSTAT_DISPLAY_EXTENDED);
+   const bool sge_ext = ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_EXTENDED);
    const auto line = std::string(sge_ext ? 165 : 81, '#');
 
    out.append("\n").append(line).append("\n").append(title).append("\n").append(line);
@@ -104,7 +105,7 @@ void ocs::QStatDefaultViewPlain::report_queue_section_finished(OutputBuffer &out
 
 void ocs::QStatDefaultViewPlain::report_queue_summary(OutputBuffer &out, const char *qname, queue_summary_t *summary, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
-   const bool sge_ext = parameter.show_ & QSTAT_DISPLAY_EXTENDED;
+   const bool sge_ext = ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_EXTENDED);
    const int queue_length = parameter.get_longest_queue_length();
 
    // print queue header
@@ -231,7 +232,8 @@ void ocs::QStatDefaultViewPlain::report_queue_resource(OutputBuffer &out,
  */
 void ocs::QStatDefaultViewPlain::report_pending_jobs_started(OutputBuffer &out, QStatParameter &parameter) {
    DENTER(TOP_LAYER);
-   if (!pending_header_printed && (parameter.show_ & QSTAT_DISPLAY_FULL) && (parameter.show_ & QSTAT_DISPLAY_PENDING)) {
+   if (!pending_header_printed && ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FULL) &&
+       ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_PENDING)) {
       show_header_with_title(out, parameter, MSG_QSTAT_PRT_PEDINGJOBS);
       pending_header_printed = true;
    }
@@ -262,7 +264,7 @@ void ocs::QStatDefaultViewPlain::report_finished_jobs_started(OutputBuffer &out,
     * short-circuits the column-header block and line ~332 emits `\n` before
     * job data) but not under a bare `-s f`, where the column-header block
     * would otherwise glue itself to the closing `#####`. */
-   if (!finished_header_printed && (parameter.show_ & QSTAT_DISPLAY_FINISHED)) {
+   if (!finished_header_printed && ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FINISHED)) {
       show_header_with_title(out, parameter, MSG_QSTAT_PRT_FINISHEDJOBS);
       out.append("\n");
       finished_header_printed = true;
@@ -294,13 +296,13 @@ void ocs::QStatDefaultViewPlain::report_error_jobs_finished(OutputBuffer &out) {
  */
 void ocs::QStatDefaultViewPlain::report_job(OutputBuffer &out, uint32_t jid, job_summary_t *summary, QStatParameter &parameter, QStatModelBase &model) {
    DENTER(TOP_LAYER);
-   const bool sge_ext = ((parameter.show_ & QSTAT_DISPLAY_EXTENDED) == QSTAT_DISPLAY_EXTENDED);
-   const bool tsk_ext = (parameter.show_ & QSTAT_DISPLAY_TASKS);
-   const bool sge_urg = (parameter.show_ & QSTAT_DISPLAY_URGENCY);
-   const bool sge_pri = (parameter.show_ & QSTAT_DISPLAY_PRIORITY);
+   const bool sge_ext = ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_EXTENDED);
+   const bool tsk_ext = ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_TASKS);
+   const bool sge_urg = ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_URGENCY);
+   const bool sge_pri = ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_PRIORITY);
    const bool sge_time = !sge_ext | tsk_ext | sge_urg | sge_pri;
 
-   if ((parameter.show_ & QSTAT_DISPLAY_FULL) == QSTAT_DISPLAY_FULL) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FULL)) {
       job_header_printed = true;
    }
 
@@ -357,7 +359,8 @@ void ocs::QStatDefaultViewPlain::report_job(OutputBuffer &out, uint32_t jid, job
          out.format("{:<5} ", ocs::ascii_width("share"));
       }
       out.format("{:<{}} ", ocs::ascii_width("queue"), parameter.get_longest_queue_length());
-      out.format("{:<6} ", ocs::ascii_width((parameter.group_opt_ & GROUP_NO_PETASK_GROUPS) ? "master" : "slots"));
+      const bool master_column = ocs::uti::has_all(parameter.group_opt_, GROUP_NO_PETASK_GROUPS);
+      out.format("{:<6} ", ocs::ascii_width(master_column ? "master" : "slots"));
       out.format("{:<10} ", ocs::ascii_width("ja-task-ID"));
       if (tsk_ext) {
          out.format("{:<16} ", ocs::ascii_width("task-ID"));
@@ -521,12 +524,12 @@ void ocs::QStatDefaultViewPlain::report_job(OutputBuffer &out, uint32_t jid, job
 
    // queue
    int queue_length = parameter.get_longest_queue_length();
-   if (!(parameter.show_ & QSTAT_DISPLAY_FULL)) {
+   if (!ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FULL)) {
       out.format("{:<{}.{}} ", ocs::ascii_width(summary->queue ? summary->queue : ""), queue_length, queue_length);
    }
 
    // master/slave or granted slots
-   if ((parameter.group_opt_ & GROUP_NO_PETASK_GROUPS)) {
+   if (ocs::uti::has_all(parameter.group_opt_, GROUP_NO_PETASK_GROUPS)) {
       if (summary->master) {
          out.format("{:<6} ", ocs::ascii_width(summary->master));
       } else {

@@ -22,6 +22,7 @@
  * @brief Base model of `qhost`: the lists the report is built from
  */
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_Pattern.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge.h"
@@ -79,7 +80,7 @@ bool ocs::QHostModelBase::prepare_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_l
                                        const uint32_t show) const {
    DENTER(TOP_LAYER);
    // tag jobs for printing if they should be shown
-   if ((show & QHOST_DISPLAY_JOBS) == QHOST_DISPLAY_JOBS) {
+   if (ocs::uti::has_all(show, QHOST_DISPLAY_JOBS)) {
       for (const auto job : *job_list_) {
          for (const auto ja_task : job.get<JB_ja_tasks>()) {
             ja_task.set<JAT_suitable>(TAG_SHOW_IT);
@@ -285,7 +286,7 @@ ocs::tom::Where<ocs::tom::JB> ocs::QHostModelBase::get_job_where(const ocs::tom:
       }
    }
 
-   if (!(show & QSTAT_DISPLAY_PENDING)) {
+   if (!ocs::uti::has_all(show, QSTAT_DISPLAY_PENDING)) {
       where &= ocs::tom::field<JB_ja_tasks>().any(!ocs::tom::field<JAT_state>().has_all_bits(JQUEUED));
    }
 

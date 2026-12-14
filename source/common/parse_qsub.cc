@@ -46,6 +46,7 @@
 #include <vector>
 
 #include "uti/config_file.h"
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
@@ -134,7 +135,7 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_cmdline(const uint32_t prog_number, co
    char str[MAX_STRING_SIZE];
    ocs::tom::Element<ocs::tom::SPA> ep_opt;
    int i_ret;
-   uint32_t is_qalter = flags & FLG_QALTER;
+   const bool is_qalter = ocs::uti::has_all(flags, FLG_QALTER);
    bool is_hold_option = false;
 
    if (!arg_list) {
@@ -2279,7 +2280,7 @@ DTRACE;
       if (!strcmp("-", *sp)) {
          DPRINTF("\"%s\"\n", *sp);
 
-         if ((flags & FLG_USE_PSEUDOS)) {
+         if (ocs::uti::has_all(flags, FLG_USE_PSEUDOS)) {
             if (!is_qalter) {
                ep_opt = sge_add_arg(pcmdline, 0, MT_STRING, STR_PSEUDO_SCRIPT, nullptr);
                ep_opt.set<SPA_argval_lStringT>(*sp);
@@ -2308,7 +2309,7 @@ DTRACE;
       if (!strcmp("--", *sp)) {
          DPRINTF("\"%s\"\n", *sp);
 
-         if ((flags & FLG_USE_PSEUDOS)) {
+         if (ocs::uti::has_all(flags, FLG_USE_PSEUDOS)) {
             sp++;
             if (!*sp) {
                answer_list_add(&answer, MSG_PARSE_OPTIONMUSTBEFOLLOWEDBYJOBARGUMENTS,
@@ -2338,7 +2339,7 @@ DTRACE;
       ** be a script file, remember this
       ** in case of qalter we need jobids
       */
-      if ((flags & FLG_USE_PSEUDOS)) {
+      if (ocs::uti::has_all(flags, FLG_USE_PSEUDOS)) {
          if (!is_qalter) {
             ep_opt = sge_add_arg(pcmdline, 0, MT_STRING, STR_PSEUDO_SCRIPT, nullptr);
             ep_opt.set<SPA_argval_lStringT>(*sp);
@@ -2528,14 +2529,14 @@ ocs_parse_sync_switch(ocs::tom::ListPtr<ocs::tom::SPA> &opts, const uint32_t opt
       for (int pos = 0; pos < len; pos++) {
          switch (value[pos]) {
          case 'r':
-            sync_bits |= SYNC_JOB_START;
+            sync_bits = ocs::uti::set_bits(sync_bits, SYNC_JOB_START);
             break;
          case 'x':
          case 'y':
-            sync_bits |= SYNC_JOB_END;
+            sync_bits = ocs::uti::set_bits(sync_bits, SYNC_JOB_END);
             break;
          case 'n':
-            sync_bits |= SYNC_NO;
+            sync_bits = ocs::uti::set_bits(sync_bits, SYNC_NO);
             break;
          default:
             snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_PARSE_INVALIDOPTIONARGUMENT_SS, arg, value);
@@ -2546,7 +2547,7 @@ ocs_parse_sync_switch(ocs::tom::ListPtr<ocs::tom::SPA> &opts, const uint32_t opt
    }
 
    // check if SYNC_NO was combined with other bits which might make no sense
-   if ((sync_bits & SYNC_NO) != 0 && sync_bits != SYNC_NO) {
+   if (ocs::uti::has_all(sync_bits, SYNC_NO) && sync_bits != SYNC_NO) {
       snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_PARSE_INVALIDOPTIONARGUMENT_SS, arg, value);
       answer_list_add(alpp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
       DRETURN(STATUS_ERROR1);

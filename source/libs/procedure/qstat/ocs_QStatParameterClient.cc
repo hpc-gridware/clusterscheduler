@@ -49,6 +49,7 @@
 #include "ocs_QStatParameterClient.h"
 
 #include "ocs_client_parse.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_bootstrap_files.h"
 
 /**
@@ -339,7 +340,7 @@ ocs::QStatParameterClient::sge_parse_qstat(const ocs::tom::List<ocs::tom::SPA> p
 
       while (parse_flag(ppcmdline, "-ne", &alp, &full)) {
          if (full) {
-            show_ |= QSTAT_DISPLAY_NOEMPTYQ;
+            show_ = ocs::uti::set_bits(show_, QSTAT_DISPLAY_NOEMPTYQ);
             full = 0;
          }
       }
@@ -347,7 +348,7 @@ ocs::QStatParameterClient::sge_parse_qstat(const ocs::tom::List<ocs::tom::SPA> p
 
       while (parse_flag(ppcmdline, "-f", &alp, &full)) {
          if (full) {
-            show_ |= QSTAT_DISPLAY_FULL;
+            show_ = ocs::uti::set_bits(show_, QSTAT_DISPLAY_FULL);
             full = 0;
          }
          need_queues_ = true;
@@ -365,13 +366,13 @@ ocs::QStatParameterClient::sge_parse_qstat(const ocs::tom::List<ocs::tom::SPA> p
          const char *argstr = arg.c_str();
          uint32_t filter = QI_AMBIGUOUS | QI_ALARM | QI_SUSPEND_ALARM | QI_ERROR;
          explain_bits_ = qinstance_state_from_string(argstr, &alp, filter);
-         show_ |= QSTAT_DISPLAY_FULL;
+         show_ = ocs::uti::set_bits(show_, QSTAT_DISPLAY_FULL);
          need_queues_ = true;
       }
 
       while (const auto arg = parse_string(ppcmdline, "-F", &alp)) {
          const char *argstr = arg.c_str();
-         show_ |= QSTAT_DISPLAY_QRESOURCES|QSTAT_DISPLAY_FULL;
+         show_ = ocs::uti::set_bits(show_, QSTAT_DISPLAY_QRESOURCES|QSTAT_DISPLAY_FULL);
          need_queues_ = true;
          if (argstr) {
             // frees the list it is handed and gives nullptr when the text cannot be parsed
@@ -381,7 +382,7 @@ ocs::QStatParameterClient::sge_parse_qstat(const ocs::tom::List<ocs::tom::SPA> p
 
       while (parse_flag(ppcmdline, "-ext", &alp, &full)) {
          if (full) {
-            show_ |= QSTAT_DISPLAY_EXTENDED;
+            show_ = ocs::uti::set_bits(show_, QSTAT_DISPLAY_EXTENDED);
             full = 0;
          }
       }
@@ -390,14 +391,14 @@ ocs::QStatParameterClient::sge_parse_qstat(const ocs::tom::List<ocs::tom::SPA> p
          while (parse_flag(ppcmdline, "-urg", &alp, &full)) {
             need_queues_ = true;
             if (full) {
-               show_ |= QSTAT_DISPLAY_URGENCY;
+               show_ = ocs::uti::set_bits(show_, QSTAT_DISPLAY_URGENCY);
                full = 0;
             }
          }
 
          while (parse_flag(ppcmdline, "-pri", &alp, &full)) {
             if (full) {
-               show_ |= QSTAT_DISPLAY_PRIORITY;
+               show_ = ocs::uti::set_bits(show_, QSTAT_DISPLAY_PRIORITY);
                full = 0;
             }
          }
@@ -405,7 +406,7 @@ ocs::QStatParameterClient::sge_parse_qstat(const ocs::tom::List<ocs::tom::SPA> p
 
       while (parse_flag(ppcmdline, "-r", &alp, &full)) {
          if (full) {
-            show_ |= QSTAT_DISPLAY_RESOURCES;
+            show_ = ocs::uti::set_bits(show_, QSTAT_DISPLAY_RESOURCES);
             full = 0;
          }
          continue;
@@ -413,8 +414,8 @@ ocs::QStatParameterClient::sge_parse_qstat(const ocs::tom::List<ocs::tom::SPA> p
 
       while (parse_flag(ppcmdline, "-t", &alp, &full)) {
          if (full) {
-            show_ |= QSTAT_DISPLAY_TASKS;
-            group_opt_ |= GROUP_NO_PETASK_GROUPS;
+            show_ = ocs::uti::set_bits(show_, QSTAT_DISPLAY_TASKS);
+            group_opt_ = ocs::uti::set_bits(group_opt_, GROUP_NO_PETASK_GROUPS);
             full = 0;
          }
       }
@@ -452,13 +453,13 @@ ocs::QStatParameterClient::sge_parse_qstat(const ocs::tom::List<ocs::tom::SPA> p
 
       ocs::tom::ListPtr<ocs::tom::ST> plstringopt;
       while (parse_multi_stringlist<ST_name>(ppcmdline, "-g", &alp, plstringopt)) {
-         group_opt_ |= parse_group_options(*plstringopt, &alp);
+         group_opt_ = ocs::uti::set_bits(group_opt_, parse_group_options(*plstringopt, &alp));
 
          // -g c is here misused to switch to a different output mode.
          // @todo We should consider to introduce a switch like -mode ...
-         if (group_opt_ & GROUP_CQ_SUMMARY) {
+         if (ocs::uti::has_all(group_opt_, GROUP_CQ_SUMMARY)) {
             output_mode_ = OutputMode::QSTAT_GROUP;
-            group_opt_ &= ~GROUP_CQ_SUMMARY;
+            group_opt_ = ocs::uti::clear_bits(group_opt_, GROUP_CQ_SUMMARY);
          }
          need_queues_ = true;
          plstringopt.reset();

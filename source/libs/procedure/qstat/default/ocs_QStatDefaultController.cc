@@ -86,7 +86,7 @@ void ocs::QStatDefaultController::remove_tagged_jobs(const ocs::tom::List<ocs::t
       auto jatep = task_list.front();
       while (jatep != nullptr) {
          const auto tmp_jatep = jatep.next();
-         if ((jatep.get<JAT_suitable>() & TAG_FOUND_IT)) {
+         if (ocs::uti::has_all(jatep.get<JAT_suitable>(), TAG_FOUND_IT)) {
             task_list.erase(jatep);
          }
          jatep = tmp_jatep;
@@ -123,8 +123,8 @@ ocs::QStatDefaultController::process_queues_with_its_jobs(OutputBuffer &out, QSt
       const char* queue_name = qep.get<QU_full_name>();
 
       // here we have the queue
-      if (qep.get<QU_tag>() & TAG_SHOW_IT) {
-         if ((parameter.show_ & QSTAT_DISPLAY_NOEMPTYQ) && !qinstance_slots_used(qep)) {
+      if (ocs::uti::has_all(qep.get<QU_tag>(), TAG_SHOW_IT)) {
+         if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_NOEMPTYQ) && !qinstance_slots_used(qep)) {
             continue;
          }
 
@@ -226,7 +226,7 @@ ocs::QStatDefaultController::process_jobs_in_queue(OutputBuffer &out, const ocs:
 
          if (ocs::uti::has_all(jstate, JSUSPENDED_ON_SUBORDINATE) ||
              ocs::uti::has_all(jstate, JSUSPENDED_ON_SLOTWISE_SUBORDINATE)) {
-            jatep.set<JAT_state>(jstate & ~JRUNNING);
+            jatep.set<JAT_state>(ocs::uti::clear_bits(jstate, JRUNNING));
          }
 
          ocs::tom::ConstElement<ocs::tom::JG> old_gdilep;
@@ -245,7 +245,7 @@ ocs::QStatDefaultController::process_jobs_in_queue(OutputBuffer &out, const ocs:
                   qnm = gdilep.get<JG_qname>();
 
                uint32_t job_tag = jatep.get<JAT_suitable>();
-               job_tag |= TAG_FOUND_IT;
+               job_tag = ocs::uti::set_bits(job_tag, TAG_FOUND_IT);
                jatep.set<JAT_suitable>(job_tag);
 
                master = !strcmp(qnm,
@@ -262,9 +262,9 @@ ocs::QStatDefaultController::process_jobs_in_queue(OutputBuffer &out, const ocs:
                }
 
                /* job distribution view ? */
-               if (!(parameter.group_opt_ & GROUP_NO_PETASK_GROUPS)) {
+               if (!ocs::uti::has_all(parameter.group_opt_, GROUP_NO_PETASK_GROUPS)) {
                   /* no - condensed ouput format */
-                  if (!master && !(parameter.show_ & QSTAT_DISPLAY_FULL)) {
+                  if (!master && !ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FULL)) {
                      /* skip all slave outputs except in full display mode */
                      continue;
                   }
@@ -273,7 +273,7 @@ ocs::QStatDefaultController::process_jobs_in_queue(OutputBuffer &out, const ocs:
                   lines_to_print = 1;
 
                   /* always only show the number of job slots represented by the line */
-                  if ((parameter.show_ & QSTAT_DISPLAY_FULL)) {
+                  if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FULL)) {
                      slots_per_line = slots_in_queue;
                   } else {
                      slots_per_line = sge_granted_slots(jatep.get<JAT_granted_destin_identifier_list>());
@@ -303,7 +303,7 @@ ocs::QStatDefaultController::process_jobs_in_queue(OutputBuffer &out, const ocs:
                   if (different) {
                      print_jobid = true;
                   } else {
-                     if (!(parameter.show_ & QSTAT_DISPLAY_RUNNING)) {
+                     if (!ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_RUNNING)) {
                         print_jobid = ((master && (i==0)) ? true : false);
                      } else {
                         print_jobid = false;
@@ -311,23 +311,30 @@ ocs::QStatDefaultController::process_jobs_in_queue(OutputBuffer &out, const ocs:
                   }
 
                   if (parameter.get_user_list().empty() ||
-                     (!parameter.get_user_list().empty() && (jatep.get<JAT_suitable>()&TAG_SELECT_IT))) {
-                     if (print_jobs_of_queue && (job_tag & TAG_SHOW_IT)) {
+                     (!parameter.get_user_list().empty() &&
+                      ocs::uti::has_all(jatep.get<JAT_suitable>(), TAG_SELECT_IT))) {
+                     if (print_jobs_of_queue && ocs::uti::has_all(job_tag, TAG_SHOW_IT)) {
                         const uint32_t state = jatep.get<JAT_state>();
                         const uint32_t hold = jatep.get<JAT_hold>();
-                        if ((parameter.show_ & QSTAT_DISPLAY_RUNNING) && (state & JRUNNING) ) {
+                        if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_RUNNING) &&
+                            ocs::uti::has_all(state, JRUNNING)) {
                            print_it = true;
-                        } else if ((parameter.show_ & QSTAT_DISPLAY_SUSPENDED) &&
-                           ((state&JSUSPENDED) || (state&JSUSPENDED_ON_THRESHOLD) ||
-                           (state&JSUSPENDED_ON_SUBORDINATE) || (state&JSUSPENDED_ON_SLOTWISE_SUBORDINATE))) {
+                        } else if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_SUSPENDED) &&
+                           (ocs::uti::has_all(state, JSUSPENDED) || ocs::uti::has_all(state, JSUSPENDED_ON_THRESHOLD) ||
+                           ocs::uti::has_all(state, JSUSPENDED_ON_SUBORDINATE) ||
+                           ocs::uti::has_all(state, JSUSPENDED_ON_SLOTWISE_SUBORDINATE))) {
                            print_it = true;
-                        } else if ((parameter.show_ & QSTAT_DISPLAY_USERHOLD) && (hold&MINUS_H_TGT_USER)) {
+                        } else if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_USERHOLD) &&
+                                   ocs::uti::has_all(hold, MINUS_H_TGT_USER)) {
                            print_it = true;
-                        } else if ((parameter.show_ & QSTAT_DISPLAY_OPERATORHOLD) && (hold&MINUS_H_TGT_OPERATOR))  {
+                        } else if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_OPERATORHOLD) &&
+                                   ocs::uti::has_all(hold, MINUS_H_TGT_OPERATOR)) {
                            print_it = true;
-                        } else if ((parameter.show_ & QSTAT_DISPLAY_SYSTEMHOLD) && (hold&MINUS_H_TGT_SYSTEM)) {
+                        } else if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_SYSTEMHOLD) &&
+                                   ocs::uti::has_all(hold, MINUS_H_TGT_SYSTEM)) {
                            print_it = true;
-                        } else if ((parameter.show_ & QSTAT_DISPLAY_JOBARRAYHOLD) && (hold&MINUS_H_TGT_JA_AD)) {
+                        } else if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_JOBARRAYHOLD) &&
+                                   ocs::uti::has_all(hold, MINUS_H_TGT_JA_AD)) {
                            print_it = true;
                         } else {
                            print_it = false;
@@ -406,10 +413,10 @@ void ocs::QStatDefaultController::process_job(OutputBuffer &out, const ocs::tom:
       summary.queue = gdil_ep.get<JG_qname>();
    }
 
-   const bool sge_ext = (parameter.show_ & QSTAT_DISPLAY_EXTENDED) ? true : false;
-   const bool tsk_ext = (parameter.show_ & QSTAT_DISPLAY_TASKS) ? true : false;
-   const bool sge_urg = (parameter.show_ & QSTAT_DISPLAY_URGENCY) ? true : false;
-   const bool sge_pri = (parameter.show_ & QSTAT_DISPLAY_PRIORITY) ? true : false;
+   const bool sge_ext = ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_EXTENDED) ? true : false;
+   const bool tsk_ext = ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_TASKS) ? true : false;
+   const bool sge_urg = ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_URGENCY) ? true : false;
+   const bool sge_pri = ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_PRIORITY) ? true : false;
    const bool sge_time = !sge_ext | tsk_ext | sge_urg | sge_pri;
 
    // the views format the visible value (key) of the priority values, so all formats show the same (CS-913)
@@ -472,7 +479,7 @@ void ocs::QStatDefaultController::process_job(OutputBuffer &out, const ocs::tom:
       bool sum_pe_tasks = false;
 
       if (master == nullptr || strcmp(master, "MASTER") == 0) {
-         if (!(parameter.group_opt_ & GROUP_NO_PETASK_GROUPS)) {
+         if (!ocs::uti::has_all(parameter.group_opt_, GROUP_NO_PETASK_GROUPS)) {
             sum_pe_tasks = true;
          }
          job_usage_list = jatep.get<JAT_scaled_usage_list>().clone();
@@ -635,7 +642,7 @@ void ocs::QStatDefaultController::process_job(OutputBuffer &out, const ocs::tom:
    }
 
    /* print additional job info if requested */
-   if ((parameter.show_ & QSTAT_DISPLAY_RESOURCES)) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_RESOURCES)) {
 
       view.report_additional_info(out, QStatDefaultViewBase::FULL_JOB_NAME, job.get<JB_job_name>());
       if (summary.queue) {
@@ -883,27 +890,27 @@ ocs::QStatDefaultController::process_subtask(OutputBuffer &out, const ocs::tom::
    /* move status info into state info */
    tstate = ja_task.get<JAT_state>();
    if (tstatus==JRUNNING) {
-      tstate |= JRUNNING;
-      tstate &= ~JTRANSFERING;
+      tstate = ocs::uti::set_bits(tstate, JRUNNING);
+      tstate = ocs::uti::clear_bits(tstate, JTRANSFERING);
    } else if (tstatus==JTRANSFERING) {
-      tstate |= JTRANSFERING;
-      tstate &= ~JRUNNING;
+      tstate = ocs::uti::set_bits(tstate, JTRANSFERING);
+      tstate = ocs::uti::clear_bits(tstate, JRUNNING);
    } else if (tstatus==JFINISHED) {
       /* CS-1908: retained finished ja_task rows render as 'f'
        * (FINISHED_SYM via JFINISHED_DISPLAY) rather than the pre-retention
        * transient 'x' (EXITING_SYM via JEXITING). See the parallel change
        * in jatask_combine_state_and_status_for_output. */
-      tstate |= JFINISHED_DISPLAY;
-      tstate &= ~(JRUNNING|JTRANSFERING|JEXITING);
+      tstate = ocs::uti::set_bits(tstate, JFINISHED_DISPLAY);
+      tstate = ocs::uti::clear_bits(tstate, JRUNNING|JTRANSFERING|JEXITING);
    }
 
    if (job.get<JB_jid_predecessor_list>() || ja_task.get<JAT_hold>()) {
-      tstate |= JHELD;
+      tstate = ocs::uti::set_bits(tstate, JHELD);
    }
 
    if (ja_task.get<JAT_job_restarted>()) {
-      tstate &= ~JWAITING;
-      tstate |= JMIGRATING;
+      tstate = ocs::uti::clear_bits(tstate, JWAITING);
+      tstate = ocs::uti::set_bits(tstate, JMIGRATING);
    }
 
    /* write states into string */
@@ -993,35 +1000,39 @@ void ocs::QStatDefaultController::process_jobs_pending_state(OutputBuffer &out, 
          const auto jatep = nxt_jatep;
          nxt_jatep = jatep.next();
 
-         if (!(((parameter.show_ & QSTAT_DISPLAY_OPERATORHOLD) && (jatep.get<JAT_hold>()&MINUS_H_TGT_OPERATOR))
+         if (!((ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_OPERATORHOLD) &&
+                ocs::uti::has_all(jatep.get<JAT_hold>(), MINUS_H_TGT_OPERATOR))
                ||
-             ((parameter.show_ & QSTAT_DISPLAY_USERHOLD) && (jatep.get<JAT_hold>()&MINUS_H_TGT_USER))
+             (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_USERHOLD) &&
+              ocs::uti::has_all(jatep.get<JAT_hold>(), MINUS_H_TGT_USER))
                ||
-             ((parameter.show_ & QSTAT_DISPLAY_SYSTEMHOLD) && (jatep.get<JAT_hold>()&MINUS_H_TGT_SYSTEM))
+             (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_SYSTEMHOLD) &&
+              ocs::uti::has_all(jatep.get<JAT_hold>(), MINUS_H_TGT_SYSTEM))
                ||
-             ((parameter.show_ & QSTAT_DISPLAY_JOBARRAYHOLD) && (jatep.get<JAT_hold>()&MINUS_H_TGT_JA_AD))
+             (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_JOBARRAYHOLD) &&
+              ocs::uti::has_all(jatep.get<JAT_hold>(), MINUS_H_TGT_JA_AD))
                ||
-             ((parameter.show_ & QSTAT_DISPLAY_JOBHOLD) && jep.get<JB_jid_predecessor_list>())
+             (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_JOBHOLD) && jep.get<JB_jid_predecessor_list>())
                ||
-             ((parameter.show_ & QSTAT_DISPLAY_STARTTIMEHOLD) && jep.get<JB_execution_time>())
+             (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_STARTTIMEHOLD) && jep.get<JB_execution_time>())
                ||
-             !(parameter.show_ & QSTAT_DISPLAY_HOLD))
+             !ocs::uti::has_any(parameter.show_, QSTAT_DISPLAY_HOLD))
             ) {
             break;
          }
 
-         if (!(jatep.get<JAT_suitable>() & TAG_FOUND_IT) &&
+         if (!ocs::uti::has_all(jatep.get<JAT_suitable>(), TAG_FOUND_IT) &&
             ocs::uti::has_all(jatep.get<JAT_state>(), JQUEUED) &&
             !ocs::uti::has_all(jatep.get<JAT_status>(), JFINISHED)) {
             jatep.set<JAT_suitable>(
-            jatep.get<JAT_suitable>()|TAG_FOUND_IT);
+            ocs::uti::set_bits(jatep.get<JAT_suitable>(), TAG_FOUND_IT));
 
             if ((parameter.get_user_list().empty() ||
-                 (!parameter.get_user_list().empty() && (jatep.get<JAT_suitable>()&TAG_SELECT_IT))) &&
-                (jatep.get<JAT_suitable>()&TAG_SHOW_IT)) {
+                 (!parameter.get_user_list().empty() && ocs::uti::has_all(jatep.get<JAT_suitable>(), TAG_SELECT_IT))) &&
+                ocs::uti::has_all(jatep.get<JAT_suitable>(), TAG_SHOW_IT)) {
 
-               if ((parameter.show_ & QSTAT_DISPLAY_PENDING) &&
-                   (parameter.group_opt_ & GROUP_NO_TASK_GROUPS) > 0) {
+               if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_PENDING) &&
+                   ocs::uti::has_all(parameter.group_opt_, GROUP_NO_TASK_GROUPS)) {
 
                   dyn_task_str.clear();
                   ocs::uti::append_number(dyn_task_str, jatep.get<JAT_task_number>());
@@ -1044,8 +1055,8 @@ void ocs::QStatDefaultController::process_jobs_pending_state(OutputBuffer &out, 
             }
          }
       }
-      if ((parameter.show_ & QSTAT_DISPLAY_PENDING)  &&
-          (parameter.group_opt_ & GROUP_NO_TASK_GROUPS) == 0 &&
+      if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_PENDING)  &&
+          !ocs::uti::has_all(parameter.group_opt_, GROUP_NO_TASK_GROUPS) &&
           FoundTasks &&
           ja_task_list) {
          while (const auto task_group = ja_task_list_split_group(ja_task_list)) {
@@ -1062,7 +1073,7 @@ void ocs::QStatDefaultController::process_jobs_pending_state(OutputBuffer &out, 
             count++;
          }
       }
-      if (jep != nxt && (parameter.show_ & QSTAT_DISPLAY_PENDING)) {
+      if (jep != nxt && ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_PENDING)) {
          process_jobs_not_enrolled(out, jep, true, nullptr, 0, 0, &count, parameter, model, view);
       }
    }
@@ -1096,7 +1107,7 @@ void ocs::QStatDefaultController::process_jobs_finished_state(OutputBuffer &out,
     * qstat -s f (QSTAT_DISPLAY_FINISHED bit) or an all-states filter. Prior
     * to CS-1908 this branch was gated behind the MORE_INFO env-var debug
     * hook. */
-   if ((parameter.show_ & QSTAT_DISPLAY_FINISHED) == 0) {
+   if (!ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FINISHED)) {
       DRETURN_VOID;
    }
 
@@ -1108,10 +1119,10 @@ void ocs::QStatDefaultController::process_jobs_finished_state(OutputBuffer &out,
          if (jatep.get<JAT_status>() != JFINISHED) {
             continue;
          }
-         jatep.set<JAT_suitable>(jatep.get<JAT_suitable>() | TAG_FOUND_IT);
+         jatep.set<JAT_suitable>(ocs::uti::set_bits(jatep.get<JAT_suitable>(), TAG_FOUND_IT));
 
          if (!parameter.get_user_list().empty() &&
-             !(jatep.get<JAT_suitable>() & TAG_SELECT_IT)) {
+             !ocs::uti::has_all(jatep.get<JAT_suitable>(), TAG_SELECT_IT)) {
             continue;
          }
 
@@ -1119,7 +1130,7 @@ void ocs::QStatDefaultController::process_jobs_finished_state(OutputBuffer &out,
           * the finished JATs of this JB into one summary row (state character
           * `f`, JAT-id-range in the ja-task-ID column). Mirrors the pending
           * path's summary-vs-detail fork. */
-         if ((parameter.group_opt_ & GROUP_NO_TASK_GROUPS) > 0) {
+         if (ocs::uti::has_all(parameter.group_opt_, GROUP_NO_TASK_GROUPS)) {
             dyn_task_str.clear();
             ocs::uti::append_number(dyn_task_str, jatep.get<JAT_task_number>());
 
@@ -1140,7 +1151,7 @@ void ocs::QStatDefaultController::process_jobs_finished_state(OutputBuffer &out,
          }
       }
 
-      if ((parameter.group_opt_ & GROUP_NO_TASK_GROUPS) == 0 && FoundTasks && ja_task_list != nullptr) {
+      if (!ocs::uti::has_all(parameter.group_opt_, GROUP_NO_TASK_GROUPS) && FoundTasks && ja_task_list != nullptr) {
          while (const auto task_group = ja_task_list_split_group(ja_task_list)) {
             // the task group is never empty, so the ranges are never an empty text
             dyn_task_str.clear();
@@ -1180,11 +1191,11 @@ void ocs::QStatDefaultController::process_jobs_error_state(OutputBuffer &out, QS
 
    for (const auto jep : model.get_job_list()) {
       for (const auto jatep : jep.get<JB_ja_tasks>()) {
-         if (!(jatep.get<JAT_suitable>() & TAG_FOUND_IT) && jatep.get<JAT_status>() == JERROR) {
-            jatep.set<JAT_suitable>(jatep.get<JAT_suitable>()|TAG_FOUND_IT);
+         if (!ocs::uti::has_all(jatep.get<JAT_suitable>(), TAG_FOUND_IT) && jatep.get<JAT_status>() == JERROR) {
+            jatep.set<JAT_suitable>(ocs::uti::set_bits(jatep.get<JAT_suitable>(), TAG_FOUND_IT));
 
             if (parameter.get_user_list().empty() ||
-                (!parameter.get_user_list().empty() && (jatep.get<JAT_suitable>()&TAG_SELECT_IT))) {
+                (!parameter.get_user_list().empty() && ocs::uti::has_all(jatep.get<JAT_suitable>(), TAG_SELECT_IT))) {
                dyn_task_str.clear();
                ocs::uti::append_number(dyn_task_str, jatep.get<JAT_task_number>());
 
@@ -1238,18 +1249,23 @@ void ocs::QStatDefaultController::process_jobs_not_enrolled(OutputBuffer &out,
       uint32_t first_id;
       int show = 0;
 
-      if (((parameter.show_ & QSTAT_DISPLAY_USERHOLD) && (hold_state & MINUS_H_TGT_USER)) ||
-          ((parameter.show_ & QSTAT_DISPLAY_OPERATORHOLD) && (hold_state & MINUS_H_TGT_OPERATOR)) ||
-          ((parameter.show_ & QSTAT_DISPLAY_SYSTEMHOLD) && (hold_state & MINUS_H_TGT_SYSTEM)) ||
-          ((parameter.show_ & QSTAT_DISPLAY_JOBARRAYHOLD) && (hold_state & MINUS_H_TGT_JA_AD)) ||
-          ((parameter.show_ & QSTAT_DISPLAY_STARTTIMEHOLD) && (job.get<JB_execution_time>() > 0)) ||
-          ((parameter.show_ & QSTAT_DISPLAY_JOBHOLD) && (job.get<JB_jid_predecessor_list>() != nullptr)) ||
-          (!(parameter.show_ & QSTAT_DISPLAY_HOLD))
+      if ((ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_USERHOLD) &&
+           ocs::uti::has_all(hold_state, MINUS_H_TGT_USER)) ||
+          (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_OPERATORHOLD) &&
+           ocs::uti::has_all(hold_state, MINUS_H_TGT_OPERATOR)) ||
+          (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_SYSTEMHOLD) &&
+           ocs::uti::has_all(hold_state, MINUS_H_TGT_SYSTEM)) ||
+          (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_JOBARRAYHOLD) &&
+           ocs::uti::has_all(hold_state, MINUS_H_TGT_JA_AD)) ||
+          (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_STARTTIMEHOLD) && (job.get<JB_execution_time>() > 0)) ||
+          (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_JOBHOLD) &&
+           (job.get<JB_jid_predecessor_list>() != nullptr)) ||
+          (!ocs::uti::has_any(parameter.show_, QSTAT_DISPLAY_HOLD))
          ) {
          show = 1;
       }
       if (range_list && show) {
-         if ((parameter.group_opt_ & GROUP_NO_TASK_GROUPS) == 0) {
+         if (!ocs::uti::has_all(parameter.group_opt_, GROUP_NO_TASK_GROUPS)) {
             ja_task_id_string.clear();
             ocs_range_list_append(ja_task_id_string, *range_list, false, false, false);
             first_id = range_list_get_first_id(*range_list, &answer_list);
@@ -1319,7 +1335,7 @@ ocs::QStatDefaultController::process_queue(OutputBuffer &out, const ocs::tom::El
                                            QStatDefaultViewBase &view) {
    DENTER(TOP_LAYER);
 
-   if (!(parameter.show_ & QSTAT_DISPLAY_FULL)) {
+   if (!ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_FULL)) {
       DRETURN_VOID;
    }
 
@@ -1393,7 +1409,7 @@ ocs::QStatDefaultController::process_queue(OutputBuffer &out, const ocs::tom::El
    const char *queue_name = queue.get<QU_full_name>();
    view.report_queue_summary(out, queue_name, &summary, parameter);
 
-   if ((parameter.show_ & QSTAT_DISPLAY_ALARMREASON)) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_ALARMREASON)) {
       if (*load_alarm_reason) {
          view.report_queue_load_alarm(out, queue_name, load_alarm_reason);
       }
@@ -1402,12 +1418,12 @@ ocs::QStatDefaultController::process_queue(OutputBuffer &out, const ocs::tom::El
       }
    }
 
-   if ((parameter.explain_bits_ & QI_ALARM) > 0) {
+   if (ocs::uti::has_all(parameter.explain_bits_, QI_ALARM)) {
       if (*load_alarm_reason) {
          view.report_queue_load_alarm(out,queue_name, load_alarm_reason);
       }
    }
-   if ((parameter.explain_bits_ & QI_SUSPEND_ALARM) > 0) {
+   if (ocs::uti::has_all(parameter.explain_bits_, QI_SUSPEND_ALARM)) {
       if (*suspend_alarm_reason) {
          view.report_queue_suspend_alarm(out, queue_name, suspend_alarm_reason);
       }
@@ -1425,7 +1441,7 @@ ocs::QStatDefaultController::process_queue(OutputBuffer &out, const ocs::tom::El
    }
 
    /* view (selected) resources of queue in case of -F [attr,attr,..] */
-   if (((parameter.show_ & QSTAT_DISPLAY_QRESOURCES))) {
+   if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_QRESOURCES)) {
       // one buffer for all resources, it keeps its capacity
       std::string resource_string;
 
