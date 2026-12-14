@@ -870,7 +870,8 @@ sge_c_ack(const ocs::gdi::Packet *packet, const ocs::gdi::Task *task, monitoring
    uint32_t ack_ulong = ack.get<ACK_id>();
    const uint32_t ack_ulong2 = ack.get<ACK_id2>();
    const char *ack_str = ack.get<ACK_str>();
-   DPRINTF("ack_ulong=%ld, ack_ulong2=%ld, ack_str=%s\n", ack_ulong, ack_ulong2, ack_str);
+   DPRINTF("ack_ulong=" sge_u32 ", ack_ulong2=" sge_u32 ", ack_str=%s\n", ack_ulong, ack_ulong2,
+           ack_str != nullptr ? ack_str : "(null)");
 
    switch (ack_tag) {
    case ACK_SIGJOB:
