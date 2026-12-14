@@ -30,15 +30,15 @@
  * CS-3347: cl_com_cached_gethostbyname() looks a name up in the cache, unlocks the cache to resolve the name and
  * locks it again to add the result. Two threads resolving the same name could both miss it and both add it: the
  * cache held the name twice, and the hash entry of the first one was replaced silently (since CS-3262 the name
- * index of ocs::comm::HostList). HCACHE-04 puts a second resolution of "localhost" into that gap: the commlib log
- * goes to a flush function of the test, which arms a hook in gettimeofday() (ocs_test_time_hook.h) when the first
- * resolution logs that the name is not in the cache; the first resolution reads the clock after it resolved the
- * name, and the hook resolves the name in a second thread there.
+ * index of ocs::comm::HostList). HCACHE-04 puts a second resolution of "localhost" into that gap: the debug
+ * messages of the commlib go to a hook of the test (CS-3534), which arms a hook in gettimeofday()
+ * (ocs_test_time_hook.h) when the first resolution writes that the name is not in the cache; the first resolution
+ * reads the clock after it resolved the name, and the hook resolves the name in a second thread there.
  *
  * CS-3347: cl_com_host_list_refresh() unlocks the cache while it resolves a copy of the expired entries, and
  * replaced all entries of the cache by those of the copy when it locked it again: an entry another thread added in
- * the meantime was lost. HCACHE-05 adds an entry in that gap, from the log flush function, when the refresh logs
- * that it resolves an entry of its copy; adding an entry does not log, so it can run there.
+ * the meantime was lost. HCACHE-05 adds an entry in that gap, from the debug message hook, when the refresh
+ * writes that it resolves an entry of its copy.
  *
  * CS-3347: cl_com_cached_gethostbyaddr() resolves the name an address resolves to back and refuses the address
  * when the two names differ. It returned the error with the copy of the resolver result still set, which the
@@ -52,6 +52,7 @@
 #include <cstring>
 #include <ctime>
 #include <memory>
+#include <string>
 #include <strings.h>
 #include <unistd.h>
 #include <sys/socket.h>
@@ -59,12 +60,12 @@
 #include <pthread.h>
 
 #include "uti/sge_hostname.h"
+#include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
 #include "comm/ocs_HostList.h"
-#include "comm/lists/cl_log_list.h"
 
 #include "ocs_module_test.h"
 #include "ocs_test_time_hook.h"
@@ -297,31 +298,23 @@ start_race() {
    pthread_mutex_unlock(&race_mutex);
 }
 
-/** @brief Flush function of the commlib log: prints errors, drops the messages, arms the hook of HCACHE-04 and
- * adds the entry of HCACHE-05
+/** @brief Debug message hook of the commlib: arms the time hook of HCACHE-04 and adds the entry of HCACHE-05
  *
- * Called without the log list lock; a message logged in here, e.g. by adding an entry to the cache, is only
- * queued until the next flush.
+ * Called where the commlib writes the message, in the thread that writes it (CS-3534). A message the commlib
+ * writes while the hook adds the entry of HCACHE-05 comes back into the hook, which has nothing left to do then.
  *
- * @param entries the messages in the order they were logged
- * @return CL_RETVAL_OK
+ * @param layer the debug layer of the message, unused
+ * @param text the message
  */
-static int
-log_flush(const std::vector<ocs::comm::LogEntry> &entries) {
-   for (const ocs::comm::LogEntry &entry : entries) {
-      if (entry.message == NOT_IN_CACHE_MESSAGE && entry.parameter == RACE_HOST &&
-          race_armable.exchange(false)) {
-         ocs::test::arm_time_hook(start_race);
-      }
-      if (entry.message == REFRESH_RESOLVE_MESSAGE && entry.parameter == RACE_HOST &&
-          refresh_armable.exchange(false)) {
-         refresh_added = add_entry(REFRESH_ADDED_HOST, "added-during-refresh.example.com", "192.0.2.5");
-      }
-      if (entry.type == CL_LOG_ERROR && !entry.message.empty()) {
-         printf("   commlib error: %s %s\n", entry.message.c_str(), entry.parameter.c_str());
-      }
+static void
+trace_hook([[maybe_unused]] const int layer, const char *const text) {
+   const std::string message{text};
+   if (message == std::string(NOT_IN_CACHE_MESSAGE) + " " + RACE_HOST && race_armable.exchange(false)) {
+      ocs::test::arm_time_hook(start_race);
    }
-   return CL_RETVAL_OK;
+   if (message == std::string(REFRESH_RESOLVE_MESSAGE) + " " + RACE_HOST && refresh_armable.exchange(false)) {
+      refresh_added = add_entry(REFRESH_ADDED_HOST, "added-during-refresh.example.com", "192.0.2.5");
+   }
 }
 
 /** @brief Count the entries of the host name cache which were looked up by a name
@@ -575,7 +568,7 @@ test_list_outlives_cleanup() {
    CHECK(62, "a cache taken before the cleanup is still usable after it", still_found);
 
    // resolver threads keep resolving while the commlib is cleaned up and set up again
-   cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_INFO, log_flush);
+   cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, nullptr);
    constexpr int THREADS = 4;
    constexpr int CYCLES = 50;
    pthread_t threads[THREADS];
@@ -590,7 +583,7 @@ test_list_outlives_cleanup() {
       usleep(2000);
       cl_com_cleanup_commlib();
       usleep(500);
-      cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_INFO, log_flush);
+      cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, nullptr);
    }
    cleanup_race_stop = true;
    for (int i = 0; i < started; ++i) {
@@ -628,7 +621,7 @@ test_debug_host_lists() {
    cl_com_cleanup_commlib();
    const bool kept = cl_com_get_resolvable_hosts() == DEBUG_RESOLVE_HOSTS &&
                      cl_com_get_unresolvable_hosts() == DEBUG_NO_RESOLVE_HOSTS;
-   cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_INFO, log_flush);
+   cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, nullptr);
    CHECK(74, "the debug host lists outlive the commlib cleanup", kept);
 }
 
@@ -771,7 +764,9 @@ int main(int argc, char *argv[]) {
    setenv("SGE_COMMLIB_DEBUG_RESOLVE", DEBUG_RESOLVE_HOSTS, 1);
    setenv("SGE_COMMLIB_DEBUG_NO_RESOLVE", DEBUG_NO_RESOLVE_HOSTS, 1);
    unsetenv("SGE_ADDRESS_FROM_HOSTNAME");
-   cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_INFO, log_flush);
+   rmon_set_message_hook(trace_hook);
+   rmon_enable_layer(COMMD_LAYER, INFOPRINT);
+   cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, nullptr);
 
    int ret = ocs::module_test::run(argc, argv, {
       {"HCACHE-01", "forget a host in the host name cache (CS-3272)",

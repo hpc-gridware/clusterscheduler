@@ -47,6 +47,7 @@
 #include <csignal>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <iterator>
 #include <utility>
 #include <vector>
@@ -58,6 +59,7 @@
 #include "comm/lists/cl_log_list.h"
 #include "uti/ocs_ByteBuffer.h"
 #include "uti/ocs_FaultPoint.h"
+#include "uti/sge_rmon_macros.h"
 
 #include "ocs_module_test.h"
 
@@ -79,7 +81,7 @@ namespace {
    /// the thread mode the commlib is set up in, valid while commlib_up is set
    cl_thread_mode_t thread_mode = CL_NO_THREAD;
    bool commlib_up = false;            ///< whether the commlib is set up and server and client exist
-   /// how often the commlib logged PEER_ALLOC_LOG; the log may be flushed by a commlib thread
+   /// how often the commlib wrote PEER_ALLOC_LOG; the message may come from a commlib thread
    std::atomic<int> peer_alloc_failures{0};
    /// how often the commlib reported CL_RETVAL_MALLOC to the application, possibly from a commlib thread
    std::atomic<int> malloc_errors{0};
@@ -94,21 +96,18 @@ namespace {
    }
 
    /**
-    * @brief Drop the commlib log, printing errors
-    * @param entries the messages in the order they were logged
-    * @return CL_RETVAL_OK
+    * @brief Debug message hook of the commlib: counts the failed allocations of a size the peer announced
+    *
+    * Called in the thread that writes the message, also in a commlib thread (CS-3534).
+    *
+    * @param layer the debug layer of the message, unused
+    * @param message the message
     */
-   int
-   ocs_test_log_flush(const std::vector<ocs::comm::LogEntry> &entries) {
-      for (const ocs::comm::LogEntry &entry : entries) {
-         if (entry.message.find(PEER_ALLOC_LOG) != std::string::npos) {
-            ++peer_alloc_failures;
-         }
-         if (entry.type == CL_LOG_ERROR && !entry.message.empty()) {
-            printf("   commlib error: %s %s\n", entry.message.c_str(), entry.parameter.c_str());
-         }
+   void
+   ocs_test_trace_hook([[maybe_unused]] const int layer, const char *const message) {
+      if (std::string_view{message}.find(PEER_ALLOC_LOG) != std::string_view::npos) {
+         ++peer_alloc_failures;
       }
-      return CL_RETVAL_OK;
    }
 
    /**
@@ -659,7 +658,9 @@ ocs_test_commlib_up(const cl_thread_mode_t mode) {
       return true;
    }
    ocs_test_commlib_down();
-   if (cl_com_setup_commlib(mode, CL_LOG_WARNING, ocs_test_log_flush) != CL_RETVAL_OK) {
+   rmon_set_message_hook(ocs_test_trace_hook);
+   rmon_enable_layer(COMMD_LAYER, INFOPRINT);
+   if (cl_com_setup_commlib(mode, CL_LOG_OFF, nullptr) != CL_RETVAL_OK) {
       printf("cl_com_setup_commlib() failed\n");
       return false;
    }

@@ -67,6 +67,8 @@
 #include "uti/ocs_FaultPoint.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_Tokenizer.h"
+#include "uti/sge_rmon_macros.h"
+#include "uti/ocs_or_null.h"
 
 #include "comm/lists/cl_util.h"
 #include "comm/cl_commlib.h"
@@ -117,17 +119,22 @@ int cl_com_compare_endpoints(const ocs::comm::EndpointKey &endpoint1, const ocs:
 }
 
 #if CL_DO_COMMUNICATION_DEBUG
+/** @brief Write an endpoint as debug messages, only with CL_DO_COMMUNICATION_DEBUG
+ *
+ * @param endpoint the endpoint, may be nullptr
+ * @param text a text written in front
+ */
 void cl_com_dump_endpoint(cl_com_endpoint_t* endpoint, const char* text) {
    if (endpoint == nullptr) {
-      CL_LOG(CL_LOG_DEBUG,"endpoint is nullptr");
+      DPRINTF_LAYER(COMMD_LAYER, "endpoint is nullptr");
       return;
    }
    if (text != nullptr) {
-      CL_LOG_STR_STR_INT(CL_LOG_DEBUG, text, endpoint->comp_host.c_str(), endpoint->comp_name.c_str(),
-                         (int)endpoint->comp_id );
+      DPRINTF_LAYER(COMMD_LAYER, "%s \"%s/%s/%d\"", ocs::uti::or_null(text), endpoint->comp_host.c_str(),
+                    endpoint->comp_name.c_str(), (int)endpoint->comp_id);
    } else {
-      CL_LOG_STR_STR_INT(CL_LOG_DEBUG, "", endpoint->comp_host.c_str(), endpoint->comp_name.c_str(),
-                         (int)endpoint->comp_id );
+      DPRINTF_LAYER(COMMD_LAYER, " \"%s/%s/%d\"", endpoint->comp_host.c_str(), endpoint->comp_name.c_str(),
+                    (int)endpoint->comp_id);
    }
 }
 #endif
@@ -146,7 +153,7 @@ int cl_com_free_message(cl_com_message_t **message) {   /* CR check */
 
    if ((*message)->message_sirm != nullptr) {
       // released with the message
-      CL_LOG(CL_LOG_WARNING, "freeing sirm in message struct");
+      DPRINTF_LAYER(COMMD_LAYER, "freeing sirm in message struct");
    }
    ocs::uti::destroy(*message);
    return CL_RETVAL_OK;
@@ -276,7 +283,7 @@ int cl_com_add_debug_message(cl_com_connection_t *connection, const char *messag
    if (connection->tag_name_func != nullptr && ms->message_tag != 0) {
       message_tag = connection->tag_name_func(ms->message_tag);
    } else {
-      CL_LOG(CL_LOG_INFO, "no message tag function set");
+      DPRINTF_LAYER(COMMD_LAYER, "no message tag function set");
    }
 
    if (handle->debug_client_setup->dc_dump_flag) {
@@ -428,7 +435,7 @@ int cl_com_create_ssl_setup(cl_ssl_setup_t **new_setup,
    }
 
    if (*new_setup != nullptr) {
-      CL_LOG(CL_LOG_ERROR, "setup configuration pointer is not nullptr");
+      DPRINTF_LAYER(COMMD_LAYER, "setup configuration pointer is not nullptr");
       return CL_RETVAL_PARAMS;
    }
 
@@ -436,7 +443,7 @@ int cl_com_create_ssl_setup(cl_ssl_setup_t **new_setup,
       case CL_SSL_TLS:
          break;
       default:
-         CL_LOG(CL_LOG_ERROR, "unsupported ssl method");
+         DPRINTF_LAYER(COMMD_LAYER, "unsupported ssl method");
          return CL_RETVAL_PARAMS;
    }
 
@@ -449,7 +456,7 @@ int cl_com_create_ssl_setup(cl_ssl_setup_t **new_setup,
    if (ssl_client_cert_file != nullptr) {
       tmp_setup->ssl_client_cert_file = ssl_client_cert_file;
    } else {
-      CL_LOG(CL_LOG_ERROR, "client certificate file not set");
+      DPRINTF_LAYER(COMMD_LAYER, "client certificate file not set");
       cl_com_free_ssl_setup(&tmp_setup);
       return CL_RETVAL_PARAMS;
    }
@@ -457,7 +464,7 @@ int cl_com_create_ssl_setup(cl_ssl_setup_t **new_setup,
    if (ssl_server_cert_file != nullptr) {
       tmp_setup->ssl_server_cert_file = ssl_server_cert_file;
    } else if (!allow_incomplete) {
-      CL_LOG(CL_LOG_ERROR, "server certificate file not set");
+      DPRINTF_LAYER(COMMD_LAYER, "server certificate file not set");
       cl_com_free_ssl_setup(&tmp_setup);
       return CL_RETVAL_PARAMS;
    }
@@ -465,7 +472,7 @@ int cl_com_create_ssl_setup(cl_ssl_setup_t **new_setup,
    if (ssl_server_key_file != nullptr) {
       tmp_setup->ssl_server_key_file = ssl_server_key_file;
    } else if (!allow_incomplete) {
-      CL_LOG(CL_LOG_ERROR, "server key file not set");
+      DPRINTF_LAYER(COMMD_LAYER, "server key file not set");
       cl_com_free_ssl_setup(&tmp_setup);
       return CL_RETVAL_PARAMS;
    }
@@ -549,8 +556,8 @@ ocs_cl_com_resize_peer_sized(ocs::ByteBuffer &buffer, const std::size_t size) {
 #endif
       buffer.resize(size);
    } catch (const std::bad_alloc &) {
-      CL_LOG_INT(CL_LOG_ERROR, "cannot allocate the size announced by the peer, closing the connection:",
-                 static_cast<int>(std::min<std::size_t>(size, INT_MAX)));
+      DPRINTF_LAYER(COMMD_LAYER, "cannot allocate the size announced by the peer, closing the connection: %d",
+                    static_cast<int>(std::min<std::size_t>(size, INT_MAX)));
       return CL_RETVAL_MALLOC;
    }
    return CL_RETVAL_OK;
@@ -727,35 +734,37 @@ int cl_com_create_connection(cl_com_connection_t **connection) {
 #if CL_DO_COMMUNICATION_DEBUG
 static void  cl_dump_connection(cl_com_connection_t* connection) {   /* CR check */
    if (connection == nullptr) {
-      CL_LOG(CL_LOG_DEBUG, "connection is nullptr");
+      DPRINTF_LAYER(COMMD_LAYER, "connection is nullptr");
    } else {
       if (connection->service_handler_flag != CL_COM_SERVICE_HANDLER ) {
          cl_com_dump_endpoint(connection->local.get(),    "local:    ");
          cl_com_dump_endpoint(connection->remote.get(),   "remote:   ");
       } else {
-         CL_LOG(CL_LOG_DEBUG,"this is local service handler:");
+         DPRINTF_LAYER(COMMD_LAYER, "this is local service handler:");
          cl_com_dump_endpoint(connection->local.get(), "local:    ");
       }
 #if CL_DO_COMMUNICATION_DEBUG
-      CL_LOG_INT(CL_LOG_DEBUG,"elements in received_message_list:", (int)connection->received_message_list->size());
-      CL_LOG_INT(CL_LOG_DEBUG,"elements in send_message_list:", (int)connection->send_message_list->size());
+      DPRINTF_LAYER(COMMD_LAYER, "elements in received_message_list: %d",
+                    (int)connection->received_message_list->size());
+      DPRINTF_LAYER(COMMD_LAYER, "elements in send_message_list: %d", (int)connection->send_message_list->size());
 #endif
       if (connection->handler == nullptr) {
-         CL_LOG(CL_LOG_DEBUG,"no handler pointer is set");
+         DPRINTF_LAYER(COMMD_LAYER, "no handler pointer is set");
       } else {
-         CL_LOG(CL_LOG_DEBUG,"handler pointer is set");
+         DPRINTF_LAYER(COMMD_LAYER, "handler pointer is set");
       }
 
-      CL_LOG_STR(CL_LOG_DEBUG,"framework_type:",cl_com_get_framework_type(connection)  );
-      CL_LOG_STR(CL_LOG_DEBUG,"connection_type:", cl_com_get_connection_type(connection) );
-      CL_LOG_STR(CL_LOG_DEBUG,"service_handler_flag:", cl_com_get_service_handler_flag(connection) );
-      CL_LOG_STR(CL_LOG_DEBUG,"data_write_flag:", cl_com_get_data_write_flag(connection) );
-      CL_LOG_STR(CL_LOG_DEBUG,"data_read_flag:", cl_com_get_data_read_flag(connection) );
-      CL_LOG_STR(CL_LOG_DEBUG,"connection_state:", cl_com_get_connection_state(connection) );
-      CL_LOG_STR(CL_LOG_DEBUG,"data_flow_type:", cl_com_get_data_flow_type(connection) );
+      DPRINTF_LAYER(COMMD_LAYER, "framework_type: %s", cl_com_get_framework_type(connection));
+      DPRINTF_LAYER(COMMD_LAYER, "connection_type: %s", ocs::uti::or_null(cl_com_get_connection_type(connection)));
+      DPRINTF_LAYER(COMMD_LAYER, "service_handler_flag: %s",
+                    ocs::uti::or_null(cl_com_get_service_handler_flag(connection)));
+      DPRINTF_LAYER(COMMD_LAYER, "data_write_flag: %s", ocs::uti::or_null(cl_com_get_data_write_flag(connection)));
+      DPRINTF_LAYER(COMMD_LAYER, "data_read_flag: %s", ocs::uti::or_null(cl_com_get_data_read_flag(connection)));
+      DPRINTF_LAYER(COMMD_LAYER, "connection_state: %s", cl_com_get_connection_state(connection));
+      DPRINTF_LAYER(COMMD_LAYER, "data_flow_type: %s", ocs::uti::or_null(cl_com_get_data_flow_type(connection)));
 
       if (connection->com_private == nullptr) {
-         CL_LOG(CL_LOG_DEBUG,"com_private is not set");
+         DPRINTF_LAYER(COMMD_LAYER, "com_private is not set");
       } else {
          cl_dump_private(connection);
       }
@@ -775,7 +784,7 @@ static void cl_dump_private(cl_com_connection_t* connection) {  /* CR check */
          }
       }
    } else {
-      CL_LOG(CL_LOG_ERROR,"connection pointer is nullptr");
+      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
    }
 }
 #endif
@@ -793,7 +802,7 @@ static void cl_dump_private(cl_com_connection_t* connection) {  /* CR check */
 int cl_com_read_GMSH(cl_com_connection_t *connection, unsigned long *only_one_read) {
 
    if (connection == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "connection pointer is nullptr");
+      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
       return CL_RETVAL_PARAMS;
    }
 
@@ -815,7 +824,7 @@ int cl_com_read_GMSH(cl_com_connection_t *connection, unsigned long *only_one_re
  */
 const char *cl_com_get_framework_type(cl_com_connection_t *connection) {  /* CR check */
    if (connection == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "connection pointer is nullptr");
+      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
       return "nullptr";
    }
    switch (connection->framework_type) {
@@ -835,7 +844,7 @@ const char *cl_com_get_framework_type(cl_com_connection_t *connection) {  /* CR 
  */
 const char *cl_com_get_connection_type(cl_com_connection_t *connection) { /* CR check */
    if (connection == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "connection pointer is nullptr");
+      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
       return "nullptr";
    }
    switch (connection->connection_type) {
@@ -852,7 +861,7 @@ const char *cl_com_get_connection_type(cl_com_connection_t *connection) { /* CR 
          return "CL_COM_UNDEFINED";
       }
    }
-   CL_LOG(CL_LOG_WARNING, "undefined connection type");
+   DPRINTF_LAYER(COMMD_LAYER, "undefined connection type");
    return "unknown";
 }
 
@@ -862,7 +871,7 @@ const char *cl_com_get_connection_type(cl_com_connection_t *connection) { /* CR 
  */
 const char *cl_com_get_service_handler_flag(cl_com_connection_t *connection) { /* CR check */
    if (connection == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "connection pointer is nullptr");
+      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
       return "nullptr";
    }
    switch (connection->service_handler_flag) {
@@ -876,7 +885,7 @@ const char *cl_com_get_service_handler_flag(cl_com_connection_t *connection) { /
          return "CL_COM_SERVICE_UNDEFINED";
       }
       default: {
-         CL_LOG(CL_LOG_ERROR, "undefined service handler flag type");
+         DPRINTF_LAYER(COMMD_LAYER, "undefined service handler flag type");
          return "unknown";
       }
    }
@@ -888,7 +897,7 @@ const char *cl_com_get_service_handler_flag(cl_com_connection_t *connection) { /
  */
 const char *cl_com_get_data_write_flag(cl_com_connection_t *connection) {  /* CR check */
    if (connection == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "connection pointer is nullptr");
+      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
       return "nullptr";
    }
    switch (connection->data_write_flag) {
@@ -899,7 +908,7 @@ const char *cl_com_get_data_write_flag(cl_com_connection_t *connection) {  /* CR
          return "CL_COM_DATA_NOT_READY";
       }
       default: {
-         CL_LOG(CL_LOG_ERROR, "undefined data write flag type");
+         DPRINTF_LAYER(COMMD_LAYER, "undefined data write flag type");
          return "unknown";
       }
    }
@@ -911,7 +920,7 @@ const char *cl_com_get_data_write_flag(cl_com_connection_t *connection) {  /* CR
  */
 const char *cl_com_get_data_read_flag(cl_com_connection_t *connection) {  /* CR check */
    if (connection == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "connection pointer is nullptr");
+      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
       return "nullptr";
    }
    switch (connection->data_read_flag) {
@@ -922,7 +931,7 @@ const char *cl_com_get_data_read_flag(cl_com_connection_t *connection) {  /* CR 
          return "CL_COM_DATA_NOT_READY";
       }
       default: {
-         CL_LOG(CL_LOG_ERROR, "undefined data read flag type");
+         DPRINTF_LAYER(COMMD_LAYER, "undefined data read flag type");
          return "unknown";
       }
    }
@@ -934,7 +943,7 @@ const char *cl_com_get_data_read_flag(cl_com_connection_t *connection) {  /* CR 
  */
 const char *cl_com_get_connection_state(cl_com_connection_t *connection) {   /* CR check */
    if (connection == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "connection pointer is nullptr");
+      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
       return "nullptr";
    }
 
@@ -958,7 +967,7 @@ const char *cl_com_get_connection_state(cl_com_connection_t *connection) {   /* 
          return "CL_CONNECTING";
       }
    }
-   CL_LOG(CL_LOG_ERROR, "undefined marked to close flag type");
+   DPRINTF_LAYER(COMMD_LAYER, "undefined marked to close flag type");
    return "unknown";
 }
 
@@ -968,7 +977,7 @@ const char *cl_com_get_connection_state(cl_com_connection_t *connection) {   /* 
  */
 const char *cl_com_get_connection_sub_state(cl_com_connection_t *connection) {
    if (connection == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "connection pointer is nullptr");
+      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
       return "nullptr";
    }
 
@@ -1063,7 +1072,7 @@ const char *cl_com_get_connection_sub_state(cl_com_connection_t *connection) {
          }
       }
    }
-   CL_LOG(CL_LOG_ERROR, "undefined marked to close flag type");
+   DPRINTF_LAYER(COMMD_LAYER, "undefined marked to close flag type");
    return "UNEXPECTED CONNECTION SUB STATE";
 }
 
@@ -1073,7 +1082,7 @@ const char *cl_com_get_connection_sub_state(cl_com_connection_t *connection) {
  */
 const char *cl_com_get_data_flow_type(cl_com_connection_t *connection) {  /* CR check */
    if (connection == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "connection pointer is nullptr");
+      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
       return "nullptr";
    }
    switch (connection->data_flow_type) {
@@ -1084,7 +1093,7 @@ const char *cl_com_get_data_flow_type(cl_com_connection_t *connection) {  /* CR 
          return "CL_COM_MESSAGE";
       }
       default: {
-         CL_LOG(CL_LOG_ERROR, "undefined data flow flag type");
+         DPRINTF_LAYER(COMMD_LAYER, "undefined data flow flag type");
          return "unknown";
       }
    }
@@ -1113,7 +1122,7 @@ void cl_com_ignore_timeouts(bool flag) {
  */
 bool cl_com_get_ignore_timeouts_flag() {
    if (cl_ingore_timeout) {
-      CL_LOG(CL_LOG_WARNING, "ignoring all communication timeouts");
+      DPRINTF_LAYER(COMMD_LAYER, "ignoring all communication timeouts");
    }
    return cl_ingore_timeout;
 }
@@ -1144,33 +1153,33 @@ int cl_com_open_connection(cl_com_connection_t *connection, int timeout, cl_com_
 
    /* check parameters and duplicate */
    if (connection == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "connection pointer is nullptr");
+      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
       return CL_RETVAL_PARAMS;
    }
 
    if (connection->connection_state != CL_DISCONNECTED &&
        connection->connection_state != CL_OPENING) {
-      CL_LOG(CL_LOG_ERROR, "unexpected connection state");
+      DPRINTF_LAYER(COMMD_LAYER, "unexpected connection state");
       return CL_RETVAL_CONNECTION_STATE_ERROR;
    }
 
 #if CL_DO_COMMUNICATION_DEBUG
-   CL_LOG_STR(CL_LOG_INFO,"connection state:    ",cl_com_get_connection_state(connection));
-   CL_LOG_STR(CL_LOG_INFO,"connection sub state:",cl_com_get_connection_sub_state(connection));
+   DPRINTF_LAYER(COMMD_LAYER, "connection state: %s", cl_com_get_connection_state(connection));
+   DPRINTF_LAYER(COMMD_LAYER, "connection sub state: %s", cl_com_get_connection_sub_state(connection));
 #endif
 
    /* starting this function the first time */
    if (connection->connection_state == CL_DISCONNECTED) {
       if (remote_endpoint == nullptr ||
           local_endpoint == nullptr) {
-         CL_LOG(CL_LOG_ERROR, "endpoint pointer parameter not initialized");
+         DPRINTF_LAYER(COMMD_LAYER, "endpoint pointer parameter not initialized");
          return CL_RETVAL_PARAMS;
       }
 
       /* check endpoint structure pointer to be free */
       if (connection->local != nullptr ||
           connection->remote != nullptr) {
-         CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_PARAMS));
+         DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
          return CL_RETVAL_PARAMS;
       }
 
@@ -1182,7 +1191,7 @@ int cl_com_open_connection(cl_com_connection_t *connection, int timeout, cl_com_
       if (connection->remote->comp_id == 0) {
          connection->remote.reset();
          connection->local.reset();
-         CL_LOG(CL_LOG_ERROR, "remote endpoint id can not be 0");
+         DPRINTF_LAYER(COMMD_LAYER, "remote endpoint id can not be 0");
          return CL_RETVAL_PARAMS;
       }
 
@@ -1212,12 +1221,12 @@ int cl_com_open_connection(cl_com_connection_t *connection, int timeout, cl_com_
          /* The connection has no port set, try to find out correct port */
          if (cl_com_get_known_endpoint_port(connection->remote.get(), &tcp_port) == CL_RETVAL_OK) {
             if ((retval = cl_com_connection_set_connect_port(connection, tcp_port)) != CL_RETVAL_OK) {
-               CL_LOG(CL_LOG_ERROR, "could not set connect port");
+               DPRINTF_LAYER(COMMD_LAYER, "could not set connect port");
                return retval;
             }
-            CL_LOG_INT(CL_LOG_INFO, "using port:", (int) tcp_port);
+            DPRINTF_LAYER(COMMD_LAYER, "using port: %d", (int) tcp_port);
          } else {
-            CL_LOG(CL_LOG_ERROR, "endpoint port not found");
+            DPRINTF_LAYER(COMMD_LAYER, "endpoint port not found");
          }
 
 
@@ -1227,23 +1236,23 @@ int cl_com_open_connection(cl_com_connection_t *connection, int timeout, cl_com_
             }
             switch (connection->auto_close_type) {
                case CL_CM_AC_ENABLED:
-                  CL_LOG(CL_LOG_INFO, "autoclose is enabled");
+                  DPRINTF_LAYER(COMMD_LAYER, "autoclose is enabled");
                   break;
                case CL_CM_AC_DISABLED:
-                  CL_LOG(CL_LOG_INFO, "autoclose is disabled");
+                  DPRINTF_LAYER(COMMD_LAYER, "autoclose is disabled");
                   break;
                default:
-                  CL_LOG(CL_LOG_INFO, "unexpected autoclose value");
+                  DPRINTF_LAYER(COMMD_LAYER, "unexpected autoclose value");
             }
          } else {
-            CL_LOG(CL_LOG_ERROR, "endpoint autoclose mode not found");
+            DPRINTF_LAYER(COMMD_LAYER, "endpoint autoclose mode not found");
          }
       }
 
       /* check if connection count is reached */
       if (connection->handler != nullptr) {
          if (connection->handler->max_connection_count_reached) {
-            CL_LOG(CL_LOG_WARNING, cl_get_error_text(CL_RETVAL_MAX_CON_COUNT_REACHED));
+            DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_MAX_CON_COUNT_REACHED));
             return CL_RETVAL_UNCOMPLETE_WRITE;  /* wait till connection count is ok */
          }
       }
@@ -1260,13 +1269,13 @@ int cl_com_open_connection(cl_com_connection_t *connection, int timeout, cl_com_
                connection->connection_sub_state = CL_COM_SEND_INIT;
                connection->data_write_flag = CL_COM_DATA_READY;
             } else if (retval != CL_RETVAL_UNCOMPLETE_WRITE) {
-               CL_LOG(CL_LOG_ERROR, "connect error");
+               DPRINTF_LAYER(COMMD_LAYER, "connect error");
                connection->connection_type = CL_COM_UNDEFINED;
             }
             return retval;
          }
          case CL_CT_UNDEFINED: {
-            CL_LOG(CL_LOG_ERROR, "undefined framework type");
+            DPRINTF_LAYER(COMMD_LAYER, "undefined framework type");
             retval = CL_RETVAL_UNDEFINED_FRAMEWORK;
             break;
          }
@@ -1301,7 +1310,7 @@ int cl_com_close_connection(cl_com_connection_t **connection) {
    if (*connection != nullptr) {
       cl_com_message_t *message = nullptr;
 
-      CL_LOG(CL_LOG_INFO, "CLOSING CONNECTION");
+      DPRINTF_LAYER(COMMD_LAYER, "CLOSING CONNECTION");
 #if CL_DO_COMMUNICATION_DEBUG
       cl_dump_connection(*connection);
 #endif
@@ -1311,13 +1320,13 @@ int cl_com_close_connection(cl_com_connection_t **connection) {
          ocs::comm::MessageList::Lock received_list_lock = (*connection)->received_message_list->lock();
          while ((message = (*connection)->received_message_list->take_first(received_list_lock)) != nullptr) {
             if (message->message_state == CL_MS_READY) {
-               CL_LOG(CL_LOG_ERROR, "unread message for this connection in received message list");
+               DPRINTF_LAYER(COMMD_LAYER, "unread message for this connection in received message list");
             } else {
-               CL_LOG(CL_LOG_WARNING, "uncompled received message in received messages list");
-               CL_LOG_INT(CL_LOG_WARNING, "message state:", message->message_state);
+               DPRINTF_LAYER(COMMD_LAYER, "uncompled received message in received messages list");
+               DPRINTF_LAYER(COMMD_LAYER, "message state: %d", message->message_state);
             }
             /* delete elem */
-            CL_LOG(CL_LOG_ERROR, "deleting message");
+            DPRINTF_LAYER(COMMD_LAYER, "deleting message");
             cl_com_free_message(&message);
          }
          received_list_lock.unlock();
@@ -1331,12 +1340,12 @@ int cl_com_close_connection(cl_com_connection_t **connection) {
             if (message->message_state == CL_MS_PROTOCOL && message->message_ack_flag == 1 &&
                 !message->message_ack_awaited) {
                // delivered and acknowledged, only the application did not check it; no longer holds up a close
-               CL_LOG_INT(CL_LOG_INFO, "acknowledged message not checked by the application:",
-                          (int) message->message_id);
+               DPRINTF_LAYER(COMMD_LAYER, "acknowledged message not checked by the application: %d",
+                             (int) message->message_id);
             } else {
-               CL_LOG(CL_LOG_ERROR, "unsent message for this connection in send message list");
-               CL_LOG_INT(CL_LOG_WARNING, "message state:", message->message_state);
-               CL_LOG(CL_LOG_ERROR, "deleting message");
+               DPRINTF_LAYER(COMMD_LAYER, "unsent message for this connection in send message list");
+               DPRINTF_LAYER(COMMD_LAYER, "message state: %d", message->message_state);
+               DPRINTF_LAYER(COMMD_LAYER, "deleting message");
             }
             cl_com_free_message(&message);
          }
@@ -1371,7 +1380,7 @@ int cl_com_close_connection(cl_com_connection_t **connection) {
       ocs::uti::destroy(*connection);
       return retval;
    } else {
-      CL_LOG(CL_LOG_ERROR, "connection pointer is nullptr");
+      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
    }
    return CL_RETVAL_PARAMS;
 }
@@ -1436,16 +1445,16 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
                 connection->connection_sub_state == CL_COM_DONE) {
                connection->connection_state = CL_CLOSING;
                connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
-               CL_LOG(CL_LOG_INFO, "setting connection state to close this connection");
+               DPRINTF_LAYER(COMMD_LAYER, "setting connection state to close this connection");
             } else {
                if (connection->connection_close_time.tv_sec <= now.tv_sec ||
                    (timeout_flag && !handshake_pending)) {
-                  CL_LOG(CL_LOG_ERROR, "close connection timeout - shutdown of connection");
+                  DPRINTF_LAYER(COMMD_LAYER, "close connection timeout - shutdown of connection");
                   connection->connection_state = CL_CLOSING;
                   connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
-                  CL_LOG(CL_LOG_INFO, "setting connection state to close this connection");
+                  DPRINTF_LAYER(COMMD_LAYER, "setting connection state to close this connection");
                } else {
-                  CL_LOG(CL_LOG_INFO, "waiting for connection close handshake");
+                  DPRINTF_LAYER(COMMD_LAYER, "waiting for connection close handshake");
                }
             }
          }
@@ -1458,43 +1467,42 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
          if (connection->last_transfer_time.tv_sec + handle->connection_timeout <= now.tv_sec) {
             switch (connection->data_flow_type) {
                case CL_CM_CT_MESSAGE: {
-                  CL_LOG(CL_LOG_WARNING, "got connection transfer timeout ...");
+                  DPRINTF_LAYER(COMMD_LAYER, "got connection transfer timeout ...");
                   if (connection->connection_state == CL_CONNECTED) {
                      if (connection->was_opened) {
-                        CL_LOG(CL_LOG_WARNING, "client connection ignores connection transfer timeout");
+                        DPRINTF_LAYER(COMMD_LAYER, "client connection ignores connection transfer timeout");
                      } else {
-                        CL_LOG_STR_STR_INT(CL_LOG_WARNING, "connection timeout! Shutdown connection to:",
-                                           connection->remote->comp_host.c_str(),
-                                           connection->remote->comp_name.c_str(),
-                                           (int) connection->remote->comp_id);
+                        DPRINTF_LAYER(COMMD_LAYER, "connection timeout! Shutdown connection to: \"%s/%s/%d\"",
+                                      connection->remote->comp_host.c_str(), connection->remote->comp_name.c_str(),
+                                      (int) connection->remote->comp_id);
                         connection->connection_state = CL_CLOSING;
                         connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                      }
                   } else {
-                     CL_LOG(CL_LOG_WARNING, "closing unconnected connection object");
+                     DPRINTF_LAYER(COMMD_LAYER, "closing unconnected connection object");
                      connection->connection_state = CL_CLOSING;
                      connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                   }
                }
                   break;
                case CL_CM_CT_STREAM: {
-                  CL_LOG(CL_LOG_INFO, "ignore connection transfer timeout for stream connection");
+                  DPRINTF_LAYER(COMMD_LAYER, "ignore connection transfer timeout for stream connection");
                   if (connection->remote != nullptr) {
-                     CL_LOG_STR(CL_LOG_INFO, "component host:", connection->remote->comp_host.c_str());
-                     CL_LOG_STR(CL_LOG_INFO, "component name:", connection->remote->comp_name.c_str());
-                     CL_LOG_INT(CL_LOG_INFO, "component id:  ", (int) connection->remote->comp_id);
+                     DPRINTF_LAYER(COMMD_LAYER, "component host: %s", connection->remote->comp_host.c_str());
+                     DPRINTF_LAYER(COMMD_LAYER, "component name: %s", connection->remote->comp_name.c_str());
+                     DPRINTF_LAYER(COMMD_LAYER, "component id: %d", (int) connection->remote->comp_id);
                   }
                }
                   break;
                case CL_CM_CT_UNDEFINED: {
-                  CL_LOG(CL_LOG_WARNING, "got connection transfer timeout for undefined connection type");
+                  DPRINTF_LAYER(COMMD_LAYER, "got connection transfer timeout for undefined connection type");
                   if (connection->local != nullptr) {
-                     CL_LOG_STR(CL_LOG_WARNING, "closing local connection object",
-                                connection->local->comp_host.c_str());
-                     CL_LOG_STR(CL_LOG_WARNING, "component name:", connection->local->comp_name.c_str());
-                     CL_LOG_INT(CL_LOG_WARNING, "component id:  ", (int) connection->local->comp_id);
+                     DPRINTF_LAYER(COMMD_LAYER, "closing local connection object %s",
+                                   connection->local->comp_host.c_str());
+                     DPRINTF_LAYER(COMMD_LAYER, "component name: %s", connection->local->comp_name.c_str());
+                     DPRINTF_LAYER(COMMD_LAYER, "component id: %d", (int) connection->local->comp_id);
                   } else {
-                     CL_LOG(CL_LOG_WARNING, "removing undefined connection object");
+                     DPRINTF_LAYER(COMMD_LAYER, "removing undefined connection object");
                   }
                   connection->connection_state = CL_CLOSING;
                   connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
@@ -1514,16 +1522,16 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
             if (ret_val != CL_RETVAL_OK) {
                if (connection->connection_close_time.tv_sec <= now.tv_sec ||
                    timeout_flag) {
-                  CL_LOG(CL_LOG_ERROR, "close connection timeout - skipping another connection shutdown");
+                  DPRINTF_LAYER(COMMD_LAYER, "close connection timeout - skipping another connection shutdown");
                   connection->connection_sub_state = CL_COM_SHUTDOWN_DONE;
                } else {
                   if (ret_val == CL_RETVAL_UNCOMPLETE_READ || ret_val == CL_RETVAL_UNCOMPLETE_WRITE) {
-                     CL_LOG_STR(CL_LOG_INFO, "cl_com_connection_complete_shutdown() returned:",
-                                cl_get_error_text(ret_val));
+                     DPRINTF_LAYER(COMMD_LAYER, "cl_com_connection_complete_shutdown() returned: %s",
+                                   cl_get_error_text(ret_val));
                      return false; /* skip this connection this time */
                   }
-                  CL_LOG_STR(CL_LOG_ERROR, "skipping another connection shutdown, last one returned:",
-                             cl_get_error_text(ret_val));
+                  DPRINTF_LAYER(COMMD_LAYER, "skipping another connection shutdown, last one returned: %s",
+                                cl_get_error_text(ret_val));
                }
             }
             connection->connection_sub_state = CL_COM_SHUTDOWN_DONE;
@@ -1535,7 +1543,7 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
              * connection since some functions have a cached connection pointer to this 
              * connections and release the connection list lock.
              */
-            CL_LOG(CL_LOG_INFO, "connection is selected, will not remove now!");
+            DPRINTF_LAYER(COMMD_LAYER, "connection is selected, will not remove now!");
             return false; /* skip this connection this time */
          }
 
@@ -1567,7 +1575,7 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
                handle->messages_ready_for_read = handle->messages_ready_for_read - 1;
                handle->received_message_queue->remove_first(received_queue_lock, connection);
             }
-            CL_LOG(CL_LOG_ERROR, "deleting unread message for connection");
+            DPRINTF_LAYER(COMMD_LAYER, "deleting unread message for connection");
             cl_com_free_message(&message);
          }
          received_list_lock.unlock();
@@ -1575,14 +1583,14 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
          /* remove all messages from send_message_list */
          ocs::comm::MessageList::Lock send_list_lock = connection->send_message_list->lock();
          while ((message = connection->send_message_list->take_first(send_list_lock)) != nullptr) {
-            CL_LOG(CL_LOG_ERROR, "deleting unsend message for connection");
+            DPRINTF_LAYER(COMMD_LAYER, "deleting unsend message for connection");
             cl_com_free_message(&message);
          }
          send_list_lock.unlock();
 
          /* close connection and free stuff */
          if ((ret_val = cl_com_close_connection(&connection)) != CL_RETVAL_OK) {
-            CL_LOG(CL_LOG_ERROR, "error closing connection");
+            DPRINTF_LAYER(COMMD_LAYER, "error closing connection");
          }
       }
       received_queue_lock.unlock();
@@ -1659,11 +1667,11 @@ int cl_com_connection_get_fd(cl_com_connection_t *connection, int *fd) {
    }
 
    if (ret_val == CL_RETVAL_OK && (*fd < 0)) {
-      CL_LOG_INT(CL_LOG_ERROR, "got no valid port: ", *fd);
+      DPRINTF_LAYER(COMMD_LAYER, "got no valid port: %d", *fd);
       ret_val = CL_RETVAL_NO_PORT_ERROR;
    }
    if (ret_val != CL_RETVAL_OK) {
-      CL_LOG_STR(CL_LOG_WARNING, "Cannot get fd for connection:", cl_get_error_text(ret_val));
+      DPRINTF_LAYER(COMMD_LAYER, "Cannot get fd for connection: %s", cl_get_error_text(ret_val));
    }
    return ret_val;
 }
@@ -1787,7 +1795,7 @@ cl_com_hostent_t ocs_commlib_hostent_value(const struct hostent &he) {
 int cl_com_free_hostspec(cl_com_host_spec_t **hostspec) {
 
    if (hostspec == nullptr || *hostspec == nullptr) {
-      CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_PARAMS));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
       return CL_RETVAL_PARAMS;
    }
 
@@ -1838,10 +1846,10 @@ int cl_com_gethostname(std::string *unique_hostname, struct in_addr *copy_addr, 
       if (system_error_value != nullptr) {
          *system_error_value = errno;
       }
-      CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_LOCAL_HOSTNAME_ERROR));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_LOCAL_HOSTNAME_ERROR));
       return CL_RETVAL_LOCAL_HOSTNAME_ERROR;
    }
-   CL_LOG_STR(CL_LOG_DEBUG, "local gethostname() returned: ", localhostname);
+   DPRINTF_LAYER(COMMD_LAYER, "local gethostname() returned: %s", ocs::uti::or_null(localhostname));
    return cl_com_cached_gethostbyname(localhostname, unique_hostname, copy_addr, he_copy, system_error_value);
 }
 
@@ -1858,7 +1866,7 @@ static int cl_com_gethostbyname(const char *hostname_unresolved, std::optional<c
                                 int *system_error) {
    hostent.reset();
    if (hostname_unresolved == nullptr) {
-      CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_PARAMS));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
       return CL_RETVAL_PARAMS;    /* we don't accept nullptr pointers */
    }
 
@@ -1867,19 +1875,19 @@ static int cl_com_gethostbyname(const char *hostname_unresolved, std::optional<c
    std::string name_of_address;
    if (struct in_addr tmp_addr{}; cl_com_is_ip_address_string(hostname_unresolved, &tmp_addr)) {
       std::optional<cl_com_hostent_t> by_address;
-      CL_LOG(CL_LOG_INFO, "got ip address string as host name argument");
+      DPRINTF_LAYER(COMMD_LAYER, "got ip address string as host name argument");
       if (const int ret_val = cl_com_gethostbyaddr(&tmp_addr, by_address, nullptr); ret_val != CL_RETVAL_OK) {
          return ret_val;
       }
       name_of_address = std::move(by_address->name);
       hostname = name_of_address.c_str();
-      CL_LOG_STR(CL_LOG_INFO, "ip address string  :", hostname_unresolved);
-      CL_LOG_STR(CL_LOG_INFO, "resulting host name:", hostname);
+      DPRINTF_LAYER(COMMD_LAYER, "ip address string  : %s", ocs::uti::or_null(hostname_unresolved));
+      DPRINTF_LAYER(COMMD_LAYER, "resulting host name: %s", ocs::uti::or_null(hostname));
    }
 
    struct hostent *he = sge_gethostbyname(hostname, system_error);
    if (he == nullptr) {
-      CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_UNKNOWN_HOST_ERROR));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_UNKNOWN_HOST_ERROR));
       return CL_RETVAL_UNKNOWN_HOST_ERROR;
    }
    if (he->h_addr == nullptr) {
@@ -1906,13 +1914,13 @@ static int cl_com_gethostbyaddr(const struct in_addr *addr, std::optional<cl_com
                                 int *system_error_retval) {
    hostent.reset();
    if (addr == nullptr) {
-      CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_PARAMS));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
       return CL_RETVAL_PARAMS;    /* we don't accept nullptr pointers */
    }
 
    struct hostent *he = sge_gethostbyaddr(addr, system_error_retval);
    if (he == nullptr) {
-      CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_UNKNOWN_HOST_ERROR));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_UNKNOWN_HOST_ERROR));
       return CL_RETVAL_UNKNOWN_HOST_ERROR;
    }
    if (he->h_addr == nullptr) {
@@ -1960,14 +1968,14 @@ static int ocs_host_compare_form(const std::string_view host, const cl_host_reso
             // a long name stays as it is
             form = {host, {}};
          } else if (domain.empty()) {
-            CL_LOG(CL_LOG_ERROR, "can't compare a short host name as a long one without default domain");
+            DPRINTF_LAYER(COMMD_LAYER, "can't compare a short host name as a long one without default domain");
             form = {host, {}};
          } else {
             form = {host, domain};
          }
          return CL_RETVAL_OK;
       default:
-         CL_LOG(CL_LOG_ERROR, "unexpected hostname resolve method");
+         DPRINTF_LAYER(COMMD_LAYER, "unexpected hostname resolve method");
          return CL_RETVAL_UNKNOWN;
    }
 }
@@ -2084,10 +2092,10 @@ int cl_com_host_list_forget_host(const char *hostname, int *removed) {
       }
       if (forget) {
          if (!spec.unresolved_name.empty()) {
-            CL_LOG_STR(CL_LOG_INFO, "removing host entry:", spec.unresolved_name.c_str());
+            DPRINTF_LAYER(COMMD_LAYER, "removing host entry: %s", spec.unresolved_name.c_str());
          } else {
-            CL_LOG_STR(CL_LOG_INFO, "removing address entry of host:",
-                       !spec.resolved_name.empty() ? spec.resolved_name.c_str() : "(unresolved)");
+            DPRINTF_LAYER(COMMD_LAYER, "removing address entry of host: %s",
+                          ocs::uti::or_null(!spec.resolved_name.empty() ? spec.resolved_name.c_str() : "(unresolved)"));
          }
       }
       return forget;
@@ -2111,11 +2119,11 @@ int cl_com_host_list_forget_host(const char *hostname, int *removed) {
  */
 int cl_com_set_resolve_method(cl_host_resolve_method_t method, char *local_domain_name) {
    if (local_domain_name == nullptr && method == CL_LONG) {
-      CL_LOG(CL_LOG_WARNING, "can't compare short host names without default domain when method is CL_LONG");
+      DPRINTF_LAYER(COMMD_LAYER, "can't compare short host names without default domain when method is CL_LONG");
    }
    const std::shared_ptr<ocs::comm::HostList> host_list = cl_com_get_host_list();
    if (host_list == nullptr) {
-      CL_LOG(CL_LOG_WARNING, "communication library setup error");
+      DPRINTF_LAYER(COMMD_LAYER, "communication library setup error");
       return CL_RETVAL_PARAMS;
    }
    ocs::comm::HostList::Lock host_list_lock = host_list->lock();
@@ -2123,21 +2131,21 @@ int cl_com_set_resolve_method(cl_host_resolve_method_t method, char *local_domai
 
    config.local_domain_name = local_domain_name != nullptr ? local_domain_name : "";
    if (config.domain() != nullptr) {
-      CL_LOG_STR(CL_LOG_INFO, "using local domain name:", config.domain());
+      DPRINTF_LAYER(COMMD_LAYER, "using local domain name: %s", ocs::uti::or_null(config.domain()));
    } else {
-      CL_LOG(CL_LOG_INFO, "no local domain specified");
+      DPRINTF_LAYER(COMMD_LAYER, "no local domain specified");
    }
 
    config.resolve_method = method;
    switch (config.resolve_method) {
       case CL_SHORT:
-         CL_LOG(CL_LOG_INFO, "using short hostname for host compare operations");
+         DPRINTF_LAYER(COMMD_LAYER, "using short hostname for host compare operations");
          break;
       case CL_LONG:
-         CL_LOG(CL_LOG_INFO, "using long hostname for host compare operations");
+         DPRINTF_LAYER(COMMD_LAYER, "using long hostname for host compare operations");
          break;
       default:
-         CL_LOG(CL_LOG_ERROR, "undefined resolving method");
+         DPRINTF_LAYER(COMMD_LAYER, "undefined resolving method");
          break;
    }
    host_list_lock.unlock();
@@ -2163,7 +2171,7 @@ int cl_com_set_resolve_method(cl_host_resolve_method_t method, char *local_domai
 int ocs_compare_hosts(const std::string_view host1, const std::string_view host2) {
    const std::shared_ptr<ocs::comm::HostList> host_list = cl_com_get_host_list();
    if (host_list == nullptr) {
-      CL_LOG(CL_LOG_WARNING, "communication library setup error, just do strcasecmp()");
+      DPRINTF_LAYER(COMMD_LAYER, "communication library setup error, just do strcasecmp()");
       return ocs_host_compare_forms_equal({host1, {}}, {host2, {}}) ? CL_RETVAL_OK : CL_RETVAL_UNKNOWN;
    }
    ocs::comm::HostList::Lock host_list_lock = host_list->lock();
@@ -2184,8 +2192,8 @@ int ocs_compare_hosts(const std::string_view host1, const std::string_view host2
    }
 
 #if CL_DO_COMMUNICATION_DEBUG
-   CL_LOG_STR(CL_LOG_DEBUG,"compareing host 1:", std::string(host1).c_str());
-   CL_LOG_STR(CL_LOG_DEBUG,"compareing host 2:", std::string(host2).c_str());
+   DPRINTF_LAYER(COMMD_LAYER, "compareing host 1: %s", std::string(host1).c_str());
+   DPRINTF_LAYER(COMMD_LAYER, "compareing host 2: %s", std::string(host2).c_str());
 #endif
    return ocs_host_compare_forms_equal(form1, form2) ? CL_RETVAL_OK : CL_RETVAL_UNKNOWN;
 }
@@ -2221,7 +2229,7 @@ int cl_com_compare_hosts(const char *host1, const char *host2) {
 static bool cl_com_is_ip_address_string(const char *resolve_hostname, struct in_addr *addr) {
 
    if (resolve_hostname == nullptr || addr == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "got nullptr pointer for hostname parameter");
+      DPRINTF_LAYER(COMMD_LAYER, "got nullptr pointer for hostname parameter");
       return false;
    }
 
@@ -2229,7 +2237,7 @@ static bool cl_com_is_ip_address_string(const char *resolve_hostname, struct in_
       return false;
    }
    if (addr->s_addr == INADDR_BROADCAST) {
-      CL_LOG(CL_LOG_WARNING, "got ip address 255.255.255.255 as host name!");
+      DPRINTF_LAYER(COMMD_LAYER, "got ip address 255.255.255.255 as host name!");
    }
    return true;
 }
@@ -2425,7 +2433,7 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique
       unique_hostname->clear();
    }
    if (unresolved_host == nullptr || unique_hostname == nullptr) {
-      CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_PARAMS));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
       return CL_RETVAL_PARAMS;
    }
 
@@ -2435,14 +2443,14 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique
 
    /* If the host name is set in SGE_COMMLIB_DEBUG_NO_RESOLVE, fail. */
    if (ocs_debug_host_list_contains(cl_com_get_unresolvable_hosts(), unresolved_host)) {
-      CL_LOG_STR(CL_LOG_WARNING, "host is in not resolvable host list:", unresolved_host);
+      DPRINTF_LAYER(COMMD_LAYER, "host is in not resolvable host list: %s", ocs::uti::or_null(unresolved_host));
       return CL_RETVAL_GETHOSTNAME_ERROR;
    }
 
    /* If the host name is set in SGE_COMMLIB_DEBUG_RESOLVE, use the hostname as
     * the unique hostname and return success. */
    if (ocs_debug_host_list_contains(cl_com_get_resolvable_hosts(), unresolved_host)) {
-      CL_LOG_STR(CL_LOG_WARNING, "host is in only resolvable host list:", unresolved_host);
+      DPRINTF_LAYER(COMMD_LAYER, "host is in only resolvable host list: %s", ocs::uti::or_null(unresolved_host));
 
       *unique_hostname = unresolved_host;
 
@@ -2464,7 +2472,7 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique
       struct in_addr derived_addr{};
 
       if (cl_com_address_from_hostname(unresolved_host, help, &derived_addr)) {
-         CL_LOG_STR(CL_LOG_INFO, "address taken from host name:", unresolved_host);
+         DPRINTF_LAYER(COMMD_LAYER, "address taken from host name: %s", ocs::uti::or_null(unresolved_host));
 
          *unique_hostname = unresolved_host;
 
@@ -2488,7 +2496,7 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique
    if (hostlist == nullptr) {
       std::optional<cl_com_hostent_t> myhostent;
 
-      CL_LOG(CL_LOG_ERROR, "no global hostlist, resolving without cache");
+      DPRINTF_LAYER(COMMD_LAYER, "no global hostlist, resolving without cache");
       if (const int retval = cl_com_gethostbyname(unresolved_host, myhostent, system_error_value);
           retval != CL_RETVAL_OK) {
          return retval;
@@ -2527,7 +2535,7 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique
 
    if (const auto resolved = hostlist->aliases().resolved_name_of(unresolved_host); resolved) {
       alias_name = *resolved;
-      CL_LOG_STR(CL_LOG_INFO,"unresolved host name is aliased to", alias_name.c_str());
+      DPRINTF_LAYER(COMMD_LAYER, "unresolved host name is aliased to %s", alias_name.c_str());
    }
 #endif
 
@@ -2541,7 +2549,7 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique
 
    if (elem_host != nullptr) {
 #if CL_DO_COMMUNICATION_DEBUG
-      CL_LOG_STR(CL_LOG_DEBUG,"found host in cache, unresolved name:", unresolved_host );
+      DPRINTF_LAYER(COMMD_LAYER, "found host in cache, unresolved name: %s", ocs::uti::or_null(unresolved_host));
 #endif
       if (elem_host->resolved_name.empty()) {
          return CL_RETVAL_GETHOSTNAME_ERROR;
@@ -2561,9 +2569,9 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique
       struct timeval now;
 
       if (alias_name.empty()) {
-         CL_LOG_STR(CL_LOG_INFO, "NOT found in cache, unresolved name:", unresolved_host);
+         DPRINTF_LAYER(COMMD_LAYER, "NOT found in cache, unresolved name: %s", ocs::uti::or_null(unresolved_host));
       } else {
-         CL_LOG_STR(CL_LOG_INFO, "NOT found in cache, aliased name:", alias_name.c_str());
+         DPRINTF_LAYER(COMMD_LAYER, "NOT found in cache, aliased name: %s", alias_name.c_str());
       }
       host_list_lock.unlock();
 
@@ -2589,8 +2597,8 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique
        * and the hash table would find only the second one (CS-3347).
        */
       if (cl_com_host_spec_t *other = hostlist->find(host_list_lock, hostspec->unresolved_name); other != nullptr) {
-         CL_LOG_STR(CL_LOG_INFO, "another thread added the host to the cache meanwhile:",
-                    hostspec->unresolved_name.c_str());
+         DPRINTF_LAYER(COMMD_LAYER, "another thread added the host to the cache meanwhile: %s",
+                       hostspec->unresolved_name.c_str());
          hostspec = other;
       } else {
          hostspec = hostlist->append(host_list_lock, std::move(new_spec));
@@ -2611,12 +2619,12 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique
       host_list_lock.unlock();
    }
 #if CL_DO_COMMUNICATION_DEBUG
-   CL_LOG_STR(CL_LOG_DEBUG,"resolved name:", unique_hostname->c_str());
+   DPRINTF_LAYER(COMMD_LAYER, "resolved name: %s", unique_hostname->c_str());
 #endif
 
    if (auto alias = hostlist->aliases().alias_of(*unique_hostname); alias) {
 #if CL_DO_COMMUNICATION_DEBUG
-      CL_LOG_STR(CL_LOG_DEBUG,"resolved name aliased to", alias->c_str());
+      DPRINTF_LAYER(COMMD_LAYER, "resolved name aliased to %s", alias->c_str());
 #endif
       *unique_hostname = std::move(*alias);
    }
@@ -2643,7 +2651,6 @@ static int cl_com_read_alias_file(ocs::comm::HostList *hostlist, const ocs::comm
    FILE *fp;
    // '\r' separates as well: the carriage return of a line with DOS line ends is no part of a name
    const char *alias_delemiters = "\n\r\t ,;";
-   char printbuf[(2 * CL_MAXHOSTNAMELEN) + 100];
 
    if (hostlist == nullptr) {
       return CL_RETVAL_PARAMS;
@@ -2653,16 +2660,16 @@ static int cl_com_read_alias_file(ocs::comm::HostList *hostlist, const ocs::comm
 
    const std::string &alias_file = hostlist->config(lock).host_alias_file;
    if (alias_file.empty()) {
-      CL_LOG(CL_LOG_ERROR, "host alias file is not specified");
+      DPRINTF_LAYER(COMMD_LAYER, "host alias file is not specified");
       return CL_RETVAL_NO_ALIAS_FILE;
    }
    if (SGE_STAT(alias_file.c_str(), &sb)) {
-      CL_LOG(CL_LOG_WARNING, "host alias file is not existing");
+      DPRINTF_LAYER(COMMD_LAYER, "host alias file is not existing");
       return CL_RETVAL_ALIAS_FILE_NOT_FOUND;
    }
    fp = fopen(alias_file.c_str(), "r");
    if (!fp) {
-      CL_LOG(CL_LOG_ERROR, "can't open host alias file");
+      DPRINTF_LAYER(COMMD_LAYER, "can't open host alias file");
       return CL_RETVAL_OPEN_ALIAS_FILE_FAILED;
    }
 
@@ -2671,16 +2678,16 @@ static int cl_com_read_alias_file(ocs::comm::HostList *hostlist, const ocs::comm
       // a NUL byte ends the line, as it did with fgets()
       const char *const alias_file_buffer = line.c_str();
       if (alias_file_buffer[0] == '#') {
-         CL_LOG_STR(CL_LOG_INFO, "ignoring comment:", alias_file_buffer);
+         DPRINTF_LAYER(COMMD_LAYER, "ignoring comment: %s", ocs::uti::or_null(alias_file_buffer));
          continue;
       }
 
-      CL_LOG_STR(CL_LOG_INFO, "line:", alias_file_buffer);
+      DPRINTF_LAYER(COMMD_LAYER, "line: %s", ocs::uti::or_null(alias_file_buffer));
       ocs::uti::Tokenizer tokens{alias_file_buffer, alias_delemiters};
       if (std::optional<std::string> main_name = tokens.next_string()) {
          std::optional<cl_com_hostent_t> he;
          if (cl_com_gethostbyname(main_name->c_str(), he, nullptr) != CL_RETVAL_OK) {
-            CL_LOG_STR(CL_LOG_ERROR, "mainname in alias file is not resolvable:", main_name->c_str());
+            DPRINTF_LAYER(COMMD_LAYER, "mainname in alias file is not resolvable: %s", main_name->c_str());
             continue;
          }
          while (hostlist->aliases().remove_alias(*main_name)) {
@@ -2688,10 +2695,9 @@ static int cl_com_read_alias_file(ocs::comm::HostList *hostlist, const ocs::comm
 
          while (std::optional<std::string> alias = tokens.next_string()) {
             if (hostlist->aliases().add(*alias, *main_name)) {
-               snprintf(printbuf, sizeof(printbuf), "\"%s\" aliased to \"%s\"", alias->c_str(), main_name->c_str());
-               CL_LOG(CL_LOG_INFO, printbuf);
+               DPRINTF_LAYER(COMMD_LAYER, "\"%s\" aliased to \"%s\"", alias->c_str(), main_name->c_str());
             } else {
-               CL_LOG_STR(CL_LOG_ERROR, "alias for host exists already:", alias->c_str());
+               DPRINTF_LAYER(COMMD_LAYER, "alias for host exists already: %s", alias->c_str());
             }
          }
       }
@@ -2726,7 +2732,7 @@ int cl_com_host_list_refresh(ocs::comm::HostList *list_p) {
    ocs::comm::HostList::Lock list_lock = list_p->lock();
 
    if (list_p->alias_file_changed()) {
-      CL_LOG(CL_LOG_INFO, "host alias file dirty flag is set");
+      DPRINTF_LAYER(COMMD_LAYER, "host alias file dirty flag is set");
       cl_com_read_alias_file(list_p, list_lock);
    }
 
@@ -2742,8 +2748,8 @@ int cl_com_host_list_refresh(ocs::comm::HostList *list_p) {
    const unsigned long entry_life_time = config.entry_life_time;
    const unsigned long entry_reresolve_time = config.entry_reresolve_time;
 
-   CL_LOG(CL_LOG_INFO, "checking host entries");
-   CL_LOG_INT(CL_LOG_INFO, "number of cached host entries:", static_cast<int>(list_p->size(list_lock)));
+   DPRINTF_LAYER(COMMD_LAYER, "checking host entries");
+   DPRINTF_LAYER(COMMD_LAYER, "number of cached host entries: %d", static_cast<int>(list_p->size(list_lock)));
 
    /* max entry life time reached, remove entry */
    list_p->remove_if(list_lock, [&now, entry_life_time](const cl_com_host_spec_t &elem_host) {
@@ -2751,9 +2757,9 @@ int cl_com_host_list_refresh(ocs::comm::HostList *list_p) {
          return false;
       }
       if (!elem_host.unresolved_name.empty()) {
-         CL_LOG_STR(CL_LOG_WARNING, "entry life timeout for elem:", elem_host.unresolved_name.c_str());
+         DPRINTF_LAYER(COMMD_LAYER, "entry life timeout for elem: %s", elem_host.unresolved_name.c_str());
       } else {
-         CL_LOG(CL_LOG_WARNING, "entry life timeout for addr");
+         DPRINTF_LAYER(COMMD_LAYER, "entry life timeout for addr");
       }
       return true;
    });
@@ -2763,9 +2769,9 @@ int cl_com_host_list_refresh(ocs::comm::HostList *list_p) {
       if (static_cast<time_t>(elem_host->last_resolve_time + entry_update_time) < now.tv_sec) {
          /* max update timeout is reached, resolving entry */
          if (!elem_host->unresolved_name.empty()) {
-            CL_LOG_STR(CL_LOG_WARNING, "update timeout for elem:", elem_host->unresolved_name.c_str());
+            DPRINTF_LAYER(COMMD_LAYER, "update timeout for elem: %s", elem_host->unresolved_name.c_str());
          } else {
-            CL_LOG(CL_LOG_WARNING, "update timeout for addr");
+            DPRINTF_LAYER(COMMD_LAYER, "update timeout for addr");
          }
          resolve_host = true;
       }
@@ -2774,9 +2780,9 @@ int cl_com_host_list_refresh(ocs::comm::HostList *list_p) {
           static_cast<time_t>(elem_host->last_resolve_time + entry_reresolve_time) < now.tv_sec) {
          /* this is only for hosts with error state */
          if (!elem_host->unresolved_name.empty()) {
-            CL_LOG_STR(CL_LOG_WARNING, "reresolve timeout for elem:", elem_host->unresolved_name.c_str());
+            DPRINTF_LAYER(COMMD_LAYER, "reresolve timeout for elem: %s", elem_host->unresolved_name.c_str());
          } else {
-            CL_LOG(CL_LOG_WARNING, "reresolve timeout for addr");
+            DPRINTF_LAYER(COMMD_LAYER, "reresolve timeout for addr");
          }
          resolve_host = true;
       }
@@ -2791,7 +2797,7 @@ int cl_com_host_list_refresh(ocs::comm::HostList *list_p) {
 
    /* we have to resolve at least one host in this list. Copy the entries and resolve the copies, because we don't
       want to lock the list when hosts are resolved */
-   CL_LOG(CL_LOG_WARNING, "do a list copy");
+   DPRINTF_LAYER(COMMD_LAYER, "do a list copy");
    std::vector<ocs::comm::HostSpecPtr> copies = list_p->copy_entries(list_lock);
    list_lock.unlock();
 
@@ -2803,10 +2809,10 @@ int cl_com_host_list_refresh(ocs::comm::HostList *list_p) {
          std::optional<cl_com_hostent_t> hostent;
 
          if (!elem_host->unresolved_name.empty()) {
-            CL_LOG_STR(CL_LOG_INFO, "resolving host:", elem_host->unresolved_name.c_str());
+            DPRINTF_LAYER(COMMD_LAYER, "resolving host: %s", elem_host->unresolved_name.c_str());
             resolve_error = cl_com_gethostbyname(elem_host->unresolved_name.c_str(), hostent, nullptr);
          } else {
-            CL_LOG(CL_LOG_INFO, "resolving addr");
+            DPRINTF_LAYER(COMMD_LAYER, "resolving addr");
             const struct in_addr *address = elem_host->address ? &*elem_host->address : nullptr;
             resolve_error = cl_com_gethostbyaddr(address, hostent, nullptr);
          }
@@ -2818,7 +2824,7 @@ int cl_com_host_list_refresh(ocs::comm::HostList *list_p) {
          elem_host->last_resolve_time = now.tv_sec;
          if (elem_host->hostent) {
             elem_host->resolved_name = elem_host->hostent->name;
-            CL_LOG_STR(CL_LOG_WARNING, "host resolved as:", elem_host->resolved_name.c_str());
+            DPRINTF_LAYER(COMMD_LAYER, "host resolved as: %s", elem_host->resolved_name.c_str());
          }
       }
    }
@@ -2828,7 +2834,7 @@ int cl_com_host_list_refresh(ocs::comm::HostList *list_p) {
    list_p->merge_refreshed(list_lock, copies);
    list_lock.unlock();
 
-   CL_LOG(CL_LOG_WARNING, "free list copy");
+   DPRINTF_LAYER(COMMD_LAYER, "free list copy");
    return CL_RETVAL_OK;
 }
 
@@ -2847,8 +2853,8 @@ int cl_com_endpoint_list_refresh(ocs::comm::EndpointList *endpoint_list) {
    struct timeval now{};
    gettimeofday(&now, nullptr);
    for (const ocs::comm::EndpointEntry &removed : endpoint_list->refresh(now.tv_sec)) {
-      CL_LOG_STR(CL_LOG_INFO, "removing non static element (life timeout) with comp host:",
-                 removed.comp_host.c_str());
+      DPRINTF_LAYER(COMMD_LAYER, "removing non static element (life timeout) with comp host: %s",
+                    removed.comp_host.c_str());
    }
    return CL_RETVAL_OK;
 }
@@ -2866,7 +2872,7 @@ static std::string cl_com_get_ip_string(const struct in_addr *addr) {
    unsigned long ip, A, B, C, D;
 
    if (addr == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "one of the parameters is nullptr");
+      DPRINTF_LAYER(COMMD_LAYER, "one of the parameters is nullptr");
       return {};
    }
 
@@ -2903,7 +2909,7 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, std::string
       unique_hostname->clear();
    }
    if (addr == nullptr || unique_hostname == nullptr) {
-      CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_PARAMS));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
       return CL_RETVAL_PARAMS;
    }
 
@@ -2915,7 +2921,7 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, std::string
    if (hostlist == nullptr) {
       std::optional<cl_com_hostent_t> hostent;
 
-      CL_LOG(CL_LOG_WARNING, "no global hostlist, resolving without cache");
+      DPRINTF_LAYER(COMMD_LAYER, "no global hostlist, resolving without cache");
       if (const int retval = cl_com_gethostbyaddr(addr, hostent, system_error_val); retval != CL_RETVAL_OK) {
          return retval;
       }
@@ -2933,11 +2939,11 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, std::string
    ocs::comm::HostList::Lock host_list_lock = hostlist->lock();
    if (const cl_com_host_spec_t *elem_host = hostlist->find_address(host_list_lock, *addr); elem_host != nullptr) {
       if (elem_host->resolved_name.empty()) {
-         CL_LOG(CL_LOG_INFO, "found addr in cache - not resolvable");
+         DPRINTF_LAYER(COMMD_LAYER, "found addr in cache - not resolvable");
          return CL_RETVAL_GETHOSTADDR_ERROR;
       }
 #if CL_DO_COMMUNICATION_DEBUG
-      CL_LOG_STR(CL_LOG_INFO,"found addr in cache, resolved name:",elem_host->resolved_name.c_str());
+      DPRINTF_LAYER(COMMD_LAYER, "found addr in cache, resolved name: %s", elem_host->resolved_name.c_str());
 #endif
 
       *unique_hostname = elem_host->resolved_name;
@@ -2951,7 +2957,7 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, std::string
 
       int retval = CL_RETVAL_OK;
       std::string hostname;
-      CL_LOG(CL_LOG_INFO, "addr NOT found in cache");
+      DPRINTF_LAYER(COMMD_LAYER, "addr NOT found in cache");
       host_list_lock.unlock();
 
       // an entry looked up by address has no unresolved name
@@ -2973,7 +2979,7 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, std::string
          /* CHECK for correct resolving */
          retval = cl_com_cached_gethostbyname(addr_name, &hostname, nullptr, he_copy, nullptr);
          if (retval != CL_RETVAL_OK) {
-            CL_LOG_STR(CL_LOG_WARNING, "can't resolve host name", addr_name);
+            DPRINTF_LAYER(COMMD_LAYER, "can't resolve host name %s", ocs::uti::or_null(addr_name));
             sge_free_hostent(he_copy);
             hostspec->resolve_error = CL_RETVAL_GETHOSTADDR_ERROR;
             /* add dummy host entry */
@@ -2983,7 +2989,7 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, std::string
          }
          resolve_name_ok = 1;
          if (const auto alias = hostlist->aliases().alias_of(addr_name); alias) {
-            CL_LOG_STR(CL_LOG_INFO, "resolved addr name aliased to", alias->c_str());
+            DPRINTF_LAYER(COMMD_LAYER, "resolved addr name aliased to %s", alias->c_str());
             if (cl_com_compare_hosts(hostname.c_str(), alias->c_str()) != CL_RETVAL_OK) {
                resolve_name_ok = 0;
             }
@@ -3027,10 +3033,10 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, std::string
       // a successful resolution of an address is not cached, as before
    }
 #if CL_DO_COMMUNICATION_DEBUG
-   CL_LOG_STR(CL_LOG_DEBUG,"resolved name:", unique_hostname->c_str());
+   DPRINTF_LAYER(COMMD_LAYER, "resolved name: %s", unique_hostname->c_str());
 #endif
    if (auto alias = hostlist->aliases().alias_of(*unique_hostname); alias) {
-      CL_LOG_STR(CL_LOG_DEBUG, "resolved name aliased to", alias->c_str());
+      DPRINTF_LAYER(COMMD_LAYER, "resolved name aliased to %s", alias->c_str());
       *unique_hostname = std::move(*alias);
    }
    return CL_RETVAL_OK;
@@ -3064,7 +3070,7 @@ int cl_com_cached_gethostbyaddr(struct in_addr *addr, std::string *unique_hostna
       if (unique_hostname != nullptr) {
          unique_hostname->clear();
       }
-      CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_PARAMS));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
       return CL_RETVAL_PARAMS;
    }
    const int ret = cl_com_cached_gethostbyaddr_resolve(addr, unique_hostname, he_copy, system_error_val);
@@ -3087,7 +3093,7 @@ int cl_com_cached_gethostbyaddr(struct in_addr *addr, std::string *unique_hostna
       return ret;
    }
 
-   CL_LOG_STR(CL_LOG_INFO, "address does not resolve, name built from it:", built_name.c_str());
+   DPRINTF_LAYER(COMMD_LAYER, "address does not resolve, name built from it: %s", built_name.c_str());
 
    if (he_copy != nullptr) {
       *he_copy = cl_com_make_hostent(built_name.c_str(), addr);
@@ -3108,13 +3114,13 @@ int cl_com_cached_gethostbyaddr(struct in_addr *addr, std::string *unique_hostna
  */
 int cl_com_print_host_info(const cl_com_hostent_t *hostent_p) {
    if (hostent_p == nullptr || hostent_p->addresses.empty()) {
-      CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_PARAMS));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
       return CL_RETVAL_PARAMS;
    }
 
-   CL_LOG_STR(CL_LOG_INFO, "official name of host : ", hostent_p->name.c_str());
+   DPRINTF_LAYER(COMMD_LAYER, "official name of host : %s", hostent_p->name.c_str());
    for (const std::string &alias : hostent_p->aliases) {
-      CL_LOG_STR(CL_LOG_INFO, "alias                 : ", alias.c_str());
+      DPRINTF_LAYER(COMMD_LAYER, "alias                 : %s", alias.c_str());
    }
    return CL_RETVAL_OK;
 }
@@ -3144,7 +3150,7 @@ int cl_com_connection_request_handler_setup(cl_com_connection_t *connection, cl_
    if (connection != nullptr) {
       if (connection->local != nullptr ||
           connection->remote != nullptr) {
-         CL_LOG(CL_LOG_ERROR, "no free connection");
+         DPRINTF_LAYER(COMMD_LAYER, "no free connection");
          return CL_RETVAL_PARAMS;
       }
       /* create local endpoint */
@@ -3176,7 +3182,7 @@ int cl_com_connection_request_handler_setup(cl_com_connection_t *connection, cl_
       }
       return retval;
    } else {
-      CL_LOG(CL_LOG_ERROR, "connection pointer is nullptr");
+      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
    }
    return CL_RETVAL_UNDEFINED_FRAMEWORK;
 }
@@ -3206,7 +3212,7 @@ int cl_com_connection_request_handler(cl_com_connection_t *connection, cl_com_co
 
    if (connection != nullptr) {
       if (connection->service_handler_flag != CL_COM_SERVICE_HANDLER) {
-         CL_LOG(CL_LOG_ERROR, "connection service handler flag not set");
+         DPRINTF_LAYER(COMMD_LAYER, "connection service handler flag not set");
          return CL_RETVAL_NOT_SERVICE_HANDLER;
       }
       switch (connection->framework_type) {
@@ -3252,7 +3258,7 @@ int cl_com_connection_request_handler(cl_com_connection_t *connection, cl_com_co
 
       return retval;
    } else {
-      CL_LOG(CL_LOG_ERROR, "connection pointer is nullptr");
+      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
    }
    return CL_RETVAL_UNDEFINED_FRAMEWORK;
 
@@ -3287,7 +3293,7 @@ int cl_com_connection_request_handler_cleanup(cl_com_connection_t *connection) {
          }
       }
    } else {
-      CL_LOG(CL_LOG_ERROR, "connection pointer is nullptr");
+      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
    }
    return CL_RETVAL_UNDEFINED_FRAMEWORK;
 }
@@ -3367,7 +3373,7 @@ int cl_com_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_com_ha
          }
       }
    } else {
-      CL_LOG(CL_LOG_ERROR, "connection pointer is nullptr");
+      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
    }
 
    return CL_RETVAL_UNDEFINED_FRAMEWORK;
@@ -3384,7 +3390,7 @@ int cl_com_free_poll_array(cl_com_poll_t *poll_handle) {
    poll_handle->poll_array.reset();
    poll_handle->poll_con.reset();
    poll_handle->poll_fd_count = 0;
-   CL_LOG(CL_LOG_INFO, "Freed poll_handle");
+   DPRINTF_LAYER(COMMD_LAYER, "Freed poll_handle");
    return CL_RETVAL_OK;
 }
 
@@ -3404,7 +3410,8 @@ int cl_com_malloc_poll_array(cl_com_poll_t *poll_handle, unsigned long nr_of_mal
    poll_handle->poll_con = std::make_unique_for_overwrite<cl_com_connection_t *[]>(nr_of_malloced_connections);
 
    poll_handle->poll_fd_count = nr_of_malloced_connections;
-   CL_LOG_INT(CL_LOG_INFO, "nr of file descriptors fitting into the poll_array: ", (int) poll_handle->poll_fd_count);
+   DPRINTF_LAYER(COMMD_LAYER, "nr of file descriptors fitting into the poll_array: %d",
+                 (int) poll_handle->poll_fd_count);
    return CL_RETVAL_OK;
 }
 
@@ -3452,11 +3459,11 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 
 
    if (connection == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "no connection");
+      DPRINTF_LAYER(COMMD_LAYER, "no connection");
       return CL_RETVAL_PARAMS;
    }
    if (connection->connection_state != CL_CONNECTING) {
-      CL_LOG(CL_LOG_ERROR, "connection state is not connecting");
+      DPRINTF_LAYER(COMMD_LAYER, "connection state is not connecting");
       return CL_RETVAL_ALLREADY_CONNECTED;
    }
 
@@ -3484,9 +3491,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 
    if (do_read_select) {
       if (connection->connection_sub_state == CL_COM_READ_INIT) {
-         CL_LOG(CL_LOG_INFO, "connection state: CL_COM_READ_INIT");
+         DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_READ_INIT");
          if (connection->remote != nullptr) {
-            CL_LOG(CL_LOG_ERROR, "connection is not free");
+            DPRINTF_LAYER(COMMD_LAYER, "connection is not free");
             return CL_RETVAL_PARAMS;
          }
          /* set connecting timeout in private structure */
@@ -3500,7 +3507,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
       }
 
       if (connection->connection_sub_state == CL_COM_READ_GMSH) {
-         CL_LOG(CL_LOG_INFO, "connection state: CL_COM_READ_GMSH");
+         DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_READ_GMSH");
 
          /* read in GMSH header (General Message Size Header)*/
          data_read = 0;
@@ -3514,18 +3521,18 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 
       if (connection->connection_sub_state == CL_COM_READ_CM) {
          ocs::ByteBuffer tmp_connect_message_buffer;   // a copy of the CM for the debug clients
-         CL_LOG(CL_LOG_INFO, "connection state: CL_COM_READ_CM");
+         DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_READ_CM");
 
          /* calculate (rest) data size to read = data length - stream buff position */
 
          data_to_read = connection->read_gmsh_header->dl -
                         (connection->data_read_buffer_pos - connection->data_read_buffer_processed);
 #if CL_DO_COMMUNICATION_DEBUG
-         CL_LOG_INT(CL_LOG_INFO,"data to read=",(int)data_to_read);
+         DPRINTF_LAYER(COMMD_LAYER, "data to read= %d", (int)data_to_read);
 #endif
 
          if ((data_to_read + connection->data_read_buffer_pos) >= connection->data_buffer_size) {
-            CL_LOG(CL_LOG_ERROR, "stream buffer to small");
+            DPRINTF_LAYER(COMMD_LAYER, "stream buffer to small");
             return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
          }
 
@@ -3595,9 +3602,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 
          if (connection->crm_state == CL_CRM_CS_UNDEFINED &&
              cl_com_compare_hosts(cm_message->dst->comp_host.c_str(), unique_host.c_str()) != CL_RETVAL_OK) {
-            CL_LOG(CL_LOG_ERROR, "hostname resolve error (destination):");
-            CL_LOG_STR(CL_LOG_ERROR, "remote host name from connect message:", cm_message->dst->comp_host.c_str());
-            CL_LOG_STR(CL_LOG_ERROR, "local resolving of remote host name  :", unique_host.c_str());
+            DPRINTF_LAYER(COMMD_LAYER, "hostname resolve error (destination):");
+            DPRINTF_LAYER(COMMD_LAYER, "remote host name from connect message: %s", cm_message->dst->comp_host.c_str());
+            DPRINTF_LAYER(COMMD_LAYER, "local resolving of remote host name  : %s", unique_host.c_str());
 
             if (!unique_host.empty()) {
                snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_REMOTE_DESTINATION_HOSTNAME_X_NOT_Y_SS,
@@ -3638,9 +3645,10 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 
             if (connection->crm_state == CL_CRM_CS_UNDEFINED &&
                 cl_com_compare_hosts(cm_message->rdata->comp_host.c_str(), unique_host.c_str()) != CL_RETVAL_OK) {
-               CL_LOG(CL_LOG_ERROR, "hostname resolve error (rdata):");
-               CL_LOG_STR(CL_LOG_ERROR, "remote host name from connect message:", cm_message->rdata->comp_host.c_str());
-               CL_LOG_STR(CL_LOG_ERROR, "local resolving of remote host name  :", unique_host.c_str());
+               DPRINTF_LAYER(COMMD_LAYER, "hostname resolve error (rdata):");
+               DPRINTF_LAYER(COMMD_LAYER, "remote host name from connect message: %s",
+                             cm_message->rdata->comp_host.c_str());
+               DPRINTF_LAYER(COMMD_LAYER, "local resolving of remote host name  : %s", unique_host.c_str());
 
                if (!unique_host.empty()) {
                   snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_REMOTE_RDATA_HOSTNAME_X_NOT_Y_SS,
@@ -3670,18 +3678,18 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          connection->auto_close_type = cm_message->ac;
          switch (connection->auto_close_type) {
             case CL_CM_AC_ENABLED:
-               CL_LOG(CL_LOG_INFO, "client's auto close mode is enabled");
+               DPRINTF_LAYER(COMMD_LAYER, "client's auto close mode is enabled");
                break;
             case CL_CM_AC_DISABLED:
-               CL_LOG(CL_LOG_INFO, "client's auto close mode is disabled");
+               DPRINTF_LAYER(COMMD_LAYER, "client's auto close mode is disabled");
                break;
             default:
-               CL_LOG(CL_LOG_ERROR, "unexpeced auto close mode request from client");
+               DPRINTF_LAYER(COMMD_LAYER, "unexpeced auto close mode request from client");
          }
 
          if (connection->data_read_buffer_pos != connection->data_read_buffer_processed) {
             unsigned long unexpected = connection->data_read_buffer_pos - connection->data_read_buffer_processed;
-            CL_LOG_INT(CL_LOG_ERROR, "recevied more or less than expected:", (int) unexpected);
+            DPRINTF_LAYER(COMMD_LAYER, "recevied more or less than expected: %d", (int) unexpected);
          }
 
          if (connection->remote == nullptr) {
@@ -3702,7 +3710,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             return retval;
          }
          if (connect_port != 0) {
-            CL_LOG(CL_LOG_ERROR, "unexpected error: connect port should be still 0 here");
+            DPRINTF_LAYER(COMMD_LAYER, "unexpected error: connect port should be still 0 here");
          } else if ((retval = cl_com_connection_set_connect_port(connection, (int) cm_message->port)) != CL_RETVAL_OK) {
             connection->remote.reset();
             cm_message.reset();
@@ -3754,9 +3762,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
              // an address that did not resolve is refused, as the nullptr name was before
              (connection->client_host_name.empty() ||
               ocs_compare_hosts(connection->remote->comp_host, connection->client_host_name) != CL_RETVAL_OK)) {
-            CL_LOG(CL_LOG_ERROR, "hostname address resolving error (IP based)");
-            CL_LOG_STR(CL_LOG_ERROR, "hostname from address resolving:", connection->client_host_name.c_str());
-            CL_LOG_STR(CL_LOG_ERROR, "resolved hostname from client:", connection->remote->comp_host.c_str());
+            DPRINTF_LAYER(COMMD_LAYER, "hostname address resolving error (IP based)");
+            DPRINTF_LAYER(COMMD_LAYER, "hostname from address resolving: %s", connection->client_host_name.c_str());
+            DPRINTF_LAYER(COMMD_LAYER, "resolved hostname from client: %s", connection->remote->comp_host.c_str());
 
             if (!connection->client_host_name.empty()) {
                DSTRING_STATIC(dstr, INET_ADDRSTRLEN);
@@ -3819,7 +3827,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                   connection->remote->hash_id = cl_create_endpoint_string(*connection->remote);
                   counter++;
                }
-               CL_LOG_INT(CL_LOG_INFO, "client got auto client id:", (int) connection->remote->comp_id);
+               DPRINTF_LAYER(COMMD_LAYER, "client got auto client id: %d", (int) connection->remote->comp_id);
 
                /* always increment client id */
                if (handle->next_free_client_id >= CL_DEFINE_MAX_MESSAGE_ID) {
@@ -3828,7 +3836,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                   handle->next_free_client_id = handle->next_free_client_id + 1;
                }
             } else {
-               CL_LOG(CL_LOG_WARNING, "handle of connection is not set");
+               DPRINTF_LAYER(COMMD_LAYER, "handle of connection is not set");
                if (connection->remote->comp_id == 0) {
                   connection->remote->comp_id = 1;
                }
@@ -3846,7 +3854,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          unsigned long connect_response_message_size = 0;
          unsigned long gmsh_message_size = 0;
 
-         CL_LOG(CL_LOG_INFO, "connection state: CL_COM_READ_INIT_CRM");
+         DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_READ_INIT_CRM");
 
          if (connection->crm_state == CL_CRM_CS_DENIED) {
             if (connection->crm_state_error.empty()) {
@@ -3855,7 +3863,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                connection_status_text = connection->crm_state_error.c_str();
             }
             connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED;
-            CL_LOG(CL_LOG_ERROR, connection_status_text);
+            DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::uti::or_null(connection_status_text));
          }
 
          if (connection->crm_state == CL_CRM_CS_UNDEFINED) {
@@ -3916,9 +3924,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                   /* overwrite the last error */
                   connection->crm_state_error = tmp_buffer;
                   connection_status_text = connection->crm_state_error.c_str();
-                  CL_LOG(CL_LOG_ERROR, connection_status_text);
+                  DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::uti::or_null(connection_status_text));
                } else {
-                  CL_LOG(CL_LOG_INFO, "new client is unique, add it to the index");
+                  DPRINTF_LAYER(COMMD_LAYER, "new client is unique, add it to the index");
 
                   /*
                    * Incoming (accepted) connections are indexed when the client endpoint name is
@@ -3933,7 +3941,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                   }
                }
             } else {
-               CL_LOG(CL_LOG_WARNING, "connection list has no handler");
+               DPRINTF_LAYER(COMMD_LAYER, "connection list has no handler");
             }
          }
 
@@ -3942,19 +3950,20 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             * check new debug client             *
             *************************************/
             if (connection->data_flow_type == CL_CM_CT_STREAM) {
-               CL_LOG(CL_LOG_ERROR, "new STREAM connection");
+               DPRINTF_LAYER(COMMD_LAYER, "new STREAM connection");
                if (connection->remote->comp_name == CL_COM_DEBUG_CLIENT_NAME) {
                   int in_port = 0;
                   int ret = 0;
                   bool client_ok = true;
                   if ((ret = cl_com_connection_get_client_socket_in_port(connection, &in_port)) != CL_RETVAL_OK) {
-                     CL_LOG_STR(CL_LOG_ERROR, "could not get client in socket connect port:", cl_get_error_text(ret));
+                     DPRINTF_LAYER(COMMD_LAYER, "could not get client in socket connect port: %s",
+                                   cl_get_error_text(ret));
                   }
-                  CL_LOG_INT(CL_LOG_INFO, "new debug client connection from port", in_port);
+                  DPRINTF_LAYER(COMMD_LAYER, "new debug client connection from port %d", in_port);
 
                   /* check debug client reserved port */
                   if (in_port <= 0 || in_port >= IPPORT_RESERVED) {
-                     CL_LOG(CL_LOG_ERROR, "new debug client connection is not from a reserved port");
+                     DPRINTF_LAYER(COMMD_LAYER, "new debug client connection is not from a reserved port");
                      client_ok = false;
                      snprintf(tmp_buffer, sizeof(tmp_buffer),
                               MSG_CL_TCP_FW_ENDPOINT_X_NOT_FROM_RESERVED_PORT_SSU,
@@ -3970,7 +3979,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                      /* overwrite the last error */
                      connection->crm_state_error = tmp_buffer;
                      connection_status_text = connection->crm_state_error.c_str();
-                     CL_LOG(CL_LOG_ERROR, connection_status_text);
+                     DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::uti::or_null(connection_status_text));
 
                   }
 
@@ -3978,7 +3987,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                   if (cl_com_compare_hosts(connection->remote->comp_host.c_str(),
                                            connection->local->comp_host.c_str()) !=
                       CL_RETVAL_OK) {
-                     CL_LOG(CL_LOG_ERROR, "new debug client connection is not from local host");
+                     DPRINTF_LAYER(COMMD_LAYER, "new debug client connection is not from local host");
                      client_ok = false;
 
                      snprintf(tmp_buffer, sizeof(tmp_buffer),
@@ -3996,7 +4005,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                      /* overwrite the last error */
                      connection->crm_state_error = tmp_buffer;
                      connection_status_text = connection->crm_state_error.c_str();
-                     CL_LOG(CL_LOG_ERROR, connection_status_text);
+                     DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::uti::or_null(connection_status_text));
                   }
 
                   if (client_ok) {
@@ -4006,7 +4015,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                      /* this is switched off automatically in cl_commlib_handle_debug_clients() */
                      handler = connection->handler;
                      if (handler != nullptr) {
-                        CL_LOG(CL_LOG_ERROR, "enable debug client message creation");
+                        DPRINTF_LAYER(COMMD_LAYER, "enable debug client message creation");
                         handler->debug_client_setup->dc_mode = CL_DEBUG_CLIENT_ALL;
                      }
                   }
@@ -4025,11 +4034,12 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                   int in_port = 0;
                   int ret = 0;
                   if ((ret = cl_com_connection_get_client_socket_in_port(connection, &in_port)) != CL_RETVAL_OK) {
-                     CL_LOG_STR(CL_LOG_ERROR, "could not get client in socket connect port:", cl_get_error_text(ret));
+                     DPRINTF_LAYER(COMMD_LAYER, "could not get client in socket connect port: %s",
+                                   cl_get_error_text(ret));
                   }
                   if (in_port <= 0 || in_port >= IPPORT_RESERVED) {
-                     CL_LOG(CL_LOG_ERROR, "new debug client connection is not from a reserved port");
-                     CL_LOG_INT(CL_LOG_ERROR, "client port =", in_port);
+                     DPRINTF_LAYER(COMMD_LAYER, "new debug client connection is not from a reserved port");
+                     DPRINTF_LAYER(COMMD_LAYER, "client port = %d", in_port);
 
                      snprintf(tmp_buffer, sizeof(tmp_buffer),
                               MSG_CL_TCP_FW_STANDARD_ENDPOINT_X_NOT_FROM_RESERVED_PORT_SSU,
@@ -4042,7 +4052,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                      /* overwrite the last error */
                      connection->crm_state_error = tmp_buffer;
                      connection_status_text = connection->crm_state_error.c_str();
-                     CL_LOG(CL_LOG_ERROR, connection_status_text);
+                     DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::uti::or_null(connection_status_text));
                   }
                }
             }
@@ -4061,7 +4071,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                            cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ACCESS_DENIED, MSG_CL_TCP_FW_ALLOWED_HOST_LIST_NOT_DEFINED );
                            connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED;
                            connection->crm_state = CL_CRM_CS_DENIED;
-                           CL_LOG(CL_LOG_ERROR, connection_status_text );
+                           DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::uti::or_null(connection_status_text));
                         } else {
                            int is_ok = 0;
                            if ( check_allowed_host_list != 0) {
@@ -4081,7 +4091,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                                  }
                               }
                            } else {
-                              CL_LOG(CL_LOG_INFO,"allowed host list check is not activated");
+                              DPRINTF_LAYER(COMMD_LAYER, "allowed host list check is not activated");
                               is_ok = 1;
                            }
 
@@ -4151,7 +4161,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 
    if (do_write_select) {
       if (connection->connection_sub_state == CL_COM_READ_SEND_CRM) {
-         CL_LOG(CL_LOG_INFO, "state is CL_COM_READ_SEND_CRM");
+         DPRINTF_LAYER(COMMD_LAYER, "state is CL_COM_READ_SEND_CRM");
 
          data_written = 0;
          retval = cl_com_write(connection,
@@ -4220,7 +4230,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          } else {
             connection->connection_state = CL_CLOSING;  /* That was it! */
             connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
-            CL_LOG(CL_LOG_WARNING, "access to client denied");
+            DPRINTF_LAYER(COMMD_LAYER, "access to client denied");
 #if CL_DO_COMMUNICATION_DEBUG
             cl_dump_connection(connection);
 #endif
@@ -4239,7 +4249,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          const char *flow_type = "";
          const char *autoclose = "";
 
-         CL_LOG(CL_LOG_INFO, "connection state: CL_COM_SEND_INIT");
+         DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_SEND_INIT");
 
          if ((retval = cl_com_connection_get_service_port(connection, &service_port)) != CL_RETVAL_OK) {
             return retval;
@@ -4314,7 +4324,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
       }
 
       if (connection->connection_sub_state == CL_COM_SEND_CM) {
-         CL_LOG(CL_LOG_INFO, "connection state: CL_COM_SEND_CM");
+         DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_SEND_CM");
 
          data_written = 0;
          retval = cl_com_write(connection,
@@ -4343,7 +4353,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 
    if (do_read_select) {
       if (connection->connection_sub_state == CL_COM_SEND_READ_GMSH) {
-         CL_LOG(CL_LOG_INFO, "connection state: CL_COM_SEND_READ_GMSH");
+         DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_SEND_READ_GMSH");
 
          /* read in GMSH header (General Message Size Header)*/
          retval = cl_com_read_GMSH(connection, &data_read);
@@ -4357,16 +4367,16 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
       if (connection->connection_sub_state == CL_COM_SEND_READ_CRM) {
          cl_com_handle_t *handler = nullptr;
 
-         CL_LOG(CL_LOG_INFO, "connection state: CL_COM_SEND_READ_CRM");
-         CL_LOG_INT(CL_LOG_INFO, "GMSH dl:", (int) connection->read_gmsh_header->dl);
+         DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_SEND_READ_CRM");
+         DPRINTF_LAYER(COMMD_LAYER, "GMSH dl: %d", (int) connection->read_gmsh_header->dl);
 
          /* calculate (rest) data size to read = data length - stream buff position */
          data_to_read = connection->read_gmsh_header->dl -
                         (connection->data_read_buffer_pos - connection->data_read_buffer_processed);
-         CL_LOG_INT(CL_LOG_INFO, "data to read=", (int) data_to_read);
+         DPRINTF_LAYER(COMMD_LAYER, "data to read= %d", (int) data_to_read);
 
          if ((data_to_read + connection->data_read_buffer_pos) >= connection->data_buffer_size) {
-            CL_LOG(CL_LOG_ERROR, "stream buffer to small");
+            DPRINTF_LAYER(COMMD_LAYER, "stream buffer to small");
             return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
          }
 
@@ -4406,9 +4416,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             cl_dump_connection(connection);
 #endif
          } else {
-            CL_LOG_INT(CL_LOG_ERROR, "Connect Error:", crm_message->cs_condition);
+            DPRINTF_LAYER(COMMD_LAYER, "Connect Error: %d", crm_message->cs_condition);
             const char *const cs_text = crm_message->cs_text ? crm_message->cs_text->c_str() : nullptr;
-            CL_LOG_STR(CL_LOG_ERROR, "error:", cs_text);
+            DPRINTF_LAYER(COMMD_LAYER, "error: %s", ocs::uti::or_null(cs_text));
             connection->connection_state = CL_CLOSING;  /* That was it */
             connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
 
@@ -4428,7 +4438,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          /* A CRM without <rdata> names no service: there is nothing to compare the host with and no component id to
           * take over, so the connection is refused (CS-3461). A denial was reported above already. */
          if (!crm_message->rdata) {
-            CL_LOG(CL_LOG_ERROR, "connect response message carries no rdata, closing the connection");
+            DPRINTF_LAYER(COMMD_LAYER, "connect response message carries no rdata, closing the connection");
             if (connection->connection_state == CL_CONNECTED) {
                cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_CONNECT_ERROR,
                                                  "connect response message without rdata");
@@ -4441,17 +4451,17 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             return CL_RETVAL_OK;
          }
 
-         CL_LOG_STR(CL_LOG_INFO, "remote resolved component host name (local host) :",
-                    crm_message->rdata->comp_host.c_str());
-         CL_LOG_STR(CL_LOG_INFO, "local resolved component host name (local host) :",
-                    connection->local->comp_host.c_str());
+         DPRINTF_LAYER(COMMD_LAYER, "remote resolved component host name (local host) : %s",
+                       crm_message->rdata->comp_host.c_str());
+         DPRINTF_LAYER(COMMD_LAYER, "local resolved component host name (local host) : %s",
+                       connection->local->comp_host.c_str());
 
          connection->statistic->real_bytes_received =
                  connection->statistic->real_bytes_received + connection->data_read_buffer_pos;
 
          if (cl_com_compare_hosts(crm_message->rdata->comp_host.c_str(),
                                   connection->local->comp_host.c_str()) != CL_RETVAL_OK) {
-            CL_LOG(CL_LOG_ERROR, "host names are not resolved equal");
+            DPRINTF_LAYER(COMMD_LAYER, "host names are not resolved equal");
             // reported like the other refusals of a CRM; a CRM that denied the connection was reported above (CS-3470)
             if (connection->connection_state == CL_CONNECTED) {
                snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_REMOTE_RESOLVED_LOCAL_HOSTNAME_X_NOT_Y_SS,
@@ -4471,7 +4481,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 
          if (connection->local->comp_id == 0) {
             connection->local->comp_id = crm_message->rdata->comp_id;
-            CL_LOG_INT(CL_LOG_INFO, "requested local component id from server is", (int) connection->local->comp_id);
+            DPRINTF_LAYER(COMMD_LAYER, "requested local component id from server is %d",
+                          (int) connection->local->comp_id);
          }
 
          // here we fetch the parameter from crm_message,
@@ -4484,8 +4495,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                const std::optional<std::string> value = sub_tokens.next_string();
                const char *const name_str = name ? name->c_str() : nullptr;
                const char *const value_str = value ? value->c_str() : nullptr;
-               CL_LOG_STR(CL_LOG_INFO, "setting parameter, got from CRM:", name_str);
-               CL_LOG_STR(CL_LOG_INFO, "setting value, got from CRM:", value_str);
+               DPRINTF_LAYER(COMMD_LAYER, "setting parameter, got from CRM: %s", ocs::uti::or_null(name_str));
+               DPRINTF_LAYER(COMMD_LAYER, "setting value, got from CRM: %s", ocs::uti::or_null(value_str));
                cl_com_set_parameter_list_value(name_str, value_str);
             }
          }
@@ -4509,21 +4520,22 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 #endif
 
          crm_message.reset();
-         CL_LOG_INT(CL_LOG_INFO, "our local comp_id is:", (int) connection->local->comp_id);
+         DPRINTF_LAYER(COMMD_LAYER, "our local comp_id is: %d", (int) connection->local->comp_id);
 
          handler = connection->handler;
          if (handler != nullptr) {
             if (handler->local->comp_id == 0) {
                handler->local->comp_id = connection->local->comp_id;
-               CL_LOG_INT(CL_LOG_INFO, "setting handler comp_id to reported client id:", (int) handler->local->comp_id);
+               DPRINTF_LAYER(COMMD_LAYER, "setting handler comp_id to reported client id: %d",
+                             (int) handler->local->comp_id);
                if (handler->service_provider) {
-                  CL_LOG_INT(CL_LOG_INFO, "setting service handle comp_id to reported client id:",
-                             (int) connection->local->comp_id);
+                  DPRINTF_LAYER(COMMD_LAYER, "setting service handle comp_id to reported client id: %d",
+                                (int) connection->local->comp_id);
                   handler->service_handler->local->comp_id = connection->local->comp_id;
                }
             }
          } else {
-            CL_LOG(CL_LOG_WARNING, "connection has no handler");
+            DPRINTF_LAYER(COMMD_LAYER, "connection has no handler");
          }
       }
    }
@@ -4543,12 +4555,12 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
  */
 int cl_com_connection_complete_accept(cl_com_connection_t *connection, long timeout) {
    if (connection == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "connection pointer is nullptr");
+      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
       return CL_RETVAL_PARAMS;
    }
 
    if (connection->connection_state != CL_ACCEPTING) {
-      CL_LOG(CL_LOG_ERROR, "unexpected connection state");
+      DPRINTF_LAYER(COMMD_LAYER, "unexpected connection state");
       return CL_RETVAL_CONNECTION_STATE_ERROR;
    }
 
@@ -4600,7 +4612,7 @@ int cl_com_connection_complete_shutdown(cl_com_connection_t *connection) {
    }
 
    if (connection->connection_state != CL_CLOSING) {
-      CL_LOG(CL_LOG_ERROR, "unexpected connection state");
+      DPRINTF_LAYER(COMMD_LAYER, "unexpected connection state");
       return CL_RETVAL_CONNECTION_STATE_ERROR;
    }
 
