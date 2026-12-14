@@ -113,6 +113,10 @@ const char *sge_replace_substring(const char *input, const char *search, const c
 std::string ocs_env_file_encode_value(const char *value);
 std::string ocs_env_file_decode_value(const char *value);
 
+/** @brief The size of a buffer for ocs_log_safe_name(): 32 characters of the name, "..." and the terminator */
+constexpr size_t OCS_LOG_SAFE_NAME_SIZE = 32 + sizeof("...");
+const char *ocs_log_safe_name(char *buf, size_t buf_size, const char *name, size_t name_len);
+
 const char *sge_str_move_left(char *start, char *substr);
 
 void sge_str_reverse(char *string);

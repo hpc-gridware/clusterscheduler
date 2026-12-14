@@ -1675,3 +1675,43 @@ ocs_env_file_decode_value(const char *value) {
    }
    return decoded;
 }
+
+/**
+ * @brief Make a name that a user chose safe for a log entry or an error text
+ *
+ * Copies at most the first 32 characters, replaces every control character (below 0x20 and 0x7f, among them
+ * newline, carriage return, tab and escape) by '?' and appends "..." if the name was cut, so that a user can
+ * neither forge log lines nor flood the log with a long name (CS-3542).
+ *
+ * @param buf receives the name for the log entry
+ * @param buf_size size of @p buf, at least #OCS_LOG_SAFE_NAME_SIZE bytes, else @p buf receives the empty string
+ * @param name the name as the user gave it, need not be terminated after @p name_len characters; nullptr gives
+ *        the empty string
+ * @param name_len the length of @p name
+ * @return @p buf
+ *
+ * @note MT-NOTE: ocs_log_safe_name() is MT safe
+ */
+const char *
+ocs_log_safe_name(char *buf, const size_t buf_size, const char *name, const size_t name_len)
+{
+   const size_t max_logged = OCS_LOG_SAFE_NAME_SIZE - sizeof("...");
+
+   if (buf_size < OCS_LOG_SAFE_NAME_SIZE || name == nullptr) {
+      if (buf_size > 0) {
+         buf[0] = '\0';
+      }
+      return buf;
+   }
+   const size_t len = name_len > max_logged ? max_logged : name_len;
+   for (size_t i = 0; i < len; i++) {
+      const unsigned char c = (unsigned char)name[i];
+      buf[i] = (c < 0x20 || c == 0x7f) ? '?' : (char)c;
+   }
+   buf[len] = '\0';
+   if (name_len > max_logged) {
+      strcat(buf, "...");
+   }
+   return buf;
+}
+

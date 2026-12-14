@@ -51,8 +51,16 @@
 #include "get_path.h"
 #include "msg_execd.h"
 
+/**
+ * @brief Append the home directory of a user to a path
+ * @param dstr_exp_path the path the home directory is appended to
+ * @param user the user name
+ * @param log_name the name to log for @p user if it is unknown or has no home directory, or nullptr to log
+ *        @p user itself; a name the job owner chose is passed through ocs_log_safe_name() for it
+ * @return 1 on success, 0 if the user is unknown or has no home directory (an error is logged)
+ */
 static int
-getHomeDir(dstring *dstr_exp_path, const char *user)
+getHomeDir(dstring *dstr_exp_path, const char *user, const char *log_name = nullptr)
 {
    struct passwd *pwd;
    struct passwd pw_struct;
@@ -64,14 +72,17 @@ getHomeDir(dstring *dstr_exp_path, const char *user)
    size = get_pw_buffer_size();
    buffer = sge_malloc(size);
 
+   if (log_name == nullptr) {
+      log_name = user;
+   }
    pwd = sge_getpwnam_r(user, &pw_struct, buffer, size);
    if (pwd == nullptr) {
-      ERROR(MSG_EXECD_INVALIDUSERNAME_S, user);
+      ERROR(MSG_EXECD_INVALIDUSERNAME_S, log_name);
       sge_free(&buffer);
       DRETURN(0);
    }
    if (pwd->pw_dir == nullptr) {
-      ERROR(MSG_EXECD_NOHOMEDIR_S, user);
+      ERROR(MSG_EXECD_NOHOMEDIR_S, log_name);
       sge_free(&buffer);
       DRETURN(0);
    }
@@ -185,13 +196,36 @@ bool sge_get_fs_path(const lList* lp, char* fs_host, size_t fs_host_len, char* f
    DRETURN(bFileStaging);
 }
 
+/**
+ * @brief Expand the pseudo variables a user may put in a path
+ *
+ * `$HOME`, `$USER`, `$JOB_ID`, `$JOB_NAME`, `$HOSTNAME` and `$TASK_ID`, and a leading `~` as a shell expands it:
+ * `~` and `~/...` give the home directory of the job owner, `~user` and `~user/...` the home directory of `user`.
+ * A user name that is unknown or longer than 255 characters is logged as an error, shortened and without
+ * control characters (see ocs_log_safe_name()), and the path is left as it is, as a shell does. Before CS-3542
+ * the user name was copied into a stack buffer without a bound, which crashed sge_execd for `~`, `~user` and long
+ * names, and no `~` was ever expanded.
+ *
+ * @param dstr_exp_path receives the expanded path, replacing its content
+ * @param in_path the path as the user gave it, or nullptr
+ * @param job_id the job
+ * @param ja_task_id the array task
+ * @param job_name the job's name
+ * @param user the job owner
+ * @param host this host
+ * @return the expanded path in @p dstr_exp_path; nullptr if the home directory of the job owner is needed (for
+ *         `~` or `$HOME`) but cannot be found (an error is logged)
+ */
 const char*
 expand_path(dstring *dstr_exp_path, const char *in_path, u_long32 job_id, u_long32 ja_task_id,
             const char *job_name, const char *user, const char *host)
 {
    char *t;
    const char *s;
-   char tmp[255];
+   // a user name of a leading ~user, at most 255 characters
+   char tmp[256];
+   // that user name as it is logged, see ocs_log_safe_name()
+   char log_name[OCS_LOG_SAFE_NAME_SIZE];
    
    DENTER(TOP_LAYER);
 
@@ -199,20 +233,26 @@ expand_path(dstring *dstr_exp_path, const char *in_path, u_long32 job_id, u_long
 
    if (in_path) {
       s = in_path;
-      /*
-      ** handle ~/ and ~username/
-      */
+      // a leading ~ or ~user, up to the first '/' or the end of the path (CS-3542)
       if (s[0] == '~') {
-         t = strchr((char *)s, '/');
-         strncpy(tmp, s+1, t-s+1);
-         strcat(tmp, "");
-         if (!strcmp(tmp, "")) {
+         const char *name = s + 1;
+         const size_t name_len = strcspn(name, "/");
+         if (name_len == 0) {
             if (!getHomeDir(dstr_exp_path, user)) {
                DRETURN(nullptr);
             }
-            s = s + 2;
-         } else if (!getHomeDir(dstr_exp_path, tmp)) {
-            s = t;
+            // keep the '/', if there is one
+            s = name;
+         } else if (name_len >= sizeof(tmp)) {
+            // no user has such a name, the path stays as it is
+            ERROR(MSG_EXECD_INVALIDUSERNAME_S, ocs_log_safe_name(log_name, sizeof(log_name), name, name_len));
+         } else {
+            memcpy(tmp, name, name_len);
+            tmp[name_len] = '\0';
+            // an unknown user is logged by getHomeDir(), the path stays as it is
+            if (getHomeDir(dstr_exp_path, tmp, ocs_log_safe_name(log_name, sizeof(log_name), name, name_len))) {
+               s = name + name_len;
+            }
          }
       }
       t = strchr((char *)s, '$');

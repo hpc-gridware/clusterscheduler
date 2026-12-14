@@ -550,7 +550,9 @@ sge_user2uid(const char *user, uid_t *puid, gid_t *pgid, const int retries) {
    int ret = 0;
    if (rc != 0) {
       DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
-      ERROR(MSG_UIDGID_GETPWNAMFAILED_SS, user, sge_strerror(rc, &dstr_error));
+      char log_name[OCS_LOG_SAFE_NAME_SIZE];
+      ERROR(MSG_UIDGID_GETPWNAMFAILED_SS, ocs_log_safe_name(log_name, sizeof(log_name), user, strlen(user)),
+            sge_strerror(rc, &dstr_error));
       ret = 2;
    } else if (pw == nullptr) {
       ret = 1;
@@ -596,7 +598,9 @@ sge_group2gid(const char *gname, gid_t *gidp, const int retries) {
    int ret = 0;
    if (rc != 0) {
       DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
-      ERROR(MSG_UIDGID_GETGRNAMFAILED_SS, gname, sge_strerror(rc, &dstr_error));
+      char log_name[OCS_LOG_SAFE_NAME_SIZE];
+      ERROR(MSG_UIDGID_GETGRNAMFAILED_SS, ocs_log_safe_name(log_name, sizeof(log_name), gname, strlen(gname)),
+            sge_strerror(rc, &dstr_error));
       ret = 2;
    } else if (gr == nullptr) {
       ret = 1;
@@ -1161,7 +1165,9 @@ sge_getpwnam_r(const char *name, struct passwd *pw, char *buffer, size_t bufsize
 
    if (rc != 0) {
       DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
-      ERROR(MSG_UIDGID_GETPWNAMFAILED_SS, name, sge_strerror(rc, &dstr_error));
+      char log_name[OCS_LOG_SAFE_NAME_SIZE];
+      ERROR(MSG_UIDGID_GETPWNAMFAILED_SS, ocs_log_safe_name(log_name, sizeof(log_name), name, strlen(name)),
+            sge_strerror(rc, &dstr_error));
    }
 
    /* sometime on failure struct is non nullptr but name is empty */
