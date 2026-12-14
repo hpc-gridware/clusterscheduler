@@ -46,6 +46,7 @@
 #include <cctype>
 #include <string>
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
@@ -742,8 +743,8 @@ int ja_task_debit_host_bindings(const ocs::tom::ConstList<ocs::tom::GRU> granted
  */
 bool ja_task_is_running(const ocs::tom::ConstElement<ocs::tom::JAT> ja_task) {
    bool is_running = false;
-   if (ja_task.get<JAT_status>() & JTRANSFERING ||
-       ja_task.get<JAT_status>() & JRUNNING) {
+   if (ocs::uti::has_all(ja_task.get<JAT_status>(), JTRANSFERING) ||
+       ocs::uti::has_all(ja_task.get<JAT_status>(), JRUNNING)) {
       is_running = true;
    }
    return is_running;

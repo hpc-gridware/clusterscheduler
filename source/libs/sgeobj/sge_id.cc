@@ -38,6 +38,7 @@
  * @see sge_id.h
  */
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "tom/ocs_Types.h"
@@ -87,7 +88,7 @@ bool id_list_build_from_str_list(ocs::tom::ListPtr<ocs::tom::ID> &id_list,
           * or add string (queue pattern) 
           */
 
-         if ((transition & QUEUE_DO_ACTION) == 0) { 
+         if (!ocs::uti::has_all(transition, QUEUE_DO_ACTION)) { 
             new_id = sge_parse_jobtasks(id_list, string, answer_list, false,
                                         ocs::tom::ConstList<ocs::tom::RN>()).second;
          }   

@@ -53,6 +53,7 @@
 
 #include "tom/ocs_Types.h"
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdio.h"
@@ -509,14 +510,14 @@ int uni_print_list(ocs::OutputBuffer &out, const ocs::tom::ConstRawList lp, cons
             case ocs::tom::FieldType::String:
                cp = ep.get<const char *>(*rule);
                if (!cp) {
-                  cp = (flags & FLG_NO_VALUE_AS_EMPTY) ? "" : NONE_STR;
+                  cp = ocs::uti::has_all(flags, FLG_NO_VALUE_AS_EMPTY) ? "" : NONE_STR;
                }
                break;
 
             case ocs::tom::FieldType::Host:
                cp = ep.get<ocs::tom::Host>(*rule).c_str();
                if (!cp) {
-                  cp = (flags & FLG_NO_VALUE_AS_EMPTY) ? "" : NONE_STR;
+                  cp = ocs::uti::has_all(flags, FLG_NO_VALUE_AS_EMPTY) ? "" : NONE_STR;
                }
                break;
 
@@ -533,8 +534,10 @@ int uni_print_list(ocs::OutputBuffer &out, const ocs::tom::ConstRawList lp, cons
 
          if (pdelis[0] && *pdelis[0] &&
              (rule != which_elements_rule) &&
-             (!(flags & FLG_NO_DELIS_STRINGS) || ((*cp && prev_len > 0) || (flags & FLG_NO_VALUE_AS_EMPTY))) &&
-             (!(flags & FLG_NO_DELIS_NUMBERS) || !ocs_parse_is_num_type(type) || std::strcmp(cp, "0"))) {
+             (!ocs::uti::has_all(flags, FLG_NO_DELIS_STRINGS) ||
+              ((*cp && prev_len > 0) || ocs::uti::has_all(flags, FLG_NO_VALUE_AS_EMPTY))) &&
+             (!ocs::uti::has_all(flags, FLG_NO_DELIS_NUMBERS) || !ocs_parse_is_num_type(type) ||
+              std::strcmp(cp, "0"))) {
             out.append(pdelis[0]);
          }
 
@@ -857,7 +860,7 @@ sge_parse_hold_list(const char *hold_str, uint32_t prog_number) {
                break;
             }
             op_code = MINUS_H_CMD_SUB;
-            target = target|MINUS_H_TGT_SYSTEM;         
+            target = ocs::uti::set_bits(target, MINUS_H_TGT_SYSTEM);         
          }
          else {
             if (op_code && op_code != MINUS_H_CMD_ADD) {
@@ -865,7 +868,7 @@ sge_parse_hold_list(const char *hold_str, uint32_t prog_number) {
                break;
             }
             op_code = MINUS_H_CMD_ADD;
-            target = target|MINUS_H_TGT_SYSTEM;
+            target = ocs::uti::set_bits(target, MINUS_H_TGT_SYSTEM);
          }   
          break;
       case 'o':
@@ -875,7 +878,7 @@ sge_parse_hold_list(const char *hold_str, uint32_t prog_number) {
                break;
             }
             op_code = MINUS_H_CMD_SUB;
-            target = target|MINUS_H_TGT_OPERATOR;         
+            target = ocs::uti::set_bits(target, MINUS_H_TGT_OPERATOR);         
          }
          else {
             if (op_code && op_code != MINUS_H_CMD_ADD) {
@@ -883,7 +886,7 @@ sge_parse_hold_list(const char *hold_str, uint32_t prog_number) {
                break;
             }
             op_code = MINUS_H_CMD_ADD;
-            target = target|MINUS_H_TGT_OPERATOR;
+            target = ocs::uti::set_bits(target, MINUS_H_TGT_OPERATOR);
          }
          break;
          
@@ -894,7 +897,7 @@ sge_parse_hold_list(const char *hold_str, uint32_t prog_number) {
                break;
             }
             op_code = MINUS_H_CMD_SUB;
-            target = target|MINUS_H_TGT_USER;
+            target = ocs::uti::set_bits(target, MINUS_H_TGT_USER);
          }
          else {
             if (op_code && op_code != MINUS_H_CMD_ADD) {
@@ -902,7 +905,7 @@ sge_parse_hold_list(const char *hold_str, uint32_t prog_number) {
                break;
             }
             op_code = MINUS_H_CMD_ADD;
-            target = target|MINUS_H_TGT_USER;
+            target = ocs::uti::set_bits(target, MINUS_H_TGT_USER);
          }
          break;
       case 'S':
@@ -913,7 +916,7 @@ sge_parse_hold_list(const char *hold_str, uint32_t prog_number) {
             break;
          }
          op_code = MINUS_H_CMD_SUB;
-         target = target|MINUS_H_TGT_SYSTEM;
+         target = ocs::uti::set_bits(target, MINUS_H_TGT_SYSTEM);
          break;
       case 'U':
          if ((prog_number == QHOLD)  || 
@@ -923,7 +926,7 @@ sge_parse_hold_list(const char *hold_str, uint32_t prog_number) {
             break;
          }
          op_code = MINUS_H_CMD_SUB;
-         target = target|MINUS_H_TGT_USER;
+         target = ocs::uti::set_bits(target, MINUS_H_TGT_USER);
          break;
       case 'O':
          if ((prog_number == QHOLD)  || 
@@ -933,7 +936,7 @@ sge_parse_hold_list(const char *hold_str, uint32_t prog_number) {
             break;
          }
          op_code = MINUS_H_CMD_SUB;
-         target = target|MINUS_H_TGT_OPERATOR;
+         target = ocs::uti::set_bits(target, MINUS_H_TGT_OPERATOR);
          break;
       default:
          target = -1;
@@ -944,7 +947,7 @@ sge_parse_hold_list(const char *hold_str, uint32_t prog_number) {
    }
 
    if (target != -1)
-      target |= op_code;
+      target = ocs::uti::set_bits(target, op_code);
 
    DRETURN(target);
 }

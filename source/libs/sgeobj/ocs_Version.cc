@@ -36,6 +36,8 @@
 #include "../sgeobj/ocs_Version.h"
 #include "../../daemons/qmaster/msg_qmaster.h"
 
+#include "uti/ocs_Bits.h"
+
 #ifdef ADD_COPYRIGHT
 #  include "copyright.h"
 #endif
@@ -155,7 +157,7 @@ static const std::string OCS_SHORT_PRODUCT_NAME{"OCS"};
  */
 static const std::string &
 edition_name(const uint32_t version) {
-   return (version & OCS_VERSION_EDITION_MASK) != 0 ? OCS_EDITION_NAME_COMMERCIAL
+   return ocs::uti::has_all(version, OCS_VERSION_EDITION_MASK) ? OCS_EDITION_NAME_COMMERCIAL
                                                     : OCS_EDITION_NAME_OPEN;
 }
 
@@ -257,7 +259,8 @@ ocs::Version::do_versions_match(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const uin
 
       // Same release, only the edition differs? Then say so - "your versions differ"
       // would be true but useless, both sides show the same release to their user.
-      if ((version & ~OCS_VERSION_EDITION_MASK) == (get_version() & ~OCS_VERSION_EDITION_MASK)) {
+      if (ocs::uti::clear_bits(version, OCS_VERSION_EDITION_MASK) ==
+          ocs::uti::clear_bits(get_version(), OCS_VERSION_EDITION_MASK)) {
          WARNING(MSG_GDI_WRONG_EDITION_SSISSS, host, commproc, id,
                  edition_name(version).c_str(), edition_name(get_version()).c_str(),
                  get_version_string().c_str());

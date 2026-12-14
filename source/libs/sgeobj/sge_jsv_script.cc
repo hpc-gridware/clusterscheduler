@@ -53,6 +53,7 @@
 #include <string>
 #include <string_view>
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_string_format.h"
 #include "uti/sge_io.h"
 #include "uti/sge_log.h"
@@ -793,7 +794,7 @@ jsv_handle_param_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::L
             }
          }
          if (ret) {
-            if (mail_options & NO_MAIL) {
+            if (ocs::uti::has_all(mail_options, NO_MAIL)) {
                new_job.set<JB_mail_options>(0);
             } else {
                new_job.set<JB_mail_options>(mail_options);

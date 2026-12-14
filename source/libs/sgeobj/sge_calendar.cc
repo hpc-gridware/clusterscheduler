@@ -54,6 +54,7 @@
 
 #include "tom/ocs_Types.h"
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
@@ -365,11 +366,11 @@ state_at(const time_t now, const ocs::tom::ConstList<ocs::tom::CA> ycal, const o
    tm.reset();
 
    int result = QI_DO_ENABLE;
-   if ((state & QI_DO_ENABLE)) {
+   if (ocs::uti::has_all(state, QI_DO_ENABLE)) {
       result = QI_DO_ENABLE;
-   } else if ((state & QI_DO_SUSPEND)) {
+   } else if (ocs::uti::has_all(state, QI_DO_SUSPEND)) {
       result = QI_DO_SUSPEND;
-   } else if ((state & QI_DO_DISABLE)) {
+   } else if (ocs::uti::has_all(state, QI_DO_DISABLE)) {
       result = QI_DO_DISABLE;
    }
 

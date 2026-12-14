@@ -48,6 +48,7 @@
 #include <cstring>
 #include <cctype>
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_io.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -90,7 +91,7 @@ read_config_list(FILE *fp, ocs::tom::ListPtr<ocs::tom::AN> *alpp, const bool sub
    DENTER(TOP_LAYER);
 
    ocs::tom::ListPtr<ocs::tom::CF> config;
-   const bool force_value = (flag & RCL_NO_VALUE) == 0;
+   const bool force_value = !ocs::uti::has_all(flag, RCL_NO_VALUE);
    int ret = 0;
 
    // the leading and trailing delimiters of a value are cut off

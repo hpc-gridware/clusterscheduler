@@ -88,6 +88,7 @@
 #include "tom/ocs_List.h"
 
 #include "msg_common.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge.h"
 
 #include "sge_centry_rsmap.h"
@@ -1859,7 +1860,7 @@ bool ocs_centry_dominant_value_append(std::string &out, const ocs::tom::ConstEle
 
    bool ret = true;
    // the value of the job's request when there is one, the value of the resource otherwise
-   const bool use_pj = !(rep.get<CE_pj_dominant>() & DOMINANT_TYPE_VALUE);
+   const bool use_pj = !ocs::uti::has_all(rep.get<CE_pj_dominant>(), DOMINANT_TYPE_VALUE);
    dominant = use_pj ? rep.get<CE_pj_dominant>() : rep.get<CE_dominant>();
 
    double val = 0;

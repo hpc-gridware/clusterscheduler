@@ -198,7 +198,7 @@ ocs::tom::Element<ocs::tom::JAT> job_get_ja_task_template_hold(const ocs::tom::C
       template_task.set<JAT_status>(JIDLE);
       uint32_t state = JQUEUED | JWAITING;
       if (template_task.get<JAT_hold>()) {
-         state |= JHELD;
+         state = ocs::uti::set_bits(state, JHELD);
       }
       template_task.set<JAT_state>(state);
    }
@@ -221,16 +221,16 @@ static uint32_t job_accumulate_hold_flags(const ocs::tom::ConstElement<ocs::tom:
    uint32_t ret = 0;
 
    if (range_list_is_id_within(job.get<JB_ja_u_h_ids>(), ja_task_id)) {
-      ret |= MINUS_H_TGT_USER;
+      ret = ocs::uti::set_bits(ret, MINUS_H_TGT_USER);
    }
    if (range_list_is_id_within(job.get<JB_ja_o_h_ids>(), ja_task_id)) {
-      ret |= MINUS_H_TGT_OPERATOR;
+      ret = ocs::uti::set_bits(ret, MINUS_H_TGT_OPERATOR);
    }
    if (range_list_is_id_within(job.get<JB_ja_s_h_ids>(), ja_task_id)) {
-      ret |= MINUS_H_TGT_SYSTEM;
+      ret = ocs::uti::set_bits(ret, MINUS_H_TGT_SYSTEM);
    }
    if (range_list_is_id_within(job.get<JB_ja_a_h_ids>(), ja_task_id)) {
-      ret |= MINUS_H_TGT_JA_AD;
+      ret = ocs::uti::set_bits(ret, MINUS_H_TGT_JA_AD);
    }
    DRETURN(ret);
 }
@@ -616,7 +616,8 @@ static int job_count_rescheduled_ja_tasks(const ocs::tom::ConstElement<ocs::tom:
 
    for (const auto ja_task : job.get<JB_ja_tasks>()) {
       const uint32_t state = ja_task.get<JAT_state>();
-      if ((ja_task.get<JAT_status>() == JIDLE) && ((state & JQUEUED) != 0) && ((state & JWAITING) != 0)) {
+      if ((ja_task.get<JAT_status>() == JIDLE) && ocs::uti::has_all(state, JQUEUED) &&
+          ocs::uti::has_all(state, JWAITING)) {
          n++;
          if (!count_all)
             break;
@@ -745,24 +746,24 @@ void job_set_hold_state(const ocs::tom::Element<ocs::tom::JB> job, ocs::tom::Lis
    DENTER(TOP_LAYER);
    if (!job_is_enrolled(job, ja_task_id)) {
       ocs_job_change_hold_ids<JB_ja_n_h_ids>(job, answer_list, ja_task_id,
-                                             (new_hold_state & MINUS_H_TGT_ALL) == 0);
+                                             !ocs::uti::has_any(new_hold_state, MINUS_H_TGT_ALL));
       ocs_job_change_hold_ids<JB_ja_u_h_ids>(job, answer_list, ja_task_id,
-                                             (new_hold_state & MINUS_H_TGT_USER) != 0);
+                                             ocs::uti::has_all(new_hold_state, MINUS_H_TGT_USER));
       ocs_job_change_hold_ids<JB_ja_o_h_ids>(job, answer_list, ja_task_id,
-                                             (new_hold_state & MINUS_H_TGT_OPERATOR) != 0);
+                                             ocs::uti::has_all(new_hold_state, MINUS_H_TGT_OPERATOR));
       ocs_job_change_hold_ids<JB_ja_s_h_ids>(job, answer_list, ja_task_id,
-                                             (new_hold_state & MINUS_H_TGT_SYSTEM) != 0);
+                                             ocs::uti::has_all(new_hold_state, MINUS_H_TGT_SYSTEM));
       ocs_job_change_hold_ids<JB_ja_a_h_ids>(job, answer_list, ja_task_id,
-                                             (new_hold_state & MINUS_H_TGT_JA_AD) != 0);
+                                             ocs::uti::has_all(new_hold_state, MINUS_H_TGT_JA_AD));
    } else {
       const auto ja_task = job_search_task(job, nullptr, ja_task_id);
 
       if (ja_task) {
          ja_task.set<JAT_hold>(new_hold_state);
          if (new_hold_state) {
-            ja_task.set<JAT_state>(ja_task.get<JAT_state>() | JHELD);
+            ja_task.set<JAT_state>(ocs::uti::set_bits(ja_task.get<JAT_state>(), JHELD));
          } else {
-            ja_task.set<JAT_state>(ja_task.get<JAT_state>() & ~JHELD);
+            ja_task.set<JAT_state>(ocs::uti::clear_bits(ja_task.get<JAT_state>(), JHELD));
          }
       }
    }
@@ -4772,11 +4773,11 @@ jatask_combine_state_and_status_for_output(const ocs::tom::ConstElement<ocs::tom
    uint32_t status = jatep.get<JAT_status>();
    uint32_t state = jatep.get<JAT_state>();
    if (status == JRUNNING) {
-      state |= JRUNNING;
-      state &= ~JTRANSFERING;
+      state = ocs::uti::set_bits(state, JRUNNING);
+      state = ocs::uti::clear_bits(state, JTRANSFERING);
    } else if (status == JTRANSFERING) {
-      state |= JTRANSFERING;
-      state &= ~JRUNNING;
+      state = ocs::uti::set_bits(state, JTRANSFERING);
+      state = ocs::uti::clear_bits(state, JRUNNING);
    } else if (status == JFINISHED) {
       /* CS-1908 finished-job retention: retained rows carry JAT_status ==
        * JFINISHED. Pre-retention this transient state rendered as 'x' via
@@ -4788,27 +4789,27 @@ jatask_combine_state_and_status_for_output(const ocs::tom::ConstElement<ocs::tom
        * renders FINISHED_SYM ('f'), matching the `-s f` filter letter.
        * Also clear JEXITING so any stale bit left from the JAT's earlier
        * lifetime doesn't leak an extra 'x' into the state string. */
-      state |= JFINISHED_DISPLAY;
-      state &= ~(JRUNNING | JTRANSFERING | JEXITING);
+      state = ocs::uti::set_bits(state, JFINISHED_DISPLAY);
+      state = ocs::uti::clear_bits(state, JRUNNING | JTRANSFERING | JEXITING);
    }
 
    // correct running state if the job is suspended (remove the 'r')
    if (ocs::uti::has_all(state, JSUSPENDED_ON_SUBORDINATE) ||
        ocs::uti::has_all(state, JSUSPENDED) ||
        ocs::uti::has_all(state, JSUSPENDED_ON_SLOTWISE_SUBORDINATE)) {
-      state &= ~JRUNNING;
+      state = ocs::uti::clear_bits(state, JRUNNING);
    }
 
    // show hold state if the job is held or has predecessors
    if (job.get<JB_jid_predecessor_list>() ||
        jatep.get<JAT_hold>()) {
-      state |= JHELD;
+      state = ocs::uti::set_bits(state, JHELD);
    }
 
    // show 'R' state if the job is restarted
    if (jatep.get<JAT_job_restarted>()) {
-      state &= ~JWAITING;
-      state |= JMIGRATING;
+      state = ocs::uti::clear_bits(state, JWAITING);
+      state = ocs::uti::set_bits(state, JMIGRATING);
    }
    DRETURN(state);
 }

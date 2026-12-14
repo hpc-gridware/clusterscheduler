@@ -47,6 +47,7 @@
 #include <cstring>
 #include <string>
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_Pattern.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_log.h"
@@ -110,7 +111,7 @@ ocs_attr_list_add(ocs::tom::ListPtr<A> &this_list, ocs::tom::ListPtr<ocs::tom::A
       }
 
       if (attr_elem) {
-         if (flags & HOSTATTR_OVERWRITE) {
+         if (ocs::uti::has_all(flags, HOSTATTR_OVERWRITE)) {
             // a list value is copied, as the old untyped setter copied it
             static_cast<void>(attr_elem.template copy_if_present<ocs_attr_traits<A>::value>(*attr));
             ret = true;

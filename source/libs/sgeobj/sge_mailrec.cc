@@ -282,20 +282,20 @@ int sge_parse_mail_options(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *ma
 
    for (j = 0; j < i; j++) {
       if ((char) mail_str[j] == 'a') {
-         mail_opt = mail_opt | MAIL_AT_ABORT;
+         mail_opt = ocs::uti::set_bits(mail_opt, MAIL_AT_ABORT);
       } else if ((char) mail_str[j] == 'b') {
-         mail_opt = mail_opt | MAIL_AT_BEGINNING;
+         mail_opt = ocs::uti::set_bits(mail_opt, MAIL_AT_BEGINNING);
       } else if ((char) mail_str[j] == 'e') {
-         mail_opt = mail_opt | MAIL_AT_EXIT;
+         mail_opt = ocs::uti::set_bits(mail_opt, MAIL_AT_EXIT);
       } else if ((char) mail_str[j] == 'n') {
-         mail_opt = mail_opt | NO_MAIL;
+         mail_opt = ocs::uti::set_bits(mail_opt, NO_MAIL);
       } else if ((char) mail_str[j] == 's') {
          if (prog_number == QRSUB) {
             answer_list_add_sprintf(alpp, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR,
                    MSG_PARSE_XOPTIONMUSTHAVEARGUMENT_S, "-m");
             DRETURN(0);
          }
-         mail_opt = mail_opt | MAIL_AT_SUSPENSION;
+         mail_opt = ocs::uti::set_bits(mail_opt, MAIL_AT_SUSPENSION);
       } else {
          DRETURN(0);
       }

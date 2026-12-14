@@ -42,6 +42,7 @@
 #include <cctype>
 
 #include "uti/config_file.h"
+#include "uti/ocs_Bits.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_signal.h"
@@ -144,15 +145,15 @@ int sge_parse_checkpoint_attr(const char *attr_str) {
    opr = 0;
    while (*attr_str) {
       if (*attr_str == CHECKPOINT_AT_MINIMUM_INTERVAL_SYM)
-         opr = opr | CHECKPOINT_AT_MINIMUM_INTERVAL;
+         opr = ocs::uti::set_bits(opr, CHECKPOINT_AT_MINIMUM_INTERVAL);
       else if (*attr_str == CHECKPOINT_AT_SHUTDOWN_SYM)
-         opr = opr | CHECKPOINT_AT_SHUTDOWN;
+         opr = ocs::uti::set_bits(opr, CHECKPOINT_AT_SHUTDOWN);
       else if (*attr_str == CHECKPOINT_SUSPEND_SYM)
-         opr = opr | CHECKPOINT_SUSPEND;
+         opr = ocs::uti::set_bits(opr, CHECKPOINT_SUSPEND);
       else if (*attr_str == NO_CHECKPOINT_SYM)
-         opr = opr | NO_CHECKPOINT;
+         opr = ocs::uti::set_bits(opr, NO_CHECKPOINT);
       else if (*attr_str == CHECKPOINT_AT_AUTO_RES_SYM)
-         opr = opr | CHECKPOINT_AT_AUTO_RES;
+         opr = ocs::uti::set_bits(opr, CHECKPOINT_AT_AUTO_RES);
       else {
          opr = -1;
          break;

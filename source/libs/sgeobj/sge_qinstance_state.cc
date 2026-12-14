@@ -100,6 +100,7 @@
 #include "tom/ocs_Element.h"
 #include "sgeobj/tom/ocs_tom_QU.h"
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge.h"
 
 /// Debug layer the queue instance state traces are written to
@@ -154,9 +155,9 @@ bool qinstance_set_state(const ocs::tom::Element<ocs::tom::QU> this_elem, const 
    uint32_t new_state = old_state;
 
    if (set_state) {   
-      new_state |= bit;
+      new_state = ocs::uti::set_bits(new_state, bit);
    } else {
-      new_state &= ~bit;
+      new_state = ocs::uti::clear_bits(new_state, bit);
    }
 
    if (old_state != new_state) {
@@ -206,8 +207,8 @@ bool qinstance_has_state(const ocs::tom::ConstElement<ocs::tom::QU> this_elem, c
 bool transition_is_valid_for_qinstance(uint32_t transition, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    bool ret = false;
   
-   transition = transition & (~JOB_DO_ACTION);
-   transition = transition & (~QUEUE_DO_ACTION);
+   transition = ocs::uti::clear_bits(transition, JOB_DO_ACTION);
+   transition = ocs::uti::clear_bits(transition, QUEUE_DO_ACTION);
    
    if (transition == QI_DO_NOTHING ||
        transition == QI_DO_DISABLE ||
@@ -370,7 +371,7 @@ qinstance_state_from_string(const char* sstate,
       while(letters[++y]!='\0'){
          if (letters[y] == sstate[i]) {
             found = true;
-            ustate |=  states[y];
+            ustate = ocs::uti::set_bits(ustate, states[y]);
             break;
          }
       }

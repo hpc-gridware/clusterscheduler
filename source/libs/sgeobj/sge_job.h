@@ -44,6 +44,7 @@
 #include <string>
 #include <utility>
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_Ternary.h"
 #include "uti/sge_dstring.h"
 
@@ -337,23 +338,23 @@ typedef enum {
    jb_now =  jb_now & ~JOB_TYPE_NO_SHELL
 
 /// Is #JOB_TYPE_IMMEDIATE set in `jb_now`?
-#define JOB_TYPE_IS_IMMEDIATE(jb_now)      (jb_now & JOB_TYPE_IMMEDIATE)
+#define JOB_TYPE_IS_IMMEDIATE(jb_now)      ocs::uti::has_all(jb_now, JOB_TYPE_IMMEDIATE)
 /// Is #JOB_TYPE_QSH set in `jb_now`?
-#define JOB_TYPE_IS_QSH(jb_now)            (jb_now & JOB_TYPE_QSH)
+#define JOB_TYPE_IS_QSH(jb_now)            ocs::uti::has_all(jb_now, JOB_TYPE_QSH)
 /// Is #JOB_TYPE_QLOGIN set in `jb_now`?
-#define JOB_TYPE_IS_QLOGIN(jb_now)         (jb_now & JOB_TYPE_QLOGIN)
+#define JOB_TYPE_IS_QLOGIN(jb_now)         ocs::uti::has_all(jb_now, JOB_TYPE_QLOGIN)
 /// Is #JOB_TYPE_QRSH set in `jb_now`?
-#define JOB_TYPE_IS_QRSH(jb_now)           (jb_now & JOB_TYPE_QRSH)
+#define JOB_TYPE_IS_QRSH(jb_now)           ocs::uti::has_all(jb_now, JOB_TYPE_QRSH)
 /// Is #JOB_TYPE_QRLOGIN set in `jb_now`?
-#define JOB_TYPE_IS_QRLOGIN(jb_now)        (jb_now & JOB_TYPE_QRLOGIN)
+#define JOB_TYPE_IS_QRLOGIN(jb_now)        ocs::uti::has_all(jb_now, JOB_TYPE_QRLOGIN)
 /// Is #JOB_TYPE_BINARY set in `jb_now`?
-#define JOB_TYPE_IS_BINARY(jb_now)         (jb_now & JOB_TYPE_BINARY)
+#define JOB_TYPE_IS_BINARY(jb_now)         ocs::uti::has_all(jb_now, JOB_TYPE_BINARY)
 /// Is #JOB_TYPE_ARRAY set in `jb_now`?
-#define JOB_TYPE_IS_ARRAY(jb_now)          (jb_now & JOB_TYPE_ARRAY)
+#define JOB_TYPE_IS_ARRAY(jb_now)          ocs::uti::has_all(jb_now, JOB_TYPE_ARRAY)
 /// Is #JOB_TYPE_NO_ERROR set in `jb_now`?
-#define JOB_TYPE_IS_NO_ERROR(jb_now)       (jb_now & JOB_TYPE_NO_ERROR)
+#define JOB_TYPE_IS_NO_ERROR(jb_now)       ocs::uti::has_all(jb_now, JOB_TYPE_NO_ERROR)
 /// Is #JOB_TYPE_NO_SHELL set in `jb_now`?
-#define JOB_TYPE_IS_NO_SHELL(jb_now)       (jb_now & JOB_TYPE_NO_SHELL)
+#define JOB_TYPE_IS_NO_SHELL(jb_now)       ocs::uti::has_all(jb_now, JOB_TYPE_NO_SHELL)
 /** @} */
 
 

@@ -51,6 +51,7 @@
 #include <utility>
 #include <vector>
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_string_format.h"
@@ -1146,7 +1147,7 @@ object_get_primary_key(const ocs::tom::FieldDescr *descr) {
 
    if (descr != nullptr) {
       for (const auto f : ocs::tom::present_fields(descr)) {
-         if (descr[f.pos].mt & MT_PRIMARY_KEY) {
+         if (ocs::uti::has_all(descr[f.pos].mt, MT_PRIMARY_KEY)) {
             ret = descr[f.pos].nm;
             break;
          }

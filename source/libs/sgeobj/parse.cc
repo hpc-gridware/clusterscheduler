@@ -47,6 +47,7 @@
 #include <strings.h>
 #include <string>
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
@@ -585,11 +586,11 @@ parse_group_options(const ocs::tom::ConstList<ocs::tom::ST> string_list, ocs::to
          char letter = letter_string[i];
 
          if (letter == 'd') {
-            group_opt |= GROUP_NO_TASK_GROUPS;
+            group_opt = ocs::uti::set_bits(group_opt, GROUP_NO_TASK_GROUPS);
          } else if (letter == 'c') {
-            group_opt |= GROUP_CQ_SUMMARY;
+            group_opt = ocs::uti::set_bits(group_opt, GROUP_CQ_SUMMARY);
          } else if (letter == 't') {
-            group_opt |= GROUP_NO_PETASK_GROUPS;
+            group_opt = ocs::uti::set_bits(group_opt, GROUP_NO_PETASK_GROUPS);
          } else {
             snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_QSTAT_WRONGGCHAR_C, letter);
             answer_list_add(answer_list, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
@@ -641,14 +642,14 @@ bool sge_parse_bitfield_str(const char *str, const char *const *set_specifier,
       for (cpp=set_specifier; *cpp != nullptr; cpp++) {
          if (!strcasecmp(*cpp, s)) {
 
-            if ( *value & bitmask ) {
+            if (ocs::uti::has_all(*value, bitmask)) {
                /* whops! same specifier, already supplied! */
                answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
                                        MSG_GDI_READCONFIGFILESPECGIVENTWICE_SS, *cpp, name);
                DRETURN(false);
             }
 
-            *value |= bitmask;
+            *value = ocs::uti::set_bits(*value, bitmask);
             break;
          }
          else   
