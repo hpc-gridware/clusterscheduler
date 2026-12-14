@@ -53,7 +53,6 @@
 #include "uti/ocs_Tokenizer.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_string_format.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
@@ -1263,7 +1262,7 @@ void range_list_calculate_intersection_set(ocs::tom::ListPtr<ocs::tom::RN> &rang
  * @brief Append a range
  *
  * When @p out is not empty, a comma is appended first. This looks at the whole content of @p out, not only at
- * what an enclosing ocs_range_list_append() wrote, as range_to_dstring() always did.
+ * what an enclosing ocs_range_list_append() wrote, as the former range_to_dstring() always did.
  *
  * @param out the string to append to; its content is kept
  * @param start min id
@@ -1307,29 +1306,6 @@ std::string &ocs_range_append(std::string &out, const uint32_t start, const uint
       }
    }
    return out;
-}
-
-/**
- * @brief Append a range to a dstring, a bridge over ocs_range_append()
- *
- * Goes with its last caller in libs/japi (CS-3463).
- *
- * @param start min id
- * @param end max id
- * @param step step size
- * @param dyn_taskrange_str dynamic string, a comma is appended first if it is not empty
- * @param ignore_step ignore step for output
- * @param use_comma_as_separator use a comma instead of '-' and ':' for separation
- * @param print_always_as_range even if the range has only one id
- * @return nothing
- */
-void range_to_dstring(const uint32_t start, const uint32_t end, const int step, dstring *dyn_taskrange_str,
-                      const int ignore_step, const bool use_comma_as_separator, const bool print_always_as_range) {
-   // a one character stand-in for what the dstring holds already gives the range the comma it got before
-   std::string text(dyn_taskrange_str->length > 0 ? "-" : "");
-   const size_t held = text.size();
-   ocs_range_append(text, start, end, step, ignore_step != 0, use_comma_as_separator, print_always_as_range);
-   sge_dstring_append(dyn_taskrange_str, text.c_str() + held);
 }
 
 /**

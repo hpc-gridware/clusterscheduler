@@ -478,20 +478,6 @@ ocs_event_text(const ocs::tom::ConstElement<ocs::tom::ET> event) {
    return out;
 }
 
-/**
- * @brief Write the text of an event into a dstring, a bridge over ocs_event_text_append()
- *
- * Goes with its last caller (CS-3463).
- *
- * @param event the event to render
- * @param[out] buffer receives the text, overwritten
- * @return the text of @p buffer
- */
-const char *event_text(const ocs::tom::ConstElement<ocs::tom::ET> event, dstring *buffer) {
-   std::string text;
-   return sge_dstring_copy_string(buffer, ocs_event_text_append(text, event).c_str());
-}
-
 
 /**
  * @brief Verify the subscription list of an event client

@@ -43,8 +43,6 @@
 #include "tom/ocs_Types.h"
 #include <string>
 
-#include "uti/sge_dstring.h"
-
 #include "gdi/ocs_gdi_Packet.h"
 
 #include "tom/ocs_Element.h"
@@ -366,9 +364,6 @@ typedef bool (*evm_ack_func_t)(
 
 std::string &ocs_event_text_append(std::string &out, ocs::tom::ConstElement<ocs::tom::ET> event);
 std::string ocs_event_text(ocs::tom::ConstElement<ocs::tom::ET> event);
-
-// bridge for libs/japi, deferred with CS-3262 (CS-3463)
-const char *event_text(ocs::tom::ConstElement<ocs::tom::ET> event, dstring *buffer);
 
 bool event_client_verify(ocs::tom::ConstElement<ocs::tom::EV> event_client,
                          ocs::tom::ListPtr<ocs::tom::AN> *answer_list, bool add);

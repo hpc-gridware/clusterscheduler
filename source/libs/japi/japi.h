@@ -53,7 +53,8 @@
 
 #include "drmaa.h"
 
-#include "uti/sge_dstring.h"
+#include <string>
+
 #include "uti/sge_component.h"
 #include <cinttypes>
 #include "sgeobj/tom/ocs_tom_JJ.h"
@@ -106,8 +107,8 @@ typedef void (*error_handler_t)(const char *);
  * If 'contact' is nullptr, the default DRM system will be used.
  */ 
 int japi_init(const char *contact, const char *session_key_in, 
-              dstring *session_key_out, ProgName prog_number, bool enable_wait,
-              error_handler_t handler, dstring *diag);
+              std::string &session_key_out, ProgName prog_number, bool enable_wait,
+              error_handler_t handler, std::string &diag);
 
 /*
  * Starts the event client.  If japi_init() is called with the start_ec
@@ -116,8 +117,8 @@ int japi_init(const char *contact, const char *session_key_in,
  * know whether japi_wait() will be needed or not at the time that japi_init()
  * is called.
  */ 
-int japi_enable_job_wait (const char*username, const char *unqualified_hostname, const char *session_key_in, dstring *session_key_out,
-                          error_handler_t handler, dstring *diag);
+int japi_enable_job_wait (const char*username, const char *unqualified_hostname, const char *session_key_in, std::string &session_key_out,
+                          error_handler_t handler, std::string &diag);
 
 
 /*
@@ -126,13 +127,13 @@ int japi_enable_job_wait (const char*username, const char *unqualified_hostname,
  * This routine ends this DRMAA Session, but does not effect any jobs (e.g.,
  * queued and running jobs remain queued and running).
  */
-int japi_exit(int flag, dstring *diag);
+int japi_exit(int flag, std::string &diag);
 
 /*
  * Tests if the current session has been initialized.  Returns
  * DRMAA_ERRNO_SUCCESS if so, and DRMAA_ERRNO_NO_ACTIVE_SESSION if not.
  */
-int japi_was_init_called(dstring* diag);
+int japi_was_init_called(std::string &diag);
 
 
 /* ------------------- job submission routines ------------------- */
@@ -142,7 +143,7 @@ int japi_was_init_called(dstring* diag);
  * The job identifier 'job_id' is a printable, nullptr terminated string,
  * identical to that returned by the underlying DRM system.
  */
-int japi_run_job(dstring *jobid, ocs::tom::ElementPtr<ocs::tom::JB> &sge_job_template, dstring *diag);
+int japi_run_job(std::string &jobid, ocs::tom::ElementPtr<ocs::tom::JB> &sge_job_template, std::string &diag);
 
 /* 
  * Submit a set of parametric jobs, dependent on the implied loop index, each
@@ -159,7 +160,7 @@ int japi_run_job(dstring *jobid, ocs::tom::ElementPtr<ocs::tom::JB> &sge_job_tem
  */
 
 int japi_run_bulk_jobs(drmaa_attr_values_t **values, ocs::tom::ElementPtr<ocs::tom::JB> &sge_job_template, int start,
-                       int end, int incr, dstring *diag);
+                       int end, int incr, std::string &diag);
 
 /* ------------------- job control routines ------------------- */
 
@@ -177,7 +178,7 @@ int japi_run_bulk_jobs(drmaa_attr_values_t **values, ocs::tom::ElementPtr<ocs::t
  * the DRM system, but does not necessarily wait until the action
  * has been completed.
  */
-int japi_control(const char *jobid, int action, dstring *diag);
+int japi_control(const char *jobid, int action, std::string &diag);
 
 
 /* 
@@ -195,7 +196,7 @@ int japi_control(const char *jobid, int action, dstring *diag);
  * True=1 "fake reap", i.e. dispose of the rusage data
  * False=0 do not reap
  */ 
-int japi_synchronize(const char *job_ids[], signed long timeout, bool dispose, dstring *diag);
+int japi_synchronize(const char *job_ids[], signed long timeout, bool dispose, std::string &diag);
 
 
 /* 
@@ -216,9 +217,9 @@ int japi_synchronize(const char *job_ids[], signed long timeout, bool dispose, d
  * unknown. Failing due to an elapsed timeout has an effect that it is possible to
  * issue drmaa_wait multiple times for the same job_id.
  */
-int japi_wait(const char *job_id, dstring *job_id_out, int *stat,
+int japi_wait(const char *job_id, std::string &job_id_out, int *stat,
               signed long timeout, int event_mask, int *event,
-              drmaa_attr_values_t **rusage, dstring *diag);
+              drmaa_attr_values_t **rusage, std::string &diag);
 
 /* 
  * Evaluates into 'exited' a non-zero value if stat was returned for a
@@ -229,7 +230,7 @@ int japi_wait(const char *job_id, dstring *job_id_out, int *stat,
  * A non-zero 'exited' value indicates more detailed diagnosis can be provided
  * by means of japi_wifsignaled(), japi_wtermsig() and japi_wcoredump(). 
  */
-int japi_wifexited(int *exited, int stat, dstring *diag);
+int japi_wifexited(int *exited, int stat, std::string &diag);
 
 /* 
  * If the OUT parameter 'exited' of japi_wifexited() is non-zero,
@@ -237,7 +238,7 @@ int japi_wifexited(int *exited, int stat, dstring *diag);
  * job passed to _exit() (see exit(2)) or exit(3C), or the value that
  * the child process returned from main. 
  */
-int japi_wexitstatus(int *exit_status, int stat, dstring *diag);
+int japi_wexitstatus(int *exit_status, int stat, std::string &diag);
 
 /* 
  * Evaluates into 'signaled' a non-zero value if status was returned
@@ -247,7 +248,7 @@ int japi_wexitstatus(int *exit_status, int stat, dstring *diag);
  * the job terminated due to the receipt of a signal. In both cases
  * japi_wtermsig() will not provide signal information. 
  */
-int japi_wifsignaled(int *signaled, int stat, dstring *diag);
+int japi_wifsignaled(int *signaled, int stat, std::string &diag);
 
 /* 
  * If the OUT parameter 'signaled' of japi_wifsignaled(stat) is
@@ -256,20 +257,20 @@ int japi_wifsignaled(int *signaled, int stat, dstring *diag);
  * names are returned (e.g., SIGABRT, SIGALRM).
  * For signals not declared by POSIX, any other string may be returned. 
  */
-int japi_wtermsig(dstring *signal, int stat, dstring *diag);
+int japi_wtermsig(std::string &signal, int stat, std::string &diag);
 
 /* 
  * If the OUT parameter 'signaled' of japi_wifsignaled(stat) is
  * non-zero, this function evaluates into 'core_dumped' a non-zero value
  * if a core image of the terminated job was created. 
  */
-int japi_wifcoredump(int *core_dumped, int stat, dstring *diag);
+int japi_wifcoredump(int *core_dumped, int stat, std::string &diag);
 
 /* 
  * Evaluates into 'aborted' a non-zero value if 'stat'
  * was returned for a job that ended before entering the running state. 
  */
-int japi_wifaborted(int *aborted, int stat, dstring *diag);
+int japi_wifaborted(int *aborted, int stat, std::string &diag);
 
 
 
@@ -288,7 +289,7 @@ int japi_wifaborted(int *aborted, int stat, dstring *diag);
  * DRMAA_PS_DONE = 30H : job finished normally, and
  * DRMAA_PS_FAILED = 40H : job finished, but failed.
  */
-int japi_job_ps( const char *job_id, int *remote_ps, dstring *diag);
+int japi_job_ps( const char *job_id, int *remote_ps, std::string &diag);
 
 /* ------------------- auxiliary routines ------------------- */
  
@@ -300,7 +301,7 @@ const char *japi_strerror(int drmaa_errno);
 /* 
  * Current contact information for DRM system (string)
  */ 
-int japi_get_contact(dstring *contact, dstring *diag);
+int japi_get_contact(std::string &contact);
 
 /* 
  * OUT major - major version number (non-negative integer)
@@ -316,11 +317,11 @@ void japi_version(unsigned int *major, unsigned int *minor);
  * Output (string) is implementation dependent and could contain the DRM system and the
  * implementation vendor as its parts.
  */
-int japi_get_drm_system(dstring *drm, dstring *diag, ProgName me);
+int japi_get_drm_system(std::string &drm, std::string &diag, ProgName me);
 
 /* get next string attribute from iterator 
  * DRMAA_ERRNO_SUCCESS or DRMAA_ERRNO_NO_MORE_ELEMENTS if no such exists */
-int japi_string_vector_get_next(drmaa_attr_values_t* values, dstring *val);
+int japi_string_vector_get_next(drmaa_attr_values_t* values, std::string &val);
 
 /* Get the number of elements from iterator */
 int japi_string_vector_get_num(drmaa_attr_values_t* values, int *size);
@@ -329,8 +330,8 @@ int japi_string_vector_get_num(drmaa_attr_values_t* values, int *size);
 void japi_delete_string_vector(drmaa_attr_values_t* values);
 
 
-void japi_standard_error(int drmaa_errno, dstring *ds);
+void japi_standard_error(int drmaa_errno, std::string &ds);
 drmaa_attr_values_t *japi_allocate_string_vector(int type); 
-int japi_init_mt(dstring *diag);
+int japi_init_mt(std::string &diag);
 
-bool japi_is_delegated_file_staging_enabled(dstring *diag);
+bool japi_is_delegated_file_staging_enabled(std::string &diag);

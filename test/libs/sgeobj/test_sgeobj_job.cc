@@ -379,10 +379,8 @@ test_event_text() {
    CHECK(46, "ocs_event_text_append() keeps the content",
          ocs_event_text_append(out, *event) == "> 3. EVENT ADD QUEUE INSTANCE 1.host@host1 (# 9)");
 
-   DSTRING_STATIC(buffer, 128);
    event->set<ET_type>(sgeE_EVENTSIZE);
-   CHECK(47, "the bridge event_text() overwrites the dstring, an unknown type is ????????",
-         strcmp(event_text(*event, &buffer), "3. EVENT ???????? (# 9)") == 0);
+   CHECK(47, "an unknown event type is ????????", ocs_event_text(*event) == "3. EVENT ???????? (# 9)");
 }
 
 /**

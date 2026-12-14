@@ -43,7 +43,7 @@
  *
  * Almost every entry point here is the same shape: check the arguments the
  * specification demands, call the `japi_*` function of the same name in
- * `japi.cc`, and turn its result and its `dstring` diagnosis into a DRMAA
+ * `japi.cc`, and turn its result and its diagnosis text into a DRMAA
  * error code and the caller's `error_diagnosis` buffer. The session, the
  * event client thread and the job list all live in JAPI, so the behaviour is
  * documented there and the specification conformance here.
@@ -53,6 +53,7 @@
  * helpers below it, which turn the job template attributes into the command
  * line options `qsub` would have been given.
  */
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string_view>
@@ -92,7 +93,7 @@
 #include "symbols.h"
 
 /* UTI */
-#include "uti/sge_dstring.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_parse_args.h"
 #include "uti/sge_bootstrap_files.h"
 #include "uti/sge_string.h"
@@ -137,20 +138,94 @@
 extern char **environ;
 #endif
 
-static int drmaa_is_attribute_supported(const char *name, bool vector, dstring *diag);
+namespace {
+
+/**
+ * @brief A text that goes into a buffer of the DRMAA caller when it goes out of scope
+ *
+ * The C binding hands a buffer and its length in for every text it returns: the error diagnosis, a
+ * job id, an attribute value. The JAPI layer writes into text(), and the destructor copies the
+ * text into the buffer, cut off silently where it does not fit, with a terminating NUL. The
+ * buffer also gets its NUL at construction, so it is an empty string on every return path.
+ * Without a buffer (nullptr) the text is collected and dropped.
+ *
+ * @p size has the meaning of the former sge_dstring_init(): the bytes of the buffer, the NUL
+ * included, so the callers pass the DRMAA length + 1 where the C binding counts without the NUL.
+ * A size of 0 leaves room for the NUL only (the former code then had no bound at all).
+ */
+class DrmaaBuffer {
+   char *buffer_;
+   size_t room_;
+   std::string text_;
+
+public:
+   /**
+    * @brief Bind the caller's buffer and terminate it
+    *
+    * @param buffer the caller's buffer, may be nullptr
+    * @param size   bytes of @p buffer including the NUL
+    */
+   DrmaaBuffer(char *buffer, const size_t size) : buffer_(buffer), room_(size > 0 ? size - 1 : 0) {
+      if (buffer_ != nullptr) {
+         buffer_[0] = '\0';
+      }
+   }
+
+   /**
+    * @brief Copy the text into the caller's buffer, at most size - 1 characters and the NUL
+    */
+   ~DrmaaBuffer() {
+      if (buffer_ != nullptr) {
+         const size_t len = std::min(strlen(text_.c_str()), room_);
+         memcpy(buffer_, text_.data(), len);
+         buffer_[len] = '\0';
+      }
+   }
+
+   DrmaaBuffer(const DrmaaBuffer &) = delete;
+   DrmaaBuffer &operator=(const DrmaaBuffer &) = delete;
+
+   /**
+    * @brief The text that goes into the buffer
+    *
+    * @return the text, valid as long as this object
+    */
+   std::string &text() {
+      return text_;
+   }
+};
+
+} // namespace
+
+/**
+ * @brief Replace a diagnosis text by the texts of an answer list
+ *
+ * What the former answer_list_to_dstring() did.
+ *
+ * @param[in]  alp  the AN list
+ * @param[out] diag the diagnosis text
+ *
+ * @note MT-NOTE: ocs_drmaa_answer_list_to_diag() is MT safe
+ */
+static void ocs_drmaa_answer_list_to_diag(const ocs::tom::ConstList<ocs::tom::AN> alp, std::string &diag) {
+   diag.clear();
+   ocs_answer_list_text_append(diag, alp);
+}
+
+static int drmaa_is_attribute_supported(const char *name, bool vector, std::string &diag);
 static drmaa_attr_names_t *drmaa_fill_string_vector(const char *name[]);
 
 static std::tuple<int, ocs::tom::ElementPtr<ocs::tom::JB>>
-drmaa_job2sge_job(const drmaa_job_template_t *drmaa_jt, int is_bulk, int start, int end, int step, dstring *diag);
+drmaa_job2sge_job(const drmaa_job_template_t *drmaa_jt, int is_bulk, int start, int end, int step, std::string &diag);
 static int drmaa_path2path_opt(ocs::tom::ConstList<ocs::tom::VA> attrs, ocs::tom::ListPtr<ocs::tom::SPA> &args,
                                int is_bulk, const char *attribute_key,
-                               const char *sw, int opt, dstring *diag,
+                               const char *sw, int opt, std::string &diag,
                                bool bFileStaging);
 static int drmaa_path2wd_opt(ocs::tom::ConstList<ocs::tom::VA> attrs, ocs::tom::ListPtr<ocs::tom::SPA> &args,
-                             int is_bulk, dstring *diag);
+                             int is_bulk, std::string &diag);
 static int drmaa_path2sge_path(ocs::tom::ConstList<ocs::tom::VA> attrs, int is_bulk,
                                const char *attribute_key, int do_wd,
-                               std::optional<std::string> &new_path, dstring *diag);
+                               std::optional<std::string> &new_path, std::string &diag);
 static void prune_arg_list(ocs::tom::List<ocs::tom::SPA> args);
 static void opt_list_append_default_drmaa_opts(ocs::tom::ListPtr<ocs::tom::SPA> &opts);
 static ocs::tom::ListPtr<ocs::tom::SPA> merge_drmaa_options(ocs::tom::ListPtr<ocs::tom::SPA> &&opts_default,
@@ -162,16 +237,16 @@ static ocs::tom::ListPtr<ocs::tom::SPA> merge_drmaa_options(ocs::tom::ListPtr<oc
 static int opt_list_append_opts_from_drmaa_attr(ocs::tom::ListPtr<ocs::tom::SPA> &args,
                                                 ocs::tom::ConstList<ocs::tom::VA> attrs,
                                                 ocs::tom::ConstList<ocs::tom::NSV> vattrs, int is_bulk,
-                                                dstring *diag);
-static std::optional<std::string> drmaa_time2sge_time(const char *drmaa_time, dstring *diag);
+                                                std::string &diag);
+static std::optional<std::string> drmaa_time2sge_time(const char *drmaa_time, std::string &diag);
 static std::optional<std::string> drmaa_get_home_directory(const char *username,
                                                            ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
 static std::optional<std::string> drmaa_expand_wd_path(const char *username, const char *path,
                                                        ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
 static int drmaa_set_bulk_range(ocs::tom::ListPtr<ocs::tom::SPA> &opts, int start, int end, int step,
                                 ocs::tom::ListPtr<ocs::tom::AN> *alp);
-static drmaa_attr_names_t *drmaa_fill_supported_nonvector_attributes(dstring *diag);
-static drmaa_attr_names_t *drmaa_fill_supported_vector_attributes(dstring *diag);
+static drmaa_attr_names_t *drmaa_fill_supported_nonvector_attributes(std::string &diag);
+static drmaa_attr_names_t *drmaa_fill_supported_vector_attributes(std::string &diag);
 static int drmaa_parse_contact_string(const char *contact, std::optional<std::string> &session);
 
 /** @brief Printf like callback used to report the usage of a job category */
@@ -474,15 +549,11 @@ int drmaa_init(const char *contact, char *error_diagnosis,
    DENTER(TOP_LAYER);
 
    int ret;
-   dstring diag;
-   dstring *diagp = nullptr;
-   dstring session_key_out = DSTRING_INIT;
+   std::string session_key_out;
    std::optional<std::string> session_key_in;
 
-   if (error_diagnosis != nullptr) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-      diagp = &diag;
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
    /* Disable profiling for DRMAA clients. */
    sge_prof_set_enabled(false);
@@ -490,17 +561,15 @@ int drmaa_init(const char *contact, char *error_diagnosis,
    ret = drmaa_parse_contact_string(contact, session_key_in);
 
    if (ret != DRMAA_ERRNO_SUCCESS) {
-      if (diagp != nullptr) {
-         sge_dstring_copy_string(diagp, drmaa_strerror(ret));
-      }
+      const char *text = drmaa_strerror(ret);
+      diag.assign(text != nullptr ? text : "");
 
       DRETURN(ret);
    }
 
-   ret = japi_init(contact, session_key_in ? session_key_in->c_str() : nullptr, &session_key_out, DRMAA, true,
-                   nullptr, diagp);
-   // japi_init() returns the session key here and leaves it to the caller (CS-3364); the session keeps its own copy
-   sge_dstring_free(&session_key_out);
+   // japi_init() returns the session key in session_key_out, the session keeps its own copy (CS-3364)
+   ret = japi_init(contact, session_key_in ? session_key_in->c_str() : nullptr, session_key_out, DRMAA, true,
+                   nullptr, diag);
 
    if (ret != DRMAA_ERRNO_SUCCESS) {
       /* diag was set in japi_init() */
@@ -579,16 +648,12 @@ static int drmaa_parse_contact_string(const char *contact, std::optional<std::st
 int drmaa_exit(char *error_diagnosis, size_t error_diag_len) {
    DENTER(TOP_LAYER);
 
-   dstring diag;
-   dstring *diagp = nullptr;
    int drmaa_errno;
 
-   if (error_diagnosis != nullptr) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-      diagp = &diag;
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
-   drmaa_errno = japi_exit(JAPI_EXIT_NO_FLAG, diagp);
+   drmaa_errno = japi_exit(JAPI_EXIT_NO_FLAG, diag);
 
    // It should not be necessary to call cl_com_cleanup_commlib(),
    // as it should be called by the gdi_default_exit_func() installed by the ocs::gdi::ClientBase.
@@ -615,22 +680,19 @@ int drmaa_exit(char *error_diagnosis, size_t error_diag_len) {
 int drmaa_allocate_job_template(drmaa_job_template_t **jtp, char *error_diagnosis, size_t error_diag_len) {
    DENTER(TOP_LAYER);
 
-   dstring diag, *diagp = nullptr;
    int ret = DRMAA_ERRNO_SUCCESS;
 
-   if (error_diagnosis) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-      diagp = &diag;
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
    if (jtp == nullptr) {
-      japi_standard_error(DRMAA_ERRNO_INVALID_ARGUMENT, diagp);
+      japi_standard_error(DRMAA_ERRNO_INVALID_ARGUMENT, diag);
       DRETURN(DRMAA_ERRNO_INVALID_ARGUMENT);
    }
 
-   ret = japi_was_init_called(diagp);
+   ret = japi_was_init_called(diag);
    if (ret != DRMAA_ERRNO_SUCCESS) {
-      /* diagp written by japi_was_init_called() */
+      /* diag written by japi_was_init_called() */
       DRETURN(ret);
    }
 
@@ -656,16 +718,12 @@ int drmaa_allocate_job_template(drmaa_job_template_t **jtp, char *error_diagnosi
 int drmaa_delete_job_template(drmaa_job_template_t *jt, char *error_diagnosis, size_t error_diag_len) {
    DENTER(TOP_LAYER);
 
-   dstring diag;
-
-   if (error_diagnosis != nullptr) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len);
-   }
+   // the buffer is bound with error_diag_len, not error_diag_len + 1 as everywhere else: one character less
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len);
+   std::string &diag = diag_buffer.text();
 
    if (jt == nullptr) {
-      if (error_diagnosis != nullptr) {
-         japi_standard_error(DRMAA_ERRNO_INVALID_ARGUMENT, &diag);
-      }
+      japi_standard_error(DRMAA_ERRNO_INVALID_ARGUMENT, diag);
       DRETURN(DRMAA_ERRNO_INVALID_ARGUMENT);
    }
 
@@ -748,7 +806,7 @@ static drmaa_attr_names_t *drmaa_fill_string_vector(const char *name[]) {
  *
  * @note MT-NOTE: drmaa_is_attribute_supported() is MT safe
  */
-static int drmaa_is_attribute_supported(const char *name, bool vector, dstring *diag) {
+static int drmaa_is_attribute_supported(const char *name, bool vector, std::string &diag) {
    DENTER(TOP_LAYER);
 
    int ret;
@@ -794,32 +852,29 @@ int drmaa_set_attribute(drmaa_job_template_t *jt, const char *name, const char *
 
    ocs::tom::Element<ocs::tom::VA> ep = nullptr;
    int       ret = DRMAA_ERRNO_SUCCESS;
-   dstring   diag, *diagp = nullptr;
 
-   if (error_diagnosis != nullptr) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-      diagp = &diag;
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
    if (!name || !value || jt == nullptr) {
-      japi_standard_error(DRMAA_ERRNO_INVALID_ARGUMENT, diagp);
+      japi_standard_error(DRMAA_ERRNO_INVALID_ARGUMENT, diag);
       DRETURN(DRMAA_ERRNO_INVALID_ARGUMENT);
    }
 
-   ret = japi_was_init_called(diagp);
+   ret = japi_was_init_called(diag);
    if (ret != DRMAA_ERRNO_SUCCESS) {
-      /* diagp written by japi_was_init_called() */
+      /* diag written by japi_was_init_called() */
       DRETURN(ret);
    }
 
-   ret = drmaa_is_attribute_supported(name, false, diagp);
+   ret = drmaa_is_attribute_supported(name, false, diag);
    if (ret == DRMAA_ERRNO_SUCCESS) {
       /* verify value */
 
       /* join files must be either 'y' or 'n' */
       if (!strcmp(name, DRMAA_JOIN_FILES)) {
          if (strlen(value)!=1 || (value[0] != 'y' && value[0] != 'n' )) {
-            sge_dstring_sprintf(diagp, "attribute " SFQ " must be either " SFQ " or " SFQ "\n",
+            ocs::uti::sprintf_assign(diag, "attribute " SFQ " must be either " SFQ " or " SFQ "\n",
                                 DRMAA_JOIN_FILES, "y", "n");
             DRETURN(DRMAA_ERRNO_INVALID_ATTRIBUTE_VALUE);
          }
@@ -829,7 +884,7 @@ int drmaa_set_attribute(drmaa_job_template_t *jt, const char *name, const char *
       if (!strcmp(name, DRMAA_JS_STATE)) {
          if (strcmp(value, DRMAA_SUBMISSION_STATE_ACTIVE) &&
              strcmp(value, DRMAA_SUBMISSION_STATE_HOLD)) {
-            sge_dstring_sprintf(diagp,
+            ocs::uti::sprintf_assign(diag,
                                 "attribute " SFQ " must be either " SFQ " or " SFQ "\n",
                                 DRMAA_JS_STATE,
                                 DRMAA_SUBMISSION_STATE_ACTIVE,
@@ -845,7 +900,7 @@ int drmaa_set_attribute(drmaa_job_template_t *jt, const char *name, const char *
          for (count = 0; value[count] != '\0'; count++) {
             if ((value[count] != 'e') && (value[count] != 'i') &&
                 (value[count] != 'o')) {
-               sge_dstring_sprintf(diagp,
+               ocs::uti::sprintf_assign(diag,
                                    "attribute " SFQ " must contain only 'e', 'i', and/or 'o'\n",
                                    DRMAA_TRANSFER_FILES);
                DRETURN(DRMAA_ERRNO_INVALID_ATTRIBUTE_VALUE);
@@ -892,35 +947,34 @@ int drmaa_get_attribute(drmaa_job_template_t *jt, const char *name, char *value,
                         size_t value_len, char *error_diagnosis, size_t error_diag_len) {
    DENTER(TOP_LAYER);
 
-   dstring val, diag, *diagp = nullptr;
    ocs::tom::ConstElement<ocs::tom::VA> va = nullptr;
    int ret = DRMAA_ERRNO_SUCCESS;
 
-   if (error_diagnosis) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-      diagp = &diag;
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
    if ((value == nullptr) || (name == nullptr) || (jt == nullptr)) {
-      japi_standard_error(DRMAA_ERRNO_INVALID_ARGUMENT, diagp);
+      japi_standard_error(DRMAA_ERRNO_INVALID_ARGUMENT, diag);
       DRETURN(DRMAA_ERRNO_INVALID_ARGUMENT);
    }
 
-   ret = japi_was_init_called(diagp);
+   ret = japi_was_init_called(diag);
    if (ret != DRMAA_ERRNO_SUCCESS) {
-      /* diagp written by japi_was_init_called() */
+      /* diag written by japi_was_init_called() */
       DRETURN(ret);
    }
 
-   sge_dstring_init(&val, value, value_len+1);
+   DrmaaBuffer val_buffer(value, value_len + 1);
+   std::string &val = val_buffer.text();
 
    /* search name in string_vectors */
    if (!(va = jt->strings->find_first<VA_variable>(name))) {
-      japi_standard_error(DRMAA_ERRNO_INVALID_ATTRIBUTE_VALUE, diagp);
+      japi_standard_error(DRMAA_ERRNO_INVALID_ATTRIBUTE_VALUE, diag);
       DRETURN(DRMAA_ERRNO_INVALID_ATTRIBUTE_VALUE);
    }
 
-   sge_dstring_copy_string(&val, va.get<VA_value>());
+   const char *attribute_value = va.get<VA_value>();
+   val.assign(attribute_value != nullptr ? attribute_value : "");
    DRETURN(DRMAA_ERRNO_SUCCESS);
 }
 
@@ -946,29 +1000,26 @@ int drmaa_set_vector_attribute(drmaa_job_template_t *jt, const char *name,
    DENTER(TOP_LAYER);
 
    ocs::tom::Element<ocs::tom::NSV> ep;
-   dstring diag, *diagp = nullptr;
    int i;
    int ret = DRMAA_ERRNO_SUCCESS;
 
-   if (error_diagnosis) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-      diagp = &diag;
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
    if (!jt || !name || !value ) {
-      japi_standard_error(DRMAA_ERRNO_INVALID_ARGUMENT, diagp);
+      japi_standard_error(DRMAA_ERRNO_INVALID_ARGUMENT, diag);
       DRETURN(DRMAA_ERRNO_INVALID_ARGUMENT);
    }
 
-   ret = japi_was_init_called(diagp);
+   ret = japi_was_init_called(diag);
    if (ret != DRMAA_ERRNO_SUCCESS) {
-      /* diagp written by japi_was_init_called() */
+      /* diag written by japi_was_init_called() */
       DRETURN(ret);
    }
 
-   if (drmaa_is_attribute_supported(name, true, diagp)!=DRMAA_ERRNO_SUCCESS) {
+   if (drmaa_is_attribute_supported(name, true, diag)!=DRMAA_ERRNO_SUCCESS) {
       DPRINTF("setting not supported attribute \"%s\"\n", name);
-      japi_standard_error(DRMAA_ERRNO_INVALID_ARGUMENT, diagp);
+      japi_standard_error(DRMAA_ERRNO_INVALID_ARGUMENT, diag);
       DRETURN(DRMAA_ERRNO_INVALID_ARGUMENT);
    }
 
@@ -1018,34 +1069,31 @@ int drmaa_get_vector_attribute(drmaa_job_template_t *jt, const char *name,
 
    ocs::tom::ConstElement<ocs::tom::NSV> nsv = nullptr;
    drmaa_attr_values_t *iter = nullptr;
-   dstring diag, *diagp = nullptr;
    int ret = DRMAA_ERRNO_SUCCESS;
 
-   if (error_diagnosis) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-      diagp = &diag;
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
    if ((values == nullptr) || (name == nullptr) || (jt == nullptr)) {
-      japi_standard_error(DRMAA_ERRNO_INVALID_ARGUMENT, diagp);
+      japi_standard_error(DRMAA_ERRNO_INVALID_ARGUMENT, diag);
       DRETURN(DRMAA_ERRNO_INVALID_ARGUMENT);
    }
 
-   ret = japi_was_init_called(diagp);
+   ret = japi_was_init_called(diag);
    if (ret != DRMAA_ERRNO_SUCCESS) {
-      /* diagp written by japi_was_init_called() */
+      /* diag written by japi_was_init_called() */
       DRETURN(ret);
    }
 
    /* search name in string_vectors */
    if (!(nsv = jt->string_vectors->find_first<NSV_name>(name))) {
-      japi_standard_error(DRMAA_ERRNO_INVALID_ATTRIBUTE_VALUE, diagp);
+      japi_standard_error(DRMAA_ERRNO_INVALID_ATTRIBUTE_VALUE, diag);
       DRETURN(DRMAA_ERRNO_INVALID_ATTRIBUTE_VALUE);
    }
 
    /* allocate iterator */
    if (!(iter=japi_allocate_string_vector(JAPI_ITERATOR_STRINGS))) {
-      japi_standard_error(DRMAA_ERRNO_NO_MEMORY, diagp);
+      japi_standard_error(DRMAA_ERRNO_NO_MEMORY, diag);
       DRETURN(DRMAA_ERRNO_NO_MEMORY);
    }
 
@@ -1053,7 +1101,7 @@ int drmaa_get_vector_attribute(drmaa_job_template_t *jt, const char *name,
    iter->it.si.strings = ocs::tom::List<ocs::tom::ST>::from_typed(nsv.get<NSV_strings>().clone().release());
    if (!iter->it.si.strings) {
       japi_delete_string_vector(iter);
-      japi_standard_error(DRMAA_ERRNO_NO_MEMORY, diagp);
+      japi_standard_error(DRMAA_ERRNO_NO_MEMORY, diag);
       DRETURN(DRMAA_ERRNO_NO_MEMORY);
    }
 
@@ -1085,22 +1133,19 @@ int drmaa_get_attribute_names(drmaa_attr_names_t **values, char *error_diagnosis
    DENTER(TOP_LAYER);
 
    int                ret;
-   dstring            diag, *diagp = nullptr;
    drmaa_attr_names_t *iter;
 
-   if (error_diagnosis) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-      diagp = &diag;
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
-   ret = japi_was_init_called(diagp);
+   ret = japi_was_init_called(diag);
    if (ret != DRMAA_ERRNO_SUCCESS) {
-      /* diagp written by japi_was_init_called() */
+      /* diag written by japi_was_init_called() */
       DRETURN(ret);
    }
 
-   if (!(iter=drmaa_fill_supported_nonvector_attributes(diagp))) {
-      japi_standard_error(DRMAA_ERRNO_NO_MEMORY, diagp);
+   if (!(iter=drmaa_fill_supported_nonvector_attributes(diag))) {
+      japi_standard_error(DRMAA_ERRNO_NO_MEMORY, diag);
       DRETURN(DRMAA_ERRNO_NO_MEMORY);
    }
 
@@ -1128,23 +1173,20 @@ int drmaa_get_attribute_names(drmaa_attr_names_t **values, char *error_diagnosis
 int drmaa_get_vector_attribute_names(drmaa_attr_names_t **values, char *error_diagnosis, size_t error_diag_len) {
    DENTER(TOP_LAYER);
 
-   dstring diag, *diagp = nullptr;
    drmaa_attr_names_t *iter = nullptr;
    int ret = DRMAA_ERRNO_SUCCESS;
 
-   if (error_diagnosis) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-      diagp = &diag;
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
-   ret = japi_was_init_called(diagp);
+   ret = japi_was_init_called(diag);
    if (ret != DRMAA_ERRNO_SUCCESS) {
-      /* diagp written by japi_was_init_called() */
+      /* diag written by japi_was_init_called() */
       DRETURN(ret);
    }
 
-   if (!(iter=drmaa_fill_supported_vector_attributes(diagp))) {
-      japi_standard_error(DRMAA_ERRNO_NO_MEMORY, diagp);
+   if (!(iter=drmaa_fill_supported_vector_attributes(diag))) {
+      japi_standard_error(DRMAA_ERRNO_NO_MEMORY, diag);
       DRETURN(DRMAA_ERRNO_NO_MEMORY);
    }
 
@@ -1174,37 +1216,34 @@ int drmaa_run_job(char *job_id, size_t job_id_len, const drmaa_job_template_t *j
                   char *error_diagnosis, size_t error_diag_len) {
    DENTER(TOP_LAYER);
 
-   dstring diag, *diagp = nullptr;
-   dstring jobid;
    int drmaa_errno = DRMAA_ERRNO_SUCCESS;
 
-   if (error_diagnosis) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-      diagp = &diag;
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
    if ((job_id == nullptr) || (jt == nullptr)) {
-      japi_standard_error(DRMAA_ERRNO_INVALID_ARGUMENT, diagp);
+      japi_standard_error(DRMAA_ERRNO_INVALID_ARGUMENT, diag);
       DRETURN(DRMAA_ERRNO_INVALID_ARGUMENT);
    }
 
    /* per thread initialization */
-   drmaa_errno = japi_was_init_called(diagp);
+   drmaa_errno = japi_was_init_called(diag);
    if( drmaa_errno != DRMAA_ERRNO_SUCCESS ) {
-      /* diagp written by japi_was_init_called() */
+      /* diag written by japi_was_init_called() */
       DRETURN(drmaa_errno);
    }
 
-   sge_dstring_init(&jobid, job_id, job_id_len+1);
+   DrmaaBuffer jobid_buffer(job_id, job_id_len + 1);
+   std::string &jobid = jobid_buffer.text();
 
    /* convert DRMAA job template into Cluster Scheduler job template */
-   auto [convert_errno, sge_job_template] = drmaa_job2sge_job(jt, 0, 1, 1, 1, diagp);
+   auto [convert_errno, sge_job_template] = drmaa_job2sge_job(jt, 0, 1, 1, 1, diag);
    if ((drmaa_errno = convert_errno) != DRMAA_ERRNO_SUCCESS) {
       /* diag written by drmaa_job2sge_job() */
       DRETURN(drmaa_errno);
    }
 
-   drmaa_errno = japi_run_job(&jobid, sge_job_template, diagp);
+   drmaa_errno = japi_run_job(jobid, sge_job_template, diag);
    sge_job_template.reset();
 
    DRETURN(drmaa_errno);
@@ -1241,29 +1280,26 @@ int drmaa_run_bulk_jobs(drmaa_job_ids_t **jobids, const drmaa_job_template_t *jt
                         int start, int end, int incr, char *error_diagnosis, size_t error_diag_len) {
    DENTER(TOP_LAYER);
 
-   dstring diag, *diagp = nullptr;
    int drmaa_errno = DRMAA_ERRNO_SUCCESS;
 
-   if (error_diagnosis) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-      diagp = &diag;
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
    if ((jobids == nullptr) || (jt == nullptr) || (start < 1) || (end < 1) ||
        (incr < 1) || (end < start)) {
-      japi_standard_error(DRMAA_ERRNO_INVALID_ARGUMENT, diagp);
+      japi_standard_error(DRMAA_ERRNO_INVALID_ARGUMENT, diag);
       DRETURN(DRMAA_ERRNO_INVALID_ARGUMENT);
    }
 
    /* per thread initialization */
-   drmaa_errno = japi_was_init_called(diagp);
+   drmaa_errno = japi_was_init_called(diag);
    if( drmaa_errno != DRMAA_ERRNO_SUCCESS ) {
-      /* diagp written by japi_was_init_called() */
+      /* diag written by japi_was_init_called() */
       DRETURN(drmaa_errno);
    }
 
    /* convert DRMAA job template into Cluster Scheduler job template */
-   auto [convert_errno, sge_job_template] = drmaa_job2sge_job(jt, 1, start, end, incr, diagp);
+   auto [convert_errno, sge_job_template] = drmaa_job2sge_job(jt, 1, start, end, incr, diag);
    drmaa_errno = convert_errno;
    if (drmaa_errno != DRMAA_ERRNO_SUCCESS) {
       /* diag written by drmaa_job2sge_job() */
@@ -1271,7 +1307,7 @@ int drmaa_run_bulk_jobs(drmaa_job_ids_t **jobids, const drmaa_job_template_t *jt
    }
 
    drmaa_errno = japi_run_bulk_jobs((drmaa_attr_values_t **)jobids, sge_job_template,
-                                    start, end, incr, diagp);
+                                    start, end, incr, diag);
    sge_job_template.reset();
 
    DRETURN(drmaa_errno);
@@ -1303,12 +1339,10 @@ int drmaa_run_bulk_jobs(drmaa_job_ids_t **jobids, const drmaa_job_template_t *jt
  * @note MT-NOTE: drmaa_control() is MT safe
  */
 int drmaa_control(const char *jobid, int action, char *error_diagnosis, size_t error_diag_len) {
-   dstring diag;
-   if (error_diagnosis != nullptr) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
-   return japi_control(jobid, action, error_diagnosis?&diag:nullptr);
+   return japi_control(jobid, action, diag);
 }
 
 /**
@@ -1345,14 +1379,11 @@ int drmaa_control(const char *jobid, int action, char *error_diagnosis, size_t e
  */
 int drmaa_synchronize(const char *job_ids[], signed long timeout, int dispose,
                       char *error_diagnosis, size_t error_diag_len) {
-   dstring diag;
-
-   if (error_diagnosis != nullptr) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
    return japi_synchronize(job_ids, timeout, dispose ? true : false,
-                           error_diagnosis?&diag:nullptr);
+                           diag);
 }
 
 /**
@@ -1397,20 +1428,16 @@ int drmaa_synchronize(const char *job_ids[], signed long timeout, int dispose,
 int drmaa_wait(const char *job_id, char *job_id_out, size_t job_id_out_len,
                int *stat, signed long timeout, drmaa_attr_values_t **rusage,
                char *error_diagnosis, size_t error_diag_len) {
-   dstring diag;
-   dstring waited_job;
    int ev;
 
-   if (error_diagnosis != nullptr) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
-   if (job_id_out != nullptr) {
-      sge_dstring_init(&waited_job, job_id_out, job_id_out_len+1);
-   }
+   DrmaaBuffer waited_job_buffer(job_id_out, job_id_out_len + 1);
+   std::string &waited_job = waited_job_buffer.text();
 
-   return japi_wait(job_id, job_id_out?&waited_job:nullptr, stat, timeout,
-                    JAPI_JOB_FINISH, &ev, rusage, error_diagnosis?&diag:nullptr);
+   return japi_wait(job_id, waited_job, stat, timeout,
+                    JAPI_JOB_FINISH, &ev, rusage, diag);
 }
 
 
@@ -1441,13 +1468,10 @@ int drmaa_wait(const char *job_id, char *job_id_out, size_t job_id_out_len,
  * @note MT-NOTE: drmaa_job_ps() is MT safe
  */
 int drmaa_job_ps(const char *job_id, int *remote_ps, char *error_diagnosis, size_t error_diag_len) {
-   dstring diag;
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
-   if (error_diagnosis != nullptr) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-   }
-
-   return japi_job_ps(job_id, remote_ps, error_diagnosis?&diag:nullptr);
+   return japi_job_ps(job_id, remote_ps, diag);
 }
 
 
@@ -1472,22 +1496,18 @@ int drmaa_job_ps(const char *job_id, int *remote_ps, char *error_diagnosis, size
  * @note MT-NOTE: drmaa_wifexited() is MT safe
  */
 int drmaa_wifexited(int *exited, int stat, char *error_diagnosis, size_t error_diag_len) {
-   dstring diag;
-   dstring *diagp = nullptr;
    int ret = DRMAA_ERRNO_SUCCESS;
 
-   if (error_diagnosis != nullptr) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-      diagp = &diag;
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
-   ret = japi_was_init_called(diagp);
+   ret = japi_was_init_called(diag);
    if (ret != DRMAA_ERRNO_SUCCESS) {
-      /* diagp written by japi_was_init_called() */
+      /* diag written by japi_was_init_called() */
       return ret;
    }
 
-   return japi_wifexited(exited, stat, error_diagnosis?&diag:nullptr);
+   return japi_wifexited(exited, stat, diag);
 }
 
 /**
@@ -1507,22 +1527,18 @@ int drmaa_wifexited(int *exited, int stat, char *error_diagnosis, size_t error_d
  * @note MT-NOTE: drmaa_wexitstatus() is MT safe
  */
 int drmaa_wexitstatus(int *exit_status, int stat, char *error_diagnosis, size_t error_diag_len) {
-   dstring diag;
-   dstring *diagp = nullptr;
    int ret = DRMAA_ERRNO_SUCCESS;
 
-   if (error_diagnosis != nullptr) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-      diagp = &diag;
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
-   ret = japi_was_init_called(diagp);
+   ret = japi_was_init_called(diag);
    if (ret != DRMAA_ERRNO_SUCCESS) {
-      /* diagp written by japi_was_init_called() */
+      /* diag written by japi_was_init_called() */
       return ret;
    }
 
-   return japi_wexitstatus(exit_status, stat, error_diagnosis?&diag:nullptr);
+   return japi_wexitstatus(exit_status, stat, diag);
 }
 
 /**
@@ -1545,22 +1561,18 @@ int drmaa_wexitstatus(int *exit_status, int stat, char *error_diagnosis, size_t 
  * @note MT-NOTE: drmaa_wifsignaled() is MT safe
  */
 int drmaa_wifsignaled(int *signaled, int stat, char *error_diagnosis, size_t error_diag_len) {
-   dstring diag;
-   dstring *diagp = nullptr;
    int ret = DRMAA_ERRNO_SUCCESS;
 
-   if (error_diagnosis != nullptr) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-      diagp = &diag;
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
-   ret = japi_was_init_called(diagp);
+   ret = japi_was_init_called(diag);
    if (ret != DRMAA_ERRNO_SUCCESS) {
-      /* diagp written by japi_was_init_called() */
+      /* diag written by japi_was_init_called() */
       return ret;
    }
 
-   return japi_wifsignaled(signaled, stat, error_diagnosis?&diag:nullptr);
+   return japi_wifsignaled(signaled, stat, diag);
 }
 
 /**
@@ -1583,26 +1595,21 @@ int drmaa_wifsignaled(int *signaled, int stat, char *error_diagnosis, size_t err
  * @note MT-NOTE: drmaa_wifsignaled() is MT safe
  */
 int drmaa_wtermsig(char *signal, size_t signal_len, int stat, char *error_diagnosis, size_t error_diag_len) {
-   dstring sig, diag;
-   dstring *diagp = nullptr;
    int ret = DRMAA_ERRNO_SUCCESS;
 
-   if (error_diagnosis != nullptr) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-      diagp = &diag;
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
-   ret = japi_was_init_called(diagp);
+   ret = japi_was_init_called(diag);
    if (ret != DRMAA_ERRNO_SUCCESS) {
-      /* diagp written by japi_was_init_called() */
+      /* diag written by japi_was_init_called() */
       return ret;
    }
 
-   if (signal != nullptr) {
-      sge_dstring_init(&sig, signal, signal_len+1);
-   }
+   DrmaaBuffer sig_buffer(signal, signal_len + 1);
+   std::string &sig = sig_buffer.text();
 
-   return japi_wtermsig(signal?&sig:nullptr, stat, error_diagnosis?&diag:nullptr);
+   return japi_wtermsig(sig, stat, diag);
 }
 
 
@@ -1623,22 +1630,18 @@ int drmaa_wtermsig(char *signal, size_t signal_len, int stat, char *error_diagno
  * @note MT-NOTE: drmaa_wcoredump() is MT safe
  */
 int drmaa_wcoredump(int *core_dumped, int stat, char *error_diagnosis, size_t error_diag_len) {
-   dstring diag;
-   dstring *diagp = nullptr;
    int ret = DRMAA_ERRNO_SUCCESS;
 
-   if (error_diagnosis != nullptr) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-      diagp = &diag;
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
-   ret = japi_was_init_called(diagp);
+   ret = japi_was_init_called(diag);
    if (ret != DRMAA_ERRNO_SUCCESS) {
-      /* diagp written by japi_was_init_called() */
+      /* diag written by japi_was_init_called() */
       return ret;
    }
 
-   return japi_wifcoredump(core_dumped, stat, error_diagnosis?&diag:nullptr);
+   return japi_wifcoredump(core_dumped, stat, diag);
 }
 
 
@@ -1658,22 +1661,18 @@ int drmaa_wcoredump(int *core_dumped, int stat, char *error_diagnosis, size_t er
  * @note MT-NOTE: drmaa_wifaborted() is MT safe
  */
 int drmaa_wifaborted(int *aborted, int stat, char *error_diagnosis, size_t error_diag_len) {
-   dstring diag;
-   dstring *diagp = nullptr;
    int ret = DRMAA_ERRNO_SUCCESS;
 
-   if (error_diagnosis != nullptr) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-      diagp = &diag;
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
-   ret = japi_was_init_called(diagp);
+   ret = japi_was_init_called(diag);
    if (ret != DRMAA_ERRNO_SUCCESS) {
-      /* diagp written by japi_was_init_called() */
+      /* diag written by japi_was_init_called() */
       return ret;
    }
 
-   return japi_wifaborted(aborted, stat, error_diagnosis?&diag:nullptr);
+   return japi_wifaborted(aborted, stat, diag);
 }
 
 /**
@@ -1706,13 +1705,10 @@ const char *drmaa_strerror(int drmaa_errno) {
  * @note MT-NOTE: drmaa_get_next_attr_value() is MT safe
  */
 int drmaa_get_next_attr_value(drmaa_attr_values_t *values, char *value, size_t value_len) {
-   dstring val;
+   DrmaaBuffer val_buffer(value, value_len + 1);
+   std::string &val = val_buffer.text();
 
-   if (value != nullptr) {
-      sge_dstring_init(&val, value, value_len+1);
-   }
-
-   return japi_string_vector_get_next(values, value?&val:nullptr);
+   return japi_string_vector_get_next(values, val);
 }
 
 
@@ -1730,13 +1726,10 @@ int drmaa_get_next_attr_value(drmaa_attr_values_t *values, char *value, size_t v
  * @note MT-NOTE: drmaa_get_next_attr_name() is MT safe
  */
 int drmaa_get_next_attr_name(drmaa_attr_names_t *values, char *value, size_t value_len) {
-   dstring val;
+   DrmaaBuffer val_buffer(value, value_len + 1);
+   std::string &val = val_buffer.text();
 
-   if (value != nullptr) {
-      sge_dstring_init(&val, value, value_len+1);
-   }
-
-   return japi_string_vector_get_next((drmaa_attr_values_t*)values, value?&val:nullptr);
+   return japi_string_vector_get_next((drmaa_attr_values_t*)values, val);
 }
 
 
@@ -1754,13 +1747,10 @@ int drmaa_get_next_attr_name(drmaa_attr_names_t *values, char *value, size_t val
  * @note MT-NOTE: drmaa_get_next_job_id() is MT safe
  */
 int drmaa_get_next_job_id(drmaa_job_ids_t *values, char *value, size_t value_len) {
-   dstring val;
+   DrmaaBuffer val_buffer(value, value_len + 1);
+   std::string &val = val_buffer.text();
 
-   if (value != nullptr) {
-      sge_dstring_init(&val, value, value_len+1);
-   }
-
-   return japi_string_vector_get_next((drmaa_attr_values_t*)values, value?&val:nullptr);
+   return japi_string_vector_get_next((drmaa_attr_values_t*)values, val);
 }
 
 /**
@@ -1870,25 +1860,20 @@ int drmaa_get_DRM_system(char *drm_system, size_t drm_system_len,
    /* Since we will only ever support one DRM, namely SGE, it doesn't make any
     * difference whether drmaa_get_DRM_system() is called before or after
     * drmaa_init().  We will always return the same string. */
-   dstring drm;
-   dstring diag;
-   dstring *diagp = nullptr;
    int drmaa_errno = DRMAA_ERRNO_SUCCESS;
 
-   if (error_diagnosis != nullptr) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len + 1);
-      diagp = &diag;
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
    if (drm_system != nullptr) {
-      sge_dstring_init(&drm, drm_system, drm_system_len + 1);
-      drmaa_errno = japi_get_drm_system(&drm, diagp, DRMAA);
+      DrmaaBuffer drm_buffer(drm_system, drm_system_len + 1);
+      drmaa_errno = japi_get_drm_system(drm_buffer.text(), diag, DRMAA);
    }
 /* This will change the previous behavior for this method, so we have to make it
  * specific to the new library version. */
    else {
       drmaa_errno = DRMAA_ERRNO_INVALID_ARGUMENT;
-      japi_standard_error(drmaa_errno, diagp);
+      japi_standard_error(drmaa_errno, diag);
    }
 
    return drmaa_errno;
@@ -1941,27 +1926,23 @@ int drmaa_get_DRMAA_implementation(char *drmaa_impl, size_t drmaa_impl_len,
  */
 int drmaa_get_contact(char *contact, size_t contact_len,
                       char *error_diagnosis, size_t error_diag_len) {
-   dstring con;
-   dstring diag;
-   dstring *diagp = nullptr;
    int drmaa_errno = DRMAA_ERRNO_SUCCESS;
 
-   if (error_diagnosis != nullptr) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-      diagp = &diag;
-   }
+   DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
+   std::string &diag = diag_buffer.text();
 
    if (contact != nullptr) {
-      sge_dstring_init(&con, contact, contact_len + 1);
-      drmaa_errno = japi_get_contact(&con, diagp);
-
-      /* On failure, diag is populated by japi_get_contact(). */
+      DrmaaBuffer con_buffer(contact, contact_len + 1);
+      // as before, the contact is returned only to a caller that passes a diagnosis buffer as well
+      if (error_diagnosis != nullptr) {
+         drmaa_errno = japi_get_contact(con_buffer.text());
+      }
    }
 /* This will change the previous behavior for this method, so we have to make it
  * specific to the new library version. */
    else {
       drmaa_errno = DRMAA_ERRNO_INVALID_ARGUMENT;
-      japi_standard_error(drmaa_errno, diagp);
+      japi_standard_error(drmaa_errno, diag);
    }
 
    return drmaa_errno;
@@ -1983,11 +1964,8 @@ int drmaa_get_contact(char *contact, size_t contact_len,
  */
 int drmaa_version(unsigned int *major, unsigned int *minor,
                   char *error_diagnosis, size_t error_diag_len) {
-   dstring diag;
-
-   if (error_diagnosis != nullptr) {
-      sge_dstring_init(&diag, error_diagnosis, error_diag_len+1);
-   }
+   // nothing to diagnose, but the buffer is an empty string afterwards, as before
+   const DrmaaBuffer diag_buffer(error_diagnosis, error_diag_len + 1);
 
    if (major != nullptr) {
       *major = 1;
@@ -2020,7 +1998,7 @@ int drmaa_version(unsigned int *major, unsigned int *minor,
  * @note MT-NOTE: drmaa_path2wd_opt() is MT safe
  */
 static int drmaa_path2wd_opt(const ocs::tom::ConstList<ocs::tom::VA> attrs, ocs::tom::ListPtr<ocs::tom::SPA> &args,
-                             const int is_bulk, dstring *diag) {
+                             const int is_bulk, std::string &diag) {
    DENTER(TOP_LAYER);
 
    std::optional<std::string> new_path;
@@ -2072,7 +2050,7 @@ static int drmaa_path2wd_opt(const ocs::tom::ConstList<ocs::tom::VA> attrs, ocs:
  */
 static int drmaa_path2path_opt(const ocs::tom::ConstList<ocs::tom::VA> attrs, ocs::tom::ListPtr<ocs::tom::SPA> &args,
                                const int is_bulk, const char *attribute_key, const char *sw,
-                               const int opt, dstring *diag, const bool bFileStaging) {
+                               const int opt, std::string &diag, const bool bFileStaging) {
    DENTER(TOP_LAYER);
 
    std::optional<std::string> new_path;
@@ -2103,7 +2081,7 @@ static int drmaa_path2path_opt(const ocs::tom::ConstList<ocs::tom::VA> attrs, oc
             path = new_path->c_str() + colon + 1;
          } else { /* path */
             /* DRMAA-Spec says: The path MUST begin with a colon! */
-            sge_dstring_sprintf(diag, MSG_DRMAA_PATH_NEEDS_COLON_S, attribute_key);
+            ocs::uti::sprintf_assign(diag, MSG_DRMAA_PATH_NEEDS_COLON_S, attribute_key);
             DRETURN(DRMAA_ERRNO_INVALID_ARGUMENT);
          }
 
@@ -2113,7 +2091,7 @@ static int drmaa_path2path_opt(const ocs::tom::ConstList<ocs::tom::VA> attrs, oc
             ep.set<PN_path>(path);
          } else if( !strcmp( sw, "-i" ) && bFileStaging) {
             /* No default stdin_path for file staging! */
-            sge_dstring_sprintf(diag, MSG_DRMAA_NEEDS_INPUT_PATH);
+            ocs::uti::sprintf_assign(diag, MSG_DRMAA_NEEDS_INPUT_PATH);
             drmaa_errno = DRMAA_ERRNO_INVALID_ARGUMENT;
          }
 
@@ -2165,11 +2143,11 @@ static int drmaa_path2path_opt(const ocs::tom::ConstList<ocs::tom::VA> attrs, oc
  */
 static int drmaa_path2sge_path(const ocs::tom::ConstList<ocs::tom::VA> attrs, const int is_bulk,
                                const char *attribute_key, const int do_wd,
-                               std::optional<std::string> &new_path, dstring *diag) {
+                               std::optional<std::string> &new_path, std::string &diag) {
    DENTER(TOP_LAYER);
 
    if (const auto ep = attrs.find_first<VA_variable>(attribute_key)) {
-      dstring ds = DSTRING_INIT;
+      std::string ds;
       const char *p = nullptr;
       const char *value = ep.get<VA_value>();
 
@@ -2181,7 +2159,7 @@ static int drmaa_path2sge_path(const ocs::tom::ConstList<ocs::tom::VA> attrs, co
 
          /* If there is a colon, skip past it */
          if (p != nullptr) {
-            sge_dstring_append_char(&ds, ':');
+            ds.push_back(':');
             value = p + 1;
          }
       }
@@ -2194,18 +2172,17 @@ static int drmaa_path2sge_path(const ocs::tom::ConstList<ocs::tom::VA> attrs, co
        * begin */
       if (strncmp(value, DRMAA_PLACEHOLDER_HD,
                   strlen(DRMAA_PLACEHOLDER_HD)) == 0) {
-         sge_dstring_append(&ds, "$HOME/");
+         ds.append("$HOME/");
          value += strlen(DRMAA_PLACEHOLDER_HD);
       }
       else if (strncmp(value, DRMAA_PLACEHOLDER_WD,
                        strlen(DRMAA_PLACEHOLDER_WD)) == 0) {
          if (do_wd) {
-            sge_dstring_append(&ds, "./");
+            ds.append("./");
             value += strlen(DRMAA_PLACEHOLDER_WD);
          }
          else {
-            sge_dstring_free(&ds);
-            sge_dstring_sprintf(diag, "working directory placeholder " SFQ " is not allowed "
+            ocs::uti::sprintf_assign(diag, "working directory placeholder " SFQ " is not allowed "
                   "in the working directory path\n", DRMAA_PLACEHOLDER_WD);
             DRETURN(DRMAA_ERRNO_DENIED_BY_DRM);
          }
@@ -2216,24 +2193,22 @@ static int drmaa_path2sge_path(const ocs::tom::ConstList<ocs::tom::VA> attrs, co
 
          if (!is_bulk) {
             /* reject incr placeholder for non-array jobs */
-            sge_dstring_free(&ds);
-            sge_dstring_sprintf(diag, "increment placeholder " SFQ " is only allowed in pathes "
+            ocs::uti::sprintf_assign(diag, "increment placeholder " SFQ " is only allowed in pathes "
                   "for bulk jobs\n", DRMAA_PLACEHOLDER_INCR);
             DRETURN(DRMAA_ERRNO_DENIED_BY_DRM);
          }
 
          if (p != value) {
-            sge_dstring_sprintf_append(&ds, "%.*s", p-value, value);
+            ds.append(value, p - value);
             value = p;
          }
-         sge_dstring_append(&ds, "$TASK_ID");
+         ds.append("$TASK_ID");
          value += strlen(DRMAA_PLACEHOLDER_INCR);
       }
 
       /* rest of the path */
-      sge_dstring_append(&ds, value);
-      new_path = sge_dstring_get_string(&ds);
-      sge_dstring_free(&ds);
+      ds.append(value);
+      new_path = std::move(ds);
    }
 
    DRETURN(DRMAA_ERRNO_SUCCESS);
@@ -2260,7 +2235,7 @@ static int drmaa_path2sge_path(const ocs::tom::ConstList<ocs::tom::VA> attrs, co
  */
 static std::tuple<int, ocs::tom::ElementPtr<ocs::tom::JB>>
 drmaa_job2sge_job(const drmaa_job_template_t *drmaa_jt, const int is_bulk, const int start, const int end,
-                  const int step, dstring *diag) {
+                  const int step, std::string &diag) {
    DENTER(TOP_LAYER);
 
    using Result = std::tuple<int, ocs::tom::ElementPtr<ocs::tom::JB>>;
@@ -2318,7 +2293,7 @@ drmaa_job2sge_job(const drmaa_job_template_t *drmaa_jt, const int is_bulk, const
    opt_list_append_opts_from_default_files(prog_number, cell_root, username, opts_defaults, &alp, environ);
 
    if (answer_list_has_error(&alp)) {
-      answer_list_to_dstring(alp, diag);
+      ocs_drmaa_answer_list_to_diag(alp, diag);
       alp.reset();
       DRETURN(Result(DRMAA_ERRNO_DENIED_BY_DRM, nullptr));
    }
@@ -2346,7 +2321,7 @@ drmaa_job2sge_job(const drmaa_job_template_t *drmaa_jt, const int is_bulk, const
                                                 const_cast<const char **>(argv.data()), environ);
 
          if (answer_list_has_error(&alp)) {
-            answer_list_to_dstring(alp, diag);
+            ocs_drmaa_answer_list_to_diag(alp, diag);
             alp.reset();
             DRETURN(Result(DRMAA_ERRNO_DENIED_BY_DRM, nullptr));
          }
@@ -2392,7 +2367,7 @@ drmaa_job2sge_job(const drmaa_job_template_t *drmaa_jt, const int is_bulk, const
          path = drmaa_expand_wd_path(username, wd_opt.get<SPA_argval_lStringT>(), &alp);
 
          if (!path) {
-            answer_list_to_dstring(alp, diag);
+            ocs_drmaa_answer_list_to_diag(alp, diag);
             alp.reset();
             DRETURN(Result(DRMAA_ERRNO_DENIED_BY_DRM, nullptr));
          }
@@ -2417,7 +2392,7 @@ drmaa_job2sge_job(const drmaa_job_template_t *drmaa_jt, const int is_bulk, const
       }
 
       if (answer_list_has_error(&alp)) {
-         answer_list_to_dstring(alp, diag);
+         ocs_drmaa_answer_list_to_diag(alp, diag);
          alp.reset();
          DRETURN(Result(DRMAA_ERRNO_DENIED_BY_DRM, nullptr));
       }
@@ -2463,7 +2438,7 @@ drmaa_job2sge_job(const drmaa_job_template_t *drmaa_jt, const int is_bulk, const
          opts_default->erase(cat_opt);
       } else {
          /* This theoretically can't happen. */
-         sge_dstring_copy_string(diag, MSG_DRMAA_SWITCH_WITH_NO_CAT);
+         diag = MSG_DRMAA_SWITCH_WITH_NO_CAT;
          DRETURN(Result(DRMAA_ERRNO_DENIED_BY_DRM, nullptr));
       }
 
@@ -2473,7 +2448,7 @@ drmaa_job2sge_job(const drmaa_job_template_t *drmaa_jt, const int is_bulk, const
       std::vector<std::string> args = sge_get_qtask_args(job_cat.c_str(), &alp);
 
       if (answer_list_has_error(&alp)) {
-         answer_list_to_dstring(alp, diag);
+         ocs_drmaa_answer_list_to_diag(alp, diag);
          alp.reset();
          DRETURN(Result(DRMAA_ERRNO_DENIED_BY_DRM, nullptr));
       }
@@ -2485,7 +2460,7 @@ drmaa_job2sge_job(const drmaa_job_template_t *drmaa_jt, const int is_bulk, const
                                                 const_cast<const char **>(argv.data()), environ);
 
          if (answer_list_has_error(&alp)) {
-            answer_list_to_dstring(alp, diag);
+            ocs_drmaa_answer_list_to_diag(alp, diag);
             alp.reset();
             DRETURN(Result(DRMAA_ERRNO_DENIED_BY_DRM, nullptr));
          }
@@ -2523,7 +2498,7 @@ drmaa_job2sge_job(const drmaa_job_template_t *drmaa_jt, const int is_bulk, const
                                                  *opts_drmaa, environ);
 
                if (answer_list_has_error(&alp)) {
-                  answer_list_to_dstring(alp, diag);
+                  ocs_drmaa_answer_list_to_diag(alp, diag);
                   alp.reset();
                   DRETURN(Result(DRMAA_ERRNO_DENIED_BY_DRM, nullptr));
                }
@@ -2532,7 +2507,7 @@ drmaa_job2sge_job(const drmaa_job_template_t *drmaa_jt, const int is_bulk, const
          }
       } else {
          /* Bad job category */
-         sge_dstring_copy_string(diag, MSG_DRMAA_UNKNOWN_JOB_CAT);
+         diag = MSG_DRMAA_UNKNOWN_JOB_CAT;
          DRETURN(Result(DRMAA_ERRNO_DENIED_BY_DRM, nullptr));
       }
    }
@@ -2547,7 +2522,7 @@ drmaa_job2sge_job(const drmaa_job_template_t *drmaa_jt, const int is_bulk, const
    /* If the job is a bulk job, add the -t switch last so it takes top priority. */
    if (is_bulk) {
       if (drmaa_set_bulk_range(opts_all, start, end, step, &alp) != 0) {
-         answer_list_to_dstring(alp, diag);
+         ocs_drmaa_answer_list_to_diag(alp, diag);
          alp.reset();
          DRETURN(Result(DRMAA_ERRNO_DENIED_BY_DRM, nullptr));
       }
@@ -2559,7 +2534,7 @@ drmaa_job2sge_job(const drmaa_job_template_t *drmaa_jt, const int is_bulk, const
                                   *opts_all, jt, &sync_option);
 
    if (answer_list_has_error(&alp)) {
-      answer_list_to_dstring(alp, diag);
+      ocs_drmaa_answer_list_to_diag(alp, diag);
       alp.reset();
       DRETURN(Result(DRMAA_ERRNO_DENIED_BY_DRM, nullptr));
    }
@@ -2588,7 +2563,7 @@ drmaa_job2sge_job(const drmaa_job_template_t *drmaa_jt, const int is_bulk, const
 static int opt_list_append_opts_from_drmaa_attr(ocs::tom::ListPtr<ocs::tom::SPA> &args,
                                                 const ocs::tom::ConstList<ocs::tom::VA> attrs,
                                                 const ocs::tom::ConstList<ocs::tom::NSV> vattrs, const int is_bulk,
-                                                dstring *diag) {
+                                                std::string &diag) {
    DENTER(TOP_LAYER);
 
    int drmaa_errno;
@@ -2682,7 +2657,9 @@ static int opt_list_append_opts_from_drmaa_attr(ocs::tom::ListPtr<ocs::tom::SPA>
 
    /* job environment -- -v */
    if ((nsv = vattrs.find_first<NSV_name>(DRMAA_V_ENV))) {
-      dstring env = DSTRING_INIT;
+      std::string env;
+      // as before, nullptr goes to sge_add_arg() when nothing was ever appended
+      bool env_written = false;
       std::string variable;
       ocs::tom::ConstList<ocs::tom::ST> olp = nsv.get<NSV_strings>();
       auto nlp = ocs::tom::ListPtr<ocs::tom::VA>::create("variable list");
@@ -2697,9 +2674,13 @@ static int opt_list_append_opts_from_drmaa_attr(ocs::tom::ListPtr<ocs::tom::SPA>
             first_time = 0;
          }
          else {
-            sge_dstring_append_char(&env, ',');
+            env.push_back(',');
+            env_written = true;
          }
-         sge_dstring_append(&env, str);
+         if (str != nullptr) {
+            env.append(str);
+            env_written = true;
+         }
 
          ocs::uti::Tokenizer tok{str, "="};
          const auto variable_token = tok.next();
@@ -2719,16 +2700,17 @@ static int opt_list_append_opts_from_drmaa_attr(ocs::tom::ListPtr<ocs::tom::SPA>
          nep.set<VA_value>(value ? value->c_str() : nullptr);
       }
 
-      DPRINTF("\"%s\"\n", sge_dstring_get_string(&env));
+      DPRINTF("\"%s\"\n", env.c_str());
 
-      ep_opt = sge_add_arg(args, v_OPT, MT_LIST, "-v", sge_dstring_get_string(&env));
-      sge_dstring_free(&env);
+      ep_opt = sge_add_arg(args, v_OPT, MT_LIST, "-v", env_written ? env.c_str() : nullptr);
       ep_opt.set<SPA_argval_lListT>(std::move(nlp));
    }
 
    /* email address -- -M */
    if ((nsv = vattrs.find_first<NSV_name>(DRMAA_V_EMAIL))) {
-      dstring email = DSTRING_INIT;
+      std::string email;
+      // as before, nullptr goes to sge_add_arg() when nothing was ever appended
+      bool email_written = false;
       ocs::tom::ConstList<ocs::tom::ST> olp = nsv.get<NSV_strings>();
       auto nlp = ocs::tom::ListPtr<ocs::tom::MR>::create("mail list");
       int first_time = 1;
@@ -2742,27 +2724,29 @@ static int opt_list_append_opts_from_drmaa_attr(ocs::tom::ListPtr<ocs::tom::SPA>
             first_time = 0;
          }
          else {
-            sge_dstring_append_char(&email, ',');
+            email.push_back(',');
+            email_written = true;
          }
-         sge_dstring_append(&email, str);
+         if (str != nullptr) {
+            email.append(str);
+            email_written = true;
+         }
 
          // CS-3188: parsed and merged like qsub -M - an address is kept once, every entry of a user is compared,
          // the mail domain without regard to case. An entry qsub -M refuses, such as an empty one, is refused
          // here as well instead of being dropped silently
          auto [mail_ret, mail_list] = mailrec_parse(str);
          if (mail_ret != 0) {
-            sge_dstring_sprintf(diag, MSG_PARSE_WRONGMAILLISTFORMATXSPECTOMOPTION_S, str != nullptr ? str : "");
-            sge_dstring_free(&email);
+            ocs::uti::sprintf_assign(diag, MSG_PARSE_WRONGMAILLISTFORMATXSPECTOMOPTION_S, str != nullptr ? str : "");
             DRETURN(DRMAA_ERRNO_INVALID_ATTRIBUTE_VALUE);
          }
          ocs_mailrec_merge(nlp, std::move(mail_list));
       }
 
 
-      DPRINTF("\"%s\"\n", sge_dstring_get_string(&email));
+      DPRINTF("\"%s\"\n", email.c_str());
 
-      ep_opt = sge_add_arg(args, M_OPT, MT_LIST, "-M", sge_dstring_get_string(&email));
-      sge_dstring_free(&email);
+      ep_opt = sge_add_arg(args, M_OPT, MT_LIST, "-M", email_written ? email.c_str() : nullptr);
       ep_opt.set<SPA_argval_lListT>(std::move(nlp));
    }
 
@@ -2803,7 +2787,7 @@ static int opt_list_append_opts_from_drmaa_attr(ocs::tom::ListPtr<ocs::tom::SPA>
       DPRINTF("processing %s = \"%s\"\n", DRMAA_START_TIME, value->c_str());
 
       if (!ulong_parse_date_time_from_string(&timeval, nullptr, value->c_str())) {
-         sge_dstring_copy_string(diag, MSG_DRMAA_INVALID_TIME_STRING);
+         diag = MSG_DRMAA_INVALID_TIME_STRING;
          DRETURN(DRMAA_ERRNO_DENIED_BY_DRM);
       }
 
@@ -2815,7 +2799,7 @@ static int opt_list_append_opts_from_drmaa_attr(ocs::tom::ListPtr<ocs::tom::SPA>
    if (!(ep=attrs.find_first<VA_variable>(DRMAA_REMOTE_COMMAND))) {
       DPRINTF("no remote command given\n");
 
-      sge_dstring_copy_string(diag, "job template must have \"" DRMAA_REMOTE_COMMAND "\" attribute set");
+      diag = "job template must have \"" DRMAA_REMOTE_COMMAND "\" attribute set";
 
       DRETURN(DRMAA_ERRNO_DENIED_BY_DRM);
    }
@@ -3181,7 +3165,7 @@ static const char *drmaa_parse_hh_mm(const char *text, int &first, int &second) 
  *
  * @note MT-NOTE: drmaa_time2sge_time() is MT safe
  */
-static std::optional<std::string> drmaa_time2sge_time(const char *drmaa_time, dstring *diag) {
+static std::optional<std::string> drmaa_time2sge_time(const char *drmaa_time, std::string &diag) {
    DENTER(TOP_LAYER);
 
    /* SGE time format is [[CC]]YY]MMDDhhmm.[ss] */
@@ -3220,7 +3204,7 @@ static std::optional<std::string> drmaa_time2sge_time(const char *drmaa_time, ds
       if ((p2 - p1)/sizeof(char) == 4) {
          /* 4 digit year given */
          if (!drmaa_parse_fixed_digits(p1, 4, year)) {
-            sge_dstring_copy_string(diag, MSG_DRMAA_TIME_PARSE_ERROR);
+            diag = MSG_DRMAA_TIME_PARSE_ERROR;
             DRETURN(std::nullopt);
          }
          century_set = 1;
@@ -3230,7 +3214,7 @@ static std::optional<std::string> drmaa_time2sge_time(const char *drmaa_time, ds
       else if ((p2 - p1)/sizeof(char) == 2) {
          /* 2 digit year or month given.  We'll sort it out later. */
          if (!drmaa_parse_fixed_digits(p1, 2, year)) {
-            sge_dstring_copy_string(diag, MSG_DRMAA_TIME_PARSE_ERROR);
+            diag = MSG_DRMAA_TIME_PARSE_ERROR;
             DRETURN(std::nullopt);
          }
          year_set = 1;
@@ -3238,7 +3222,7 @@ static std::optional<std::string> drmaa_time2sge_time(const char *drmaa_time, ds
       }
       else {
          /* Whatever comes before the slash can only be 2 or 4 characters */
-         sge_dstring_copy_string(diag, MSG_DRMAA_TIME_PARSE_ERROR);
+         diag = MSG_DRMAA_TIME_PARSE_ERROR;
          DRETURN(std::nullopt);
       }
    }
@@ -3257,7 +3241,7 @@ static std::optional<std::string> drmaa_time2sge_time(const char *drmaa_time, ds
    if (p2 != nullptr) {
       /* 2 digit month given.  Set the month now and worry about the day later. */
       if (p2 - p1 != 2 || !drmaa_parse_fixed_digits(p1, 2, month)) {
-         sge_dstring_copy_string(diag, MSG_DRMAA_TIME_PARSE_ERROR);
+         diag = MSG_DRMAA_TIME_PARSE_ERROR;
          DRETURN(std::nullopt);
       }
       month_set = 1;
@@ -3287,7 +3271,7 @@ static std::optional<std::string> drmaa_time2sge_time(const char *drmaa_time, ds
    if ((p2 != nullptr) && ((p2 - p1)/sizeof(char) == 2)) {
       /* 2 digit day given. */
       if (!drmaa_parse_fixed_digits(p1, 2, day)) {
-         sge_dstring_copy_string(diag, MSG_DRMAA_TIME_PARSE_ERROR);
+         diag = MSG_DRMAA_TIME_PARSE_ERROR;
          DRETURN(std::nullopt);
       }
       day_set = 1;
@@ -3301,7 +3285,7 @@ static std::optional<std::string> drmaa_time2sge_time(const char *drmaa_time, ds
    /* Hour and minute are required; leading whitespace is skipped. */
    if (drmaa_parse_hh_mm(p1, hour, minute) == nullptr) {
       /* Hour and minute as hh:mm is required in DRMAA date strings. */
-      sge_dstring_copy_string(diag, MSG_DRMAA_TIME_PARSE_ERROR);
+      diag = MSG_DRMAA_TIME_PARSE_ERROR;
       DRETURN(std::nullopt);
    }
 
@@ -3316,7 +3300,7 @@ static std::optional<std::string> drmaa_time2sge_time(const char *drmaa_time, ds
    if (*p2 == ':') {
       /* 2 digit seconds given */
       if (!drmaa_parse_fixed_digits(p2 + 1, 2, second)) {
-         sge_dstring_copy_string(diag, MSG_DRMAA_TIME_PARSE_ERROR);
+         diag = MSG_DRMAA_TIME_PARSE_ERROR;
          DRETURN(std::nullopt);
       }
       /* Set our pointer to the end of the minutes plus 1 for the colon plus 2
@@ -3343,7 +3327,7 @@ static std::optional<std::string> drmaa_time2sge_time(const char *drmaa_time, ds
        (month_set && (day > 28) && (month == 2)) ||
        (month_set && (month > 12)) ||
        (hour > 23) || (minute > 59) || (second > 59)) {
-      sge_dstring_append(diag, MSG_DRMAA_TIME_PARSE_ERROR);
+      diag.append(MSG_DRMAA_TIME_PARSE_ERROR);
       DRETURN(std::nullopt);
    }
    /* If the day was gotten from gmtime(), check if the resulting date is in the
@@ -3458,7 +3442,7 @@ static std::optional<std::string> drmaa_time2sge_time(const char *drmaa_time, ds
       }
       else {
          /* The sign must always be present and be a + or - */
-         sge_dstring_copy_string(diag, MSG_DRMAA_TIME_PARSE_ERROR);
+         diag = MSG_DRMAA_TIME_PARSE_ERROR;
          DRETURN(std::nullopt);
       }
    }
@@ -3601,7 +3585,7 @@ static int drmaa_set_bulk_range(ocs::tom::ListPtr<ocs::tom::SPA> &opts, const in
    }
 }
 
-static drmaa_attr_names_t *drmaa_fill_supported_vector_attributes(dstring *diag) {
+static drmaa_attr_names_t *drmaa_fill_supported_vector_attributes(std::string &diag) {
    return drmaa_fill_string_vector(drmaa_supported_vector);
 }
 
@@ -3614,7 +3598,7 @@ static drmaa_attr_names_t *drmaa_fill_supported_vector_attributes(dstring *diag)
  * @param diag error info
  * @return the string vector, nullptr if it cannot be allocated
  */
-static drmaa_attr_names_t *drmaa_fill_supported_nonvector_attributes(dstring *diag) {
+static drmaa_attr_names_t *drmaa_fill_supported_nonvector_attributes(std::string &diag) {
    DENTER(TOP_LAYER);
 
    drmaa_attr_names_t *p = nullptr;

@@ -73,7 +73,6 @@
 #include "tom/ocs_Types.h"
 
 #include "uti/ocs_string_format.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_unistd.h"
@@ -307,48 +306,6 @@ std::string &ocs_answer_list_text_append(std::string &out, const ocs::tom::Const
       }
    }
    return out;
-}
-
-/**
- * @brief Copy answer to dstring without newline, a bridge over ocs_answer_text_append()
- *
- * Goes with its last caller in libs/japi (CS-3463). For an empty handle the dstring is replaced by
- * #MSG_ANSWERWITHOUTDIAG, otherwise the text is appended.
- *
- * @param answer AN element
- * @param diag destination dstring, may be nullptr
- * @return nothing
- *
- * @note MT-NOTE: answer_to_dstring() is MT safe
- */
-void answer_to_dstring(const ocs::tom::ConstElement<ocs::tom::AN> answer, dstring *diag) {
-   if (diag) {
-      std::string text;
-      ocs_answer_text_append(text, answer);
-      if (!answer) {
-         sge_dstring_copy_string(diag, text.c_str());
-      } else {
-         sge_dstring_append(diag, text.c_str());
-      }
-   }
-}
-
-/**
- * @brief Replace a dstring by the texts of an answer list, a bridge over ocs_answer_list_text_append()
- *
- * Goes with its last caller in libs/japi (CS-3463).
- *
- * @param alp AN list
- * @param diag destination dstring, may be nullptr
- * @return nothing
- *
- * @note MT-NOTE: answer_list_to_dstring() is MT safe
- */
-void answer_list_to_dstring(const ocs::tom::ConstList<ocs::tom::AN> alp, dstring *diag) {
-   if (diag) {
-      std::string text;
-      sge_dstring_copy_string(diag, ocs_answer_list_text_append(text, alp).c_str());
-   }
 }
 
 /**

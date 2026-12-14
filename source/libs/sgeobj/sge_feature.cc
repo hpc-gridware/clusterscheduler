@@ -116,19 +116,3 @@ ocs_feature_product_name(const featureset_product_name_id_t style) {
    ocs_feature_product_name_append(out, style);
    return out;
 }
-
-/**
- * @brief Write the product name into a dstring, a bridge over ocs_feature_product_name_append()
- *
- * Goes with its last caller (CS-3463).
- *
- * @param style see ocs_feature_product_name_append()
- * @param buffer receives the product name, overwritten
- * @return the text of @p buffer
- *
- * @note MT-NOTE: feature_get_product_name() is MT safe
- */
-const char *feature_get_product_name(const featureset_product_name_id_t style, dstring *buffer) {
-   std::string text;
-   return sge_dstring_copy_string(buffer, ocs_feature_product_name_append(text, style).c_str());
-}

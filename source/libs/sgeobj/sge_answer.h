@@ -41,7 +41,6 @@
 
 #include <string>
 
-#include "uti/sge_dstring.h"
 #include "sgeobj/tom/ocs_tom_MA.h"
 #include "sgeobj/tom/ocs_tom_AN.h"
 #include "tom/ocs_Element.h"
@@ -112,10 +111,6 @@ void answer_print_text(const ocs::tom::ConstElement<ocs::tom::AN> answer,
 std::string &ocs_answer_text_append(std::string &out, ocs::tom::ConstElement<ocs::tom::AN> answer);
 
 std::string &ocs_answer_list_text_append(std::string &out, ocs::tom::ConstList<ocs::tom::AN> alp);
-
-// bridges for libs/japi, whose diagnosis buffers are still dstrings (CS-3463, deferred)
-void answer_to_dstring(ocs::tom::ConstElement<ocs::tom::AN> answer, dstring *diag);
-void answer_list_to_dstring(ocs::tom::ConstList<ocs::tom::AN> alp, dstring *diag);
 
 bool answer_list_add_sprintf(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, uint32_t status,
                              answer_quality_t quality, const char *fmt, ...);

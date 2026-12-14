@@ -41,8 +41,6 @@
 
 #include <string>
 
-#include "uti/sge_dstring.h"
-
 /// Which form of the product name is wanted
 typedef enum {
    FS_SHORT,         ///< the abbreviated name
@@ -54,6 +52,3 @@ typedef enum {
 
 std::string &ocs_feature_product_name_append(std::string &out, featureset_product_name_id_t style);
 std::string ocs_feature_product_name(featureset_product_name_id_t style);
-
-// bridge for libs/japi, deferred with CS-3262 (CS-3463)
-const char *feature_get_product_name(featureset_product_name_id_t style, dstring *buffer);

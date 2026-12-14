@@ -119,9 +119,9 @@ int main(int argc, const char **argv) {
    int just_verify;
    int tmp_ret;
    int is_immediate = 0;
-   dstring session_key_out = DSTRING_INIT;
-   dstring diag = DSTRING_INIT;
-   dstring jobid = DSTRING_INIT;
+   std::string session_key_out;
+   std::string diag;
+   std::string jobid;
    uint32_t start, end, step;
    uint32_t num_tasks;
    uint32_t count;
@@ -149,11 +149,11 @@ int main(int argc, const char **argv) {
 
    DPRINTF("Initializing JAPI\n");
 
-   if (japi_init(nullptr, nullptr, nullptr, QSUB, false, nullptr, &diag)
+   if (japi_init(nullptr, nullptr, session_key_out, QSUB, false, nullptr, diag)
                                                       != DRMAA_ERRNO_SUCCESS) {
       fprintf(stderr, "\n");
       fprintf(stderr, MSG_QSUB_COULDNOTINITIALIZEENV_S,
-              sge_dstring_get_string(&diag));
+              diag.c_str());
       fprintf(stderr, "\n");
       sge_exit(1);
    }
@@ -278,12 +278,11 @@ int main(int argc, const char **argv) {
          goto Error;
       }
 
-      if (japi_enable_job_wait(username, unqualified_hostname, nullptr, &session_key_out, error_handler, &diag) ==
+      if (japi_enable_job_wait(username, unqualified_hostname, nullptr, session_key_out, error_handler, diag) ==
                                        DRMAA_ERRNO_DRM_COMMUNICATION_FAILURE) {
-         const char *msg = sge_dstring_get_string(&diag);
          fprintf(stderr, "\n");
          fprintf(stderr, MSG_QSUB_COULDNOTINITIALIZEENV_S,
-                 msg?msg:" error starting event client thread");
+                 diag.empty() ? " error starting event client thread" : diag.c_str());
          fprintf(stderr, "\n");
 
          exit_status = 1;
@@ -295,14 +294,14 @@ int main(int argc, const char **argv) {
    num_tasks = (end - start) / step + 1;
 
    if (num_tasks > 1) {
-      int error = japi_run_bulk_jobs(&jobids, job, start, end, step, &diag);
+      int error = japi_run_bulk_jobs(&jobids, job, start, end, step, diag);
       if (error != DRMAA_ERRNO_SUCCESS) {
          /* No active session here means that japi_enable_job_wait() was
           * interrupted by the signal handler, in which case we just break out
           * quietly. */
          if (error != DRMAA_ERRNO_NO_ACTIVE_SESSION) {
             fprintf(stderr, MSG_QSUB_COULDNOTRUNJOB_S,
-                    sge_dstring_get_string(&diag));
+                    diag.c_str());
             fprintf(stderr, "\n");
          }
 
@@ -327,12 +326,12 @@ int main(int argc, const char **argv) {
       jobid_string = get_bulk_jobid_string((long)jobids->it.ji.jobid, start, end, step);
    }
    else if (num_tasks == 1) {
-      int error = japi_run_job(&jobid, job, &diag);
+      int error = japi_run_job(jobid, job, diag);
 
       if (error != DRMAA_ERRNO_SUCCESS) {
          if (error != DRMAA_ERRNO_NO_ACTIVE_SESSION) {
             fprintf(stderr, MSG_QSUB_COULDNOTRUNJOB_S,
-                    sge_dstring_get_string(&diag));
+                    diag.c_str());
             fprintf(stderr, "\n");
          }
 
@@ -352,10 +351,8 @@ int main(int argc, const char **argv) {
          goto Error;
       }
 
-      jobid_string = sge_dstring_get_string(&jobid);
+      jobid_string = jobid;
       DPRINTF("job id is: %s\n", jobid_string.c_str());
-
-      sge_dstring_free(&jobid);
    }
    else {
       fprintf(stderr, MSG_QSUB_COULDNOTRUNJOB_S, "invalid task structure");
@@ -372,13 +369,11 @@ int main(int argc, const char **argv) {
    DPRINTF("Just verifying job\n");
 
    if (!just_verify) {
-      const char *output = sge_dstring_get_string(&diag);
-
       /* print the tersed output */
       if (has_terse) {
          printf("%s", jobid_string.c_str());
-      } else if (output != nullptr) {
-        printf("%s", output);
+      } else if (!diag.empty()) {
+        printf("%s", diag.c_str());
       } else {
         printf(MSG_QSUB_YOURJOBHASBEENSUBMITTED_SS, jobid_string.c_str(), job->get<JB_job_name>());
       }
@@ -395,9 +390,9 @@ int main(int argc, const char **argv) {
 
          /* We only need to wait for the first task to be scheduled to be able
           * to say that the job is running. */
-         tmp_ret = japi_wait(DRMAA_JOB_IDS_SESSION_ANY, &jobid, &stat,
+         tmp_ret = japi_wait(DRMAA_JOB_IDS_SESSION_ANY, jobid, &stat,
                              DRMAA_TIMEOUT_WAIT_FOREVER, JAPI_JOB_START, &event,
-                             nullptr, &diag);
+                             nullptr, diag);
 
          if ((tmp_ret == DRMAA_ERRNO_SUCCESS) && (event == JAPI_JOB_START)) {
             fprintf(stderr, "\n");
@@ -421,7 +416,7 @@ int main(int argc, const char **argv) {
                 (tmp_ret != DRMAA_ERRNO_NO_ACTIVE_SESSION)) {
                fprintf(stderr, "\n");
                fprintf(stderr, MSG_QSUB_COULDNOTWAITFORJOB_S,
-                       sge_dstring_get_string(&diag));
+                       diag.c_str());
                fprintf(stderr, "\n");
             }
 
@@ -435,19 +430,19 @@ int main(int argc, const char **argv) {
 
          // JOB START: just wait for the first task to start
          if (ocs::uti::has_all(sync_opt, SYNC_JOB_START)) {
-            tmp_ret = japi_wait(DRMAA_JOB_IDS_SESSION_ANY, &jobid, &stat, DRMAA_TIMEOUT_WAIT_FOREVER, JAPI_JOB_START, &event, nullptr, &diag);
+            tmp_ret = japi_wait(DRMAA_JOB_IDS_SESSION_ANY, jobid, &stat, DRMAA_TIMEOUT_WAIT_FOREVER, JAPI_JOB_START, &event, nullptr, diag);
 
             if (tmp_ret != DRMAA_ERRNO_SUCCESS) {
                if (tmp_ret != DRMAA_ERRNO_EXIT_TIMEOUT && tmp_ret != DRMAA_ERRNO_NO_ACTIVE_SESSION) {
                   fprintf(stderr, "\n");
-                  fprintf(stderr, MSG_QSUB_COULDNOTWAITFORJOB_S, sge_dstring_get_string(&diag));
+                  fprintf(stderr, MSG_QSUB_COULDNOTWAITFORJOB_S, diag.c_str());
                   fprintf(stderr, "\n");
                }
 
                exit_status = 1;
                goto Error;
             } else {
-               printf(MSG_QSUB_JOBHASSTARTED_S, sge_dstring_get_string(&jobid));
+               printf(MSG_QSUB_JOBHASSTARTED_S, jobid.c_str());
                printf("\n");
             }
          }
@@ -458,11 +453,11 @@ int main(int argc, const char **argv) {
                // Rather than using japi_synchronize on ALL for bulk jobs, we use japi_wait on ANY num_tasks times because with synchronize, we would
                // have to wait for all the tasks to finish before we know if any finished.
                // Since there's only one running job in the session, we can just  wait for ANY.
-               tmp_ret = japi_wait(DRMAA_JOB_IDS_SESSION_ANY, &jobid, &stat, DRMAA_TIMEOUT_WAIT_FOREVER, JAPI_JOB_FINISH, &event, nullptr, &diag);
+               tmp_ret = japi_wait(DRMAA_JOB_IDS_SESSION_ANY, jobid, &stat, DRMAA_TIMEOUT_WAIT_FOREVER, JAPI_JOB_FINISH, &event, nullptr, diag);
                if (tmp_ret != DRMAA_ERRNO_SUCCESS) {
                   if (tmp_ret != DRMAA_ERRNO_EXIT_TIMEOUT && tmp_ret != DRMAA_ERRNO_NO_ACTIVE_SESSION) {
                      fprintf(stderr, "\n");
-                     fprintf(stderr, MSG_QSUB_COULDNOTWAITFORJOB_S, sge_dstring_get_string(&diag));
+                     fprintf(stderr, MSG_QSUB_COULDNOTWAITFORJOB_S, diag.c_str());
                      fprintf(stderr, "\n");
                   }
 
@@ -473,10 +468,10 @@ int main(int argc, const char **argv) {
                // report how job finished
                if (exit_status == 0) {
                   // If the job is an array job, use the first non-zero exit code as the exit code for qsub.
-                  exit_status = report_exit_status(stat, sge_dstring_get_string(&jobid));
+                  exit_status = report_exit_status(stat, jobid.c_str());
                } else {
                   // If we've already found a non-zero exit code, just print the exit info for the task.
-                  report_exit_status(stat, sge_dstring_get_string(&jobid));
+                  report_exit_status(stat, jobid.c_str());
                }
             }
          }
@@ -484,16 +479,14 @@ int main(int argc, const char **argv) {
    }
 
 Error:
-   // japi_enable_job_wait() leaves the session key to the caller (CS-3364)
-   sge_dstring_free(&session_key_out);
    alp.reset();
    opts_all.reset();
    job.reset();
 
-   if ((tmp_ret = japi_exit(JAPI_EXIT_NO_FLAG, &diag)) != DRMAA_ERRNO_SUCCESS) {
+   if ((tmp_ret = japi_exit(JAPI_EXIT_NO_FLAG, diag)) != DRMAA_ERRNO_SUCCESS) {
       if (tmp_ret != DRMAA_ERRNO_NO_ACTIVE_SESSION) {
          fprintf(stderr, "\n");
-         fprintf(stderr, MSG_QSUB_COULDNOTFINALIZEENV_S, sge_dstring_get_string(&diag));
+         fprintf(stderr, MSG_QSUB_COULDNOTFINALIZEENV_S, diag.c_str());
          fprintf(stderr, "\n");
       } else {
          /* We know that if we get a DRMAA_ERRNO_NO_ACTIVE_SESSION here, it's
@@ -566,13 +559,13 @@ static void qsub_setup_sig_handlers() {
  * @note MT-NOTES: qsub_terminate() is MT safe
  */
 static void qsub_terminate() {
-   dstring diag = DSTRING_INIT;
+   std::string diag;
    int tmp_ret;
 
    fprintf(stderr, "\n%s\n", MSG_QSUB_INTERRUPTED);
    fprintf(stderr, "%s\n", MSG_QSUB_TERMINATING);
 
-   tmp_ret = japi_exit(JAPI_EXIT_KILL_PENDING, &diag);
+   tmp_ret = japi_exit(JAPI_EXIT_KILL_PENDING, diag);
 
    /* No active session here means that the main thread beat us to exiting,
       in which case, we just quietly give up and go away. */
@@ -580,11 +573,9 @@ static void qsub_terminate() {
        (tmp_ret != DRMAA_ERRNO_NO_ACTIVE_SESSION)) {
       fprintf(stderr, "\n");
       fprintf(stderr, MSG_QSUB_COULDNOTFINALIZEENV_S,
-              sge_dstring_get_string(&diag));
+              diag.c_str());
       fprintf(stderr, "\n");
    }
-
-   sge_dstring_free(&diag);
 
    ocs::uti::ScopedMutex guard("qsub_exit_mutex", &exit_mutex);
    exited = true;
@@ -607,7 +598,7 @@ static void qsub_terminate() {
 static void *sig_thread([[maybe_unused]] void *dummy) {
    int sig = 0;
    sigset_t signal_set;
-   dstring diag = DSTRING_INIT;
+   std::string diag;
 
    sigemptyset(&signal_set);
    sigaddset(&signal_set, SIGINT);
@@ -616,8 +607,7 @@ static void *sig_thread([[maybe_unused]] void *dummy) {
 
    /* Set up this thread so that when japi_exit() gets called, the GDI is
     * ready for use. */
-   japi_init_mt(&diag);
-   sge_dstring_free(&diag);
+   japi_init_mt(diag);
 
    /* We don't care about sigwait's return(error) code because our response
     * to an error would be the same thing we're doing anyway: shutting down. */
@@ -682,25 +672,24 @@ static void ocs_qsub_stop_sig_thread(pthread_t thread, bool started) {
 static int report_exit_status(int stat, const char *jobid) {
    int aborted, exited, signaled;
    int exit_status = 0;
+   std::string diag; // the japi_w*() functions write no diagnosis
 
-   japi_wifaborted(&aborted, stat, nullptr);
+   japi_wifaborted(&aborted, stat, diag);
 
    if (aborted) {
       printf(MSG_QSUB_JOBNEVERRAN_S, jobid);
    } else {
-      japi_wifexited(&exited, stat, nullptr);
+      japi_wifexited(&exited, stat, diag);
       if (exited) {
-         japi_wexitstatus(&exit_status, stat, nullptr);
+         japi_wexitstatus(&exit_status, stat, diag);
          printf(MSG_QSUB_JOBEXITED_SI, jobid, exit_status);
       } else {
-         japi_wifsignaled(&signaled, stat, nullptr);
+         japi_wifsignaled(&signaled, stat, diag);
 
          if (signaled) {
-            dstring termsig = DSTRING_INIT;
-            japi_wtermsig(&termsig, stat, nullptr);
-            printf(MSG_QSUB_JOBRECEIVEDSIGNAL_SS, jobid,
-                    sge_dstring_get_string(&termsig));
-            sge_dstring_free(&termsig);
+            std::string termsig;
+            japi_wtermsig(termsig, stat, diag);
+            printf(MSG_QSUB_JOBRECEIVEDSIGNAL_SS, jobid, termsig.c_str());
          } else {
             printf(MSG_QSUB_JOBFINISHUNCLEAR_S, jobid);
          }

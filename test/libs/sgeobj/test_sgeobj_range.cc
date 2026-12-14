@@ -886,11 +886,10 @@ static void test_range_parse_strict() {
 }
 
 // ---------------------------------------------------------------------------
-// ocs_range_append / ocs_range_list_append and their dstring bridges  [T112–T125]
+// ocs_range_append / ocs_range_list_append  [T112–T125]
 //
-// Pins the text of a range and of a range list, the comma that a range gets
-// when the string is not empty, and that the bridges leave the text of an
-// untouched dstring nullptr when there is nothing to append (CS-3463).
+// Pins the text of a range and of a range list and the comma that a range gets
+// when the string is not empty (CS-3463).
 // ---------------------------------------------------------------------------
 
 /**
@@ -950,11 +949,9 @@ static void test_range_print() {
    CHECK(124, "list onto a string holding text gets a comma first",
          ocs_range_list_append(out, rl, true, false, false) == "x,1-3,7");
 
-   dstring ds = DSTRING_INIT;
-   sge_dstring_copy_string(&ds, "a");
-   range_to_dstring(5, 5, 1, &ds, false, false, false);
-   CHECK(125, "bridge: single range onto a dstring holding text", std::string(sge_dstring_get_string(&ds)) == "a,5");
-   sge_dstring_free(&ds);
+   out = "a";
+   CHECK(125, "single range onto a string holding text gets a comma first",
+         ocs_range_append(out, 5, 5, 1, false, false, false) == "a,5");
 }
 
 // ---------------------------------------------------------------------------
