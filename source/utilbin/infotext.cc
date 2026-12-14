@@ -44,6 +44,7 @@
 /* __          _          _        ____*/
 /* -> infotext binary */
 #include <unistd.h>
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -671,9 +672,12 @@ static void sge_infotext_usage() {
  * length, and an empty line is the default answer as before. Before, an answer longer than 2046 characters
  * was split, and its rest was taken for the next answer.
  *
+ * -raw without a format string is a syntax error (CS-3543); it printed the program name before.
+ *
  * @param argc argument count
  * @param argv argument vector, see the usage
- * @return 0 for the yes answer or when nothing was asked, 1 for the no answer, 2 at the end of stdin
+ * @return 0 for the yes answer or when nothing was asked, 1 for the no answer, 2 at the end of stdin, 10 on a
+ *         syntax error or with -help
  */
 int main(int argc, char *argv[]) {
    DENTER_MAIN(TOP_LAYER, "sge_infotext");
@@ -883,6 +887,12 @@ int main(int argc, char *argv[]) {
       exit(0);
    }
    if (do_raw == 1) {
+      // without a format string arg_start is still 0, and argv[0] was printed
+      if (arg_start == 0) {
+         printf("no format string\n");
+         printf("syntax error! Type infotext -help for usage!\n");
+         exit(10);
+      }
       sge_infotext_raw(argv[arg_start]);
       exit(0);
    }
@@ -922,7 +932,9 @@ int main(int argc, char *argv[]) {
    /* second pass - get format string */
    buffer.clear();
 
-   for(i=arg_start; sge_infotext_get_nr_of_substrings(buffer.c_str(),"%s") < string_arguments ; i++) {
+   // pass 1 counts the %s of the arguments joined without a blank, so "%" "s" is one there, but not in the format
+   // joined here with a blank: the loop ends with the last argument (CS-3543), it read past argv before
+   for(i=arg_start; i < argc && sge_infotext_get_nr_of_substrings(buffer.c_str(),"%s") < string_arguments ; i++) {
       const char* arg = argv[i];
       if (i > arg_start) {
          if (arg[0] != ' ') {
@@ -935,6 +947,10 @@ int main(int argc, char *argv[]) {
       }
    }
    first_arg = i;
+   if (i == argc) {
+      // all arguments went into the format string, there is none left to insert
+      string_arguments = std::min(string_arguments, sge_infotext_get_nr_of_substrings(buffer.c_str(), "%s"));
+   }
    real_args = 0;
    for(i=first_arg; i < argc ; i++) {
       /* printf("args[%d] is: \"%s\"\n",i,argv[i]); */
