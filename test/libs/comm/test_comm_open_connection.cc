@@ -28,9 +28,9 @@
  * it, and the host name itself leaked. The process aborted in free() or corrupted its heap.
  *
  * The path needs a connection that appears between the two searches of the connection list; in a
- * daemon that is a race with an incoming connection. The test makes it deterministic: the commlib log
- * goes to a flush function of the test, and when the function logs "open new connection" - after the
- * first search, before the connection is opened - the flush function adds a connection in state
+ * daemon that is a race with an incoming connection. The test makes it deterministic: the debug messages
+ * of the commlib go to a hook of the test (CS-3534), and when the commlib writes "open new connection" -
+ * after the first search, before the connection is opened - the hook adds a connection in state
  * CL_CLOSING to the same endpoint.
  *
  * CS-3347: when the opened connection cannot be added to the connection list (memory shortage), the
@@ -39,7 +39,7 @@
  * and leaked the connection with its socket as well. Since the connection list is an
  * ocs::comm::ConnectionList (CS-3262), adding fails only for want of memory, and locking or unlocking the
  * list cannot fail at all; the tests make adding fail with the fault point `comm_connection_list_append`
- * of debug builds, armed by the flush function when the commlib logs that it is about to add the
+ * of debug builds, armed by the hook when the commlib writes that it is about to add the
  * connection (OPENCON-02 for an opened, OPENCON-03 for an accepted connection).
  *
  * CS-3347, index of the connection list: the key of an endpoint concatenated address, name and id without a
@@ -55,6 +55,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <string_view>
 #include <utility>
 
 #include <arpa/inet.h>
@@ -67,9 +68,9 @@
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
 #include "comm/ocs_ConnectionList.h"
-#include "comm/lists/cl_log_list.h"
 #include "uti/ocs_FaultPoint.h"
 #include "uti/ocs_Alloc.h"
+#include "uti/sge_rmon_macros.h"
 
 #include "ocs_module_test.h"
 
@@ -79,19 +80,19 @@ static constexpr const char *APPEND_FAULT = "comm_connection_list_append";
 /** @brief The handle the closing connection is added to, set while the scenario runs */
 static cl_com_handle_t *inject_handle = nullptr;
 
-/** @brief The connection in state CL_CLOSING the flush function adds, nullptr when there is none */
+/** @brief The connection in state CL_CLOSING the hook adds, nullptr when there is none */
 static cl_com_connection_t *inject_connection = nullptr;
 
-/** @brief Whether the flush function added the closing connection */
+/** @brief Whether the hook added the closing connection */
 static bool injected = false;
 
 /** @brief Log message of cl_commlib_open_connection() between the two searches of the connection list */
 static const char *const INJECT_AFTER_MESSAGE = "open new connection";
 
-/** @brief Whether the flush function arms the append fault point for an opened connection (OPENCON-02) */
+/** @brief Whether the hook arms the append fault point for an opened connection (OPENCON-02) */
 static bool open_fault_wanted = false;
 
-/** @brief Whether the flush function armed the append fault point (OPENCON-02 and OPENCON-03) */
+/** @brief Whether the hook armed the append fault point (OPENCON-02 and OPENCON-03) */
 static bool append_fault_armed = false;
 
 /** @brief Whether "new connection created" was logged while OPENCON-02 runs */
@@ -112,7 +113,7 @@ static const char *const ADD_CLIENT_MESSAGE = "adding new client";
 /** @brief Log message of cl_com_trigger() when the accepted connection cannot be added (CS-3347) */
 static const char *const ADD_CLIENT_ERROR_MESSAGE = "can't add new client connection into connection list:";
 
-/** @brief Whether the flush function arms the append fault point for an accepted connection (OPENCON-03) */
+/** @brief Whether the hook arms the append fault point for an accepted connection (OPENCON-03) */
 static bool accept_fault_wanted = false;
 
 /** @brief Whether the error of an accepted connection that could not be added was logged in OPENCON-03 */
@@ -127,52 +128,49 @@ ocs_test_arm_append_fault() {
    append_fault_armed = true;
 }
 
-/** @brief Flush function of the commlib log: prints errors, drops the messages and injects the scenarios' faults
+/** @brief Debug message hook of the commlib: injects the scenarios' faults (CS-3534)
  *
- * Called right after the commlib queued a message (CL_LOG_IMMEDIATE), without the log list lock and without the
- * connection list lock; a message logged in here is only queued until the next flush. For OPENCON-01 it adds the
- * closing connection, for OPENCON-02 and OPENCON-03 it arms the append fault point right before the connection is
- * added and disarms it once the add failed or succeeded.
+ * Gets every DPRINTF_LAYER message of the commlib layers right where it is written, without the connection list
+ * lock. For OPENCON-01 it adds the closing connection, for OPENCON-02 and OPENCON-03 it arms the append fault
+ * point right before the connection is added and disarms it once the add failed or succeeded. A message
+ * written by the commlib while the hook adds the connection comes back into the hook, which then has nothing
+ * left to do for it.
  *
- * @param entries the messages in the order they were logged
- * @return CL_RETVAL_OK
+ * @param layer the debug layer of the message, unused
+ * @param text the message
  */
-static int
-ocs_test_log_flush(const std::vector<ocs::comm::LogEntry> &entries) {
+static void
+ocs_test_trace_hook([[maybe_unused]] const int layer, const char *const text) {
+   const std::string_view message{text};
    bool inject = false;
-   for (const ocs::comm::LogEntry &entry : entries) {
-      if (entry.message == INJECT_AFTER_MESSAGE) {
-         inject = true;
-         if (open_fault_wanted && !append_fault_armed) {
-            ocs_test_arm_append_fault();
-         }
-      }
-      if (accept_fault_wanted && !append_fault_armed && entry.message == ADD_CLIENT_MESSAGE) {
+   if (message == INJECT_AFTER_MESSAGE) {
+      inject = true;
+      if (open_fault_wanted && !append_fault_armed) {
          ocs_test_arm_append_fault();
       }
-      if (accept_fault_wanted && entry.message == ADD_CLIENT_ERROR_MESSAGE) {
-         add_client_error_logged = true;
+   }
+   if (accept_fault_wanted && !append_fault_armed && message == ADD_CLIENT_MESSAGE) {
+      ocs_test_arm_append_fault();
+   }
+   if (accept_fault_wanted && message.starts_with(ADD_CLIENT_ERROR_MESSAGE)) {
+      add_client_error_logged = true;
+      ocs::uti::fault_point_arm("");
+   }
+   if (open_fault_wanted) {
+      if (message == CREATED_MESSAGE) {
+         created_logged = true;
          ocs::uti::fault_point_arm("");
-      }
-      if (open_fault_wanted) {
-         if (entry.message == CREATED_MESSAGE) {
-            created_logged = true;
-            ocs::uti::fault_point_arm("");
-         } else if (entry.message == APPEND_ERROR_MESSAGE) {
-            append_error_logged = true;
-            ocs::uti::fault_point_arm("");
-         }
-      }
-      if (entry.type == CL_LOG_ERROR && !entry.message.empty()) {
-         printf("   commlib error: %s %s\n", entry.message.c_str(), entry.parameter.c_str());
+      } else if (message.starts_with(APPEND_ERROR_MESSAGE)) {
+         append_error_logged = true;
+         ocs::uti::fault_point_arm("");
       }
    }
 
    if (inject && !injected && inject_handle != nullptr && inject_connection != nullptr) {
+      injected = true;
       const ocs::comm::ConnectionList::Lock lock = inject_handle->connection_list->lock();
       injected = inject_handle->connection_list->append(lock, inject_connection) == CL_RETVAL_OK;
    }
-   return CL_RETVAL_OK;
 }
 
 /**
@@ -641,7 +639,10 @@ test_destroy_unhashed() {
  * @return 0 if all checks pass, 1 otherwise, 2 on a usage error
  */
 int main(int argc, char *argv[]) {
-   if (cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_INFO, ocs_test_log_flush) != CL_RETVAL_OK) {
+   // the scenarios follow the commlib through its debug messages
+   rmon_set_message_hook(ocs_test_trace_hook);
+   rmon_enable_layer(COMMD_LAYER, INFOPRINT);
+   if (cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, nullptr) != CL_RETVAL_OK) {
       printf("cl_com_setup_commlib() failed\n");
       return 1;
    }
