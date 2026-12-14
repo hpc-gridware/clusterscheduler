@@ -1010,6 +1010,8 @@ std::vector<std::string> ocs_jsv_list_describe(const char *context) {
  * script/binary or it will contain a uniform message that the
  * job was rejected due to JSV verification. If the job is acceped
  * or accepted with modifications the returned value will be 'true'.
+ * CS-3535: the job is rejected as well when the JSVs of the context cannot be updated to the configured
+ * JSV URL, e.g. because the script of a new URL is not executable; no JSV is run then.
  *
  * @param context JSV_CONTEXT_CLIENT or thread name
  * @param job the job (JB); replaced by the modified job when a JSV accepts it
@@ -1062,7 +1064,14 @@ bool jsv_do_verify(const char *context, ocs::tom::ElementPtr<ocs::tom::JB> &job,
        * update the list of JSV scripts for the current thread
        */
       const uint64_t update_start_ns = jsv_monotonic_ns();
-      jsv_list_update("jsv", context, answer_list, ocs_conf_c_str(jsv_url));
+      // CS-3535: a JSV that cannot be updated to the configured URL rejects the job; neither the JSV of the
+      // former URL nor no JSV at all may decide on it. The answer list already holds the reason. In the client
+      // context no URL is passed, nothing is parsed and the update does not fail.
+      if (!jsv_list_update("jsv", context, answer_list, ocs_conf_c_str(jsv_url))) {
+         answer_list_add_sprintf(answer_list, STATUS_DENIED, ANSWER_QUALITY_ERROR, MSG_JSV_UPDATE_S, context);
+         WARNING(MSG_JSV_UPDATE_S, context);
+         ret = false;
+      }
       jsv_update_ns = jsv_monotonic_ns() - update_start_ns;
       DPRINTF("JSV list for current thread updated\n");
 

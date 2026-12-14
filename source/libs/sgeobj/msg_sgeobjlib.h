@@ -458,4 +458,7 @@
 // CS-3464: a number of a range specifier beyond the range of an unsigned 32 bit number
 #define MSG_GDI_RANGENUMBERTOOLARGE_SS         _MESSAGE(64612, _("Range specifier " SFQ " contains the number " SFQ ", which is larger than 4294967295"))
 
+// CS-3535: a server JSV that cannot be updated to the configured URL rejects the job instead of letting it pass
+#define MSG_JSV_UPDATE_S                       _MESSAGE(64613, _("job is rejected: JSV " SFQ " cannot be updated to the configured JSV URL"))
+
 // clang-format on

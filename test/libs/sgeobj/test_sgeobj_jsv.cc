@@ -55,7 +55,7 @@
  * therefore written to a pipe only after START arrived, and starts with STARTED.
  *
  * CS-3535: of several JSVs of one context only the first got the parts of a new URL, and a URL with an error
- * was stored. CS-3536: a client JSV with a user was accepted, and an '@' inside the path split off a user.
+ * was stored, and jsv_do_verify() ignored that the update failed. CS-3536: a client JSV with a user was accepted, and an '@' inside the path split off a user.
  */
 
 #include <cstdio>
@@ -80,9 +80,14 @@
 #include "sgeobj/tom/ocs_tom_model.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
 #include "sgeobj/tom/ocs_tom_JSV.h"
+#include "sgeobj/tom/ocs_tom_CF.h"
+#include "sgeobj/tom/ocs_tom_CONF.h"
+#include "uti/ocs_ProgName.h"
+#include "uti/sge.h"
 #include "uti/sge_time.h"
 
 #include "sgeobj/sge_answer.h"
+#include "sgeobj/sge_conf.h"
 #include "sgeobj/sge_ckpt.h"
 #include "sgeobj/sge_jsv.h"
 #include "sgeobj/sge_job.h"
@@ -1028,6 +1033,103 @@ test_list_update() {
 }
 
 /**
+ * @brief Set the server JSV URL of the master configuration
+ * @param url the URL, the value of `url` in `jsv_params`
+ * @return true if merge_configuration() accepted the configuration
+ */
+static bool
+set_server_jsv_url(const std::string &url) {
+   auto conf = ocs::tom::ElementPtr<ocs::tom::CONF>::create();
+   conf->set<CONF_name>(ocs::tom::Host(SGE_GLOBAL_NAME));
+   const auto entry = conf->emplace_back_in<CONF_entries, CF_name>("jsv_params");
+   entry.set<CF_value>(("url=" + url).c_str());
+   ocs::tom::ListPtr<ocs::tom::AN> answer_list;
+   return merge_configuration(&answer_list, QMASTER, "/tmp", *conf, {}).first == 0;
+}
+
+/**
+ * @brief Whether an answer list holds a text
+ * @param answer_list the answer list
+ * @param text the text to look for
+ * @return true if an answer contains @p text
+ */
+static bool
+answer_contains(const ocs::tom::ListPtr<ocs::tom::AN> &answer_list, const std::string &text) {
+   if (answer_list) {
+      for (const auto answer : *answer_list) {
+         if (answer.get<AN_text>() != nullptr && strstr(answer.get<AN_text>(), text.c_str()) != nullptr) {
+            return true;
+         }
+      }
+   }
+   return false;
+}
+
+/**
+ * @brief A server JSV that cannot be updated to the configured URL rejects the job (CS-3535)
+ *
+ * The result of jsv_list_update() was ignored: with a URL that cannot be parsed the job was verified by the
+ * JSV of the former URL, or accepted without any JSV when none was registered yet. No JSV is started here,
+ * the update fails before.
+ *
+ * @return nothing
+ */
+static void
+test_verify_update_fails() {
+   printf("\n--- jsv_do_verify: the configured URL cannot be used ---\n");
+   const char *context = "test_verify_update";
+   char dir_template[] = "/tmp/test_sgeobj_jsv_XXXXXX";
+   const char *dir = mkdtemp(dir_template);
+   const std::string old_script = std::string{dir != nullptr ? dir : "/nonexistent"} + "/old_jsv";
+   const std::string missing = std::string{dir != nullptr ? dir : "/nonexistent"} + "/no_such_jsv";
+   const std::string reason = "is either not a file or not executeable";
+   const std::string rejected = "cannot be updated to the configured JSV URL";
+
+   // no JSV registered yet, the configured URL names no script: the job must not pass without a JSV
+   {
+      ocs::tom::ListPtr<ocs::tom::AN> answer_list;
+      auto job = ocs::tom::ElementPtr<ocs::tom::JB>::create();
+      const bool configured = set_server_jsv_url(missing);
+      const bool accepted = jsv_do_verify(context, job, &answer_list, false);
+      CHECK(99, "no JSV yet and a URL without a script: the job is rejected with the reason",
+            configured && !accepted && answer_contains(answer_list, reason) &&
+            answer_contains(answer_list, rejected) && ocs_jsv_list_describe(context).empty());
+   }
+
+   // a JSV is registered, then the configured URL changes to one without a script
+   {
+      bool created = false;
+      if (dir != nullptr) {
+         if (FILE *fp = fopen(old_script.c_str(), "w"); fp != nullptr) {
+            fputs("#!/bin/sh\n", fp);
+            fclose(fp);
+            created = chmod(old_script.c_str(), 0700) == 0;
+         }
+      }
+      ocs::tom::ListPtr<ocs::tom::AN> answer_list;
+      const bool registered = created && jsv_list_add("jsv", context, &answer_list, old_script.c_str());
+      // the former script is gone as well, so the JSV of the former URL cannot be started by mistake
+      unlink(old_script.c_str());
+      answer_list.reset();
+
+      auto job = ocs::tom::ElementPtr<ocs::tom::JB>::create();
+      const bool configured = set_server_jsv_url(missing);
+      const bool accepted = jsv_do_verify(context, job, &answer_list, false);
+      const auto described = ocs_jsv_list_describe(context);
+      CHECK(100, "a registered JSV and a new URL without a script: the job is rejected with the reason",
+            registered && configured && !accepted && answer_contains(answer_list, reason) &&
+            answer_contains(answer_list, rejected));
+      CHECK(101, "the JSV keeps the former URL", described.size() == 1 && described[0] == "- - " + old_script);
+   }
+
+   jsv_list_remove("jsv", context);
+   set_server_jsv_url("none");
+   if (dir != nullptr) {
+      rmdir(dir);
+   }
+}
+
+/**
  * @brief Entry point
  * @return 0 when every check passed, 1 otherwise
  */
@@ -1053,6 +1155,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_env_empty_value();
    test_url_parse();
    test_list_update();
+   test_verify_update_fails();
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    return s_fail == 0 ? 0 : 1;
