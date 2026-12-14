@@ -27,7 +27,6 @@
  * rather than transport code.
  */
 
-#include <cstdarg>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -57,26 +56,6 @@
 #if defined(OCS_WITH_OPENSSL)
 
 namespace ocs::uti {
-   /**
-    * @brief Replace an error text with a formatted one, as sge_dstring_sprintf() did
-    *
-    * @param error the text to replace
-    * @param format the printf format, e.g. a `MSG_...` text of the message catalogue
-    * @param ... the arguments of @p format
-    * @return nothing
-    */
-   static void
-   set_error_text(std::string &error, const char *format, ...) __attribute__((format(printf, 2, 3)));
-
-   static void
-   set_error_text(std::string &error, const char *format, ...) {
-      error.clear();
-      va_list ap;
-      va_start(ap, format);
-      vsprintf_append(error, format, ap);
-      va_end(ap);
-   }
-
    // static members
    void *OpenSSL::libssl_handle = nullptr;
 
@@ -292,7 +271,7 @@ namespace ocs::uti {
 
       // initialize only once
       if (ret && libssl_handle != nullptr) {
-         set_error_text(error, SFNMAX, MSG_OPENSSL_ALREADY_INITIALIZED);
+         sprintf_assign(error, SFNMAX, MSG_OPENSSL_ALREADY_INITIALIZED);
          ret = false;
       }
 
@@ -340,7 +319,7 @@ namespace ocs::uti {
                errors += dlerror();
             }
             if (libssl_handle == nullptr) {
-               set_error_text(error, MSG_OPENSSL_OPEN_LIB_SS, names.c_str(),
+               sprintf_assign(error, MSG_OPENSSL_OPEN_LIB_SS, names.c_str(),
                                    errors.c_str());
                ret = false;
             }
@@ -353,7 +332,7 @@ namespace ocs::uti {
          func = "ASN1_INTEGER_set";
          ASN1_INTEGER_set_func = reinterpret_cast<ASN1_INTEGER_set_func_t>(dlsym(libssl_handle, func));
          if (ASN1_INTEGER_set_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -362,7 +341,7 @@ namespace ocs::uti {
          ASN1_STRING_get0_data_func =
                reinterpret_cast<ASN1_STRING_get0_data_func_t>(dlsym(libssl_handle, func));
          if (ASN1_STRING_get0_data_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -371,7 +350,7 @@ namespace ocs::uti {
          ASN1_STRING_length_func =
                reinterpret_cast<ASN1_STRING_length_func_t>(dlsym(libssl_handle, func));
          if (ASN1_STRING_length_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -379,7 +358,7 @@ namespace ocs::uti {
          func = "ASN1_TIME_diff";
          ASN1_TIME_diff_func = reinterpret_cast<ASN1_TIME_diff_func_t>(dlsym(libssl_handle, func));
          if (ASN1_TIME_diff_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -387,7 +366,7 @@ namespace ocs::uti {
          func = "BIO_free";
          BIO_free_func = reinterpret_cast<BIO_free_func_t>(dlsym(libssl_handle, func));
          if (BIO_free_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -395,7 +374,7 @@ namespace ocs::uti {
          func = "BIO_new";
          BIO_new_func = reinterpret_cast<BIO_new_func_t>(dlsym(libssl_handle, func));
          if (BIO_new_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -403,7 +382,7 @@ namespace ocs::uti {
          func = "BIO_number_written";
          BIO_number_written_func = reinterpret_cast<BIO_number_written_func_t>(dlsym(libssl_handle, func));
          if (BIO_number_written_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -411,7 +390,7 @@ namespace ocs::uti {
          func = "BIO_read";
          BIO_read_func = reinterpret_cast<BIO_read_func_t>(dlsym(libssl_handle, func));
          if (BIO_read_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -419,7 +398,7 @@ namespace ocs::uti {
          func = "BIO_s_mem";
          BIO_s_mem_func = reinterpret_cast<BIO_s_mem_func_t>(dlsym(libssl_handle, func));
          if (BIO_s_mem_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -427,7 +406,7 @@ namespace ocs::uti {
          func = "ERR_clear_error";
          ERR_clear_error_func = reinterpret_cast<ERR_clear_error_func_t>(dlsym(libssl_handle, func));
          if (ERR_clear_error_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -435,7 +414,7 @@ namespace ocs::uti {
          func = "ERR_get_error";
          ERR_get_error_func = reinterpret_cast<ERR_get_error_func_t>(dlsym(libssl_handle, func));
          if (ERR_get_error_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -443,7 +422,7 @@ namespace ocs::uti {
          func = "ERR_reason_error_string";
          ERR_reason_error_string_func = reinterpret_cast<ERR_reason_error_string_func_t>(dlsym(libssl_handle, func));
          if (ERR_reason_error_string_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -451,7 +430,7 @@ namespace ocs::uti {
          func = "EVP_PKEY_free";
          EVP_PKEY_free_func = reinterpret_cast<EVP_PKEY_free_func_t>(dlsym(libssl_handle, func));
          if (EVP_PKEY_free_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -460,7 +439,7 @@ namespace ocs::uti {
          EVP_PKEY_Q_keygen_func =
                reinterpret_cast<EVP_PKEY_Q_keygen_func_t>(dlsym(libssl_handle, func));
          if (EVP_PKEY_Q_keygen_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -468,7 +447,7 @@ namespace ocs::uti {
          func = "EVP_sha256";
          EVP_sha256_func = reinterpret_cast<EVP_sha256_func_t>(dlsym(libssl_handle, func));
          if (EVP_sha256_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -476,7 +455,7 @@ namespace ocs::uti {
          func = "OPENSSL_init_ssl";
          OPENSSL_init_ssl_func = reinterpret_cast<OPENSSL_init_ssl_func_t>(dlsym(libssl_handle, func));
          if (OPENSSL_init_ssl_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -485,7 +464,7 @@ namespace ocs::uti {
          OpenSSL_version_func =
                reinterpret_cast<OpenSSL_version_func_t>(dlsym(libssl_handle, func));
          if (OpenSSL_version_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -493,7 +472,7 @@ namespace ocs::uti {
          func = "PEM_read_X509";
          PEM_read_X509_func = reinterpret_cast<PEM_read_X509_func_t>(dlsym(libssl_handle, func));
          if (PEM_read_X509_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -501,7 +480,7 @@ namespace ocs::uti {
          func = "PEM_read_PrivateKey";
          PEM_read_PrivateKey_func = reinterpret_cast<PEM_read_PrivateKey_func_t>(dlsym(libssl_handle, func));
          if (PEM_read_PrivateKey_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -509,7 +488,7 @@ namespace ocs::uti {
          func = "X509_check_private_key";
          X509_check_private_key_func = reinterpret_cast<X509_check_private_key_func_t>(dlsym(libssl_handle, func));
          if (X509_check_private_key_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -518,7 +497,7 @@ namespace ocs::uti {
          X509_NAME_ENTRY_get_data_func =
                reinterpret_cast<X509_NAME_ENTRY_get_data_func_t>(dlsym(libssl_handle, func));
          if (X509_NAME_ENTRY_get_data_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -527,7 +506,7 @@ namespace ocs::uti {
          X509_NAME_get_entry_func =
                reinterpret_cast<X509_NAME_get_entry_func_t>(dlsym(libssl_handle, func));
          if (X509_NAME_get_entry_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -536,7 +515,7 @@ namespace ocs::uti {
          X509_NAME_get_index_by_NID_func =
                reinterpret_cast<X509_NAME_get_index_by_NID_func_t>(dlsym(libssl_handle, func));
          if (X509_NAME_get_index_by_NID_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -544,7 +523,7 @@ namespace ocs::uti {
          func = "PEM_write_PrivateKey";
          PEM_write_PrivateKey_func = reinterpret_cast<PEM_write_PrivateKey_func_t>(dlsym(libssl_handle, func));
          if (PEM_write_PrivateKey_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -552,7 +531,7 @@ namespace ocs::uti {
          func = "PEM_write_X509";
          PEM_write_X509_func = reinterpret_cast<PEM_write_X509_func_t>(dlsym(libssl_handle, func));
          if (PEM_write_X509_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -560,7 +539,7 @@ namespace ocs::uti {
          func = "PEM_write_bio_X509";
          PEM_write_bio_X509_func = reinterpret_cast<PEM_write_bio_X509_func_t>(dlsym(libssl_handle, func));
          if (PEM_write_bio_X509_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -568,7 +547,7 @@ namespace ocs::uti {
          func = "SSL_CTX_free";
          SSL_CTX_free_func = reinterpret_cast<SSL_CTX_free_func_t>(dlsym(libssl_handle, func));
          if (SSL_CTX_free_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -576,7 +555,7 @@ namespace ocs::uti {
          func = "SSL_CTX_get0_certificate";
          SSL_CTX_get0_certificate_func = reinterpret_cast<SSL_CTX_get0_certificate_func_t>(dlsym(libssl_handle, func));
          if (SSL_CTX_get0_certificate_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -584,7 +563,7 @@ namespace ocs::uti {
          func = "SSL_CTX_load_verify_locations";
          SSL_CTX_load_verify_locations_func = reinterpret_cast<SSL_CTX_load_verify_locations_func_t>(dlsym(libssl_handle, func));
          if (SSL_CTX_load_verify_locations_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -592,7 +571,7 @@ namespace ocs::uti {
          func = "SSL_CTX_new";
          SSL_CTX_new_func = reinterpret_cast<SSL_CTX_new_func_t>(dlsym(libssl_handle, func));
          if (SSL_CTX_new_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -600,7 +579,7 @@ namespace ocs::uti {
          func = "SSL_CTX_set_verify";
          SSL_CTX_set_verify_func = reinterpret_cast<SSL_CTX_set_verify_func_t>(dlsym(libssl_handle, func));
          if (SSL_CTX_set_verify_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -608,7 +587,7 @@ namespace ocs::uti {
          func = "SSL_CTX_use_certificate";
          SSL_CTX_use_certificate_func = reinterpret_cast<SSL_CTX_use_certificate_func_t>(dlsym(libssl_handle, func));
          if (SSL_CTX_use_certificate_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -616,7 +595,7 @@ namespace ocs::uti {
          func = "SSL_CTX_use_certificate_chain_file";
          SSL_CTX_use_certificate_chain_file_func = reinterpret_cast<SSL_CTX_use_certificate_chain_file_func_t>(dlsym(libssl_handle, func));
          if (SSL_CTX_use_certificate_chain_file_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -624,7 +603,7 @@ namespace ocs::uti {
          func = "SSL_CTX_use_PrivateKey";
          SSL_CTX_use_PrivateKey_func = reinterpret_cast<SSL_CTX_use_PrivateKey_func_t>(dlsym(libssl_handle, func));
          if (SSL_CTX_use_PrivateKey_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -632,7 +611,7 @@ namespace ocs::uti {
          func = "SSL_CTX_use_PrivateKey_file";
          SSL_CTX_use_PrivateKey_file_func = reinterpret_cast<SSL_CTX_use_PrivateKey_file_func_t>(dlsym(libssl_handle, func));
          if (SSL_CTX_use_PrivateKey_file_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -640,7 +619,7 @@ namespace ocs::uti {
          func = "SSL_accept";
          SSL_accept_func = reinterpret_cast<SSL_accept_func_t>(dlsym(libssl_handle, func));
          if (SSL_accept_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -648,7 +627,7 @@ namespace ocs::uti {
          func = "SSL_connect";
          SSL_connect_func = reinterpret_cast<SSL_connect_func_t>(dlsym(libssl_handle, func));
          if (SSL_connect_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -656,7 +635,7 @@ namespace ocs::uti {
          func = "SSL_ctrl";
          SSL_ctrl_func = reinterpret_cast<SSL_ctrl_func_t>(dlsym(libssl_handle, func));
          if (SSL_ctrl_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -664,7 +643,7 @@ namespace ocs::uti {
          func = "SSL_free";
          SSL_free_func = reinterpret_cast<SSL_free_func_t>(dlsym(libssl_handle, func));
          if (SSL_free_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -672,7 +651,7 @@ namespace ocs::uti {
          func = "SSL_get_error";
          SSL_get_error_func = reinterpret_cast<SSL_get_error_func_t>(dlsym(libssl_handle, func));
          if (SSL_get_error_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -681,7 +660,7 @@ namespace ocs::uti {
          SSL_is_init_finished_func =
             reinterpret_cast<SSL_is_init_finished_func_t>(dlsym(libssl_handle, func));
          if (SSL_is_init_finished_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -689,7 +668,7 @@ namespace ocs::uti {
          func = "SSL_new";
          SSL_new_func = reinterpret_cast<SSL_new_func_t>(dlsym(libssl_handle, func));
          if (SSL_new_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -697,7 +676,7 @@ namespace ocs::uti {
          func = "SSL_read";
          SSL_read_func = reinterpret_cast<SSL_read_func_t>(dlsym(libssl_handle, func));
          if (SSL_read_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -707,7 +686,7 @@ namespace ocs::uti {
          SSL_set1_dnsname_func =
                reinterpret_cast<SSL_set1_dnsname_func_t>(dlsym(libssl_handle, func));
          if (SSL_set1_dnsname_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -716,7 +695,7 @@ namespace ocs::uti {
          func = "SSL_set1_host";
          SSL_set1_host_func = reinterpret_cast<SSL_set1_host_func_t>(dlsym(libssl_handle, func));
          if (SSL_set1_host_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -725,7 +704,7 @@ namespace ocs::uti {
          func = "SSL_set_fd";
          SSL_set_fd_func = reinterpret_cast<SSL_set_fd_func_t>(dlsym(libssl_handle, func));
          if (SSL_set_fd_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -733,7 +712,7 @@ namespace ocs::uti {
          func = "SSL_shutdown";
          SSL_shutdown_func = reinterpret_cast<SSL_shutdown_func_t>(dlsym(libssl_handle, func));
          if (SSL_shutdown_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -741,7 +720,7 @@ namespace ocs::uti {
          func = "SSL_write";
          SSL_write_func = reinterpret_cast<SSL_write_func_t>(dlsym(libssl_handle, func));
          if (SSL_write_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -749,7 +728,7 @@ namespace ocs::uti {
          func = "TLS_client_method";
          TLS_client_method_func = reinterpret_cast<TLS_client_method_func_t>(dlsym(libssl_handle, func));
          if (TLS_client_method_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -757,7 +736,7 @@ namespace ocs::uti {
          func = "TLS_server_method";
          TLS_server_method_func = reinterpret_cast<TLS_server_method_func_t>(dlsym(libssl_handle, func));
          if (TLS_server_method_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -765,7 +744,7 @@ namespace ocs::uti {
          func = "X509_free";
          X509_free_func = reinterpret_cast<X509_free_func_t>(dlsym(libssl_handle, func));
          if (X509_free_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -773,7 +752,7 @@ namespace ocs::uti {
          func = "X509_get0_notAfter";
          X509_get0_notAfter_func = reinterpret_cast<X509_get0_notAfter_func_t>(dlsym(libssl_handle, func));
          if (X509_get0_notAfter_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -781,7 +760,7 @@ namespace ocs::uti {
          func = "X509_get_serialNumber";
          X509_get_serialNumber_func = reinterpret_cast<X509_get_serialNumber_func_t>(dlsym(libssl_handle, func));
          if (X509_get_serialNumber_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -789,7 +768,7 @@ namespace ocs::uti {
          func = "X509_get_subject_name";
          X509_get_subject_name_func = reinterpret_cast<X509_get_subject_name_func_t>(dlsym(libssl_handle, func));
          if (X509_get_subject_name_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -797,7 +776,7 @@ namespace ocs::uti {
          func = "X509_getm_notAfter";
          X509_getm_notAfter_func = reinterpret_cast<X509_getm_notAfter_func_t>(dlsym(libssl_handle, func));
          if (X509_getm_notAfter_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -805,7 +784,7 @@ namespace ocs::uti {
          func = "X509_getm_notBefore";
          X509_getm_notBefore_func = reinterpret_cast<X509_getm_notBefore_func_t>(dlsym(libssl_handle, func));
          if (X509_getm_notBefore_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -813,7 +792,7 @@ namespace ocs::uti {
          func = "X509_gmtime_adj";
          X509_gmtime_adj_func = reinterpret_cast<X509_gmtime_adj_func_t>(dlsym(libssl_handle, func));
          if (X509_gmtime_adj_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -821,7 +800,7 @@ namespace ocs::uti {
          func = "X509_NAME_add_entry_by_txt";
          X509_NAME_add_entry_by_txt_func = reinterpret_cast<X509_NAME_add_entry_by_txt_func_t>(dlsym(libssl_handle, func));
          if (X509_NAME_add_entry_by_txt_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -829,7 +808,7 @@ namespace ocs::uti {
          func = "X509_NAME_free";
          X509_NAME_free_func = reinterpret_cast<X509_NAME_free_func_t>(dlsym(libssl_handle, func));
          if (X509_NAME_free_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -837,7 +816,7 @@ namespace ocs::uti {
          func = "X509_NAME_new";
          X509_NAME_new_func = reinterpret_cast<X509_NAME_new_func_t>(dlsym(libssl_handle, func));
          if (X509_NAME_new_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -845,7 +824,7 @@ namespace ocs::uti {
          func = "X509_new";
          X509_new_func = reinterpret_cast<X509_new_func_t>(dlsym(libssl_handle, func));
          if (X509_new_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -853,7 +832,7 @@ namespace ocs::uti {
          func = "X509_set_issuer_name";
          X509_set_issuer_name_func = reinterpret_cast<X509_set_issuer_name_func_t>(dlsym(libssl_handle, func));
          if (X509_set_issuer_name_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -861,7 +840,7 @@ namespace ocs::uti {
          func = "X509_set_pubkey";
          X509_set_pubkey_func = reinterpret_cast<X509_set_pubkey_func_t>(dlsym(libssl_handle, func));
          if (X509_set_pubkey_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -870,7 +849,7 @@ namespace ocs::uti {
          X509_set_subject_name_func =
                reinterpret_cast<X509_set_subject_name_func_t>(dlsym(libssl_handle, func));
          if (X509_set_subject_name_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -878,7 +857,7 @@ namespace ocs::uti {
          func = "X509_set_version";
          X509_set_version_func = reinterpret_cast<X509_set_version_func_t>(dlsym(libssl_handle, func));
          if (X509_set_version_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -886,7 +865,7 @@ namespace ocs::uti {
          func = "X509_sign";
          X509_sign_func = reinterpret_cast<X509_sign_func_t>(dlsym(libssl_handle, func));
          if (X509_sign_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -895,7 +874,7 @@ namespace ocs::uti {
          X509V3_EXT_nconf_nid_func =
                reinterpret_cast<X509V3_EXT_nconf_nid_func_t>(dlsym(libssl_handle, func));
          if (X509V3_EXT_nconf_nid_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -903,7 +882,7 @@ namespace ocs::uti {
          func = "X509V3_set_ctx";
          X509V3_set_ctx_func = reinterpret_cast<X509V3_set_ctx_func_t>(dlsym(libssl_handle, func));
          if (X509V3_set_ctx_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -912,7 +891,7 @@ namespace ocs::uti {
          X509_EXTENSION_free_func =
                reinterpret_cast<X509_EXTENSION_free_func_t>(dlsym(libssl_handle, func));
          if (X509_EXTENSION_free_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -920,7 +899,7 @@ namespace ocs::uti {
          func = "X509_add_ext";
          X509_add_ext_func = reinterpret_cast<X509_add_ext_func_t>(dlsym(libssl_handle, func));
          if (X509_add_ext_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -929,7 +908,7 @@ namespace ocs::uti {
          X509_check_host_func =
                reinterpret_cast<X509_check_host_func_t>(dlsym(libssl_handle, func));
          if (X509_check_host_func == nullptr) {
-            set_error_text(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_OPENSSL_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -937,7 +916,7 @@ namespace ocs::uti {
       if (ret) {
          // this should actually not be necessary unless we want to change the default settings
          if (!OPENSSL_init_ssl_func(0, nullptr)) {
-            set_error_text(error, MSG_OPENSSL_INIT_FAILED);
+            sprintf_assign(error, MSG_OPENSSL_INIT_FAILED);
             ret = false;
          }
       }
@@ -1173,7 +1152,7 @@ namespace ocs::uti {
             }
             std::error_code ec;
             if (!std::filesystem::create_directories(cert_dir, ec)) {
-               set_error_text(error, MSG_OPENSSL_CANNOT_CREATE_CERT_DIR_SS, cert_dir.c_str(), ec.message().c_str());
+               sprintf_assign(error, MSG_OPENSSL_CANNOT_CREATE_CERT_DIR_SS, cert_dir.c_str(), ec.message().c_str());
                ret = false;
             } else {
                // chmod 755
@@ -1182,7 +1161,7 @@ namespace ocs::uti {
                                             std::filesystem::perms::others_read | std::filesystem::perms::others_exec,
                                             ec);
                if (ec) {
-                  set_error_text(error, MSG_OPENSSL_CANNOT_PERM_CERT_DIR_SS, cert_dir.c_str(), ec.message().c_str());
+                  sprintf_assign(error, MSG_OPENSSL_CANNOT_PERM_CERT_DIR_SS, cert_dir.c_str(), ec.message().c_str());
                   ret = false;
                } else {
                   created_dirs = true;
@@ -1203,13 +1182,13 @@ namespace ocs::uti {
          if (!std::filesystem::exists(key_dir)) {
             std::error_code ec;
             if (!std::filesystem::create_directories(key_dir, ec)) {
-               set_error_text(error, MSG_OPENSSL_CANNOT_CREATE_KEY_DIR_SS, key_dir.c_str(), ec.message().c_str());
+               sprintf_assign(error, MSG_OPENSSL_CANNOT_CREATE_KEY_DIR_SS, key_dir.c_str(), ec.message().c_str());
                ret = false;
             } else {
                // chmod 700
                std::filesystem::permissions(key_dir, std::filesystem::perms::owner_all, ec);
                if (ec) {
-                  set_error_text(error, MSG_OPENSSL_CANNOT_PERM_KEY_DIR_SS, key_dir.c_str(), ec.message().c_str());
+                  sprintf_assign(error, MSG_OPENSSL_CANNOT_PERM_KEY_DIR_SS, key_dir.c_str(), ec.message().c_str());
                   ret = false;
                } else {
                   created_dirs = true;
@@ -1349,7 +1328,7 @@ namespace ocs::uti {
       // Try to open the certificate file.
       FILE *fp = fopen(cert_path.c_str(), "r");
       if (fp == nullptr) {
-         set_error_text(error, MSG_OPENSSL_CANNOT_OPEN_CERT_FILE_SS, cert_path.c_str(), ocs_strerror(errno));
+         sprintf_assign(error, MSG_OPENSSL_CANNOT_OPEN_CERT_FILE_SS, cert_path.c_str(), ocs_strerror(errno));
          ok = false;
          ret = true; // We cannot read the cert file, so try to recreate it.
       }
@@ -1360,7 +1339,7 @@ namespace ocs::uti {
          fclose(fp);
          if (cert == nullptr) {
             // @todo Do this and the following functions set some error code? No info in the man page!
-            set_error_text(error, MSG_OPENSSL_CANNOT_READ_CERT_FILE_S, cert_path.c_str());
+            sprintf_assign(error, MSG_OPENSSL_CANNOT_READ_CERT_FILE_S, cert_path.c_str());
             // We could not read the certificate file - nothing else to do here and try to re-create it.
             ok = false;
             ret = true;
@@ -1376,7 +1355,7 @@ namespace ocs::uti {
          // Diff between notAfter and current time.
          // ==> If from or to is nullptr, the current time is used.
          if (ASN1_TIME_diff_func(&days_left, &secs_left, nullptr, notAfter) != 1) {
-            set_error_text(error, SFNMAX, MSG_OPENSSL_CANNOT_CALC_DIFF_TIME);
+            sprintf_assign(error, SFNMAX, MSG_OPENSSL_CANNOT_CALC_DIFF_TIME);
             // We cannot calculate the diff?
             // Nothing else to be done here, re-create the certificate.
             ok = false;
@@ -1425,7 +1404,7 @@ namespace ocs::uti {
          }
          if (cert_tag[0] != '\0' && tag != cert_tag) {
             cert_of_other_installation = true;
-            set_error_text(error, MSG_OPENSSL_CERT_KEY_MISMATCH_SSS, cert_path.c_str(),
+            sprintf_assign(error, MSG_OPENSSL_CERT_KEY_MISMATCH_SSS, cert_path.c_str(),
                                 key_path.c_str(), cert_tag);
             ok = false;
          }
@@ -1492,7 +1471,7 @@ namespace ocs::uti {
                   } else {
                      // Unmarked certificate: fail, do not touch it.
                      cert_of_other_installation = true;
-                     set_error_text(error, MSG_OPENSSL_CERT_KEY_MISMATCH_SSS, cert_path.c_str(),
+                     sprintf_assign(error, MSG_OPENSSL_CERT_KEY_MISMATCH_SSS, cert_path.c_str(),
                                          key_path.c_str(), cert_tag[0] == '\0' ? "unknown" : cert_tag);
                   }
                }
@@ -1632,7 +1611,7 @@ namespace ocs::uti {
       }
 
       if (failed != nullptr) {
-         set_error_text(error, MSG_OPENSSL_CANNOT_CREATE_CERT_SSS, hostname, failed,
+         sprintf_assign(error, MSG_OPENSSL_CANNOT_CREATE_CERT_SSS, hostname, failed,
                              get_error_message());
          if (x509 != nullptr) {
             X509_free_func(x509);
@@ -1743,7 +1722,7 @@ namespace ocs::uti {
          ERR_clear_error_func();
          pkey = EVP_PKEY_Q_keygen_func(nullptr, nullptr, "RSA", static_cast<size_t>(2048));
          if (pkey == nullptr) {
-            set_error_text(error, MSG_OPENSSL_CANNOT_CREATE_KEY_S, get_error_message());
+            sprintf_assign(error, MSG_OPENSSL_CANNOT_CREATE_KEY_S, get_error_message());
             ret = false;
          }
       }
@@ -1783,12 +1762,12 @@ namespace ocs::uti {
             const std::string key_dir_str = key_path.parent_path().string();
             struct stat key_dir_st{};
             if (stat(key_dir_str.c_str(), &key_dir_st) != 0) {
-               set_error_text(error, MSG_OPENSSL_CANNOT_STAT_KEY_DIR_SS, key_dir_str.c_str(), ocs_strerror(errno));
+               sprintf_assign(error, MSG_OPENSSL_CANNOT_STAT_KEY_DIR_SS, key_dir_str.c_str(), ocs_strerror(errno));
                DPRINTF(SFNMAX "\n", error.c_str());
                ret = false;
             } else if ((key_dir_st.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
                const char *who = (key_dir_st.st_mode & S_IWOTH) != 0 ? "others" : "the group";
-               set_error_text(error, MSG_OPENSSL_KEY_DIR_WRITABLE_SS, key_dir_str.c_str(), who);
+               sprintf_assign(error, MSG_OPENSSL_KEY_DIR_WRITABLE_SS, key_dir_str.c_str(), who);
                DPRINTF(SFNMAX "\n", error.c_str());
                ret = false;
             }
@@ -1799,7 +1778,7 @@ namespace ocs::uti {
                f = fopen(key_path.c_str(), "wb");
             }
             if (ret && f == nullptr) {
-               set_error_text(error, MSG_OPENSSL_CANNOT_OPEN_KEY_FILE_SS, key_path.c_str(),
+               sprintf_assign(error, MSG_OPENSSL_CANNOT_OPEN_KEY_FILE_SS, key_path.c_str(),
                                    ocs_strerror(errno));
                DPRINTF(SFNMAX "\n", error.c_str());
                ret = false;
@@ -1814,7 +1793,7 @@ namespace ocs::uti {
                // fchmod() acts on the descriptor rather than the path, which also removes the
                // symlink swap a path based chmod invites in a directory we do not control.
                if (fchmod(fileno(f), S_IRUSR | S_IWUSR) != 0) {
-                  set_error_text(error, MSG_OPENSSL_CANNOT_PERM_KEY_FILE_SS, key_path.c_str(), ocs_strerror(errno));
+                  sprintf_assign(error, MSG_OPENSSL_CANNOT_PERM_KEY_FILE_SS, key_path.c_str(), ocs_strerror(errno));
                   DPRINTF(SFNMAX "\n", error.c_str());
                   fclose(f);
                   ret = false;
@@ -1840,7 +1819,7 @@ namespace ocs::uti {
                DPRINTF("writing certificate to file %s\n", cert_path.c_str());
                f = fopen(cert_path.c_str(), "wb");
                if (f == nullptr) {
-                  set_error_text(error, MSG_OPENSSL_CANNOT_OPEN_CERT_FILE_SS, cert_path.c_str(), ocs_strerror(errno));
+                  sprintf_assign(error, MSG_OPENSSL_CANNOT_OPEN_CERT_FILE_SS, cert_path.c_str(), ocs_strerror(errno));
                   DPRINTF(SFNMAX "\n", error.c_str());
                   ret = false;
                } else {
@@ -1863,13 +1842,13 @@ namespace ocs::uti {
 
          if (ret) {
             if (SSL_CTX_use_certificate_func(ssl_ctx, x509) <= 0) {
-               set_error_text(error, MSG_OPENSSL_CANNOT_USE_CERT_X509_S, get_error_message());
+               sprintf_assign(error, MSG_OPENSSL_CANNOT_USE_CERT_X509_S, get_error_message());
                ret = false;
             }
          }
          if (ret) {
             if (SSL_CTX_use_PrivateKey_func(ssl_ctx, pkey) <= 0) {
-               set_error_text(error, MSG_OPENSSL_CANNOT_USE_KEY_PKEY_S, get_error_message());
+               sprintf_assign(error, MSG_OPENSSL_CANNOT_USE_KEY_PKEY_S, get_error_message());
                ret = false;
             }
          }
@@ -1896,7 +1875,7 @@ namespace ocs::uti {
          if (ret) {
             // We can read this file, as admin user and as root.
             if (SSL_CTX_use_certificate_chain_file_func(ssl_ctx, cert_path.c_str()) <= 0) {
-               set_error_text(error, MSG_OPENSSL_CANNOT_USE_CERT_FILE_SS, cert_path.c_str(),
+               sprintf_assign(error, MSG_OPENSSL_CANNOT_USE_CERT_FILE_SS, cert_path.c_str(),
                                    get_error_message());
                ret = false;
             }
@@ -1909,7 +1888,7 @@ namespace ocs::uti {
                sge_switch2start_user();
             }
             if (SSL_CTX_use_PrivateKey_file_func(ssl_ctx, key_path.c_str(), SSL_FILETYPE_PEM) <= 0) {
-               set_error_text(error, MSG_OPENSSL_CANNOT_USE_KEY_FILE_SS, key_path.c_str(),
+               sprintf_assign(error, MSG_OPENSSL_CANNOT_USE_KEY_FILE_SS, key_path.c_str(),
                                    get_error_message());
                ret = false;
             }
@@ -1944,7 +1923,7 @@ namespace ocs::uti {
       bool ret = true;
 
       if (cert_path.empty()) {
-         set_error_text(error, SFNMAX, MSG_OPENSSL_EMPTY_CERT_PATH);
+         sprintf_assign(error, SFNMAX, MSG_OPENSSL_EMPTY_CERT_PATH);
          ret = false;
          // We could instead disable certificate verification by setting the verify-func SSL_VERIFY_NONE.
          // SSL_CTX_set_verify_func(ssl_ctx, SSL_VERIFY_NONE, nullptr);
@@ -1963,7 +1942,7 @@ namespace ocs::uti {
           * In this demo though we are using a self-signed certificate, so the client must trust it directly.
           */
          if (!SSL_CTX_load_verify_locations_func(ssl_ctx, cert_path.c_str(), nullptr)) {
-            set_error_text(error, MSG_OPENSSL_CANNOT_USE_CERT_FILE_SS, cert_path.c_str(),
+            sprintf_assign(error, MSG_OPENSSL_CANNOT_USE_CERT_FILE_SS, cert_path.c_str(),
                                 get_error_message());
             ret = false;
          }
@@ -2182,7 +2161,7 @@ namespace ocs::uti {
          }
          ssl_ctx = SSL_CTX_new_func(method);
          if (ssl_ctx == nullptr) {
-            set_error_text(error, MSG_CANNOT_CREATE_SSL_CONTEXT_S, get_error_message());
+            sprintf_assign(error, MSG_CANNOT_CREATE_SSL_CONTEXT_S, get_error_message());
             ok = false;
          }
       }
@@ -2299,7 +2278,7 @@ namespace ocs::uti {
       if (ok) {
          ssl = OpenSSL::SSL_new_func(context->get_SSL_CTX());
          if (ssl == nullptr) {
-            set_error_text(error, MSG_CANNOT_CREATE_SSL_S, OpenSSL::get_error_message());
+            sprintf_assign(error, MSG_CANNOT_CREATE_SSL_S, OpenSSL::get_error_message());
             ok = false;
          }
       }
@@ -2409,7 +2388,7 @@ namespace ocs::uti {
       }
       if (ret) {
          if (!SSL_set_fd_func(ssl, fd)) {
-            set_error_text(error, MSG_CANNOT_SET_FD_S, get_error_message());
+            sprintf_assign(error, MSG_CANNOT_SET_FD_S, get_error_message());
             ret = false;
          }
       }
@@ -2465,7 +2444,7 @@ namespace ocs::uti {
             // The fact that SSL_read() returns SSL_ERROR_WANT_READ is somewhat misleading in this case.
             ret = 0;
          } else {
-            set_error_text(error, MSG_CANNOT_READ_DS, err, get_error_message());
+            sprintf_assign(error, MSG_CANNOT_READ_DS, err, get_error_message());
             note_error(err);
             ret = -1;
          }
@@ -2523,7 +2502,7 @@ namespace ocs::uti {
             repeat_write = true;
             ret = 0;
          } else {
-            set_error_text(error, MSG_CANNOT_WRITE_DS, err, get_error_message());
+            sprintf_assign(error, MSG_CANNOT_WRITE_DS, err, get_error_message());
             note_error(err);
             ret = -1;
          }
@@ -2579,9 +2558,9 @@ namespace ocs::uti {
                break;
             default:
                if (is_server) {
-                  set_error_text(error, MSG_CANNOT_ACCEPT_DS, err, get_error_message());
+                  sprintf_assign(error, MSG_CANNOT_ACCEPT_DS, err, get_error_message());
                } else {
-                  set_error_text(error, MSG_CANNOT_CONNECT_DS, err, get_error_message());
+                  sprintf_assign(error, MSG_CANNOT_CONNECT_DS, err, get_error_message());
                }
                note_error(err);
                ret = HandshakeResult::FAILED;
@@ -2647,7 +2626,7 @@ namespace ocs::uti {
 #else
          if (!SSL_set1_host_func(ssl, server_name)) {
 #endif
-            set_error_text(error, MSG_CANNOT_SET_SERVERNAME_S, get_error_message());
+            sprintf_assign(error, MSG_CANNOT_SET_SERVERNAME_S, get_error_message());
             ret = false;
          }
       }

@@ -162,28 +162,6 @@ namespace ocs::uti {
       return properties;
    }
 
-   /**
-    * @brief Replace an error text with a formatted one, as sge_dstring_sprintf() did
-    *
-    * clear() keeps the capacity of @p error_text, so a caller which reserved enough before (e.g. the child of
-    * sge_execd after fork(), see execd_move_shepherd_to_scope()) gets the text without an allocation.
-    *
-    * @param error_text the text to replace
-    * @param format the printf format, e.g. a `MSG_...` text of the message catalogue
-    * @param ... the arguments of @p format
-    * @return nothing
-    */
-   static void
-   set_error_text(std::string &error_text, const char *format, ...) __attribute__((format(printf, 2, 3)));
-
-   static void
-   set_error_text(std::string &error_text, const char *format, ...) {
-      error_text.clear();
-      va_list ap;
-      va_start(ap, format);
-      ocs::uti::vsprintf_append(error_text, format, ap);
-      va_end(ap);
-   }
 
    /**
     * @brief The message of a failed sd-bus call, for a `%s` in an error text
@@ -278,20 +256,20 @@ namespace ocs::uti {
          // cgroup v2 is available
          cgroup_version = 2;
       } else {
-         set_error_text(error_text, SFNMAX, MSG_SYSTEMD_CANNOT_DETECT_CGROUP_VERSION);
+         sprintf_assign(error_text, SFNMAX, MSG_SYSTEMD_CANNOT_DETECT_CGROUP_VERSION);
          ret = false;
       }
       DPRINTF("==> cgroup version: %d\n", cgroup_version);
 
       // To use systemd, we need to be root (for writing operations)
       if (ret && getuid() != 0) {
-         set_error_text(error_text, SFNMAX, MSG_SYSTEMD_NOT_ROOT);
+         sprintf_assign(error_text, SFNMAX, MSG_SYSTEMD_NOT_ROOT);
          ret = false;
       }
 
       // initialize only once
       if (ret && lib_handle != nullptr) {
-         set_error_text(error_text, SFNMAX, MSG_SYSTEMD_ALREADY_INITIALIZED);
+         sprintf_assign(error_text, SFNMAX, MSG_SYSTEMD_ALREADY_INITIALIZED);
          ret = false;
       }
 
@@ -300,7 +278,7 @@ namespace ocs::uti {
          const char *libsystemd = "libsystemd.so.0";
          lib_handle = dlopen(libsystemd, RTLD_LAZY);
          if (lib_handle == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_OPEN_LIB_SS, libsystemd, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_OPEN_LIB_SS, libsystemd, dlerror());
             ret = false;
          }
       }
@@ -311,7 +289,7 @@ namespace ocs::uti {
          func = "sd_bus_open_system";
          sd_bus_open_system_func = reinterpret_cast<sd_bus_open_system_func_t>(dlsym(lib_handle, func));
          if (sd_bus_open_system_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -321,7 +299,7 @@ namespace ocs::uti {
          func = "sd_bus_unref";
          sd_bus_unref_func = reinterpret_cast<sd_bus_unref_func_t>(dlsym(lib_handle, func));
          if (sd_bus_unref_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -330,7 +308,7 @@ namespace ocs::uti {
          sd_bus_flush_close_unref_func =
                reinterpret_cast<sd_bus_unref_func_t>(dlsym(lib_handle, func));
          if (sd_bus_flush_close_unref_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -338,7 +316,7 @@ namespace ocs::uti {
          func = "sd_bus_is_open";
          sd_bus_is_open_func = reinterpret_cast<sd_bus_is_open_func_t>(dlsym(lib_handle, func));
          if (sd_bus_is_open_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -346,7 +324,7 @@ namespace ocs::uti {
          func = "sd_bus_get_fd";
          sd_bus_get_fd_func = reinterpret_cast<sd_bus_get_fd_func_t>(dlsym(lib_handle, func));
          if (sd_bus_get_fd_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -354,7 +332,7 @@ namespace ocs::uti {
          func = "sd_bus_call_method";
          sd_bus_call_method_func = reinterpret_cast<sd_bus_call_method_func_t>(dlsym(lib_handle, func));
          if (sd_bus_call_method_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -362,7 +340,7 @@ namespace ocs::uti {
          func = "sd_bus_message_read";
          sd_bus_message_read_func = reinterpret_cast<sd_bus_message_read_func_t>(dlsym(lib_handle, func));
          if (sd_bus_message_read_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -371,7 +349,7 @@ namespace ocs::uti {
          func = "sd_bus_message_new_method_call";
          sd_bus_message_new_method_call_func = reinterpret_cast<sd_bus_message_new_method_call_func_t>(dlsym(lib_handle, func));
          if (sd_bus_message_new_method_call_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -379,7 +357,7 @@ namespace ocs::uti {
          func = "sd_bus_message_unref";
          sd_bus_message_unref_func = reinterpret_cast<sd_bus_message_unref_func_t>(dlsym(lib_handle, func));
          if (sd_bus_message_unref_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -387,7 +365,7 @@ namespace ocs::uti {
          func = "sd_bus_message_append";
          sd_bus_message_append_func = reinterpret_cast<sd_bus_message_append_func_t>(dlsym(lib_handle, func));
          if (sd_bus_message_append_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -395,7 +373,7 @@ namespace ocs::uti {
          func = "sd_bus_message_append_array";
          sd_bus_message_append_array_func = reinterpret_cast<sd_bus_message_append_array_func_t>(dlsym(lib_handle, func));
          if (sd_bus_message_append_array_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -403,7 +381,7 @@ namespace ocs::uti {
          func = "sd_bus_message_open_container";
          sd_bus_message_open_container_func = reinterpret_cast<sd_bus_message_open_container_func_t>(dlsym(lib_handle, func));
          if (sd_bus_message_open_container_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -411,7 +389,7 @@ namespace ocs::uti {
          func = "sd_bus_message_close_container";
          sd_bus_message_close_container_func = reinterpret_cast<sd_bus_message_close_container_func_t>(dlsym(lib_handle, func));
          if (sd_bus_message_close_container_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -419,7 +397,7 @@ namespace ocs::uti {
          func = "sd_bus_call";
          sd_bus_call_func = reinterpret_cast<sd_bus_call_func_t>(dlsym(lib_handle, func));
          if (sd_bus_call_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -427,7 +405,7 @@ namespace ocs::uti {
          func = "sd_bus_add_match";
          sd_bus_add_match_func = reinterpret_cast<sd_bus_add_match_func_t>(dlsym(lib_handle, func));
          if (sd_bus_add_match_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -435,7 +413,7 @@ namespace ocs::uti {
          func = "sd_bus_match_signal";
          sd_bus_match_signal_func = reinterpret_cast<sd_bus_match_signal_func_t>(dlsym(lib_handle, func));
          if (sd_bus_match_signal_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -443,7 +421,7 @@ namespace ocs::uti {
          func = "sd_bus_slot_unref";
          sd_bus_slot_unref_func = reinterpret_cast<sd_bus_slot_unref_func_t>(dlsym(lib_handle, func));
          if (sd_bus_slot_unref_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -451,7 +429,7 @@ namespace ocs::uti {
          func = "sd_bus_process";
          sd_bus_process_func = reinterpret_cast<sd_bus_process_func_t>(dlsym(lib_handle, func));
          if (sd_bus_process_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -459,7 +437,7 @@ namespace ocs::uti {
          func = "sd_bus_wait";
          sd_bus_wait_func = reinterpret_cast<sd_bus_wait_func_t>(dlsym(lib_handle, func));
          if (sd_bus_wait_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -467,7 +445,7 @@ namespace ocs::uti {
          func = "sd_bus_message_get_sender";
          sd_bus_message_get_sender_func = reinterpret_cast<sd_bus_message_get_sender_func_t>(dlsym(lib_handle, func));
          if (sd_bus_message_get_sender_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -475,7 +453,7 @@ namespace ocs::uti {
          func = "sd_bus_message_get_member";
          sd_bus_message_get_member_func = reinterpret_cast<sd_bus_message_get_member_func_t>(dlsym(lib_handle, func));
          if (sd_bus_message_get_member_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -483,7 +461,7 @@ namespace ocs::uti {
          func = "sd_bus_path_encode";
          sd_bus_path_encode_func = reinterpret_cast<sd_bus_path_encode_func_t>(dlsym(lib_handle, func));
          if (sd_bus_path_encode_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -491,7 +469,7 @@ namespace ocs::uti {
          func = "sd_bus_get_property";
          sd_bus_get_property_func = reinterpret_cast<sd_bus_get_property_func_t>(dlsym(lib_handle, func));
          if (sd_bus_get_property_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -499,7 +477,7 @@ namespace ocs::uti {
          func = "sd_bus_error_free";
          sd_bus_error_free_func = reinterpret_cast<sd_bus_error_free_func_t>(dlsym(lib_handle, func));
          if (sd_bus_error_free_func == nullptr) {
-            set_error_text(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error_text, MSG_SYSTEMD_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -860,7 +838,7 @@ namespace ocs::uti {
 
       int r = sd_bus_open_system_func(&bus);
       if (r < 0) {
-         set_error_text(error_text, MSG_SYSTEMD_CANNOT_CONNECT_IS, r, ocs_strerror(-r));
+         sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_CONNECT_IS, r, ocs_strerror(-r));
          ret = false;
       } else {
          // remember the file descriptor and the socket it points to, see bus_fd_is_ours()
@@ -959,7 +937,7 @@ namespace ocs::uti {
             if (-r == EINTR && retries++ < NUM_SD_BUS_RETRIES) {
                retry_on_interrupt = true;
             } else {
-               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, method.c_str(), input.c_str(), r,
+               sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, method.c_str(), input.c_str(), r,
                               bus_error_text(error, r));
                classify_error(r, error_text);
                if (retries > 0) {
@@ -971,11 +949,11 @@ namespace ocs::uti {
             const char *result = nullptr;
             r = sd_bus_message_read_func(m, "o", &result);
             if (r < 0) {
-               set_error_text(error_text, MSG_SYSTEMD_CANNOT_READ_RESULT_SISS, method.c_str(), r, ocs_strerror(-r));
+               sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_READ_RESULT_SISS, method.c_str(), r, ocs_strerror(-r));
                ret = false;
             } else {
                if (result == nullptr) {
-                  set_error_text(error_text, MSG_SYSTEMD_EMPTY_RESULT_S, method.c_str());
+                  sprintf_assign(error_text, MSG_SYSTEMD_EMPTY_RESULT_S, method.c_str());
                   ret = false;
                } else {
                   output = result;
@@ -1033,7 +1011,7 @@ namespace ocs::uti {
             if (-r == EINTR && retries++ < NUM_SD_BUS_RETRIES) {
                retry_on_interrupt = true;
             } else {
-               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, method.c_str(), std::to_string(input).c_str(),
+               sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, method.c_str(), std::to_string(input).c_str(),
                               r, bus_error_text(error, r));
                classify_error(r, error_text);
                if (retries > 0) {
@@ -1045,11 +1023,11 @@ namespace ocs::uti {
             const char *result = nullptr;
             r = sd_bus_message_read_func(m, "o", &result);
             if (r < 0) {
-               set_error_text(error_text, MSG_SYSTEMD_CANNOT_READ_RESULT_SISS, method.c_str(), r, ocs_strerror(-r));
+               sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_READ_RESULT_SISS, method.c_str(), r, ocs_strerror(-r));
                ret = false;
             } else {
                if (result == nullptr) {
-                  set_error_text(error_text, MSG_SYSTEMD_EMPTY_RESULT_S, method.c_str());
+                  sprintf_assign(error_text, MSG_SYSTEMD_EMPTY_RESULT_S, method.c_str());
                   ret = false;
                } else {
                   output = result;
@@ -1172,7 +1150,7 @@ namespace ocs::uti {
             } else if (-r == EINTR && retries++ < NUM_SD_BUS_RETRIES) {
                retry_on_interrupt = true;
             } else {
-               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "GetUnit", full_scope_name.c_str(), r,
+               sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "GetUnit", full_scope_name.c_str(), r,
                               bus_error_text(error, r));
                classify_error(r, error_text);
                if (retries > 0) {
@@ -1333,14 +1311,14 @@ namespace ocs::uti {
             if (-r == ENOENT || inactive) {
                scope_not_exists = true;
                DPRINTF("Systemd::attach_pid_to_scope: scope does not exist or is not active\n");
-               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "AttachProcessesToUnit", scope.c_str(), r,
+               sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "AttachProcessesToUnit", scope.c_str(), r,
                               bus_error_text(error, r));
                classify_error(r, error_text);
                ret = false;
             } else if (-r == EINTR && retries++ < NUM_SD_BUS_RETRIES) {
                retry_on_interrupt = true;
             } else {
-               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "AttachProcessesToUnit", scope.c_str(), r,
+               sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "AttachProcessesToUnit", scope.c_str(), r,
                               bus_error_text(error, r));
                classify_error(r, error_text);
                if (retries > 0) {
@@ -1421,7 +1399,7 @@ namespace ocs::uti {
                  "org.freedesktop.systemd1.Manager",  // interface name
                  "StartTransientUnit");       // method name
          if (r < 0) {
-            set_error_text(error_text, MSG_SYSTEMD_CANNOT_CREATE_MESSAGE_CALL_SIS, "StartTransientUnit", r,
+            sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_CREATE_MESSAGE_CALL_SIS, "StartTransientUnit", r,
                            ocs_strerror(-r));
             ret = false;
          }
@@ -1430,7 +1408,7 @@ namespace ocs::uti {
       if (ret) {
          r = sd_bus_message_append_func(m, "ss", scope.c_str(), "fail");
          if (r < 0) {
-            set_error_text(error_text, MSG_SYSTEMD_CANNOT_APPEND_TO_MESSAGE_SSIS, "name and mode", "StartTransientUnit",
+            sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_APPEND_TO_MESSAGE_SSIS, "name and mode", "StartTransientUnit",
                            r, ocs_strerror(-r));
             ret = false;
          }
@@ -1440,7 +1418,7 @@ namespace ocs::uti {
       if (ret) {
          r = sd_bus_message_open_container_func(m, SD_BUS_TYPE_ARRAY, "(sv)");
          if (r < 0) {
-            set_error_text(error_text, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "properties", "StartTransientUnit", r,
+            sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "properties", "StartTransientUnit", r,
                            ocs_strerror(-r));
             ret = false;
          }
@@ -1449,7 +1427,7 @@ namespace ocs::uti {
       if (ret) {
          r = sd_bus_message_append_func(m, "(sv)", "Delegate", "b", 1);
          if (r < 0) {
-            set_error_text(error_text, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "Delegate", "StartTransientUnit", r,
+            sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "Delegate", "StartTransientUnit", r,
                            ocs_strerror(-r));
             ret = false;
          }
@@ -1457,7 +1435,7 @@ namespace ocs::uti {
       if (ret) {
          r = sd_bus_message_append_func(m, "(sv)", "Slice", "s", slice.c_str());
          if (r < 0) {
-            set_error_text(error_text, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "Slice", "StartTransientUnit", r,
+            sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "Slice", "StartTransientUnit", r,
                            ocs_strerror(-r));
             ret = false;
          }
@@ -1465,7 +1443,7 @@ namespace ocs::uti {
       if (ret) {
          r = sd_bus_message_append_func(m, "(sv)", "PIDs", "au", 1, pid);
          if (r < 0) {
-            set_error_text(error_text, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "PIDs", "StartTransientUnit", r,
+            sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "PIDs", "StartTransientUnit", r,
                            ocs_strerror(-r));
             ret = false;
          }
@@ -1479,14 +1457,14 @@ namespace ocs::uti {
                // open the struct (sv)
                r = sd_bus_message_open_container_func(m, SD_BUS_TYPE_STRUCT, "sv");
                if (r < 0) {
-                  set_error_text(error_text, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "one property struct",
+                  sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "one property struct",
                                  "StartTransientUnit", r, ocs_strerror(-r));
                   ret = false;
                }
                if (ret) {
                   r = sd_bus_message_append_func(m, "s", key.c_str());
                   if (r < 0) {
-                     set_error_text(error_text, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "one property key",
+                     sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, "one property key",
                                     "StartTransientUnit", r, ocs_strerror(-r));
                      ret = false;
                   }
@@ -1513,7 +1491,7 @@ namespace ocs::uti {
                         break;
                   }
                   if (r < 0) {
-                     set_error_text(error_text, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "one property variant",
+                     sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "one property variant",
                                     "StartTransientUnit", r, ocs_strerror(-r));
                      ret = false;
                   }
@@ -1562,7 +1540,7 @@ namespace ocs::uti {
                         break;
                   }
                   if (r < 0) {
-                     set_error_text(error_text, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, key.c_str(),
+                     sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_APPEND_PROPERTY_SSIS, key.c_str(),
                                     "StartTransientUnit", r, ocs_strerror(-r));
                      ret = false;
                   }
@@ -1571,7 +1549,7 @@ namespace ocs::uti {
                if (ret) {
                   r = sd_bus_message_close_container_func(m);
                   if (r < 0) {
-                     set_error_text(error_text, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "one property variant",
+                     sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "one property variant",
                                     "StartTransientUnit", r, ocs_strerror(-r));
                      ret = false;
                   }
@@ -1579,7 +1557,7 @@ namespace ocs::uti {
                if (ret) {
                   r = sd_bus_message_close_container_func(m);
                   if (r < 0) {
-                     set_error_text(error_text, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "one property struct",
+                     sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "one property struct",
                                     "StartTransientUnit", r, ocs_strerror(-r));
                      ret = false;
                   }
@@ -1591,7 +1569,7 @@ namespace ocs::uti {
       if (ret) {
          r = sd_bus_message_close_container_func(m);
          if (r < 0) {
-            set_error_text(error_text, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "properties", "StartTransientUnit", r,
+            sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "properties", "StartTransientUnit", r,
                            ocs_strerror(-r));
             ret = false;
          }
@@ -1599,7 +1577,7 @@ namespace ocs::uti {
       if (ret) {
          r = sd_bus_message_open_container_func(m, SD_BUS_TYPE_ARRAY, "(sa(sv))");
          if (r < 0) {
-            set_error_text(error_text, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "aux", "StartTransientUnit", r,
+            sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_OPEN_CONTAINER_SSIS, "aux", "StartTransientUnit", r,
                            ocs_strerror(-r));
             ret = false;
          }
@@ -1607,7 +1585,7 @@ namespace ocs::uti {
       if (ret) {
          r = sd_bus_message_close_container_func(m);
          if (r < 0) {
-            set_error_text(error_text, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "aux", "StartTransientUnit", r,
+            sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_CLOSE_CONTAINER_SSIS, "aux", "StartTransientUnit", r,
                            ocs_strerror(-r));
             ret = false;
          }
@@ -1624,14 +1602,14 @@ namespace ocs::uti {
             if (-r == EEXIST) {
                scope_already_exists = true;
                DPRINTF("Systemd::attach_pid_to_scope: scope does not exist\n");
-               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "StartTransientUnit", scope.c_str(), r,
+               sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "StartTransientUnit", scope.c_str(), r,
                               bus_error_text(error, r));
                classify_error(r, error_text);
                ret = false;
             } else if (-r == EINTR && retries++ < NUM_SD_BUS_RETRIES) {
                retry_on_interrupt = true;
             } else {
-               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "StartTransientUnit", scope.c_str(), r,
+               sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "StartTransientUnit", scope.c_str(), r,
                               bus_error_text(error, r));
                classify_error(r, error_text);
                if (retries > 0) {
@@ -1643,12 +1621,12 @@ namespace ocs::uti {
             const char *job = nullptr;
             r = sd_bus_message_read_func(reply, "o", &job);
             if (r < 0) {
-               set_error_text(error_text, MSG_SYSTEMD_CANNOT_READ_RESULT_SISS, "StartTransientUnit", r,
+               sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_READ_RESULT_SISS, "StartTransientUnit", r,
                               ocs_strerror(-r));
                ret = false;
             } else {
                if (job == nullptr) {
-                  set_error_text(error_text, MSG_SYSTEMD_EMPTY_RESULT_S, "StartTransientUnit");
+                  sprintf_assign(error_text, MSG_SYSTEMD_EMPTY_RESULT_S, "StartTransientUnit");
                   ret = false;
                } else {
                   // wait for the job to finish
@@ -1690,7 +1668,7 @@ namespace ocs::uti {
       // @todo should also work but doesn't
       // int r = sd_bus_match_signal_func(bus, &slot, nullptr, nullptr, "JobRemoved", nullptr, nullptr);
       if (r < 0) {
-         set_error_text(error_text, SFN ": adding match func " SFQ " failed: error %d: " SFN, __func__,
+         sprintf_assign(error_text, SFN ": adding match func " SFQ " failed: error %d: " SFN, __func__,
                         match_rule.c_str(), r, ocs_strerror(-r));
       }
 
@@ -1739,7 +1717,7 @@ namespace ocs::uti {
       uint64_t timeout = sge_get_gmt64() + 5000000; // 5 second timeout
       while (ret == true) {
          if (sge_get_gmt64() > timeout) {
-            set_error_text(error_text, SFN ": timeout waiting for completion of job " SFN, __func__, job_path.c_str());
+            sprintf_assign(error_text, SFN ": timeout waiting for completion of job " SFN, __func__, job_path.c_str());
             ret = false;
             break;
          }
@@ -1751,7 +1729,7 @@ namespace ocs::uti {
          if (r < 0) {
             if (-r != EINTR) {
                // We ignore EINTR, as we might get it, e.g., when sge_execd gets a SIGCHILD from an exiting sge_shepherd.
-               set_error_text(error_text, SFN ": processing bus failed: error %d: " SFN, __func__, r, ocs_strerror(-r));
+               sprintf_assign(error_text, SFN ": processing bus failed: error %d: " SFN, __func__, r, ocs_strerror(-r));
                classify_error(r, error_text);
                ret = false;
             }
@@ -1764,7 +1742,7 @@ namespace ocs::uti {
                r = sd_bus_wait_func(bus, 100000);
                DPRINTF("sd_bus_wait_func(bus, nullptr) returned %d", r);
                if (r < 0) {
-                  set_error_text(error_text, SFN ": waiting for bus failed: error %d: " SFN, __func__, r,
+                  sprintf_assign(error_text, SFN ": waiting for bus failed: error %d: " SFN, __func__, r,
                                  ocs_strerror(-r));
                   classify_error(r, error_text);
                   ret = false;
@@ -1787,7 +1765,7 @@ namespace ocs::uti {
                r = sd_bus_message_read_func(m, "uos", nullptr, &completed_job_path, nullptr);
                DPRINTF("sd_bus_message_read_func(m, \"uos\", &completed_job_path) returned %d", r);
                if (r < 0) {
-                  set_error_text(error_text, SFN ": reading job path failed: error %d: " SFN, __func__, r,
+                  sprintf_assign(error_text, SFN ": reading job path failed: error %d: " SFN, __func__, r,
                                  ocs_strerror(-r));
                   ret = false;
                } else {
@@ -1846,7 +1824,7 @@ namespace ocs::uti {
          encoded_path.reset(raw_path);
          path = encoded_path.get();
          if (r < 0) {
-            set_error_text(error_text, MSG_SYSTEMD_CANNOT_ENCODE_PATH_SIS, unit.c_str(), r, ocs_strerror(-r));
+            sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_ENCODE_PATH_SIS, unit.c_str(), r, ocs_strerror(-r));
             ret = false;
          }
       }
@@ -1874,7 +1852,7 @@ namespace ocs::uti {
                if (property_unknown != nullptr && is_unknown_property_error(&error)) {
                   *property_unknown = true; // systemd does not implement this property
                }
-               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "sd_bus_get_property", property.c_str(), r,
+               sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "sd_bus_get_property", property.c_str(), r,
                               bus_error_text(error, r));
                classify_error(r, error_text);
                if (retries > 0) {
@@ -1886,7 +1864,7 @@ namespace ocs::uti {
             char *result = nullptr;
             r = sd_bus_message_read_func(m, "s", &result);
             if (r < 0) {
-               set_error_text(error_text, MSG_SYSTEMD_CANNOT_READ_PROPERTY_RESULT_SIS, property.c_str(), r,
+               sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_READ_PROPERTY_RESULT_SIS, property.c_str(), r,
                               ocs_strerror(-r));
                value.clear();
                ret = false;
@@ -1937,7 +1915,7 @@ namespace ocs::uti {
       int r = sd_bus_path_encode_func("/org/freedesktop/systemd1/unit", unit.c_str(), &raw_path);
       const ocs::uti::c_ptr<char> path{raw_path};
       if (r < 0) {
-         set_error_text(error_text, MSG_SYSTEMD_CANNOT_ENCODE_PATH_SIS, unit.c_str(), r, ocs_strerror(-r));
+         sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_ENCODE_PATH_SIS, unit.c_str(), r, ocs_strerror(-r));
          ret = false;
       }
 
@@ -1964,7 +1942,7 @@ namespace ocs::uti {
                if (property_unknown != nullptr && is_unknown_property_error(&error)) {
                   *property_unknown = true; // systemd does not implement this property
                }
-               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "sd_bus_get_property", property.c_str(), r,
+               sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "sd_bus_get_property", property.c_str(), r,
                               bus_error_text(error, r));
                classify_error(r, error_text);
                if (retries > 0) {
@@ -1976,7 +1954,7 @@ namespace ocs::uti {
             uint64_t result{};
             r = sd_bus_message_read_func(m, "t", &result);
             if (r < 0) {
-               set_error_text(error_text, MSG_SYSTEMD_CANNOT_READ_PROPERTY_RESULT_SIS, property.c_str(), r,
+               sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_READ_PROPERTY_RESULT_SIS, property.c_str(), r,
                               ocs_strerror(-r));
                value = 0;
                ret = false;
@@ -2033,7 +2011,7 @@ namespace ocs::uti {
             if (-r == EINTR && retries++ < NUM_SD_BUS_RETRIES) {
                retry_on_interrupt = true;
             } else {
-               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "StopUnit", unit.c_str(), r,
+               sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "StopUnit", unit.c_str(), r,
                               bus_error_text(error, r));
                classify_error(r, error_text);
                if (retries > 0) {
@@ -2087,7 +2065,7 @@ namespace ocs::uti {
             if (-r == EINTR && retries++ < NUM_SD_BUS_RETRIES) {
                retry_on_interrupt = true;
             } else {
-               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "FreezeUnit", unit.c_str(), r,
+               sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "FreezeUnit", unit.c_str(), r,
                               bus_error_text(error, r));
                classify_error(r, error_text);
                if (retries > 0) {
@@ -2142,7 +2120,7 @@ namespace ocs::uti {
             if (-r == EINTR && retries++ < NUM_SD_BUS_RETRIES) {
                retry_on_interrupt = true;
             } else {
-               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "ThawUnit", unit.c_str(), r,
+               sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "ThawUnit", unit.c_str(), r,
                               bus_error_text(error, r));
                classify_error(r, error_text);
                if (retries > 0) {
@@ -2205,7 +2183,7 @@ namespace ocs::uti {
             if (-r == EINTR && retries++ < NUM_SD_BUS_RETRIES) {
                retry_on_interrupt = true;
             } else {
-               set_error_text(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "SignalUnit", unit.c_str(), r,
+               sprintf_assign(error_text, MSG_SYSTEMD_CANNOT_CALL_SSIS, "SignalUnit", unit.c_str(), r,
                               bus_error_text(error, r));
                classify_error(r, error_text);
                if (retries > 0) {

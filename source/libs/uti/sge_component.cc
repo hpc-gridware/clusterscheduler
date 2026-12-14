@@ -139,26 +139,6 @@ typedef struct {
 
 static pthread_once_t component_once = PTHREAD_ONCE_INIT;
 
-/** @brief Replace the content of an error string with a formatted text
- *
- * The error parameters of this module replace what the caller passed, as sge_dstring_sprintf() did before.
- *
- * @param error the string that receives the text
- * @param format the printf format, e.g. a `MSG_...` text
- * @param ... the arguments of @p format
- * @return nothing
- */
-static void
-set_error(std::string &error, const char *format, ...) __attribute__((format(printf, 2, 3)));
-
-static void
-set_error(std::string &error, const char *format, ...) {
-   error.clear();
-   va_list ap;
-   va_start(ap, format);
-   ocs::uti::vsprintf_append(error, format, ap);
-   va_end(ap);
-}
 
 namespace {
    /**
@@ -506,9 +486,9 @@ static void component_ts0_init_user(DeferredLog &log) {
    } else {
       std::string message;
       if (lookup_error != 0) {
-         set_error(message, MSG_UIDGID_GETPWUIDFAILED_uS, uid, ocs_strerror(lookup_error));
+         ocs::uti::sprintf_assign(message, MSG_UIDGID_GETPWUIDFAILED_uS, uid, ocs_strerror(lookup_error));
       } else {
-         set_error(message, MSG_UIDGID_UIDUNKNOWN_u, uid);
+         ocs::uti::sprintf_assign(message, MSG_UIDGID_UIDUNKNOWN_u, uid);
       }
       log.add(LOG_ERR, std::move(message));
       log.add_fatal();
@@ -524,8 +504,8 @@ static void component_ts0_init_user(DeferredLog &log) {
       set_group_name(user, gr->gr_name);
    } else {
       std::string message;
-      set_error(message, MSG_UIDGID_GETGRGIDFAILED_gS, gid,
-                lookup_error != 0 ? ocs_strerror(lookup_error) : "no such group");
+      ocs::uti::sprintf_assign(message, MSG_UIDGID_GETGRGIDFAILED_gS, gid,
+                               lookup_error != 0 ? ocs_strerror(lookup_error) : "no such group");
       log.add(LOG_ERR, std::move(message));
       log.add_fatal();
       set_group_name(user, "");
@@ -1333,7 +1313,7 @@ component_get_auth_info() {
       // not an error -- the configuration alone does not guarantee the library
       // was loaded in this process.
       if (!ocs::uti::Munge::is_initialized()) {
-         set_error(error, SFNMAX, MSG_UTI_MUNGE_NOT_INITIALIZED);
+         ocs::uti::sprintf_assign(error, SFNMAX, MSG_UTI_MUNGE_NOT_INITIALIZED);
       } else {
          // we need to encode the auth info in every call to this function
          // even if the user information and the payload will never change
@@ -1342,13 +1322,13 @@ component_get_auth_info() {
          const munge_err_t err = ocs::uti::Munge::munge_encode_func(&munge_auth_info, nullptr,
             user->unencoded_auth_info->c_str(), static_cast<int>(user->unencoded_auth_info->length() + 1));
          if (err != EMUNGE_SUCCESS) {
-            set_error(error, MSG_UTI_MUNGE_ENCODE_FAILED_S, ocs::uti::Munge::munge_strerror_func(err));
+            ocs::uti::sprintf_assign(error, MSG_UTI_MUNGE_ENCODE_FAILED_S, ocs::uti::Munge::munge_strerror_func(err));
          } else {
             ret = munge_auth_info;
          }
       }
 #else
-      set_error(error, SFNMAX, MSG_GDI_BUILT_WITHOUT_MUNGE);
+      ocs::uti::sprintf_assign(error, SFNMAX, MSG_GDI_BUILT_WITHOUT_MUNGE);
 #endif
    } else {
       // encrypt and store the information once - it will never change
@@ -1401,7 +1381,7 @@ component_parse_auth_info(std::string &error, char *auth_info, uid_t *uid, char 
    DENTER(TOP_LAYER);
 
    if (auth_info == nullptr) {
-      set_error(error, SFNMAX, MSG_AUTHINFO_IS_NULL);
+      ocs::uti::sprintf_assign(error, SFNMAX, MSG_AUTHINFO_IS_NULL);
       DRETURN(false);
    }
 
@@ -1415,7 +1395,7 @@ component_parse_auth_info(std::string &error, char *auth_info, uid_t *uid, char 
       // See the encode side above: without Munge::initialize() the function
       // pointers are null and this would be a call through nullptr.
       if (!ocs::uti::Munge::is_initialized()) {
-         set_error(error, SFNMAX, MSG_UTI_MUNGE_NOT_INITIALIZED);
+         ocs::uti::sprintf_assign(error, SFNMAX, MSG_UTI_MUNGE_NOT_INITIALIZED);
          DRETURN(false);
       }
       char *local_auth_buffer{nullptr};
@@ -1424,7 +1404,7 @@ component_parse_auth_info(std::string &error, char *auth_info, uid_t *uid, char 
                                                           reinterpret_cast<void **>(&local_auth_buffer), &local_len,
                                                           &munge_uid, &munge_gid);
       if (err != EMUNGE_SUCCESS) {
-         set_error(error, MSG_UTI_MUNGE_DECODE_FAILED_S, ocs::uti::Munge::munge_strerror_func(err));
+         ocs::uti::sprintf_assign(error, MSG_UTI_MUNGE_DECODE_FAILED_S, ocs::uti::Munge::munge_strerror_func(err));
          DRETURN(false);
       }
       // the decoded buffer is malloc() memory of libmunge
@@ -1433,7 +1413,7 @@ component_parse_auth_info(std::string &error, char *auth_info, uid_t *uid, char 
          auth_buffer_str = local_auth_buffer;
       }
 #else
-      set_error(error, SFNMAX, MSG_GDI_BUILT_WITHOUT_MUNGE);
+      ocs::uti::sprintf_assign(error, SFNMAX, MSG_GDI_BUILT_WITHOUT_MUNGE);
       DRETURN(false);
 #endif
    } else {
@@ -1447,7 +1427,7 @@ component_parse_auth_info(std::string &error, char *auth_info, uid_t *uid, char 
       // `security_mode tls,munge` for verified user identity.
       std::string auth_info_str(auth_info);
       if (!ocs::Encoder::decode(auth_info_str, auth_buffer_str)) {
-         set_error(error, SFNMAX, MSG_GDI_FAILEDTOEXTRACTAUTHINFO);
+         ocs::uti::sprintf_assign(error, SFNMAX, MSG_GDI_FAILEDTOEXTRACTAUTHINFO);
          DRETURN(false);
       }
    }
@@ -1472,11 +1452,11 @@ component_parse_auth_info(std::string &error, char *auth_info, uid_t *uid, char 
                }
                // verify that auth_info uid matches Munge uid
                if (use_munge && munge_uid != auth_uid) {
-                  set_error(error, MSG_UTI_MUNGE_AUTH_UID_MISMATCH_II, munge_uid, auth_uid);
+                  ocs::uti::sprintf_assign(error, MSG_UTI_MUNGE_AUTH_UID_MISMATCH_II, munge_uid, auth_uid);
                   ret = false;
                }
             } else {
-               set_error(error, SFNMAX, MSG_UTI_UNABLE_TO_EXTRACT_UID);
+               ocs::uti::sprintf_assign(error, SFNMAX, MSG_UTI_UNABLE_TO_EXTRACT_UID);
                ret = false;
             }
             break;
@@ -1488,11 +1468,11 @@ component_parse_auth_info(std::string &error, char *auth_info, uid_t *uid, char 
                }
                // verify that auth_info gid matches Munge gid
                if (use_munge && munge_gid != auth_gid) {
-                  set_error(error, MSG_UTI_MUNGE_AUTH_GID_MISMATCH_II, munge_gid, auth_gid);
+                  ocs::uti::sprintf_assign(error, MSG_UTI_MUNGE_AUTH_GID_MISMATCH_II, munge_gid, auth_gid);
                   ret = false;
                }
             } else {
-               set_error(error, SFNMAX, MSG_UTI_UNABLE_TO_EXTRACT_GID);
+               ocs::uti::sprintf_assign(error, SFNMAX, MSG_UTI_UNABLE_TO_EXTRACT_GID);
                ret = false;
             }
             break;
@@ -1510,7 +1490,7 @@ component_parse_auth_info(std::string &error, char *auth_info, uid_t *uid, char 
             if (amount != nullptr && grp_array != nullptr) {
                if (!ocs::uti::parse_number(token_buffer, *amount)) {
                   // CS-3423: was ignored before, which left the count at whatever the caller had set
-                  set_error(error, SFNMAX, MSG_UTI_UNABLE_TO_EXTRACT_NSUP);
+                  ocs::uti::sprintf_assign(error, SFNMAX, MSG_UTI_UNABLE_TO_EXTRACT_NSUP);
                   ret = false;
                } else {
                   if (*amount > 0) {
@@ -1521,13 +1501,13 @@ component_parse_auth_info(std::string &error, char *auth_info, uid_t *uid, char 
                      // (pre-auth DoS) and, on a 32-bit size_t, *amount * sizeof() wraps to an
                      // undersized buffer that the loop below overruns (CWE-789/CWE-190, CS-2346).
                      if (static_cast<uint32_t>(*amount) > sge_sysconf(SGE_SYSCONF_NGROUPS_MAX)) {
-                        set_error(error, SFNMAX, MSG_UTI_UNABLE_TO_EXTRACT_NSUP);
+                        ocs::uti::sprintf_assign(error, SFNMAX, MSG_UTI_UNABLE_TO_EXTRACT_NSUP);
                         ret = false;
                         break;
                      }
                      *grp_array = ocs::uti::c_alloc<ocs_grp_elem_t>(static_cast<size_t>(*amount));
                      if (*grp_array == nullptr) {
-                        set_error(error, SFNMAX, MSG_UTI_UNABLE_TO_EXTRACT_NSUP);
+                        ocs::uti::sprintf_assign(error, SFNMAX, MSG_UTI_UNABLE_TO_EXTRACT_NSUP);
                         ret = false;
                      }
                   } else {
@@ -1548,14 +1528,14 @@ component_parse_auth_info(std::string &error, char *auth_info, uid_t *uid, char 
                      if (ocs::uti::parse_number(token_buffer, supplementary_gid)) {
                         (*grp_array)[idx].id= supplementary_gid;
                      } else {
-                        set_error(error, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "failed parsing gid");
+                        ocs::uti::sprintf_assign(error, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "failed parsing gid");
                         ret = false;
                      }
                   } else {
                      sge_strlcpy((*grp_array)[idx].name, token, sizeof((*grp_array)[idx].name));
                   }
                } else {
-                  set_error(error, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "too many IDs");
+                  ocs::uti::sprintf_assign(error, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "too many IDs");
                   ret = false;
                }
             }
@@ -1573,10 +1553,10 @@ component_parse_auth_info(std::string &error, char *auth_info, uid_t *uid, char 
    if (ret) {
       // beginning with v9.0.0 authinfo has to contain at least 5 token (uid, uname, git, gname, #grps)
       if (pos < 4) {
-         set_error(error, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "old client tried to connect");
+         ocs::uti::sprintf_assign(error, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "old client tried to connect");
          ret = false;
       } else if (amount != nullptr && (pos < (4 + (*amount) * 2))) {
-         set_error(error, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "unexpected amount of supplementary groups");
+         ocs::uti::sprintf_assign(error, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "unexpected amount of supplementary groups");
          ret = false;
       }
    }

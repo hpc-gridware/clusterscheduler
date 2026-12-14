@@ -68,7 +68,7 @@ namespace ocs::uti {
 
    /** @brief Format a printf style text and append it to a string
     *
-    * The replacement for sge_dstring_sprintf_append(). For sge_dstring_sprintf(), clear() the string first.
+    * The replacement for sge_dstring_sprintf_append(). For sge_dstring_sprintf(), see sprintf_assign().
     *
     * @param out the string to append to; its content is kept
     * @param format the printf format; nullptr appends nothing
@@ -79,6 +79,37 @@ namespace ocs::uti {
     */
    std::string &
    sprintf_append(std::string &out, const char *format, ...) __attribute__((format(printf, 2, 3)));
+
+   /** @brief Replace the content of a string with a formatted printf style text
+    *
+    * clear() first, then vsprintf_append(). The capacity of @p out is kept, so a caller which reserved enough
+    * before (e.g. a child after fork()) gets the text without an allocation.
+    *
+    * @param out the string to replace
+    * @param format the printf format; nullptr leaves @p out empty
+    * @param ap the arguments of @p format; it is only read through copies, the caller still owns it and
+    *           calls va_end() on it
+    * @return @p out; on an encoding error of vsnprintf() it is empty
+    *
+    * @note MT-NOTE: vsprintf_assign() is MT safe
+    */
+   std::string &
+   vsprintf_assign(std::string &out, const char *format, va_list ap) __attribute__((format(printf, 2, 0)));
+
+   /** @brief Replace the content of a string with a formatted printf style text
+    *
+    * The replacement for sge_dstring_sprintf() (CS-3463), e.g. for error texts that replace what the caller
+    * passed. clear() keeps the capacity of @p out.
+    *
+    * @param out the string to replace
+    * @param format the printf format; nullptr leaves @p out empty
+    * @param ... the arguments of @p format
+    * @return @p out; on an encoding error of vsnprintf() it is empty
+    *
+    * @note MT-NOTE: sprintf_assign() is MT safe
+    */
+   std::string &
+   sprintf_assign(std::string &out, const char *format, ...) __attribute__((format(printf, 2, 3)));
 
    /** @brief An integer type that append_number() takes: every integral type but bool and the character types */
    template <typename T>

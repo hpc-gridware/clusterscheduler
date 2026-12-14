@@ -142,6 +142,21 @@ namespace ocs::uti {
    }
 
    std::string &
+   vsprintf_assign(std::string &out, const char *const format, va_list ap) {
+      out.clear();
+      return vsprintf_append(out, format, ap);
+   }
+
+   std::string &
+   sprintf_assign(std::string &out, const char *const format, ...) {
+      va_list ap;
+      va_start(ap, format);
+      vsprintf_assign(out, format, ap);
+      va_end(ap);
+      return out;
+   }
+
+   std::string &
    append_number(std::string &out, const double value) {
       // the longest shortest form of a double has 24 characters: "-2.2250738585072014e-308"
       std::array<char, 32> buffer;

@@ -370,6 +370,64 @@ namespace {
                   "#" + reference("%.100f", 1.0 / 3.0));
    }
 
+
+   /** @brief Replace a string through vsprintf_assign(), the va_list form of sprintf_assign()
+    *
+    * @param out the string to replace
+    * @param format the printf format
+    * @param ... the arguments of @p format
+    * @return nothing
+    */
+   void
+   assign_through_va_list(std::string &out, const char *const format, ...) __attribute__((format(printf, 2, 3)));
+
+   void
+   assign_through_va_list(std::string &out, const char *const format, ...) {
+      va_list ap;
+      va_start(ap, format);
+      ocs::uti::vsprintf_assign(out, format, ap);
+      va_end(ap);
+   }
+
+   /** @brief sprintf_assign() and vsprintf_assign() replace the content, as sge_dstring_sprintf() did (CS-3463)
+    *
+    * @return nothing
+    */
+   void
+   test_assign() {
+      printf("\n--- sprintf_assign / vsprintf_assign: the content is replaced ---\n");
+
+      std::string s = "old text";
+      check_equal("sprintf_assign replaces the content", ocs::uti::sprintf_assign(s, "%s=%d", "a", 1), "a=1");
+      s = "old text";
+      ocs::uti::sprintf_assign(s, nullptr);
+      check_equal("nullptr format leaves the string empty", s, "");
+      s = "old text";
+      ocs::uti::sprintf_assign(s, "%s", "");
+      check_equal("an empty result leaves the string empty", s, "");
+
+      const std::string big(10000, 'b');
+      s = "old text";
+      ocs::uti::sprintf_assign(s, "%s;%d", big.c_str(), 7);
+      check_equal("a text longer than the stack pass replaces the content", s, big + ";7");
+
+      s = "old text";
+      assign_through_va_list(s, "%s-%u", "x", 42U);
+      check_equal("vsprintf_assign replaces the content", s, "x-42");
+
+      dstring ds = DSTRING_INIT;
+      sge_dstring_copy_string(&ds, "old text");
+      sge_dstring_sprintf(&ds, "job " sge_u32 " in %-12s", 4711U, "all.q");
+      s = "old text";
+      ocs::uti::sprintf_assign(s, "job " sge_u32 " in %-12s", 4711U, "all.q");
+      check_equal("the same text as sge_dstring_sprintf() on a written buffer", s, sge_dstring_get_string(&ds));
+      sge_dstring_free(&ds);
+
+      s.reserve(4096);
+      const auto capacity = s.capacity();
+      ocs::uti::sprintf_assign(s, "%s", std::string(1000, 'c').c_str());
+      check("sprintf_assign keeps the reserved capacity", s.capacity() == capacity && s.size() == 1000);
+   }
 }
 
 /** @brief Run every test
@@ -387,6 +445,7 @@ main() {
    test_reuse();
    test_append_number_integer();
    test_append_number_double();
+   test_assign();
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    DRETURN(s_fail == 0 ? 0 : 1);

@@ -23,7 +23,6 @@
  */
 
 #if defined(OCS_WITH_MUNGE)
-#include <cstdarg>
 #include <iostream>
 #include <string>
 #include <dlfcn.h>
@@ -35,26 +34,6 @@
 #include "ocs_Munge.h"
 
 namespace ocs::uti {
-   /**
-    * @brief Replace an error text with a formatted one, as sge_dstring_sprintf() did
-    *
-    * @param error the text to replace
-    * @param format the printf format, e.g. a `MSG_...` text of the message catalogue
-    * @param ... the arguments of @p format
-    * @return nothing
-    */
-   static void
-   set_error_text(std::string &error, const char *format, ...) __attribute__((format(printf, 2, 3)));
-
-   static void
-   set_error_text(std::string &error, const char *format, ...) {
-      error.clear();
-      va_list ap;
-      va_start(ap, format);
-      vsprintf_append(error, format, ap);
-      va_end(ap);
-   }
-
    void *Munge::lib_handle = nullptr;
    munge_encode_func_t Munge::munge_encode_func = nullptr;
    munge_decode_func_t Munge::munge_decode_func = nullptr;
@@ -96,7 +75,7 @@ namespace ocs::uti {
       bool ret = true;
 
       if (lib_handle != nullptr) {
-         set_error_text(error, SFNMAX, MSG_MUNGE_ALREADY_INITIALIZED);
+         sprintf_assign(error, SFNMAX, MSG_MUNGE_ALREADY_INITIALIZED);
          ret = false;
       }
       if (ret) {
@@ -107,7 +86,7 @@ namespace ocs::uti {
 #endif
          lib_handle = dlopen(libmunge, RTLD_LAZY);
          if (lib_handle == nullptr) {
-            set_error_text(error, MSG_MUNGE_OPEN_LIBMUNGE_SS, libmunge, dlerror());
+            sprintf_assign(error, MSG_MUNGE_OPEN_LIBMUNGE_SS, libmunge, dlerror());
             ret = false;
          }
       }
@@ -117,7 +96,7 @@ namespace ocs::uti {
          func = "munge_encode";
          munge_encode_func = reinterpret_cast<munge_encode_func_t>(dlsym(lib_handle, func));
          if (munge_encode_func == nullptr) {
-            set_error_text(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -125,7 +104,7 @@ namespace ocs::uti {
          func = "munge_decode";
          munge_decode_func = reinterpret_cast<munge_decode_func_t>(dlsym(lib_handle, func));
          if (munge_decode_func == nullptr) {
-            set_error_text(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -133,7 +112,7 @@ namespace ocs::uti {
          func = "munge_strerror";
          munge_strerror_func = reinterpret_cast<munge_strerror_func_t>(dlsym(lib_handle, func));
          if (munge_strerror_func == nullptr) {
-            set_error_text(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -141,7 +120,7 @@ namespace ocs::uti {
          func = "munge_ctx_create";
          munge_ctx_create_func = reinterpret_cast<munge_ctx_create_func_t>(dlsym(lib_handle, func));
          if (munge_ctx_create_func == nullptr) {
-            set_error_text(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -149,7 +128,7 @@ namespace ocs::uti {
          func = "munge_ctx_copy";
          munge_ctx_copy_func = reinterpret_cast<munge_ctx_copy_func_t>(dlsym(lib_handle, func));
          if (munge_ctx_copy_func == nullptr) {
-            set_error_text(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -157,7 +136,7 @@ namespace ocs::uti {
          func = "munge_ctx_destroy";
          munge_ctx_destroy_func = reinterpret_cast<munge_ctx_destroy_func_t>(dlsym(lib_handle, func));
          if (munge_ctx_destroy_func == nullptr) {
-            set_error_text(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -165,7 +144,7 @@ namespace ocs::uti {
          func = "munge_ctx_strerror";
          munge_ctx_strerror_func = reinterpret_cast<munge_ctx_strerror_func_t>(dlsym(lib_handle, func));
          if (munge_ctx_strerror_func == nullptr) {
-            set_error_text(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -173,7 +152,7 @@ namespace ocs::uti {
          func = "munge_ctx_get";
          munge_ctx_get_func = reinterpret_cast<munge_ctx_get_func_t>(dlsym(lib_handle, func));
          if (munge_ctx_get_func == nullptr) {
-            set_error_text(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -181,7 +160,7 @@ namespace ocs::uti {
          func = "munge_ctx_set";
          munge_ctx_set_func = reinterpret_cast<munge_ctx_set_func_t>(dlsym(lib_handle, func));
          if (munge_ctx_set_func == nullptr) {
-            set_error_text(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -189,7 +168,7 @@ namespace ocs::uti {
          func = "munge_enum_is_valid";
          munge_enum_is_valid_func = reinterpret_cast<munge_enum_is_valid_func_t>(dlsym(lib_handle, func));
          if (munge_enum_is_valid_func == nullptr) {
-            set_error_text(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -197,7 +176,7 @@ namespace ocs::uti {
          func = "munge_enum_int_to_str";
          munge_enum_int_to_str_func = reinterpret_cast<munge_enum_int_to_str_func_t>(dlsym(lib_handle, func));
          if (munge_enum_int_to_str_func == nullptr) {
-            set_error_text(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
@@ -205,7 +184,7 @@ namespace ocs::uti {
          func = "munge_enum_str_to_int";
          munge_enum_str_to_int_func = reinterpret_cast<munge_enum_str_to_int_func_t>(dlsym(lib_handle, func));
          if (munge_enum_str_to_int_func == nullptr) {
-            set_error_text(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
+            sprintf_assign(error, MSG_MUNGE_LOAD_FUNC_SS, func, dlerror());
             ret = false;
          }
       }
