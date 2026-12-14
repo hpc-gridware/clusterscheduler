@@ -49,12 +49,14 @@
 #include <string>
 
 /**
- * @brief Print all parameters without interpreting "\<character>" sequences like \n
+ * @brief Print all parameters separated by a blank, without interpreting "\<character>" sequences like \n
  *
- * This command can be used a a replacement for the bourne shell buildin
+ * This command can be used as a replacement for the bourne shell builtin
  * command echo and also /bin/echo
  *
- * new line character will be appended as last character
+ * A new line character is appended as last character. With `-e` the escape sequences are interpreted and no new
+ * line is appended; the blank between two arguments is part of the output in this mode as well (CS-3543): it was
+ * written before the rest of the output, so `echo_raw -e a b` printed " ab".
  *
  * @param argc the number of arguments
  * @param argv the arguments
@@ -73,14 +75,14 @@ int main(int argc, char *argv[]) {
    } else if (argc >= 2 && 
               (strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0)) {
       /* show the usage and terminate */
-      printf("usage: echo_raw [-h|-r] [arg] ...\n");
+      printf("usage: echo_raw [-h|-e] [arg] ...\n");
       printf("write arguments separated by blank and followed by new line to stdout\n");
       printf("\n");
       printf(" -h    show this help\n");
       printf(" -e    enable interpretation of backslash escapes\n");
       printf("       and skip new line character at the end\n");
-      printf("       following sequences are recoginzed:\n");
-      printf("        \\    backslash\n");
+      printf("       following sequences are recognized:\n");
+      printf("        \\\\   backslash\n");
       printf("        \\a   alert (BEL)\n");
       printf("        \\b   backspace\n");
       printf("        \\f   form feed\n");
@@ -93,10 +95,10 @@ int main(int argc, char *argv[]) {
 
    while (i < argc) {
       if (!first) {
-         fputc(' ', stdout);
+         output_buffer.push_back(' ');
       }
-      if (mode == 0) { 
-         fprintf(stdout, "%s", argv[i++]);
+      if (mode == 0) {
+         output_buffer.append(argv[i++]);
       } else {
          if (argv[i] != nullptr) {
             size_t length = strlen(argv[i]);

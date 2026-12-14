@@ -23,3 +23,5 @@
 
 add_test(NAME test_utilbin_infotext COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/test_utilbin_infotext.sh"
          $<TARGET_FILE:infotext>)
+add_test(NAME test_utilbin_echo_raw COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/test_utilbin_echo_raw.sh"
+         $<TARGET_FILE:echo_raw>)
