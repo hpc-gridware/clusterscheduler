@@ -772,6 +772,110 @@ test_characteristics_on_numeric_id() {
 
 #endif /* WITH_EXTENSIONS */
 
+/**
+ * @brief The amount of an id stored in an element with the given value, the n-th one of that value in list order
+ *
+ * @param rm the map
+ * @param id the id
+ * @param n which element holding @p id, counted from 0
+ * @return its RESL_amount, or UINT32_MAX if the map holds fewer elements of @p id
+ */
+static uint32_t
+ocs_amount_of(const ocs::tom::ConstList<ocs::tom::RESL> rm, const char *const id, const int n) {
+   int seen = 0;
+   for (const ocs::tom::ConstElement<ocs::tom::RESL> resl : rm) {
+      if (const char *const value = resl.get<RESL_value>(); value != nullptr && strcmp(value, id) == 0) {
+         if (seen++ == n) {
+            return resl.get<RESL_amount>();
+         }
+      }
+   }
+   return UINT32_MAX;
+}
+
+/**
+ * @brief Build a complex entry whose map holds an id twice, around @p fill other ids
+ *
+ * The first element of "d" has amount 1, the second amount 7. With @p lookup the list is searched by RESL_value
+ * before the second "d" is appended, so a list long enough has its hash table then and the second "d" joins it.
+ *
+ * @param fill the number of ids between the two elements of "d"
+ * @param lookup whether to search the list before the second "d" is appended
+ * @return the complex entry
+ */
+static ocs::tom::ElementPtr<ocs::tom::CE>
+ocs_ce_holding_d_twice(const uint32_t fill, const bool lookup) {
+   auto ce = make_rsmap_ce("gpu");
+   ce->emplace_back_in<CE_resource_map_list, RESL_value>("d").set<RESL_amount>(1);
+   for (uint32_t i = 0; i < fill; i++) {
+      ce->emplace_back_in<CE_resource_map_list, RESL_value>(std::to_string(i).c_str()).set<RESL_amount>(1);
+   }
+   if (lookup) {
+      [[maybe_unused]] const auto probe = ce->find_first_in<CE_resource_map_list, RESL_value>("0");
+   }
+   ce->emplace_back_in<CE_resource_map_list, RESL_value>("d").set<RESL_amount>(7);
+   return ce;
+}
+
+/**
+ * @brief An id that a list the complex entry holds already defines is found there (CS-3486)
+ *
+ * The reader adds to a map the complex entry holds. An id found in it counts once more; an id the map holds twice
+ * counts on its first element in list order, which a search of the list finds. Lists below and above the length
+ * from which RESL_value is looked up through a hash table (16) are read, the latter with and without a table that
+ * exists before the reader runs.
+ *
+ * @return 0 if every assertion held, 1 otherwise
+ */
+static int
+test_ids_of_a_map_held_before() {
+   T_START("ids_of_a_map_held_before");
+   ocs::tom::ListPtr<ocs::tom::AN> alp;
+
+   // a short map, searched linearly
+   auto ce = make_rsmap_ce("gpu");
+   T_ASSERT(run_reader(*ce, "2(A B)", &alp) == 1);
+   T_ASSERT(run_reader(*ce, "2(B C)", &alp) == 1);
+   T_ASSERT(alp == nullptr);
+   T_ASSERT(ocs_map_is(ce->get<CE_resource_map_list>(), {{"A", 1}, {"B", 2}, {"C", 1}}));
+
+   // a long map: an id held before, and a new one given twice after the table exists
+   ce = make_rsmap_ce("gpu");
+   T_ASSERT(run_reader(*ce, "20(0-19)", &alp) == 1);
+   T_ASSERT(run_reader(*ce, "4(5 X 19 X)", &alp) == 1);
+   T_ASSERT(alp == nullptr);
+   ocs::tom::ConstList<ocs::tom::RESL> rm = ce->get<CE_resource_map_list>();
+   T_ASSERT(rm.size() == 21);
+   T_ASSERT(ocs_amount_of(rm, "5", 0) == 2 && ocs_amount_of(rm, "19", 0) == 2 && ocs_amount_of(rm, "4", 0) == 1);
+   T_ASSERT(ocs_amount_of(rm, "X", 0) == 2 && ocs_amount_of(rm, "X", 1) == UINT32_MAX);
+   T_ASSERT(strcmp(rm.back().get<RESL_value>(), "X") == 0);
+
+   // an id held twice counts on its first element
+   for (const uint32_t fill : {0U, 20U}) {
+      for (const bool lookup : {false, true}) {
+         ce = ocs_ce_holding_d_twice(fill, lookup);
+         T_ASSERT(run_reader(*ce, "1(d)", &alp) == 1);
+         T_ASSERT(alp == nullptr);
+         rm = ce->get<CE_resource_map_list>();
+         T_ASSERT(rm.size() == fill + 2);
+         T_ASSERT(ocs_amount_of(rm, "d", 0) == 2 && ocs_amount_of(rm, "d", 1) == 7);
+      }
+   }
+
+#if defined(WITH_EXTENSIONS)
+   // the characteristics of an id held before decide as for an id of the same value
+   ce = make_rsmap_ce("gpu");
+   T_ASSERT(run_reader(*ce, "17(0-15 g[a=b])", &alp) == 1);
+   T_ASSERT(run_reader(*ce, "1(g[a=b])", &alp) == 1);
+   T_ASSERT(alp == nullptr);
+   T_ASSERT(ocs_amount_of(ce->get<CE_resource_map_list>(), "g", 0) == 2);
+   T_ASSERT(run_reader(*ce, "1(g)", &alp) == 0);
+   T_ASSERT(alp != nullptr && alp->size() == 1);
+   T_ASSERT(ce->get<CE_resource_map_list>() == nullptr);
+#endif
+   return 0;
+}
+
 /* ------------------------------------------------------------------ */
 /* duplicate-id semantics (CS-1338, Option A: all occurrences must match) */
 /* ------------------------------------------------------------------ */
@@ -1043,6 +1147,7 @@ int main(int argc, char **argv) {
    test_reject_amount_above_limit();
    test_overlapping_ranges_and_repeated_ids();
    test_large_range_linear_time();
+   test_ids_of_a_map_held_before();
 
 #if defined(WITH_EXTENSIONS)
    /* per-instance characteristics - GCS only */

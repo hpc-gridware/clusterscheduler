@@ -37,9 +37,6 @@ set_source_files_properties(sge_spooling_flatfile_scanner.cc PROPERTIES COMPILE_
 add_library(${LIBRARY_NAME}_objlib OBJECT ${LIBRARY_SOURCES})
 target_include_directories(${LIBRARY_NAME}_objlib PUBLIC ${SGE_INCLUDES} ${LIBRARY_INCLUDES})
 set_property(TARGET ${LIBRARY_NAME}_objlib PROPERTY POSITION_INDEPENDENT_CODE 1)
-# ankerl::unordered_dense, used inside sge_flatfile_obj_rsmap.cc only (CS-3486); as system headers, so that warnings
-# in them do not fail the build
-target_include_directories(${LIBRARY_NAME}_objlib SYSTEM PRIVATE ${PROJECT_3RDPARTY_UNORDERED_DENSE_INCLUDE_DIR})
 
 add_library(${LIBRARY_NAME}_static STATIC $<TARGET_OBJECTS:${LIBRARY_NAME}_objlib>)
 target_include_directories(${LIBRARY_NAME}_static PUBLIC ${SGE_INCLUDES} ${LIBRARY_INCLUDES})

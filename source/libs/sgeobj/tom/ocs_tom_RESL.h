@@ -99,7 +99,7 @@ namespace ocs::tom {
    struct RESL {
       /** @brief The fields: number, name, type and flags, in the order of the field numbers */
       static constexpr FieldInfo fields[] = {
-         {RESL_value, "RESL_value", FieldType::String, Flag::Spool},
+         {RESL_value, "RESL_value", FieldType::String, Flag::Hash | Flag::Spool},
          {RESL_id_instance, "RESL_id_instance", FieldType::Uint32, Flag::Spool},
          {RESL_pe_task_id, "RESL_pe_task_id", FieldType::Uint32, Flag::Spool},
          {RESL_amount, "RESL_amount", FieldType::Uint32, Flag::Spool},

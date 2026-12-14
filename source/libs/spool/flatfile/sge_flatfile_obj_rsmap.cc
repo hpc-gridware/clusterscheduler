@@ -31,8 +31,6 @@
 #include <utility>
 #include <vector>
 
-#include <ankerl/unordered_dense.h>
-
 #include "uti/ocs_Tokenizer.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/sge_stdlib.h"
@@ -53,15 +51,6 @@
 
 #include "msg_spoollib_flatfile.h"
 #include "sge_flatfile_obj_rsmap.h"
-
-/**
- * @brief The ids of the resource map being read, each mapped to the RESL element that holds it (CS-3486)
- *
- * The keys view the RESL_value strings of the elements, which stay in place while the list is built. The index
- * makes the duplicate search of store_resl() O(1); searching the list took a range of n ids O(n^2) string
- * comparisons.
- */
-using ocs_resl_index_t = ankerl::unordered_dense::map<std::string_view, ocs::tom::Element<ocs::tom::RESL>>;
 
 /**
  * @brief Whether two RESL_properties lists carry identical characteristics
@@ -112,11 +101,12 @@ properties_equal(const ocs::tom::ConstList<ocs::tom::CE> a, const ocs::tom::Cons
  * and freed for a matching duplicate id and on failure. Without DENTER, as
  * the other helpers of the field reader.
  *
- * An id stored before is found in @p index instead of by searching the list (CS-3486); the list itself, its
- * order and the amounts are the same as with the search.
+ * An id stored before is found through the hash table of RESL_value (CS-3486): a hashable list of at least
+ * TOM_HASH_MIN_ELEMS (16) ids gets it on its first lookup and keeps it up to date as ids are appended, so a range of
+ * n ids is read in O(n) instead of O(n^2) string comparisons. RESL_value is not unique; for an id held twice in a
+ * list the complex entry holds already, the first element in list order is found, as by searching the list.
  *
  * @param centry      the complex entry whose CE_resource_map_list is being built
- * @param index       the ids of CE_resource_map_list of @p centry; a new id is added to it
  * @param id          the RSMAP id to add
  * @param properties  the property list (CE) to attach to the RESL; an
  *                    empty handle means "no properties"; consumed
@@ -126,19 +116,14 @@ properties_equal(const ocs::tom::ConstList<ocs::tom::CE> a, const ocs::tom::Cons
  *                    duplicate-id characteristic conflict
  */
 static bool
-store_resl(const ocs::tom::Element<ocs::tom::CE> centry, ocs_resl_index_t &index, const char *id,
-           ocs::tom::ListPtr<ocs::tom::CE> &&properties, ocs::tom::ListPtr<ocs::tom::AN> *alpp,
-           const char *rsmap_name) {
+store_resl(const ocs::tom::Element<ocs::tom::CE> centry, const char *id, ocs::tom::ListPtr<ocs::tom::CE> &&properties,
+           ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *rsmap_name) {
    auto incoming = std::move(properties);
-   const auto found = index.find(std::string_view{id});
-   if (found == index.end()) {
+   const auto resl = centry.find_first_in_rw<CE_resource_map_list, RESL_value>(id);
+   if (!resl) {
       const auto added = centry.emplace_back_in<CE_resource_map_list, RESL_value>(id);
       if (!added) {
          return true;  // allocation failure is not this function's error to report
-      }
-      // the key views the string of the element, not the caller's buffer
-      if (const char *const stored = added.get<RESL_value>(); stored != nullptr) {
-         index.try_emplace(std::string_view{stored}, added);
       }
       added.add<RESL_amount>(1);
       if (incoming) {
@@ -148,7 +133,6 @@ store_resl(const ocs::tom::Element<ocs::tom::CE> centry, ocs_resl_index_t &index
    }
 
    // duplicate id: incoming characteristics (if any) must match stored ones
-   const ocs::tom::Element<ocs::tom::RESL> resl = found->second;
    if (!properties_equal(resl.get<RESL_properties>(), *incoming)) {
       answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
                               MSG_RSMAP_CHARACTERISTIC_CONFLICT_SS,
@@ -332,20 +316,12 @@ read_CE_stringval_host(const ocs::tom::Element<ocs::tom::CE> centry, const char 
          // CS-3480: every instance costs memory in the exec host, so the instances listed are bounded like the
          // implicit ids of the short form, by the upper bound of MAX_RSMAP_IDS. The amount has to match the number
          // of instances and a range is expanded only within the amount, so this bounds the ids stored; the time is
-         // linear in them, as store_resl() looks an id up in a hash index (CS-3486).
+         // linear in them, as store_resl() looks an id up through the TOM hash on RESL_value (CS-3486).
          if (constexpr uint32_t max_ids = LIMIT_MAX_RSMAP_IDS; amount > max_ids) {
             answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_RSMAP_TOOMANYIDS_SSUU,
                                     rsmap_name != nullptr ? rsmap_name : "", buf, amount, max_ids);
             centry.set<CE_resource_map_list>(nullptr);
             DRETURN(false);
-         }
-         // CS-3486: the ids stored so far, for the duplicate search of store_resl(); a list the complex entry holds
-         // already is indexed as well, its first element of an id is the one the search of the list found
-         ocs_resl_index_t index;
-         for (const ocs::tom::Element<ocs::tom::RESL> resl : centry.get<CE_resource_map_list>()) {
-            if (const char *const value = resl.get<RESL_value>(); value != nullptr) {
-               index.try_emplace(std::string_view{value}, resl);
-            }
          }
          // 64 bit (CS-3478): a range up to 4294967295 alone holds more ids than a uint32_t counts
          uint64_t num_ids = 0;
@@ -372,8 +348,7 @@ read_CE_stringval_host(const ocs::tom::Element<ocs::tom::CE> centry, const char 
                if (num_ids + range_ids <= amount) {
                   for (uint32_t id = range_start;; id += range_step) {
                      std::string id_str{std::to_string(id)};
-                     if (!store_resl(centry, index, id_str.c_str(), ocs::tom::ListPtr<ocs::tom::CE>(), alpp,
-                                     rsmap_name)) {
+                     if (!store_resl(centry, id_str.c_str(), ocs::tom::ListPtr<ocs::tom::CE>(), alpp, rsmap_name)) {
                         stored = false;
                         break;
                      }
@@ -421,7 +396,7 @@ read_CE_stringval_host(const ocs::tom::Element<ocs::tom::CE> centry, const char 
                   // and not two. A bare "0" expands to itself and is unaffected.
                   id_str = std::to_string(range_start);
                }
-               if (!store_resl(centry, index, id_str.c_str(), std::move(properties), alpp, rsmap_name)) {
+               if (!store_resl(centry, id_str.c_str(), std::move(properties), alpp, rsmap_name)) {
                   ret = 0;
                   break;
                }
