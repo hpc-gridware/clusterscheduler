@@ -222,6 +222,16 @@ extern int main(int argc, char **argv) {
          cl_com_free_message(&message);
          cl_com_free_endpoint(&sender);
          message = nullptr;
+
+         // The client sends 10 messages, waits for the first response, sends 90 more and closes
+         // its connection. Pausing after the 10th message makes its close message arrive while the
+         // server application has not read 90 messages yet - the case of issue 2747. Without the
+         // pause, a fast server answers each message before the next one arrives.
+         if (message_counter == 10) {
+            printf("pausing 1 s, the client closes its connection meanwhile\n");
+            fflush(stdout);
+            sleep(1);
+         }
       }
    }
 
