@@ -25,9 +25,9 @@
 #include <iostream>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 #include "uti/ocs_Munge.h"
-#include "uti/sge_dstring.h"
 #include "uti/ocs_Alloc.h"
 
 #include "basis_types.h"
@@ -97,15 +97,15 @@ test_munge() {
 int main(int argc, char *argv[]) {
    int ret = EXIT_SUCCESS;
 
-   DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
-   if (ocs::uti::Munge::initialize(&error_dstr)) {
+   std::string error;
+   if (ocs::uti::Munge::initialize(error)) {
       std::cout << "initializing munge succeeded" << std::endl;
       // do something
       ocs::uti::Munge::print_munge_enums();
       test_munge();
       ocs::uti::Munge::shutdown();
    } else {
-      std::cerr << "initializing munge failed: " << sge_dstring_get_string(&error_dstr) << std::endl;
+      std::cerr << "initializing munge failed: " << error << std::endl;
       ret = EXIT_FAILURE;
    }
    return ret;

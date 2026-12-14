@@ -129,8 +129,8 @@ ctime64_local(uint64_t timestamp, struct tm &tm, long &micro) {
 /** @brief Format a timestamp into a fixed buffer, without heap allocation
  *
  * For paths that must not allocate, e.g. a child after fork() or the panic path of the shepherd. The text is the
- * same as the one of ocs_ctime64(); a text that does not fit is cut at @p size - 1 characters, like a dstring on a
- * stack buffer of @p size bytes did.
+ * same as the one of ocs_ctime64(); a text that does not fit is cut at @p size - 1 characters, like the former
+ * sge_dstring buffer on a stack buffer of @p size bytes did.
  *
  * @param buffer receives the text, always terminated if @p size > 0
  * @param size the size of @p buffer in bytes

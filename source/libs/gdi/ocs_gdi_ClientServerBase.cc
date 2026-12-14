@@ -805,11 +805,11 @@ ocs::gdi::ClientServerBase::gdi_setup_tls_config(bool needs_client, bool is_serv
                                                  const char *target_host, uint32_t target_port, const char *target_commproc) {
    DENTER(TOP_LAYER);
 
-   DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
-   if (!ocs::uti::OpenSSL::is_openssl_available() && !ocs::uti::OpenSSL::initialize(&dstr_error)) {
-      DPRINTF("initializing OpenSSL failed: %s\n", sge_dstring_get_string(&dstr_error));
+   std::string error;
+   if (!ocs::uti::OpenSSL::is_openssl_available() && !ocs::uti::OpenSSL::initialize(error)) {
+      DPRINTF("initializing OpenSSL failed: %s\n", error.c_str());
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                              "initializing OpenSSL failed: %s", sge_dstring_get_string(&dstr_error)); // @todo i18n
+                              "initializing OpenSSL failed: %s", error.c_str()); // @todo i18n
       DRETURN(CL_RETVAL_UNKNOWN);
    }
 
@@ -898,12 +898,12 @@ ocs::gdi::ClientServerBase::gdi_update_client_tls_config(ocs::tom::ListPtr<ocs::
                                                          const char *master_host) {
    DENTER(TOP_LAYER);
 
-   DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
    // openssl must already have been initialized earlier
    if (!ocs::uti::OpenSSL::is_openssl_available()) {
-      DPRINTF("OpenSSL is not initialized: %s\n", sge_dstring_get_string(&dstr_error));
+      // nothing ever wrote an error text here, the texts end in ": " as they did with the empty one (CS-3463)
+      DPRINTF("OpenSSL is not initialized: \n");
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                              "OpenSSL is not initialized: %s", sge_dstring_get_string(&dstr_error)); // @todo i18n
+                              SFNMAX, "OpenSSL is not initialized: "); // @todo i18n
       DRETURN(CL_RETVAL_UNKNOWN); // @todo add new commlib error code
    }
 

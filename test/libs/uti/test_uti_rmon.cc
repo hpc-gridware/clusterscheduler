@@ -33,7 +33,6 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge_time.h"
@@ -54,12 +53,10 @@ traced_child_main() {
    DENTER_MAIN(TOP_LAYER, "test_uti_rmon");
 
    const char *path = sge_getenv("PATH");
-   dstring buffer = DSTRING_INIT;
-   sge_dstring_sprintf(&buffer, "%s", path != nullptr ? path : "");
-   sge_dstring_append(&buffer, ":");
+   std::string buffer = path != nullptr ? path : "";
+   buffer.push_back(':');
    [[maybe_unused]] const std::string now = ocs_ctime64(sge_get_gmt64());
-   DPRINTF("%s %s\n", now.c_str(), sge_dstring_get_string(&buffer));
-   sge_dstring_free(&buffer);
+   DPRINTF("%s %s\n", now.c_str(), buffer.c_str());
 
    DRETURN(0);
 }

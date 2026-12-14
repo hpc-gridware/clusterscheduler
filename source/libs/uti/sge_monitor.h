@@ -43,7 +43,6 @@
 #include <cinttypes>
 #include <string>
 #include <string_view>
-#include "uti/sge_dstring.h"
 
 /**
  * Monitoring functionality:
@@ -143,7 +142,7 @@ const long SCT_ERROR = 600;   ///< signal/communication thread: error
  * Each extension supplies one of these; #sge_monitor_output calls it.
  */
 typedef void (*extension_output)(
-        dstring *info_message,    // target memory buffer
+        std::string &info_message, // the output line, the text is appended
         void *monitor_extension,  // contains the monitor extension structure
         double time,              // length of the time interval
         rapidjson::Writer<rapidjson::StringBuffer> *json_writer // json writer
@@ -183,9 +182,9 @@ typedef struct monitoring_s {
    bool log_monitor_mes;                  ///< write the monitoring info to the message file
    bool log_monitor_json;                 ///< write the monitoring info as JSON
    /*--- output data ----------*/
-   dstring *output_line1;                 ///< first output line, the common counters
-   dstring *output_line2;                 ///< second output line, the extension counters
-   dstring *work_line;                    ///< scratch buffer used while formatting
+   std::string *output_line1;             ///< first output line, the common counters
+   std::string *output_line2;             ///< second output line, the extension counters
+   std::string *work_line;                ///< scratch buffer used while formatting
    int pos;                               ///< line of this thread in the qping output, effectively a thread id
    json_output_func json_output;          ///< where to send the JSON document, may be nullptr
    /*--- work data ------------*/

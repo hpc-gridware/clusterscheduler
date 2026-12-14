@@ -546,10 +546,10 @@ int ocs::gdi::ClientBase::prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer
    if (Bootstrap::has_security_mode(Bootstrap::BS_SEC_MODE_MUNGE)) {
 #if defined (OCS_WITH_MUNGE)
       if (!ocs::uti::Munge::is_initialized()) {
-         DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
-         if (!ocs::uti::Munge::initialize(&error_dstr)) {
+         std::string error;
+         if (!ocs::uti::Munge::initialize(error)) {
             answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                                    MSG_GDI_MUNGE_INIT_FAILED_S, sge_dstring_get_string(&error_dstr));
+                                    MSG_GDI_MUNGE_INIT_FAILED_S, error.c_str());
             DRETURN(CL_RETVAL_UNKNOWN);
          }
       }
@@ -849,7 +849,7 @@ int ocs::gdi::ClientBase::shutdown() {
  *
  * Logs the reason if the file cannot be opened, is empty or contains a name that is too long.
  *
- * @param[out] master_host receives the host name
+ * @param[out] master_host receives the host name, a buffer of at least CL_MAXHOSTNAMELEN bytes
  * @param master_file path of the `act_qmaster` file
  * @param[out] err_str receives the reason on failure; a std::string since CS-3424, it was a buffer and its size
  * @return 0 on success, -1 on error
@@ -912,7 +912,8 @@ ocs::gdi::ClientBase::get_qm_name(char *const master_host, const char *const mas
    }
 
    FCLOSE(fp);
-   strcpy(master_host, first);
+   // len < CL_MAXHOSTNAMELEN was checked above, the name and its NUL fit into the caller's buffer
+   memcpy(master_host, first, len + 1);
    DRETURN(0);
 FCLOSE_ERROR:
    DRETURN(-1);

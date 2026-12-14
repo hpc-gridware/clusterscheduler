@@ -38,8 +38,8 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
-#include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
 
@@ -116,11 +116,8 @@ int sge_setenv(const char *name, const char *value) {
    int ret = 0;
 
    if (name != nullptr && value != nullptr) {
-      dstring variable = DSTRING_INIT;
-
-      sge_dstring_sprintf(&variable, "%s=%s", name, value);
-      ret = sge_putenv(sge_dstring_get_string(&variable));
-      sge_dstring_free(&variable);
+      const std::string variable = std::string{name} + '=' + value;
+      ret = sge_putenv(variable.c_str());
    }
    return ret;
 }

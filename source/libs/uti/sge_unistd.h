@@ -46,7 +46,6 @@
 #include <string>
 #include <vector>
 
-#include "sge_dstring.h"
 
 /** @name Portability wrappers
  *

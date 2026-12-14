@@ -36,6 +36,7 @@
  * @brief Message logging: ERROR, WARNING, INFO, DEBUG and the message file
  */
 
+#include <algorithm>
 #include <cstdio>
 #include <cerrno>
 #include <fcntl.h>
@@ -46,7 +47,6 @@
 #include "uti/msg_utilib.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_strerror.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_rmon_macros.h"
@@ -101,13 +101,14 @@ sge_do_log(uint32_t prog_number, const char *prog_or_thread_name, int thread_id,
    if (prog_number == QMASTER || prog_number == EXECD || prog_number == SCHEDD || prog_number == SHADOWD) {
       // format the log line before acquiring the lock to minimise lock hold time
       // logging runs in every thread and must not allocate: time and line are formatted on the stack
-      DSTRING_STATIC(msg_dstr, 4 * MAX_STRING_SIZE);
+      // a line that does not fit is cut at sizeof(msg_str) - 1 characters, its newline included
+      char msg_str[4 * MAX_STRING_SIZE];
       uint64_t now = sge_get_gmt64();
       char time_buf[64];
       ocs_ctime64_to(time_buf, sizeof(time_buf), now, false, true);
-      const char *msg_str = sge_dstring_sprintf(&msg_dstr, "%s|%12.12s|%02d|%s|%c|%s\n", time_buf, prog_or_thread_name,
-                                                thread_id, unqualified_hostname, level, msg);
-      const ssize_t len = sge_dstring_strlen(&msg_dstr);
+      const int written = snprintf(msg_str, sizeof(msg_str), "%s|%12.12s|%02d|%s|%c|%s\n", time_buf,
+                                   prog_or_thread_name, thread_id, unqualified_hostname, level, msg);
+      const ssize_t len = written < 0 ? 0 : std::min<ssize_t>(written, sizeof(msg_str) - 1);
 
       ocs::uti::ScopedMutex guard("Log_State_Lock", &Log_State.mutex);
 
@@ -280,6 +281,7 @@ void log_state_set_log_as_admin_user(int i) {
  * @param msg the message text
  * @param file source file the message originates from
  * @param line source line the message originates from
+ * @return nothing
  */
 void
 sge_log(int log_level, const char *msg, const char *file, int line) {
@@ -302,38 +304,33 @@ sge_log(int log_level, const char *msg, const char *file, int line) {
    }
 
    int level_char;
-   char level_string[32 * 4];
+   const char *level_string = "";
    switch (log_level) {
       case LOG_PROF:
-         strcpy(level_string, MSG_LOG_PROFILING);
+         level_string = MSG_LOG_PROFILING;
          level_char = 'P';
          break;
       case LOG_CRIT:
-         strcpy(level_string, MSG_LOG_CRITICALERROR);
+         level_string = MSG_LOG_CRITICALERROR;
          level_char = 'C';
          break;
       case LOG_ERR:
-         strcpy(level_string, MSG_LOG_ERROR);
+         level_string = MSG_LOG_ERROR;
          level_char = 'E';
          break;
       case LOG_WARNING:
-         strcpy(level_string, "");
          level_char = 'W';
          break;
       case LOG_NOTICE:
-         strcpy(level_string, "");
          level_char = 'N';
          break;
       case LOG_INFO:
-         strcpy(level_string, "");
          level_char = 'I';
          break;
       case LOG_DEBUG:
-         strcpy(level_string, "");
          level_char = 'D';
          break;
       default:
-         strcpy(level_string, "");
          level_char = 'L';
          break;
    }

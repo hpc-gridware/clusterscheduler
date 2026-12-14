@@ -49,6 +49,7 @@
 #include <cstring>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include <pthread.h>
 
@@ -56,7 +57,7 @@
 
 #include "uti/ocs_Bootstrap.h"
 #include "uti/sge_bootstrap_env.h"
-#include "uti/sge_dstring.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_rmon_macros.h"
@@ -171,17 +172,13 @@ bootstrap_files_thread_local_once_init() {
  * `common` directory is missing.
  *
  * @param tl the thread local data to fill
+ * @return nothing
  */
 static void
 bootstrap_init_paths(sge_bootstrap_files_tl1_t *tl) {
    DENTER(TOP_LAYER);
    const char *sge_root = bootstrap_get_sge_root();
    const char *sge_cell = bootstrap_get_sge_cell();
-   char buffer[2 * 1024];
-   dstring bw;
-
-   sge_dstring_init(&bw, buffer, sizeof(buffer));
-
    SGE_STRUCT_STAT sbuf{};
    if (SGE_STAT(sge_root, &sbuf)) {
       CRITICAL(MSG_SGETEXT_SGEROOTNOTFOUND_S, sge_root);
@@ -194,40 +191,30 @@ bootstrap_init_paths(sge_bootstrap_files_tl1_t *tl) {
    }
 
    /* cell_root */
-   sge_dstring_sprintf(&bw, "%s" PATH_SEPARATOR "%s", sge_root, sge_cell);
+   std::string path;
+   ocs::uti::sprintf_append(path, "%s" PATH_SEPARATOR "%s", sge_root, sge_cell);
 
-   if (SGE_STAT(sge_dstring_get_string(&bw), &sbuf)) {
-      CRITICAL(MSG_SGETEXT_NOSGECELL_S, sge_dstring_get_string(&bw));
+   if (SGE_STAT(path.c_str(), &sbuf)) {
+      CRITICAL(MSG_SGETEXT_NOSGECELL_S, path.c_str());
       DRETURN_VOID;
    }
 
-   tl->cell_root = sge_dstring_get_string(&bw);
+   tl->cell_root = std::move(path);
    const char *cell_root = tl->cell_root->c_str();
 
    /* common dir */
-   sge_dstring_sprintf(&bw, "%s" PATH_SEPARATOR "%s", cell_root, COMMON_DIR);
-   if (SGE_STAT(buffer, &sbuf)) {
-      CRITICAL(MSG_UTI_DIRECTORYNOTEXIST_S, buffer);
+   const std::string common_dir = std::string{cell_root} + PATH_SEPARATOR COMMON_DIR;
+   if (SGE_STAT(common_dir.c_str(), &sbuf)) {
+      CRITICAL(MSG_UTI_DIRECTORYNOTEXIST_S, common_dir.c_str());
       DRETURN_VOID;
    }
 
-   sge_dstring_sprintf(&bw, "%s" PATH_SEPARATOR "%s" PATH_SEPARATOR "%s", cell_root, COMMON_DIR, BOOTSTRAP_FILE);
-   tl->bootstrap_file = sge_dstring_get_string(&bw);
-
-   sge_dstring_sprintf(&bw, "%s" PATH_SEPARATOR "%s" PATH_SEPARATOR "%s", cell_root, COMMON_DIR, ACT_QMASTER_FILE);
-   tl->act_qmaster_file = sge_dstring_get_string(&bw);
-
-   sge_dstring_sprintf(&bw, "%s" PATH_SEPARATOR "%s" PATH_SEPARATOR "%s", cell_root, COMMON_DIR, ACCT_FILE);
-   tl->acct_file = sge_dstring_get_string(&bw);
-
-   sge_dstring_sprintf(&bw, "%s" PATH_SEPARATOR "%s" PATH_SEPARATOR "%s", cell_root, COMMON_DIR, REPORTING_FILE);
-   tl->reporting_file = sge_dstring_get_string(&bw);
-
-   sge_dstring_sprintf(&bw, "%s" PATH_SEPARATOR "%s" PATH_SEPARATOR "%s", cell_root, COMMON_DIR, SHADOW_MASTERS_FILE);
-   tl->shadow_masters_file = sge_dstring_get_string(&bw);
-
-   sge_dstring_sprintf(&bw, "%s" PATH_SEPARATOR "%s" PATH_SEPARATOR "%s", cell_root, COMMON_DIR, ALIAS_FILE);
-   tl->alias_file = sge_dstring_get_string(&bw);
+   tl->bootstrap_file = common_dir + PATH_SEPARATOR BOOTSTRAP_FILE;
+   tl->act_qmaster_file = common_dir + PATH_SEPARATOR ACT_QMASTER_FILE;
+   tl->acct_file = common_dir + PATH_SEPARATOR ACCT_FILE;
+   tl->reporting_file = common_dir + PATH_SEPARATOR REPORTING_FILE;
+   tl->shadow_masters_file = common_dir + PATH_SEPARATOR SHADOW_MASTERS_FILE;
+   tl->alias_file = common_dir + PATH_SEPARATOR ALIAS_FILE;
 
    DRETURN_VOID;
 }

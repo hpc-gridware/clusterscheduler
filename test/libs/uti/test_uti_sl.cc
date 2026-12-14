@@ -39,8 +39,8 @@
 #include <fnmatch.h>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
-#include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_sl.h"
 #include "uti/sge_stdio.h"
@@ -86,7 +86,7 @@ typedef struct _test_sl_thread_t test_sl_thread_t;
  * The destroy callback appends to it, so the test can check the sequence rather
  * than only that everything was freed.
  */
-dstring test_string = DSTRING_INIT;
+std::string test_string;
 
 /** @brief Test case: destroy test
  *
@@ -95,7 +95,7 @@ dstring test_string = DSTRING_INIT;
  */
 bool
 test_destroy_test(void **data) {
-   sge_dstring_append(&test_string, *((char **) data));
+   test_string.append(*((char **) data));
    return true;
 }
 
@@ -178,17 +178,17 @@ test_sequence(sge_sl_list_t *list, bool forward, const char *expected,
       /* create string from stored characters */
       next = nullptr;
       ret &= sge_sl_elem_next(list, &next, forward ? SGE_SL_FORWARD : SGE_SL_BACKWARD);
-      sge_dstring_sprintf(&test_string, "");
+      test_string.clear();
       while (ret && (current = next) != nullptr) {
          ret &= sge_sl_elem_next(list, &next, forward ? SGE_SL_FORWARD : SGE_SL_BACKWARD);
-         sge_dstring_append(&test_string, (char *) sge_sl_elem_data(current));
+         test_string.append(static_cast<const char *>(sge_sl_elem_data(current)));
       }
 
       /* test sequence of characters in string */
-      if (strcmp(expected, sge_dstring_get_string(&test_string)) != 0) {
+      if (strcmp(expected, test_string.c_str()) != 0) {
          fprintf(stderr, "Error: Expected %s-sequence \"%s\" "
                          "but it was \"%s\" in function %s()\n", forward ? "forward" : "backward",
-                 expected, sge_dstring_get_string(&test_string), function);
+                 expected, test_string.c_str(), function);
          ret = false;
       }
       if (elems != sge_sl_get_elem_count(list)) {
@@ -229,19 +229,19 @@ test_search_sequence(sge_sl_list_t *list, bool forward, const char *key,
       next = nullptr;
       ret &= sge_sl_elem_search(list, &next, (void *) key, test_compare_first_char,
                                 forward ? SGE_SL_FORWARD : SGE_SL_BACKWARD);
-      sge_dstring_sprintf(&test_string, "");
+      test_string.clear();
       while (ret && (current = next) != nullptr) {
          ret &= sge_sl_elem_search(list, &next, (void *) key, test_compare_first_char,
                                    forward ? SGE_SL_FORWARD : SGE_SL_BACKWARD);
 
-         sge_dstring_append(&test_string, (char *) sge_sl_elem_data(current));
+         test_string.append(static_cast<const char *>(sge_sl_elem_data(current)));
       }
 
       /* test sequence of characters in string */
-      if (strcmp(expected, sge_dstring_get_string(&test_string)) != 0) {
+      if (strcmp(expected, test_string.c_str()) != 0) {
          fprintf(stderr, "Error: Expected %s-sequence \"%s\" "
                          "but it was \"%s\" in function %s()\n", forward ? "forward" : "backward",
-                 expected, sge_dstring_get_string(&test_string), function);
+                 expected, test_string.c_str(), function);
          ret = false;
       }
       if (elems != sge_sl_get_elem_count(list)) {
@@ -290,16 +290,16 @@ test_create_insert_destroy() {
 
    /* cleanup: destroy function saves deletion sequence in test_string */
    if (ret) {
-      sge_dstring_sprintf(&test_string, "");
+      test_string.clear();
       ret &= sge_sl_destroy(&list, test_destroy_test);
    }
 
    /* test delete sequence */
    if (ret) {
-      if (strcmp("abcdefghij", sge_dstring_get_string(&test_string)) != 0) {
+      if (strcmp("abcdefghij", test_string.c_str()) != 0) {
          fprintf(stderr, "Error: Expected sequence in %s() is \"%s\" "
                          "but it was \"%s\"\n", __func__, "abcdefghij",
-                 sge_dstring_get_string(&test_string));
+                 test_string.c_str());
          ret = false;
       }
    }

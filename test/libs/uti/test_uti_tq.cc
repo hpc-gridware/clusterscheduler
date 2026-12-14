@@ -39,6 +39,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <fnmatch.h>
 
 #include "uti/sge_mtutil.h"
@@ -86,7 +87,7 @@ struct _test_sl_thread_cp_t {
    pthread_mutex_t mutex;        ///< guards `counter` and `sequence`
    sge_tq_queue_t *queue;        ///< the task queue under test
    uint32_t counter;             ///< how many tasks have been handled
-   dstring sequence;             ///< what each thread did, in order
+   std::string sequence;         ///< what each thread did, in order
    volatile bool do_terminate;   ///< set to tell the threads to stop
    bool thread_error; ///< set by any thread that detects an unexpected outcome
 };
@@ -136,7 +137,7 @@ test_thread_consumer_template(void *arg, sge_tq_type_t type, const char *type_st
       }
 
       pthread_mutex_lock(&global->mutex);
-      sge_dstring_append_char(&global->sequence, 'c');
+      global->sequence.push_back('c');
       pthread_mutex_unlock(&global->mutex);
    }
    DRETURN(ret);
@@ -162,7 +163,7 @@ test_thread_producer_template(void *arg, sge_tq_type_t type, const char *type_st
 
       /* trigger termination */
       pthread_mutex_lock(&global->mutex);
-      sge_dstring_append_char(&global->sequence, 'p');
+      global->sequence.push_back('p');
       global->counter++;
       if (global->counter > TEST_SL_MAX_ELEMENTS) {
          global->do_terminate = true;
@@ -238,10 +239,9 @@ test_mt_consumer_producer() {
    DENTER(TOP_LAYER);
 
    bool ret = true;
-   test_sl_thread_cp_t global;
+   test_sl_thread_cp_t global{};
 
    // create a list
-   memset(&global, 0, sizeof(test_sl_thread_cp_t));
    global.do_terminate = false;
    global.counter = 0;
    global.thread_error = false;
@@ -281,7 +281,6 @@ test_mt_consumer_producer() {
    ret = ret && !global.thread_error && global.counter > TEST_SL_MAX_ELEMENTS;
 
    // cleanup
-   sge_dstring_free(&global.sequence);
    pthread_mutex_destroy(&global.mutex);
    sge_tq_destroy(&global.queue);
 

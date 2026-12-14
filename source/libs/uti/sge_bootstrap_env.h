@@ -40,7 +40,6 @@
  */
 
 #include <cinttypes>
-#include "sge_dstring.h"
 #include "uti/sge_component.h"
 
 const char *

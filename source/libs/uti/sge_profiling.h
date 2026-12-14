@@ -48,8 +48,6 @@
 #include <cinttypes>
 #include <string>
 
-// not used here any more; kept for the files that still get dstring through this header (CS-3463)
-#include "sge_dstring.h"
 
 /** @defgroup uti_profiling Profiling
  * @brief Measure and report where a program spends its time

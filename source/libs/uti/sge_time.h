@@ -44,7 +44,6 @@
 #include <cstddef>
 #include <string>
 
-#include "uti/sge_dstring.h"
 
 uint64_t sge_get_gmt64();
 

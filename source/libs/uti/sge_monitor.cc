@@ -53,7 +53,7 @@
 #include "uti/msg_utilib.h"
 #include "uti/ocs_JsonUtil.h"
 #include "uti/ocs_ScopedLock.h"
-#include "uti/sge_dstring.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_monitor.h"
 #include "uti/sge_mtutil.h"
@@ -76,7 +76,7 @@ typedef struct {
    long warning_timeout;            ///< seconds without progress before a warning is shown
    long error_timeout;              ///< seconds without progress before an error is shown
    time_t update_time;              ///< when #output was last refreshed
-   dstring *output;                 ///< the info line of this thread
+   std::string *output;             ///< the info line of this thread
    pthread_mutex_t Output_Mutex;    ///< guards this line
 } Output_t;
 
@@ -85,11 +85,8 @@ typedef struct {
 static bool Output_initialized = false;
 static Output_t Output[MAX_OUTPUT_LINES];
 
-/* global mutex used for mallinfo initialisation and also used to access the Info_Line string */
+/* global mutex used for mallinfo initialisation and also serialising sge_monitor_status() */
 static pthread_mutex_t global_mutex = PTHREAD_MUTEX_INITIALIZER;
-
-/* a static dstring used as a temporary buffer to build the commlib info string */
-static dstring Info_Line = DSTRING_INIT;
 
 /* mallinfo related data */
 #if defined(LINUX) || defined(SOLARIS)
@@ -104,15 +101,20 @@ static struct mallinfo (*mallinfo_func_pointer)() = nullptr;
  * static function def. for special extensions
  ***********************************************/
 
-static void ext_gdi_output(dstring *message, void *monitoring_extension, double time, rapidjson::Writer<rapidjson::StringBuffer> *writer);
+static void ext_gdi_output(std::string &message, void *monitoring_extension, double time,
+                           rapidjson::Writer<rapidjson::StringBuffer> *writer);
 
-static void ext_lis_output(dstring *message, void *monitoring_extension, double time, rapidjson::Writer<rapidjson::StringBuffer> *writer);
+static void ext_lis_output(std::string &message, void *monitoring_extension, double time,
+                           rapidjson::Writer<rapidjson::StringBuffer> *writer);
 
-static void ext_edt_output(dstring *message, void *monitoring_extension, double time, rapidjson::Writer<rapidjson::StringBuffer> *writer);
+static void ext_edt_output(std::string &message, void *monitoring_extension, double time,
+                           rapidjson::Writer<rapidjson::StringBuffer> *writer);
 
-static void ext_tet_output(dstring *message, void *monitoring_extension, double time, rapidjson::Writer<rapidjson::StringBuffer> *writer);
+static void ext_tet_output(std::string &message, void *monitoring_extension, double time,
+                           rapidjson::Writer<rapidjson::StringBuffer> *writer);
 
-static void ext_sch_output(dstring *message, void *monitoring_extension, double time, rapidjson::Writer<rapidjson::StringBuffer> *writer);
+static void ext_sch_output(std::string &message, void *monitoring_extension, double time,
+                           rapidjson::Writer<rapidjson::StringBuffer> *writer);
 
 /************************************************
  * implementation
@@ -174,6 +176,7 @@ monitor_destroy_ext_data(monitoring_t *monitor) {
  * sge_monitor_status() of another thread reads them under the table's mutex.
  *
  * @param monitor monitoring structure
+ * @return nothing
  *
  * @note MT-NOTE: sge_monitor_free() is MT safe
  */
@@ -191,8 +194,6 @@ void sge_monitor_free(monitoring_t *monitor) {
       output_guard.unlock();
    }
 
-   sge_dstring_free(monitor->output_line1);
-   sge_dstring_free(monitor->output_line2);
    ocs::uti::destroy(monitor->output_line1);
    ocs::uti::destroy(monitor->output_line2);
    monitor_destroy_ext_data(monitor);
@@ -230,6 +231,7 @@ void sge_monitor_free(monitoring_t *monitor) {
  * @param warning_timeout seconds without progress before a warning is shown
  * @param error_timeout seconds without progress before an error is shown
  * @param json_output where to send the JSON document, or nullptr
+ * @return nothing
  *
  * @note MT-NOTE: sge_monitor_init() is MT safe
  */
@@ -275,13 +277,13 @@ sge_monitor_init(monitoring_t *monitor, const char *thread_name, extension_t ext
 
    monitor->thread_name = thread_name;
 
-   // value-initialised, i.e. an empty dstring like DSTRING_INIT
-   monitor->output_line1 = ocs::uti::create<dstring>();
-   monitor->output_line2 = ocs::uti::create<dstring>();
+   monitor->output_line1 = ocs::uti::create<std::string>();
+   monitor->output_line2 = ocs::uti::create<std::string>();
 
-   sge_dstring_append(monitor->output_line1, thread_name);
-   sge_dstring_append(monitor->output_line1, MSG_UTI_MONITOR_NODATA);
-   sge_dstring_clear(monitor->output_line2);
+   if (thread_name != nullptr) {
+      monitor->output_line1->append(thread_name);
+   }
+   monitor->output_line1->append(MSG_UTI_MONITOR_NODATA);
    monitor->work_line = monitor->output_line2;
    monitor->json_output = json_output;
 
@@ -390,18 +392,15 @@ uint32_t sge_monitor_status(std::string *info_message, uint32_t monitor_time, co
    DENTER(GDI_LAYER);
 
    uint32_t ret = 0;
-   char date[40];
-   dstring ddate;
 
    if (info_message == nullptr) {
       DRETURN(3);
    }
 
-   sge_dstring_init(&ddate, date, sizeof(date));
-
    ocs::uti::ScopedMutex global_guard("sge_monitor_status", &global_mutex);
 
-   sge_dstring_clear(&Info_Line);
+   std::string &info_line = *info_message;
+   info_line.clear();
 
    {/* this is the qping info section, it checks if each thread is still alive */
       int i;
@@ -425,69 +424,69 @@ uint32_t sge_monitor_status(std::string *info_message, uint32_t monitor_time, co
                state = 'W';
                warning_count++;
             }
-            sge_dstring_sprintf_append(&Info_Line, MSG_UTI_MONITOR_INFO_SCF, Output[i].name, state, time);
+            ocs::uti::sprintf_append(info_line, MSG_UTI_MONITOR_INFO_SCF, Output[i].name, state, time);
          }
          output_guard.unlock();
       }
 
       if (error_count > 0) {
-         sge_dstring_append(&Info_Line, MSG_UTI_MONITOR_ERROR);
+         info_line.append(MSG_UTI_MONITOR_ERROR);
          ret = 2;
       } else if (warning_count > 0) {
-         sge_dstring_append(&Info_Line, MSG_UTI_MONITOR_WARNING);
+         info_line.append(MSG_UTI_MONITOR_WARNING);
          ret = 1;
       } else {
-         sge_dstring_append(&Info_Line, MSG_UTI_MONITOR_OK);
+         info_line.append(MSG_UTI_MONITOR_OK);
       }
-      sge_dstring_append(&Info_Line, "\n");
+      info_line.append("\n");
    }
 
 #if defined(LINUX) || defined(SOLARIS)
    if (mallinfo_func_pointer != nullptr) {
       struct mallinfo mallinfo_data = mallinfo_func_pointer();
 
-      sge_dstring_sprintf_append(&Info_Line, MSG_UTI_MONITOR_SCHEXT_UUUUUUUUUU,
-                                 mallinfo_data.arena,
-                                 mallinfo_data.ordblks,
-                                 mallinfo_data.smblks,
-                                 mallinfo_data.hblks,
-                                 mallinfo_data.hblkhd,
-                                 mallinfo_data.usmblks,
-                                 mallinfo_data.fsmblks,
-                                 mallinfo_data.uordblks,
-                                 mallinfo_data.fordblks,
-                                 mallinfo_data.keepcost);
-      sge_dstring_append(&Info_Line, "\n");
+      ocs::uti::sprintf_append(info_line, MSG_UTI_MONITOR_SCHEXT_UUUUUUUUUU,
+                               mallinfo_data.arena,
+                               mallinfo_data.ordblks,
+                               mallinfo_data.smblks,
+                               mallinfo_data.hblks,
+                               mallinfo_data.hblkhd,
+                               mallinfo_data.usmblks,
+                               mallinfo_data.fsmblks,
+                               mallinfo_data.uordblks,
+                               mallinfo_data.fordblks,
+                               mallinfo_data.keepcost);
+      info_line.append("\n");
    }
 #endif
 
 
    if (monitor_time != 0) { /* generates the output monitoring output data */
       int i;
-      sge_dstring_append(&Info_Line, MSG_UTI_MONITOR_COLON);
-      sge_dstring_append(&Info_Line, "\n");
+      info_line.append(MSG_UTI_MONITOR_COLON);
+      info_line.append("\n");
 
       std::string time_str;
       for (i = 0; i < MAX_OUTPUT_LINES; i++) {
          ocs::uti::ScopedMutex output_guard("sge_monitor_status", &(Output[i].Output_Mutex));
          if (Output[i].name != nullptr) {
             time_str.clear();
-            sge_dstring_append(&Info_Line, ocs_time_append(time_str, Output[i].update_time, false).c_str());
-            sge_dstring_append(&Info_Line, " | ");
-            sge_dstring_append_dstring(&Info_Line, Output[i].output);
-            sge_dstring_append(&Info_Line, "\n");
+            info_line.append(ocs_time_append(time_str, Output[i].update_time, false));
+            info_line.append(" | ");
+            if (Output[i].output != nullptr) {
+               info_line.append(*Output[i].output);
+            }
+            info_line.append("\n");
          }
          output_guard.unlock();
       }
       if (!appendix.empty()) {
-         sge_dstring_append(&Info_Line, std::string{appendix}.c_str());
+         info_line.append(appendix);
       }
    } else {
-      sge_dstring_append(&Info_Line, MSG_UTI_MONITOR_DISABLED);
-      sge_dstring_append(&Info_Line, "\n");
+      info_line.append(MSG_UTI_MONITOR_DISABLED);
+      info_line.append("\n");
    }
-
-   *info_message = sge_dstring_get_string(&Info_Line);
 
    global_guard.unlock();
    DRETURN(ret);
@@ -519,6 +518,15 @@ void sge_set_last_wait_time(monitoring_t *monitor, struct timeval wait_time) {
 }
 
 // @todo move into a separate file, ocs_monitor_json.cc?
+/**
+ * @brief Write the common part of the JSON monitoring record of a thread
+ *
+ * @param writer the JSON writer, the record object is already started
+ * @param monitor the monitoring data of the thread
+ * @param start begin of the measuring interval
+ * @param end end of the measuring interval
+ * @return nothing
+ */
 static void sge_monitor_json_output(rapidjson::Writer<rapidjson::StringBuffer> *writer, monitoring_t *monitor, struct timeval &start, struct timeval &end) {
    // common part
    uint64_t start_time = start.tv_sec * 1000000 + start.tv_usec;
@@ -527,9 +535,10 @@ static void sge_monitor_json_output(rapidjson::Writer<rapidjson::StringBuffer> *
    double duration_s = sge_gmt64_to_gmt32_double(duration);
 
    write_json(*writer, "time", now);
-   DSTRING_STATIC(dstr, 100);
    const char *thread_name = component_get_thread_name();
-   write_json(*writer, "type", sge_dstring_sprintf(&dstr, "%s-thread", thread_name));
+   std::string text;
+   ocs::uti::sprintf_append(text, "%s-thread", thread_name);
+   write_json(*writer, "type", text.c_str());
    write_json(*writer, "version", "1");
 
    // thread monitoring specific data
@@ -538,8 +547,9 @@ static void sge_monitor_json_output(rapidjson::Writer<rapidjson::StringBuffer> *
    writer->StartObject();
    write_json(*writer, "start_time", start_time);
    write_json(*writer, "end_time", now);
-   write_json(*writer, "name", sge_dstring_sprintf(&dstr, "%s-%02d", thread_name,
-                                                               component_get_thread_id()));
+   text.clear();
+   ocs::uti::sprintf_append(text, "%s-%02d", thread_name, component_get_thread_id());
+   write_json(*writer, "name", text.c_str());
    write_json(*writer, "hostname", component_get_qualified_hostname());
    write_json(*writer, "duration", duration);
    write_json(*writer, "idle", monitor->idle / duration_s * 100.0);
@@ -567,6 +577,7 @@ static void sge_monitor_json_output(rapidjson::Writer<rapidjson::StringBuffer> *
  * it.
  *
  * @param monitor the monitoring info
+ * @return nothing
  *
  * @note MT-NOTE: sge_monitor_output() is MT safe
  */
@@ -581,10 +592,11 @@ void sge_monitor_output(monitoring_t *monitor) {
       time = after.tv_sec - monitor->now.tv_sec + (time / 1000000);
 
       // clear our output buffers
-      sge_dstring_clear(monitor->work_line);
+      std::string &work_line = *monitor->work_line;
+      work_line.clear();
 
-      sge_dstring_sprintf_append(monitor->work_line, MSG_UTI_MONITOR_DEFLINE_SF,
-                                 monitor->thread_name, monitor->message_in_count / time);
+      ocs::uti::sprintf_append(work_line, MSG_UTI_MONITOR_DEFLINE_SF, monitor->thread_name,
+                               monitor->message_in_count / time);
 
       rapidjson::StringBuffer *json_buffer = nullptr;
       rapidjson::Writer<rapidjson::StringBuffer> *json_writer = nullptr;
@@ -596,19 +608,19 @@ void sge_monitor_output(monitoring_t *monitor) {
       }
 
       if (monitor->ext_type != NONE_EXT) {
-         sge_dstring_append(monitor->work_line, " (");
-         monitor->ext_output(monitor->work_line, monitor->ext_data, time, json_writer);
-         sge_dstring_append(monitor->work_line, ")");
+         work_line.append(" (");
+         monitor->ext_output(work_line, monitor->ext_data, time, json_writer);
+         work_line.append(")");
       }
 
-      sge_dstring_sprintf_append(monitor->work_line, MSG_UTI_MONITOR_DEFLINE_FFFFF,
-                                 monitor->message_out_count / time,
-                                 monitor->message_in_count ? (time - monitor->idle) / monitor->message_in_count : 0,
-                                 monitor->idle / time * 100, monitor->wait / time * 100, time);
+      ocs::uti::sprintf_append(work_line, MSG_UTI_MONITOR_DEFLINE_FFFFF,
+                               monitor->message_out_count / time,
+                               monitor->message_in_count ? (time - monitor->idle) / monitor->message_in_count : 0,
+                               monitor->idle / time * 100, monitor->wait / time * 100, time);
 
       /* only log into the message file, if the user wants it */
       if (monitor->log_monitor_mes) {
-         sge_log(LOG_PROF, sge_dstring_get_string(monitor->work_line), __FILE__, __LINE__);
+         sge_log(LOG_PROF, work_line.c_str(), __FILE__, __LINE__);
       }
 
       // log to the monitoring file if a callback function was set
@@ -624,7 +636,7 @@ void sge_monitor_output(monitoring_t *monitor) {
 
       if (monitor->pos != -1) {
          ocs::uti::ScopedMutex output_guard("sge_monitor_init", &(Output[monitor->pos].Output_Mutex));
-         dstring *tmp = Output[monitor->pos].output;
+         std::string *tmp = Output[monitor->pos].output;
          Output[monitor->pos].output = monitor->work_line;
          Output[monitor->pos].update_time = after.tv_sec;
          output_guard.unlock();
@@ -677,16 +689,17 @@ void sge_monitor_reset(monitoring_t *monitor) {
  *
  * generates a string from the extension and returns it.
  *
- * @param message initialized string buffer
- * @param size buffer size
+ * @param message the output line, the text is appended
  * @param monitoring_extension the extension structure
  * @param time length of the measurement interval
+ * @param writer the JSON writer of the record, nullptr without JSON output
+ * @return nothing
  *
- * @note MT-NOTE: ext_gdi_output() is MT safe
+ * @note MT-NOTE: ext_sch_output() is MT safe
  */
-static void ext_sch_output(dstring *message, void *monitoring_extension, double time, rapidjson::Writer<rapidjson::StringBuffer> *writer) {
+static void ext_sch_output(std::string &message, void *monitoring_extension, double time,
+                           rapidjson::Writer<rapidjson::StringBuffer> *writer) {
    // no extensions
-   sge_dstring_sprintf_append(message, "");
 }
 
 /**
@@ -694,30 +707,32 @@ static void ext_sch_output(dstring *message, void *monitoring_extension, double 
  *
  * generates a string from the extension and returns it.
  *
- * @param message initialized string buffer
- * @param size buffer size
+ * @param message the output line, the text is appended
  * @param monitoring_extension the extension structure
  * @param time length of the measurement interval
+ * @param writer the JSON writer of the record, nullptr without JSON output
+ * @return nothing
  *
  * @note MT-NOTE: ext_gdi_output() is MT safe
  */
-static void ext_gdi_output(dstring *message, void *monitoring_extension, double time, rapidjson::Writer<rapidjson::StringBuffer> *writer) {
+static void ext_gdi_output(std::string &message, void *monitoring_extension, double time,
+                           rapidjson::Writer<rapidjson::StringBuffer> *writer) {
    auto *gdi_ext = (m_gdi_t *) monitoring_extension;
 
-   sge_dstring_sprintf_append(message, MSG_UTI_MONITOR_GDIEXT_FFFFFFFFFFFFFFUUU,
-                              gdi_ext->eload_count / time, gdi_ext->ejob_count / time,
-                              gdi_ext->econf_count / time, gdi_ext->eproc_count / time,
-                              gdi_ext->eack_count / time,
-                              gdi_ext->gdi_add_count / time, gdi_ext->gdi_get_count / time,
-                              gdi_ext->gdi_mod_count / time, gdi_ext->gdi_del_count / time,
-                              gdi_ext->gdi_cp_count / time, gdi_ext->gdi_trig_count / time,
-                              gdi_ext->gdi_perm_count / time,
-                              gdi_ext->gdi_proc_get_count / time,
-                              gdi_ext->gdi_proc_mod_count / time,
-                              gdi_ext->queue_length,
-                              gdi_ext->rqueue_length,
-                              gdi_ext->wrqueue_length
-                              );
+   ocs::uti::sprintf_append(message, MSG_UTI_MONITOR_GDIEXT_FFFFFFFFFFFFFFUUU,
+                            gdi_ext->eload_count / time, gdi_ext->ejob_count / time,
+                            gdi_ext->econf_count / time, gdi_ext->eproc_count / time,
+                            gdi_ext->eack_count / time,
+                            gdi_ext->gdi_add_count / time, gdi_ext->gdi_get_count / time,
+                            gdi_ext->gdi_mod_count / time, gdi_ext->gdi_del_count / time,
+                            gdi_ext->gdi_cp_count / time, gdi_ext->gdi_trig_count / time,
+                            gdi_ext->gdi_perm_count / time,
+                            gdi_ext->gdi_proc_get_count / time,
+                            gdi_ext->gdi_proc_mod_count / time,
+                            gdi_ext->queue_length,
+                            gdi_ext->rqueue_length,
+                            gdi_ext->wrqueue_length
+                            );
 
    if (writer != nullptr) {
       writer->Key("extensions");
@@ -761,25 +776,27 @@ static void ext_gdi_output(dstring *message, void *monitoring_extension, double 
  *
  * generates a string from the extension and returns it.
  *
- * @param message initialized string buffer
- * @param size buffer size
+ * @param message the output line, the text is appended
  * @param monitoring_extension the extension structure
  * @param time length of the measurement interval
+ * @param writer the JSON writer of the record, nullptr without JSON output
+ * @return nothing
  *
  * @note MT-NOTE: ext_lis_output() is MT safe
  */
-static void ext_lis_output(dstring *message, void *monitoring_extension, double time, rapidjson::Writer<rapidjson::StringBuffer> *writer) {
+static void ext_lis_output(std::string &message, void *monitoring_extension, double time,
+                           rapidjson::Writer<rapidjson::StringBuffer> *writer) {
    auto *lis_ext = (m_lis_t *) monitoring_extension;
 
-   sge_dstring_sprintf_append(message, MSG_UTI_MONITOR_LISEXT_FFFFFFF,
-                              lis_ext->inc_gdi / time,
-                              lis_ext->inc_ack / time,
-                              lis_ext->inc_ece / time,
-                              lis_ext->inc_rep / time,
-                              lis_ext->gdi_get_count / time,
-                              lis_ext->gdi_trig_count / time,
-                              lis_ext->gdi_perm_count / time
-                              );
+   ocs::uti::sprintf_append(message, MSG_UTI_MONITOR_LISEXT_FFFFFFF,
+                            lis_ext->inc_gdi / time,
+                            lis_ext->inc_ack / time,
+                            lis_ext->inc_ece / time,
+                            lis_ext->inc_rep / time,
+                            lis_ext->gdi_get_count / time,
+                            lis_ext->gdi_trig_count / time,
+                            lis_ext->gdi_perm_count / time
+                            );
 
    if (writer != nullptr) {
       writer->Key("extensions");
@@ -801,26 +818,28 @@ static void ext_lis_output(dstring *message, void *monitoring_extension, double 
  *
  * generates a string from the extension and returns it.
  *
- * @param message initialized string buffer
- * @param size buffer size
+ * @param message the output line, the text is appended
  * @param monitoring_extension the extension structure
  * @param time length of the measurement interval
+ * @param writer the JSON writer of the record, nullptr without JSON output
+ * @return nothing
  *
  * @note MT-NOTE: ext_edt_output() is MT safe
  */
-static void ext_edt_output(dstring *message, void *monitoring_extension, double time, rapidjson::Writer<rapidjson::StringBuffer> *writer) {
+static void ext_edt_output(std::string &message, void *monitoring_extension, double time,
+                           rapidjson::Writer<rapidjson::StringBuffer> *writer) {
    auto *edt_ext = (m_edt_t *) monitoring_extension;
 
-   sge_dstring_sprintf_append(message, MSG_UTI_MONITOR_EDTEXT_FFFFFFFF,
-                              ((double) edt_ext->client_count) / edt_ext->count,
-                              edt_ext->mod_client_count / time,
-                              edt_ext->ack_count / time,
-                              ((double) edt_ext->blocked_client_count) / edt_ext->count,
-                              ((double) edt_ext->busy_client_count) / edt_ext->count,
+   ocs::uti::sprintf_append(message, MSG_UTI_MONITOR_EDTEXT_FFFFFFFF,
+                            ((double) edt_ext->client_count) / edt_ext->count,
+                            edt_ext->mod_client_count / time,
+                            edt_ext->ack_count / time,
+                            ((double) edt_ext->blocked_client_count) / edt_ext->count,
+                            ((double) edt_ext->busy_client_count) / edt_ext->count,
 
-                              edt_ext->new_event_count / time,
-                              edt_ext->added_event_count / time,
-                              edt_ext->skip_event_count / time);
+                            edt_ext->new_event_count / time,
+                            edt_ext->added_event_count / time,
+                            edt_ext->skip_event_count / time);
 
    if (writer != nullptr) {
       writer->Key("extensions");
@@ -838,23 +857,26 @@ static void ext_edt_output(dstring *message, void *monitoring_extension, double 
 }
 
 /**
- * @brief Generates a string from the GDI extension
+ * @brief Generates a string from the timed event thread extension
  *
  * generates a string from the extension and returns it.
  *
- * @param message initialized string buffer
+ * @param message the output line, the text is appended
  * @param monitoring_extension the extension structure
  * @param time length of the measurement interval
+ * @param writer the JSON writer of the record, nullptr without JSON output
+ * @return nothing
  *
  * @note MT-NOTE: ext_tet_output() is MT safe
  */
 
-static void ext_tet_output(dstring *message, void *monitoring_extension, double time, rapidjson::Writer<rapidjson::StringBuffer> *writer) {
+static void ext_tet_output(std::string &message, void *monitoring_extension, double time,
+                           rapidjson::Writer<rapidjson::StringBuffer> *writer) {
    auto *tet_ext = (m_tet_t *) monitoring_extension;
 
-   sge_dstring_sprintf_append(message, MSG_UTI_MONITOR_TETEXT_FF,
-                              ((double) tet_ext->event_count) / tet_ext->count,
-                              tet_ext->exec_count / time
+   ocs::uti::sprintf_append(message, MSG_UTI_MONITOR_TETEXT_FF,
+                            ((double) tet_ext->event_count) / tet_ext->count,
+                            tet_ext->exec_count / time
    );
 
    if (writer != nullptr) {

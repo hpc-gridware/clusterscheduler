@@ -1219,7 +1219,7 @@ prof_get_info_string_intern(prof_level level, bool with_sub, std::string *error)
 
    if (level > SGE_PROF_ALL) {
       append_error(error, MSG_PROF_INVALIDLEVEL_SD, "prof_get_info_string", level);
-      // as with the dstring before: the caller's error text is returned, nullptr when the caller has none
+      // as with the sge_dstring buffer before: the caller's error text is returned, nullptr when the caller has none
       if (error != nullptr) {
          ret = error->c_str();
       }

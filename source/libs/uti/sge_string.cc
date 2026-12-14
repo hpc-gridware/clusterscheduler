@@ -49,6 +49,7 @@
 #include <vector>
 
 #include "uti/msg_utilib.h"
+#include "uti/ocs_Pattern.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -410,6 +411,43 @@ bool sge_has_whitespace(const char *s) {
       }
    }
    return false;
+}
+
+/** @brief Join an argument vector into one space separated string and append it
+ *
+ * Arguments are appended in order, separated by single spaces. An argument is wrapped in single quotes when it
+ * needs protecting, so the result can be shown to a user or fed back to a shell without the word boundaries
+ * being lost. The std::string form of sge_dstring_from_argv() (CS-3463).
+ *
+ * @param out the string to append to
+ * @param argc number of entries in @p argv
+ * @param argv the arguments to join
+ * @param quote_whitespace quote arguments containing whitespace
+ * @param quote_patterns quote arguments containing shell pattern characters
+ * @return @p out
+ *
+ * @note MT-NOTE: ocs_argv_join_append() is MT safe
+ */
+std::string &
+ocs_argv_join_append(std::string &out, const int argc, const char *argv[], const bool quote_whitespace,
+                     const bool quote_patterns) {
+   for (int i = 0; i < argc; i++) {
+      if (i > 0) {
+         out.push_back(' ');
+      }
+      const bool do_quote = argv[i] != nullptr && ((quote_whitespace && sge_has_whitespace(argv[i])) ||
+                                                   (quote_patterns && ocs::is_pattern(argv[i])));
+      if (do_quote) {
+         out.push_back('\'');
+      }
+      if (argv[i] != nullptr) {
+         out.append(argv[i]);
+      }
+      if (do_quote) {
+         out.push_back('\'');
+      }
+   }
+   return out;
 }
 
 /**

@@ -22,8 +22,9 @@
 #include <netinet/in.h>
 #include <netdb.h>
 
+#include <string>
+
 #include "uti/ocs_OpenSSL.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_string.h"
 #include "basis_types.h"
 
@@ -45,14 +46,14 @@ static volatile bool server_running = true;
  * only covers a handshake step that still asks to be repeated.
  *
  * @param connection the TLS connection, its socket is already set with set_fd()
- * @param error_dstr receives the error message
+ * @param ssl_error receives the error message
  *
  * @return true if the handshake completed, false on error
  */
-static bool do_handshake(ocs::uti::OpenSSL::OpenSSLConnection *connection, dstring *error_dstr) {
+static bool do_handshake(ocs::uti::OpenSSL::OpenSSLConnection *connection, std::string &ssl_error) {
     ocs::uti::OpenSSL::HandshakeResult result;
     do {
-        result = connection->handshake(error_dstr);
+        result = connection->handshake(ssl_error);
     } while (result == ocs::uti::OpenSSL::HandshakeResult::WANT_READ ||
              result == ocs::uti::OpenSSL::HandshakeResult::WANT_WRITE);
     return result == ocs::uti::OpenSSL::HandshakeResult::DONE;
@@ -149,9 +150,9 @@ int main(int argc, char **argv) {
       rem_server_name = argv[2];
    }
 
-   DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
-   if (!ocs::uti::OpenSSL::is_openssl_available() && !ocs::uti::OpenSSL::initialize(&dstr_error)) {
-      fprintf(stderr, "initializing OpenSSL failed: %s\n", sge_dstring_get_string(&dstr_error));
+   std::string init_error;
+   if (!ocs::uti::OpenSSL::is_openssl_available() && !ocs::uti::OpenSSL::initialize(init_error)) {
+      fprintf(stderr, "initializing OpenSSL failed: %s\n", init_error.c_str());
       exit(EXIT_FAILURE);
    }
 
@@ -168,9 +169,10 @@ int main(int argc, char **argv) {
    if (isServer) {
       printf("Using key:         %s\n", key_path.c_str());
    }
-   ocs::uti::OpenSSL::OpenSSLContext *openssl_context = ocs::uti::OpenSSL::OpenSSLContext::create(isServer, cert_path, key_path, &dstr_error, false);
+   ocs::uti::OpenSSL::OpenSSLContext *openssl_context =
+           ocs::uti::OpenSSL::OpenSSLContext::create(isServer, cert_path, key_path, init_error, false);
    if (openssl_context == nullptr) {
-      fprintf(stderr, "initializing OpenSSL context failed: %s\n", sge_dstring_get_string(&dstr_error));
+      fprintf(stderr, "initializing OpenSSL context failed: %s\n", init_error.c_str());
       exit(EXIT_FAILURE);
    }
 
@@ -187,10 +189,11 @@ int main(int argc, char **argv) {
          * before we can catch a CTRL-C and kill the server.
          */
       while (server_running) {
-         DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
-         ocs::uti::OpenSSL::OpenSSLConnection *openssl_connection = ocs::uti::OpenSSL::OpenSSLConnection::create(openssl_context, &dstr_error);
+         std::string ssl_error;
+         ocs::uti::OpenSSL::OpenSSLConnection *openssl_connection =
+                 ocs::uti::OpenSSL::OpenSSLConnection::create(openssl_context, ssl_error);
          if (openssl_connection == nullptr) {
-            fprintf(stderr, SFNMAX "\n", sge_dstring_get_string(&error_dstr));
+            fprintf(stderr, SFNMAX "\n", ssl_error.c_str());
             exit(EXIT_FAILURE);
          }
 
@@ -204,14 +207,14 @@ int main(int argc, char **argv) {
          printf("Client TCP connection accepted\n");
 
          // register the client socket with the OpenSSL object
-         if (!openssl_connection->set_fd(client_skt, &error_dstr)) {
-            fprintf(stderr, SFNMAX "\n", sge_dstring_get_string(&error_dstr));
+         if (!openssl_connection->set_fd(client_skt, ssl_error)) {
+            fprintf(stderr, SFNMAX "\n", ssl_error.c_str());
             exit(EXIT_FAILURE);
          }
 
          /* Wait for SSL connection from the client */
-         if (!do_handshake(openssl_connection, &error_dstr)) {
-            fprintf(stderr, SFNMAX "\n", sge_dstring_get_string(&error_dstr));
+         if (!do_handshake(openssl_connection, ssl_error)) {
+            fprintf(stderr, SFNMAX "\n", ssl_error.c_str());
             server_running = false;
          } else {
             printf("Client SSL connection accepted\n\n");
@@ -219,14 +222,14 @@ int main(int argc, char **argv) {
             /* Echo loop */
             while (true) {
                /* Get message from client; will fail if client closes connection */
-               rxlen = openssl_connection->read(rxbuf, rxcap, &error_dstr);
+               rxlen = openssl_connection->read(rxbuf, rxcap, ssl_error);
                if (rxlen <= 0) {
                   if (rxlen == 0) {
                      printf("Client closed connection\n");
                   } else {
                      printf("SSL_read returned %d\n", rxlen);
                   }
-                  fprintf(stderr, SFNMAX "\n", sge_dstring_get_string(&error_dstr));
+                  fprintf(stderr, SFNMAX "\n", ssl_error.c_str());
                   break;
                }
                /* Insure null terminated input */
@@ -241,8 +244,8 @@ int main(int argc, char **argv) {
                /* Show received message */
                printf("Received: %s", rxbuf);
                /* Echo it back */
-               if (openssl_connection->write(rxbuf, rxlen, &error_dstr) <= 0) {
-                  fprintf(stderr, SFNMAX "\n", sge_dstring_get_string(&error_dstr));
+               if (openssl_connection->write(rxbuf, rxlen, ssl_error) <= 0) {
+                  fprintf(stderr, SFNMAX "\n", ssl_error.c_str());
                }
             }
          }
@@ -261,10 +264,11 @@ int main(int argc, char **argv) {
    } else {
       printf("We are the client\n\n");
 
-      DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
-      ocs::uti::OpenSSL::OpenSSLConnection *openssl_connection = ocs::uti::OpenSSL::OpenSSLConnection::create(openssl_context, &dstr_error);
+      std::string ssl_error;
+      ocs::uti::OpenSSL::OpenSSLConnection *openssl_connection =
+              ocs::uti::OpenSSL::OpenSSLConnection::create(openssl_context, ssl_error);
       if (openssl_connection == nullptr) {
-         fprintf(stderr, SFNMAX "\n", sge_dstring_get_string(&error_dstr));
+         fprintf(stderr, SFNMAX "\n", ssl_error.c_str());
          goto exit;
       }
 
@@ -296,18 +300,18 @@ int main(int argc, char **argv) {
       }
 
       // register the client socket with the OpenSSL object
-      if (!openssl_connection->set_fd(client_skt, &error_dstr)) {
-         fprintf(stderr, SFNMAX "\n", sge_dstring_get_string(&error_dstr));
+      if (!openssl_connection->set_fd(client_skt, ssl_error)) {
+         fprintf(stderr, SFNMAX "\n", ssl_error.c_str());
          goto exit;
       }
 
       /* Set hostname for SNI */
-      if (!openssl_connection->set_server_name_for_sni(rem_server_name, &error_dstr)) {
-         fprintf(stderr, SFNMAX "\n", sge_dstring_get_string(&error_dstr));
+      if (!openssl_connection->set_server_name_for_sni(rem_server_name, ssl_error)) {
+         fprintf(stderr, SFNMAX "\n", ssl_error.c_str());
          goto exit;
       }
       /* Now do SSL connect with server */
-      if (do_handshake(openssl_connection, &error_dstr)) {
+      if (do_handshake(openssl_connection, ssl_error)) {
          printf("SSL connection to server successful\n\n");
 
          /* Loop to send input from keyboard */
@@ -325,17 +329,17 @@ int main(int argc, char **argv) {
                break;
             }
             /* Send it to the server */
-            if (openssl_connection->write(txbuf, strlen(txbuf), &error_dstr) <= 0) {
+            if (openssl_connection->write(txbuf, strlen(txbuf), ssl_error) <= 0) {
                printf("Server closed connection\n");
-               fprintf(stderr, SFNMAX "\n", sge_dstring_get_string(&error_dstr));
+               fprintf(stderr, SFNMAX "\n", ssl_error.c_str());
                break;
             }
 
             /* Wait for the echo */
-            rxlen = openssl_connection->read(rxbuf, (int) rxcap, &error_dstr);
+            rxlen = openssl_connection->read(rxbuf, (int) rxcap, ssl_error);
             if (rxlen <= 0) {
                printf("Server closed connection\n");
-               fprintf(stderr, SFNMAX "\n", sge_dstring_get_string(&error_dstr));
+               fprintf(stderr, SFNMAX "\n", ssl_error.c_str());
                break;
             } else {
                /* Show it */
@@ -346,7 +350,7 @@ int main(int argc, char **argv) {
          printf("Client exiting...\n");
       } else {
          printf("SSL connection to server failed\n\n");
-         fprintf(stderr, SFNMAX "\n", sge_dstring_get_string(&error_dstr));
+         fprintf(stderr, SFNMAX "\n", ssl_error.c_str());
       }
    }
 exit:

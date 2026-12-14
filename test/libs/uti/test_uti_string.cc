@@ -775,6 +775,33 @@ static void test_file2string() {
 }
 
 /**
+ * @brief ocs_argv_join_append() joins as sge_dstring_from_argv() did and appends (CS-3463) [T105-T110]
+ *
+ * @return nothing
+ */
+static void test_argv_join_append() {
+   const char *argv[] = {"ls", "-l", "/tmp"};
+   std::string out;
+   CHECK(105, "argv join: plain words separated by one blank",
+         ocs_argv_join_append(out, 3, argv, false, false) == "ls -l /tmp");
+
+   const char *argv2[] = {"echo", "hello world", "*.c"};
+   out.clear();
+   CHECK(106, "argv join: whitespace quoted, pattern not",
+         ocs_argv_join_append(out, 3, argv2, true, false) == "echo 'hello world' *.c");
+   out.clear();
+   CHECK(107, "argv join: pattern quoted, whitespace not",
+         ocs_argv_join_append(out, 3, argv2, false, true) == "echo hello world '*.c'");
+   out.clear();
+   CHECK(108, "argv join: both quoted", ocs_argv_join_append(out, 3, argv2, true, true) == "echo 'hello world' '*.c'");
+
+   out = "x";
+   CHECK(109, "argv join: appends to the text already there", ocs_argv_join_append(out, 1, argv, true, true) == "xls");
+   out.clear();
+   CHECK(110, "argv join: no arguments give an empty text", ocs_argv_join_append(out, 0, argv, true, true).empty());
+}
+
+/**
  * @brief ocs_sprintf() formats into a std::string of any length (CS-3409)
  */
 static void test_ocs_sprintf() {
@@ -817,6 +844,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_stra_from_str();
    test_file2string();
    test_ocs_sprintf();
+   test_argv_join_append();
 
    printf("\n%s — %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    return s_fail == 0 ? 0 : 1;

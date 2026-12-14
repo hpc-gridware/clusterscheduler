@@ -42,7 +42,6 @@
 
 #include "uti/ocs_OpenSSL.h"
 #include "uti/sge_component.h"
-#include "uti/sge_dstring.h"
 
 #include "ocs_module_test.h"
 #include "ocs_test_cell.h"
@@ -122,11 +121,11 @@ namespace {
          return false;
       }
 
-      DSTRING_STATIC(error_dstr, 1024);
+      std::string ssl_error;
       OpenSSL::OpenSSLContext *client =
-            OpenSSL::OpenSSLContext::create(false, cert_file, "", &error_dstr, false);
+            OpenSSL::OpenSSLContext::create(false, cert_file, "", ssl_error, false);
       if (client == nullptr) {
-         error = sge_dstring_get_string(&error_dstr);
+         error = ssl_error.c_str();
          return false;
       }
 
@@ -140,29 +139,29 @@ namespace {
       set_non_blocking(fds[1]);
 
       bool ok = true;
-      auto *server_conn = OpenSSL::OpenSSLConnection::create(server, &error_dstr);
-      auto *client_conn = OpenSSL::OpenSSLConnection::create(client, &error_dstr);
+      auto *server_conn = OpenSSL::OpenSSLConnection::create(server, ssl_error);
+      auto *client_conn = OpenSSL::OpenSSLConnection::create(client, ssl_error);
       if (server_conn == nullptr || client_conn == nullptr) {
          ok = false;
       }
       if (ok) {
-         ok = server_conn->set_fd(fds[0], &error_dstr) &&
-              client_conn->set_fd(fds[1], &error_dstr) &&
-              client_conn->set_server_name_for_sni(checked_name.c_str(), &error_dstr);
+         ok = server_conn->set_fd(fds[0], ssl_error) &&
+              client_conn->set_fd(fds[1], ssl_error) &&
+              client_conn->set_server_name_for_sni(checked_name.c_str(), ssl_error);
       }
 
       bool server_done = false;
       bool client_done = false;
       for (int step = 0; ok && step < 100 && !(server_done && client_done); step++) {
          if (!client_done) {
-            auto result = client_conn->handshake(&error_dstr);
+            auto result = client_conn->handshake(ssl_error);
             if (result == OpenSSL::HandshakeResult::FAILED) {
                ok = false;
             }
             client_done = result == OpenSSL::HandshakeResult::DONE;
          }
          if (ok && !server_done) {
-            auto result = server_conn->handshake(&error_dstr);
+            auto result = server_conn->handshake(ssl_error);
             if (result == OpenSSL::HandshakeResult::FAILED) {
                ok = false;
             }
@@ -170,11 +169,11 @@ namespace {
          }
       }
       if (ok && !(server_done && client_done)) {
-         sge_dstring_copy_string(&error_dstr, "the handshake did not finish");
+         ssl_error = "the handshake did not finish";
          ok = false;
       }
       if (!ok) {
-         error = sge_dstring_get_string(&error_dstr);
+         error = ssl_error.c_str();
       }
 
       delete client_conn;
@@ -194,10 +193,10 @@ namespace {
    OpenSSL::OpenSSLContext *
    create_memory_server(const std::string &hostname, std::string &error) {
       component_set_qualified_hostname(hostname.c_str());
-      DSTRING_STATIC(error_dstr, 1024);
-      OpenSSL::OpenSSLContext *server = OpenSSL::OpenSSLContext::create(&error_dstr);
+      std::string ssl_error;
+      OpenSSL::OpenSSLContext *server = OpenSSL::OpenSSLContext::create(ssl_error);
       if (server == nullptr) {
-         error = sge_dstring_get_string(&error_dstr);
+         error = ssl_error.c_str();
       }
       return server;
    }
@@ -214,11 +213,11 @@ namespace {
       const std::string cert_path = (work_dir / "certs" / "qmaster.pem").string();
       const std::string key_path =
             (work_dir / "6444" / "default" / "private" / "qmaster.pem").string();
-      DSTRING_STATIC(error_dstr, 1024);
+      std::string ssl_error;
       OpenSSL::OpenSSLContext *server =
-            OpenSSL::OpenSSLContext::create(true, cert_path, key_path, &error_dstr, false);
+            OpenSSL::OpenSSLContext::create(true, cert_path, key_path, ssl_error, false);
       if (server == nullptr) {
-         error = sge_dstring_get_string(&error_dstr);
+         error = ssl_error.c_str();
       }
       return server;
    }
@@ -330,9 +329,9 @@ int main(int argc, char *argv[]) {
       return 1;
    }
 
-   DSTRING_STATIC(error_dstr, 1024);
-   if (!OpenSSL::initialize(&error_dstr)) {
-      printf("cannot initialize OpenSSL: %s\n", sge_dstring_get_string(&error_dstr));
+   std::string ssl_error;
+   if (!OpenSSL::initialize(ssl_error)) {
+      printf("cannot initialize OpenSSL: %s\n", ssl_error.c_str());
       return 1;
    }
 

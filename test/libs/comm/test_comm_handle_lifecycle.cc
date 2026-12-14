@@ -62,7 +62,6 @@
 #include "comm/lists/cl_thread.h"
 #include "uti/ocs_ByteBuffer.h"
 #include "basis_types.h"
-#include "uti/sge_dstring.h"
 #if defined(OCS_WITH_OPENSSL)
 #include "uti/ocs_OpenSSL.h"
 #endif
@@ -259,11 +258,11 @@ namespace {
     */
    bool
    ocs_test_openssl() {
-      DSTRING_STATIC(error, MAX_STRING_SIZE);
-      if (ocs::uti::OpenSSL::is_openssl_available() || ocs::uti::OpenSSL::initialize(&error)) {
+      std::string error;
+      if (ocs::uti::OpenSSL::is_openssl_available() || ocs::uti::OpenSSL::initialize(error)) {
          return true;
       }
-      ocs::module_test::unsupported(std::string("OpenSSL cannot be loaded: ") + sge_dstring_get_string(&error));
+      ocs::module_test::unsupported(std::string("OpenSSL cannot be loaded: ") + error);
       return false;
    }
 

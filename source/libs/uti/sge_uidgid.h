@@ -45,7 +45,6 @@
 #include <grp.h>
 #include <pwd.h>
 
-#include "sge_dstring.h"
 #include "basis_types.h"
 
 /// user id of the superuser

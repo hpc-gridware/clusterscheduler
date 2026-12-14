@@ -23,7 +23,7 @@
 
 #include <munge.h>
 
-#include "uti/sge_dstring.h"
+#include <string>
 
 /** @file
  * @brief Dynamically loaded access to MUNGE authentication
@@ -95,7 +95,7 @@ public:
 
    static bool is_initialized();
 
-   static bool initialize(dstring *error_dstr);
+   static bool initialize(std::string &error);
 
    /// Close libmunge and forget the resolved function pointers
    static void shutdown();

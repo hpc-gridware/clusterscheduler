@@ -39,6 +39,5 @@
 
 #include <string>
 
-#include "sge_dstring.h"
 
 char *sge_tmpnam(char *aBuffer, int *fd, std::string &error_message);

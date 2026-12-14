@@ -41,7 +41,6 @@
  */
 
 #include <cinttypes>
-#include "sge_dstring.h"
 #include "uti/sge_component.h"
 
 /// @cond   identical duplicates of the definitions in ocs_Bootstrap.h, documented there

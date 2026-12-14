@@ -1292,9 +1292,9 @@ int main(int argc, char *argv[]) {
    if (option_tls != 0) {
       communication_framework = CL_CT_SSL_TLS;
 #if defined(OCS_WITH_OPENSSL)
-         DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
-         if (!ocs::uti::OpenSSL::is_openssl_available() && !ocs::uti::OpenSSL::initialize(&dstr_error)) {
-            fprintf(stderr, "initializing OpenSSL failed: %s", sge_dstring_get_string(&dstr_error)); // @todo i18n
+         std::string error;
+         if (!ocs::uti::OpenSSL::is_openssl_available() && !ocs::uti::OpenSSL::initialize(error)) {
+            fprintf(stderr, "initializing OpenSSL failed: %s", error.c_str()); // @todo i18n
             exit(EXIT_FAILURE);
          }
          // pass the client certificate of the component to connect to (identified by hostname)

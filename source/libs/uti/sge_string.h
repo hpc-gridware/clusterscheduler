@@ -124,6 +124,9 @@ std::optional<std::string> sge_dirname(const char *name, int delim);
 
 std::string ocs_sprintf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
+std::string &ocs_argv_join_append(std::string &out, int argc, const char *argv[], bool quote_whitespace,
+                                  bool quote_patterns);
+
 std::optional<std::string> ocs_jobname(const char *name);
 
 std::vector<std::string> stra_from_str(const char *source_str, const char *delim);

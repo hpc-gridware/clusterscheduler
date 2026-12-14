@@ -40,7 +40,6 @@
 #include <vector>
 
 #include "uti/ocs_OpenSSL.h"
-#include "uti/sge_dstring.h"
 
 #include "ocs_module_test.h"
 
@@ -78,8 +77,8 @@ namespace {
    void
    ocs_test_release_contexts(const int rounds, std::atomic<int> &created) {
       for (int round = 0; round < rounds; ++round) {
-         DSTRING_STATIC(error_dstr, 1024);
-         OpenSSL::OpenSSLContext *context = OpenSSL::OpenSSLContext::create(false, ca_file, "", &error_dstr, false);
+         std::string ssl_error;
+         OpenSSL::OpenSSLContext *context = OpenSSL::OpenSSLContext::create(false, ca_file, "", ssl_error, false);
          if (context == nullptr) {
             continue;
          }
@@ -103,11 +102,11 @@ test_concurrent_deletion() {
       ocs::module_test::unsupported("no file of CA certificates found, a client context cannot be created");
       return;
    }
-   DSTRING_STATIC(error_dstr, 1024);
-   OpenSSL::OpenSSLContext *probe = OpenSSL::OpenSSLContext::create(false, ca_file, "", &error_dstr, false);
+   std::string ssl_error;
+   OpenSSL::OpenSSLContext *probe = OpenSSL::OpenSSLContext::create(false, ca_file, "", ssl_error, false);
    CHECK(1, "a client context can be created from the CA file of the host", probe != nullptr);
    if (probe == nullptr) {
-      printf("   %s\n", sge_dstring_get_string(&error_dstr));
+      printf("   %s\n", ssl_error.c_str());
       return;
    }
    OpenSSL::OpenSSLContext::mark_context_for_deletion(probe);
@@ -132,9 +131,9 @@ test_concurrent_deletion() {
  * @return 0 if all checks pass, 1 otherwise, 2 on a usage error
  */
 int main(int argc, char *argv[]) {
-   DSTRING_STATIC(error_dstr, 1024);
-   if (!OpenSSL::initialize(&error_dstr)) {
-      printf("cannot initialize OpenSSL: %s\n", sge_dstring_get_string(&error_dstr));
+   std::string ssl_error;
+   if (!OpenSSL::initialize(ssl_error)) {
+      printf("cannot initialize OpenSSL: %s\n", ssl_error.c_str());
       return 1;
    }
    ca_file = ocs_test_find_ca_file();
