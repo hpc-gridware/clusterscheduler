@@ -42,9 +42,11 @@
 #include <cerrno>
 
 #include <pthread.h>
+#include <algorithm>
 #include <charconv>
 #include <string>
 #include <string_view>
+#include <vector>
 
 /** @brief How long a commproc may be silent before the test gives up, in seconds */
 #define SGE_COMMPROC_TIMEOUT 60*5
@@ -613,7 +615,10 @@ static const char *drmaa_state2str(int state);
 static const char *drmaa_ctrl2str(int control);
 static const char *drmaa_errno2str(int ctrl);
 
-static void array_job_run_sequence_adapt(int **sequence, int job_id, int count); 
+/** @brief A job run sequence: groups of job indices, each group finishes before the next one starts */
+using job_run_sequence_t = std::vector<std::vector<int>>;
+
+static void array_job_run_sequence_adapt(job_run_sequence_t &sequence, int job_id, int count);
 
 static int set_path_attribute_plus_colon(drmaa_job_template_t *jt,
                                          const char *name, const char *value,
@@ -637,8 +642,8 @@ typedef struct {
    int time;       ///< how long it should run, in seconds
 } test_job_t;
 static int test_dispatch_order_njobs(int n, test_job_t jobs[], const char *jsr_str);
-static int job_run_sequence_verify(int pos, const char *all_jobids[], int *order[]);
-static int **job_run_sequence_parse(const char *jrs_str);
+static int job_run_sequence_verify(int pos, const char *all_jobids[], const job_run_sequence_t &order);
+static job_run_sequence_t job_run_sequence_parse(const char *jrs_str);
 
 static int test_case;
 static int is_sun_grid_engine;
@@ -5883,19 +5888,6 @@ error:
 }
 
 /**
- * @brief Free a job run sequence made by job_run_sequence_parse()
- * @param order the groups, terminated by nullptr; the array itself is freed too
- */
-static void free_order(int **order) {
-   int i = 0;
-   while (order[i] != nullptr) {
-      ocs::uti::c_free(order[i]);
-      i++;
-   }
-   ocs::uti::c_free(order);
-}
-
-/**
  * @brief Submit jobs on hold, release them at once and check that they finish in the expected order
  * @param njobs number of jobs
  * @param job the job specifications
@@ -5909,13 +5901,8 @@ static int test_dispatch_order_njobs(int njobs, test_job_t job[], const char *js
    drmaa_job_template_t *jt;
    int drmaa_errno, i, pos = 0;
    int stat;
-   int **order = job_run_sequence_parse(jsr_str);
+   job_run_sequence_t order = job_run_sequence_parse(jsr_str);
    int nwait = njobs;
-
-   if (order == nullptr) {
-      fprintf(stderr, "failed parsing job run sequence string\n");
-      return -1;
-   }
 
    init_jobids(all_jobids, njobs);
 
@@ -5936,7 +5923,6 @@ static int test_dispatch_order_njobs(int njobs, test_job_t job[], const char *js
          if (drmaa_run_bulk_jobs(&bulkJobId, jt, start, end, incr, 
                                  diagnosis, sizeof(diagnosis)-1) != DRMAA_ERRNO_SUCCESS) {
             fprintf(stderr, "drmaa_run_job() failed: %s\n", diagnosis);
-            free_order(order);
             drmaa_delete_job_template(jt, nullptr, 0);
             return -1;
          }
@@ -5946,12 +5932,11 @@ static int test_dispatch_order_njobs(int njobs, test_job_t job[], const char *js
             printf("submitted job \"%s\"\n", jobid);
             counter++;
          }
-          array_job_run_sequence_adapt(order,i,counter);
-          drmaa_release_job_ids(bulkJobId);
+         array_job_run_sequence_adapt(order, i, counter);
+         drmaa_release_job_ids(bulkJobId);
       } else {
          if (drmaa_run_job(jobid, sizeof(jobid)-1, jt, diagnosis, sizeof(diagnosis)-1) != DRMAA_ERRNO_SUCCESS) {
             fprintf(stderr, "drmaa_run_job() failed: %s\n", diagnosis);
-            free_order(order);
             free_jobids(all_jobids, njobs);
             drmaa_delete_job_template(jt, nullptr, 0);
             return -1;
@@ -5970,7 +5955,6 @@ static int test_dispatch_order_njobs(int njobs, test_job_t job[], const char *js
    /* release all three jobs in one operation to ensure they get runnable at once for scheduler */
    if (drmaa_control(DRMAA_JOB_IDS_SESSION_ALL, DRMAA_CONTROL_RELEASE, diagnosis, sizeof(diagnosis)-1)!=DRMAA_ERRNO_SUCCESS) {
       fprintf(stderr, "drmaa_control(DRMAA_JOB_IDS_SESSION_ALL, DRMAA_CONTROL_RELEASE) failed: %s\n", diagnosis);
-      free_order(order);
       free_jobids(all_jobids, njobs);
       return -1;
    }
@@ -5993,14 +5977,12 @@ static int test_dispatch_order_njobs(int njobs, test_job_t job[], const char *js
          if (pos == -1) {
             fprintf(stderr, "drmaa_wait() returned unexpected job: %s\n", jobid);
             free_jobids(all_jobids, njobs);
-            free_order(order);
             return -1;
          }
 
 
          if (job_run_sequence_verify(pos, all_jobids, order)) {
             free_jobids(all_jobids, njobs);
-            free_order(order);
             return -1;
          }
 
@@ -6017,37 +5999,31 @@ static int test_dispatch_order_njobs(int njobs, test_job_t job[], const char *js
    } while (drmaa_errno == DRMAA_ERRNO_SUCCESS);
 
    free_jobids(all_jobids, njobs);
-   free_order(order);
    return 0;
 }
 
-static int job_run_sequence_verify(int pos, const char *all_jobids[], int *order[]) {
-   int test_index, i, j;
-   int found_group = 0;
-   int *group;
-
+/**
+ * @brief Check that the jobs of all earlier groups of a job run sequence finished before a job
+ * @param pos the index of the job that finished
+ * @param all_jobids the job ids, nullptr for the jobs that finished already
+ * @param order the job run sequence
+ * @return 0 if the order holds, -1 otherwise
+ */
+static int job_run_sequence_verify(const int pos, const char *all_jobids[], const job_run_sequence_t &order) {
    /* search the group this job belongs to */
-   for (i=0; order[i]; i++) {
-      group = order[i];
-      for (j=0; group[j] != -1; j++) {
-         if (group[j] == pos) {
-            found_group = 1;
-            break;
-         }
-      }
-      if (found_group)
-         break;
+   std::size_t i = 0;
+   while (i < order.size() && std::ranges::find(order[i], pos) == order[i].end()) {
+      i++;
    }
-   if (!found_group) {
+   if (i == order.size()) {
       fprintf(stderr, "test broken: could not find job index %d in finish order scheme\n", pos);
       return -1;
    }
 
    /* complain about previous group job that did not finish earlier */
-   while (i>0) {
+   while (i > 0) {
       i--;
-      for (j=0; order[i][j] != -1; j++) {
-         test_index = order[i][j];
+      for (const int test_index : order[i]) {
          if (all_jobids[test_index] != nullptr) {
             fprintf(stderr, "order broken: job \"%s\" [%d] did not finish before job \"%s\" [%d]\n",
                   all_jobids[test_index], test_index, all_jobids[pos], pos);
@@ -6060,131 +6036,81 @@ static int job_run_sequence_verify(int pos, const char *all_jobids[], int *order
 }
 
 
-#define GROUP_CHUNK 5     ///< how many job groups the dispatch-order case builds
-#define NUMBER_CHUNK 10   ///< how many jobs go into each of those groups
 /**
  * @brief Parse a job run sequence string into order data structures
  *
  * Groups are separated by '-', the job numbers within a group by ','. For example the strings
- * "0-1-2", "0,2-1" and "0,1-2-3" are parsed into data structures like the following ones:
+ * "0-1-2", "0,2-1" and "0,1-2-3" are parsed into these sequences:
  *
  * @code
- *    int rr0[] = { 0, -1 };
- *    int rr1[] = { 1, -1 };
- *    int rr2[] = { 2, -1 };
- *    int *rr_order[] = { rr0, rr1, rr2, nullptr };
- *
- *    int bf0[] = { 0, 2, -1 };
- *    int bf1[] = { 1, -1 };
- *    int *bf_order[] = { bf0, bf1, nullptr };
- *
- *    int st0[] = { 0, 1, -1 };
- *    int st1[] = { 2, -1 };
- *    int st2[] = { 3, -1 };
- *    int *st_order[] = { st0, st1, st2, nullptr };
+ *    job_run_sequence_t rr_order = {{0}, {1}, {2}};
+ *    job_run_sequence_t bf_order = {{0, 2}, {1}};
+ *    job_run_sequence_t st_order = {{0, 1}, {2}, {3}};
  * @endcode
  *
  * @param jrs_str the job run sequence string
- * @return the groups, a nullptr terminated array of -1 terminated arrays, C memory the caller frees
+ * @return the groups of job indices, in the order they have to finish
  */
-static int **job_run_sequence_parse(const char *jrs_str) {
-   int **sequence = nullptr;
-   int groups_total = GROUP_CHUNK;
-   int groups_used = 0;
-   int i = 0;
-
+static job_run_sequence_t job_run_sequence_parse(const char *jrs_str) {
+   job_run_sequence_t sequence;
 
    printf("parsing sequence: \"%s\"\n", jrs_str);
 
-   sequence = ocs::uti::c_alloc_uninit<int *>(GROUP_CHUNK + 1);
-
    /* groups are delimited by dashes '-' */
    for (const std::string_view group_str : ocs::uti::Tokens(jrs_str, "-")) {
-      int *group;
-      int numbers_total;
-      int numbers_used;
-      int j = 0;
-   
-      if (++groups_used > groups_total) {
-         groups_total += GROUP_CHUNK;
-         ocs::uti::c_realloc(sequence, groups_total + 1);
-      }
-
-      numbers_total = NUMBER_CHUNK;
-      numbers_used = 0;
-
-      group = ocs::uti::c_alloc_uninit<int>(NUMBER_CHUNK + 1);
-      SGE_ASSERT(group != nullptr);
+      std::vector<int> &group = sequence.emplace_back();
 
       /* sequence numbers within a group are delimited by comma ',' */
       for (const std::string_view s : ocs::uti::Tokens(group_str, ",")) {
-         if (++numbers_used > numbers_total) {
-            numbers_total += NUMBER_CHUNK;
-            ocs::uti::c_realloc(group, numbers_total + 1);
-         }
          printf("%.*s ", static_cast<int>(s.size()), s.data());
          int number = 0;
          if (std::from_chars(s.data(), s.data() + s.size(), number).ec != std::errc{}) {
             number = 0;
          }
-         group[j] = number;
-         j++;
+         group.push_back(number);
       }
       printf("\n");
-      group[j] = -1;
-
-      sequence[i] = group;
-      i++;
    }
-   sequence[i] = nullptr;
 
    return sequence;
 }
 
-static void array_job_run_sequence_adapt(int **sequence, int job_id, int count) {
-   int x = 0;
-   int y = 0;
-
+/**
+ * @brief Adapt a job run sequence to an array job that was submitted as @p count jobs
+ *
+ * The tasks of the array job get the indices following @p job_id: they are appended to the group of @p job_id,
+ * and the larger indices in the groups before it and in the later groups are shifted by @p count - 1. The entries
+ * following @p job_id in its own group are left as they are.
+ *
+ * @param sequence the job run sequence, adapted in place
+ * @param job_id the index of the array job in the sequence
+ * @param count how many jobs the array job became
+ */
+static void array_job_run_sequence_adapt(job_run_sequence_t &sequence, const int job_id, const int count) {
    if (count <= 1) {
       return;
    }
 
    printf("modify finish order:\n");
 
-   while (sequence[x] != nullptr) {
-      y = 0;
-      while (sequence[x][y] != -1) {
-         
-         if (sequence[x][y] == job_id) {
-            int dy = 0;
-           
-            printf("%d ", sequence[x][y]);
-           
-            while (sequence[x][y] != -1) {
-               y++;
+   for (std::vector<int> &group : sequence) {
+      for (std::size_t y = 0; y < group.size(); y++) {
+         if (group[y] == job_id) {
+            printf("%d ", group[y]);
+            for (int dy = 0; dy < count - 1; dy++) {
+               group.push_back(job_id + dy + 1);
+               printf("[%d] ", group.back());
             }
-            
-            for (; dy < (count-1); dy++) {
-               sequence[x][y+dy] = job_id + dy + 1; 
-               sequence[x][y+dy+1] = -1;
-               printf("[%d] ", sequence[x][y+dy]);
-            }
-            
-            y += dy - 1; 
+            break;
          }
-         else if (sequence[x][y] > job_id) {
-            sequence[x][y] += (count-1);
-            printf("(%d) ", sequence[x][y]);
-
+         if (group[y] > job_id) {
+            group[y] += count - 1;
+            printf("(%d) ", group[y]);
+         } else {
+            printf("%d ", group[y]);
          }
-         else {
-            printf("%d ", sequence[x][y]);
-
-         }
-         y++;
       }
       printf("\n");
-      x++;
    }
 }
 
