@@ -138,7 +138,10 @@ extern int main(int argc, char **argv) {
       printf("wrong parameters, param1 = server host, param2 = port number, param3 = client id, param4=debug_level, param5=sleep time, param6=do_close, [param7=framework(TCP/SSL)]\n");
       exit(1);
    }
-   cl_com_setup_commlib(CL_NO_THREAD, (cl_log_t) ocs_test_cl_number<int>(argv[4], "argument 4"), nullptr);
+   if (ocs_test_cl_number<int>(argv[4], "argument 4") > CL_LOG_OFF) {
+      ocs_comm_enable_debug_messages();
+   }
+   cl_com_setup_commlib(CL_NO_THREAD);
    if (ocs_test_cl_number<int>(argv[6], "argument 6") != 0) {
       close_connection = 1;
    }

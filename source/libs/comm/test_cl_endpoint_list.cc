@@ -110,7 +110,10 @@ main(int argc, char **argv) {
    sleep(4);
 
    printf("commlib setup ...\n");
-   retval = cl_com_setup_commlib(CL_NO_THREAD, (cl_log_t) ocs_test_cl_number<int>(argv[1], "argument 1"), nullptr);
+   if (ocs_test_cl_number<int>(argv[1], "argument 1") > CL_LOG_OFF) {
+      ocs_comm_enable_debug_messages();
+   }
+   retval = cl_com_setup_commlib(CL_NO_THREAD);
    printf("%s\n\n", cl_get_error_text(retval));
 
 
@@ -240,7 +243,10 @@ main(int argc, char **argv) {
    sleep(4);
 
    printf("commlib setup ...\n");
-   retval = cl_com_setup_commlib(CL_NO_THREAD, (cl_log_t) ocs_test_cl_number<int>(argv[1], "argument 1"), nullptr);
+   if (ocs_test_cl_number<int>(argv[1], "argument 1") > CL_LOG_OFF) {
+      ocs_comm_enable_debug_messages();
+   }
+   retval = cl_com_setup_commlib(CL_NO_THREAD);
    printf("%s\n\n", cl_get_error_text(retval));
 
    handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, true, 4545, CL_TCP_DEFAULT, "client", 1, 1, 0);
@@ -341,7 +347,10 @@ main(int argc, char **argv) {
    sleep(4);
 
    printf("commlib setup ...\n");
-   retval = cl_com_setup_commlib(CL_RW_THREAD, (cl_log_t) ocs_test_cl_number<int>(argv[1], "argument 1"), nullptr);
+   if (ocs_test_cl_number<int>(argv[1], "argument 1") > CL_LOG_OFF) {
+      ocs_comm_enable_debug_messages();
+   }
+   retval = cl_com_setup_commlib(CL_RW_THREAD);
    printf("%s\n\n", cl_get_error_text(retval));
 
    handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, true, 4545, CL_TCP_DEFAULT, "client", 1, 1, false);

@@ -164,7 +164,7 @@ namespace {
             commlib_string(result) == "<nullptr>" && result == CL_RETVAL_PARAMS &&
             cl_com_remove_parameter_list_value("param1") == CL_RETVAL_PARAMS);
 
-      if (cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, nullptr) != CL_RETVAL_OK) {
+      if (cl_com_setup_commlib(CL_NO_THREAD) != CL_RETVAL_OK) {
          CHECK(32, "set, replace and read a parameter", false);
          CHECK(33, "a name that is not set is CL_RETVAL_UNKNOWN_PARAMETER", false);
          CHECK(34, "the parameter string of the commlib", false);
@@ -217,7 +217,7 @@ namespace {
     */
    void
    test_update_parameter_list() {
-      if (cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, nullptr) != CL_RETVAL_OK) {
+      if (cl_com_setup_commlib(CL_NO_THREAD) != CL_RETVAL_OK) {
          CHECK(41, "a nullptr string sets the defaults", false);
          CHECK(42, "valid values are taken, separated by ',', ';' or blanks", false);
          CHECK(43, "values that are no number or not true/false, and names without value, are ignored", false);

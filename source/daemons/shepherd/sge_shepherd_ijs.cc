@@ -170,30 +170,18 @@ static pthread_mutex_t  g_x11_xauth_mutex                = PTHREAD_MUTEX_INITIAL
  */
 #ifdef EXTENSIVE_TRACING
 /**
- * @brief Write the commlib log to the shepherd trace file, only with EXTENSIVE_TRACING
+ * @brief Write a debug message of the commlib to the shepherd trace file, only with EXTENSIVE_TRACING
  *
- * The flush function of the shepherd's commlib log list: writes a batch of messages to the trace file via
- * shepherd_trace(). The commlib calls it without the log list lock.
+ * The hook of rmon_set_message_hook(): the debug messages of the commlib (CS-3534) go into the trace file instead
+ * of to stderr, which carries the job's output. Called where the commlib writes the message, possibly while it
+ * holds its locks; shepherd_trace() does not call into the commlib.
  *
- * @param entries the commlib log messages in the order they were logged
- * @return CL_RETVAL_OK
+ * @param layer the debug layer of the message, unused
+ * @param message the message
  */
-static int
-shepherd_log_list_flush_list(const std::vector<ocs::comm::LogEntry> &entries) {
-   for (const ocs::comm::LogEntry &entry : entries) {
-      if (entry.parameter.empty()) {
-         shepherd_trace("COMMLIB|%s|%s|%s",
-                        cl_thread_convert_state_id(entry.thread_state),
-                        cl_log_list_convert_type_id(entry.type),
-                        entry.message.c_str());
-      } else {
-         shepherd_trace("COMMLIB|%s|%s|%s %s",
-                        cl_thread_convert_state_id(entry.thread_state),
-                        cl_log_list_convert_type_id(entry.type),
-                        entry.message.c_str(), entry.parameter.c_str());
-      }
-   }
-   return CL_RETVAL_OK;
+static void
+shepherd_commlib_trace([[maybe_unused]] const int layer, const char *const message) {
+   shepherd_trace("COMMLIB|%s", message);
 }
 
 /**
@@ -2121,7 +2109,6 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
    THREAD_LIB_HANDLE *thread_lib_handle     = nullptr;
    THREAD_HANDLE     *thread_pty_to_commlib = nullptr;
    THREAD_HANDLE     *thread_commlib_to_pty = nullptr;
-   ocs::comm::LogList *cl_com_log_list = nullptr;
 
    shepherd_trace("parent: starting parent loop with remote_host = %s, "
                   "remote_port = %d, job_owner = %s, fd_pty_master = %d, "
@@ -2185,10 +2172,10 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
 
 
 #ifdef EXTENSIVE_TRACING
-   ret = comm_init_lib(err_msg, shepherd_log_list_flush_list);
-#else
-   ret = comm_init_lib(err_msg);
+   rmon_set_message_hook(shepherd_commlib_trace);
+   ocs_comm_enable_debug_messages();
 #endif
+   ret = comm_init_lib(err_msg);
    if (ret != COMM_RETVAL_OK) {
       shepherd_trace("parent: init comm lib failed: %d", ret);
       return 1;
@@ -2204,15 +2191,10 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
    }
 
    /*
-    * Get log list of communication before a connection is opened.
-    */
-   cl_com_log_list = cl_com_get_log_list();
-
-   /*
     * Register this main thread at the thread library, so it can
     * be triggered and create two worker threads.
     */
-   ret = register_thread(cl_com_log_list, &g_thread_main, "main thread");
+   ret = register_thread(&g_thread_main, "main thread");
    if (ret != CL_RETVAL_OK) {
       shepherd_trace("parent: registering main thread failed: %d", ret);
       return 1;
@@ -2265,7 +2247,6 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
       shepherd_trace("parent: creating pty_to_commlib thread");
       ret = create_thread(thread_lib_handle,
                           &thread_pty_to_commlib,
-                          cl_com_log_list,
                           "pty_to_commlib thread",
                           2,
                           pty_to_commlib);
@@ -2276,7 +2257,6 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
       shepherd_trace("parent: creating commlib_to_pty thread");
       ret = create_thread(thread_lib_handle,
                           &thread_commlib_to_pty,
-                          cl_com_log_list,
                           "commlib_to_pty thread",
                           3,
                           commlib_to_pty);

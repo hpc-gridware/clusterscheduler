@@ -192,7 +192,7 @@ extern int main(int argc, char **argv) {
    sigaction(SIGHUP, &sa, nullptr);
    sigaction(SIGPIPE, &sa, nullptr);
    printf("commlib setup ...\n");
-   cl_com_setup_commlib(CL_RW_THREAD, CL_LOG_OFF, nullptr);
+   cl_com_setup_commlib(CL_RW_THREAD);
 
    if (!do_all) {
       test_result = run_test(i);

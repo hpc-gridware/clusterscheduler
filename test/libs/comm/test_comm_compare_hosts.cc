@@ -138,7 +138,7 @@ test_long_names() {
  * @return 0 if all checks pass, 1 otherwise, 2 on a usage error
  */
 int main(int argc, char *argv[]) {
-   cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, nullptr);
+   cl_com_setup_commlib(CL_NO_THREAD);
 
    int ret = ocs::module_test::run(argc, argv, {
       {"HCOMP-01", "compare short host names (CS-3287)",

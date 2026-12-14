@@ -27,7 +27,6 @@
 
 #include <sys/time.h>
 
-#include "comm/lists/cl_log_list.h"
 #include "comm/ocs_MessageList.h"
 #include "uti/sge_log.h"
 

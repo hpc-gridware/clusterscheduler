@@ -81,8 +81,7 @@ sge_listener_initialize() {
    INFO(MSG_QMASTER_THREADCOUNT_IS, max_initial_listener_threads, to_cstr(LISTENER_THREAD));
    Main_Control.listener_thread_pool = new ocs::comm::ThreadList();
    for (int i = 0; i < max_initial_listener_threads; i++) {
-      Main_Control.listener_thread_pool->create_thread(&dummy_thread_p,
-                                                       cl_com_get_log_list(), to_cstr(LISTENER_THREAD), i,
+      Main_Control.listener_thread_pool->create_thread(&dummy_thread_p, to_cstr(LISTENER_THREAD), i,
                                                        sge_listener_main, nullptr, nullptr, CL_TT_LISTENER);
    }
    DRETURN_VOID;

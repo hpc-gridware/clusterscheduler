@@ -26,7 +26,6 @@
 #include <cstdlib>
 #include <utility>
 
-#include "comm/lists/cl_log_list.h"
 #include "comm/cl_xml_parsing.h"
 #include "comm/ocs_AppMessageQueue.h"
 #include "uti/sge_log.h"

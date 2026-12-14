@@ -91,8 +91,10 @@ main(int argc, char **argv) {
    }
 
    printf("commlib setup ...\n");
-   retval = cl_com_setup_commlib(CL_NO_THREAD, (cl_log_t) ocs_test_cl_number<int>(argv[first], "debug level"),
-                                 nullptr);
+   if (ocs_test_cl_number<int>(argv[first], "debug level") > CL_LOG_OFF) {
+      ocs_comm_enable_debug_messages();
+   }
+   retval = cl_com_setup_commlib(CL_NO_THREAD);
    printf("%s\n\n", cl_get_error_text(retval));
 
    printf("reslovling host addr 129.157.141.10 ...\n");

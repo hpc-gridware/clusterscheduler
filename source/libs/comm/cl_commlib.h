@@ -76,8 +76,9 @@
  * connection list (CS-3425). The send message list is innermost: an acknowledge is queued while the received
  * message list is held.
  *
- * The host list (with its alias list inside), the endpoint list, the parameter list, the log list and the
- * application error list may be taken while any of the locks above is held, but never take one of them.
+ * The host list (with its alias list inside), the endpoint list, the parameter list, the setup state
+ * (cl_com_setup_mutex) and the application error list may be taken while any of the locks above is held, but never
+ * take one of them.
  */
 
 #include <cinttypes>
@@ -100,8 +101,6 @@
 /* commlib init and hostlist functions */
 std::shared_ptr<ocs::comm::HostList> cl_com_get_host_list();
 
-ocs::comm::LogList *cl_com_get_log_list();
-
 ocs::comm::EndpointList *cl_com_get_endpoint_list();
 
 int cl_com_set_parameter_list_value(const char *parameter, const char *value);
@@ -117,7 +116,9 @@ int cl_com_update_parameter_list(const char *parameter);
 /* application log functions */
 int cl_commlib_push_application_error(cl_log_t cl_err_type, int cl_error, const char *cl_info);
 
-int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_func_t flush_func);
+int cl_com_setup_commlib(cl_thread_mode_t t_mode);
+
+void ocs_comm_enable_debug_messages();
 
 bool cl_com_setup_commlib_complete();
 

@@ -114,7 +114,8 @@ extern int main() {
    printf("This test does not work!\n");
    exit(1);
 
-   cl_com_setup_commlib(CL_RW_THREAD, CL_LOG_WARNING, nullptr);
+   ocs_comm_enable_debug_messages();
+   cl_com_setup_commlib(CL_RW_THREAD);
    handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, false, 5000, CL_TCP_DEFAULT, "client", 0, 1, 0);
    if (handle == nullptr) {
       printf("could not get handle\n");
@@ -125,16 +126,16 @@ extern int main() {
    thread_list = new ocs::comm::ThreadList();
 
    /* setup first thread */
-   thread_list->create_thread(&dummy_thread_p, cl_com_get_log_list(), "1st thread", 1, my_multi_thread,
+   thread_list->create_thread(&dummy_thread_p, "1st thread", 1, my_multi_thread,
                               nullptr, nullptr, CL_TT_USER1);
 
 #if 1
    /* setup second thread */
-   thread_list->create_thread(&dummy_thread_p, cl_com_get_log_list(), "2nd thread", 2, my_multi_thread,
+   thread_list->create_thread(&dummy_thread_p, "2nd thread", 2, my_multi_thread,
                               nullptr, nullptr, CL_TT_USER1);
 
    /* setup third thread */
-   thread_list->create_thread(&dummy_thread_p, cl_com_get_log_list(), "3nd thread", 3,
+   thread_list->create_thread(&dummy_thread_p, "3nd thread", 3,
                               my_multi_read_thread, nullptr, nullptr, CL_TT_USER1);
 #endif
 

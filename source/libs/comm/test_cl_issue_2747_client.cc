@@ -138,7 +138,7 @@ extern int main(int argc, char **argv) {
    }
 
 
-   cl_com_setup_commlib(thread_mode, CL_LOG_OFF, nullptr);
+   cl_com_setup_commlib(thread_mode);
 
 
    handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, true, handle_port, CL_TCP_DEFAULT, "client", 1, 1,

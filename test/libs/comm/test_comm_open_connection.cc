@@ -642,7 +642,7 @@ int main(int argc, char *argv[]) {
    // the scenarios follow the commlib through its debug messages
    rmon_set_message_hook(ocs_test_trace_hook);
    rmon_enable_layer(COMMD_LAYER, INFOPRINT);
-   if (cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, nullptr) != CL_RETVAL_OK) {
+   if (cl_com_setup_commlib(CL_NO_THREAD) != CL_RETVAL_OK) {
       printf("cl_com_setup_commlib() failed\n");
       return 1;
    }

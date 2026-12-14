@@ -34,11 +34,8 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <thread>
 #include <vector>
 
-#include "comm/cl_commlib.h"
-#include "comm/lists/cl_log_list.h"
 #include "uti/sge_rmon_macros.h"
 #include "ocs_test_number.h"
 
@@ -105,21 +102,6 @@ namespace {
       return i * 3;
    }
 
-   /** @brief The same as layer_print(), with the log macros the communication library used before CS-3534
-    *
-    * @param i the loop counter
-    * @return a value derived from @p i
-    */
-   [[gnu::noinline]] long
-   cl_log_print(const long i) {
-      CL_LOG_INT(CL_LOG_INFO, "value", static_cast<int>(i));
-      if (i % 7 == 0) {
-         CL_LOG(CL_LOG_INFO, "multiple of seven");
-         return i + 1;
-      }
-      return i * 3;
-   }
-
    /** @brief Run one function in a loop and return the median time per call
     *
     * @tparam Op the type of the function, a template parameter so the loop calls it directly
@@ -173,16 +155,5 @@ main(int argc, char *argv[]) {
    printf("   %-36s %8.2f\n", "DENTER + DRETURN", median_ns(runs, iterations, traced));
    printf("   %-36s %8.2f\n", "DENTER + DPRINTF + DRETURN", median_ns(runs, iterations, traced_print));
    printf("   %-36s %8.2f\n", "2 x DPRINTF_LAYER", median_ns(runs, iterations, layer_print));
-   double app_thread_ns = 0;
-   std::thread app_thread([&] { app_thread_ns = median_ns(runs, iterations, cl_log_print); });
-   app_thread.join();
-   printf("   %-36s %8.2f\n", "2 x CL_LOG, no commlib setup", app_thread_ns);
-   if (cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, nullptr) == CL_RETVAL_OK) {
-      printf("   %-36s %8.2f\n", "2 x CL_LOG, log list off, main thread", median_ns(runs, iterations, cl_log_print));
-      std::thread off_thread([&] { app_thread_ns = median_ns(runs, iterations, cl_log_print); });
-      off_thread.join();
-      printf("   %-36s %8.2f\n", "2 x CL_LOG, log list off, other thread", app_thread_ns);
-      cl_com_cleanup_commlib();
-   }
    DRETURN(0);
 }

@@ -672,7 +672,7 @@ sge_timer_initialize(monitoring_t *monitor) {
    DPRINTF(SFN " related initialisation has been done\n", to_cstr(TIMER_THREAD));
 
    Main_Control.timer_thread_pool = new ocs::comm::ThreadList();
-   Main_Control.timer_thread_pool->create_thread(&dummy_thread_p, cl_com_get_log_list(), to_cstr(TIMER_THREAD), 0,
+   Main_Control.timer_thread_pool->create_thread(&dummy_thread_p, to_cstr(TIMER_THREAD), 0,
                                                  sge_timer_main, nullptr, nullptr, CL_TT_TIMER);
    DRETURN_VOID;
 }

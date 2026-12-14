@@ -166,7 +166,7 @@ namespace {
          return CL_RETVAL_MALLOC;
       }
       *report = &reports[next_report++];
-      return thread_list->create_thread(settings, nullptr, name, id, list_thread_main, mark_cleaned,
+      return thread_list->create_thread(settings, name, id, list_thread_main, mark_cleaned,
                                         *report, CL_TT_USER1);
    }
 
@@ -341,11 +341,11 @@ namespace {
             thread_list->remove(nullptr) == nullptr);
       cl_thread_settings_t *settings = nullptr;
       CHECK(34, "create without settings pointer, name or start routine is CL_RETVAL_PARAMS",
-            thread_list->create_thread(nullptr, nullptr, "x", 9, list_thread_main, nullptr, nullptr,
+            thread_list->create_thread(nullptr, "x", 9, list_thread_main, nullptr, nullptr,
                                        CL_TT_USER1) == CL_RETVAL_PARAMS &&
-            thread_list->create_thread(&settings, nullptr, nullptr, 9, list_thread_main, nullptr,
+            thread_list->create_thread(&settings, nullptr, 9, list_thread_main, nullptr,
                                        nullptr, CL_TT_USER1) == CL_RETVAL_PARAMS &&
-            thread_list->create_thread(&settings, nullptr, "x", 9, nullptr, nullptr, nullptr,
+            thread_list->create_thread(&settings, "x", 9, nullptr, nullptr, nullptr,
                                        CL_TT_USER1) == CL_RETVAL_PARAMS &&
             settings == nullptr && thread_list->size() == 2);
 

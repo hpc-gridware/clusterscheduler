@@ -431,9 +431,9 @@ sge_scheduler_initialize(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
          /*
           * start the scheduler
           */
-         Main_Control.scheduler_thread_pool->create_thread(&dummy_thread_p, cl_com_get_log_list(),
-                                                           to_cstr(SCHEDD_THREAD), Master_Scheduler.thread_id,
-                                                           sge_scheduler_main, nullptr, nullptr, CL_TT_SCHEDULER);
+         Main_Control.scheduler_thread_pool->create_thread(&dummy_thread_p, to_cstr(SCHEDD_THREAD),
+                                                           Master_Scheduler.thread_id, sge_scheduler_main, nullptr,
+                                                           nullptr, CL_TT_SCHEDULER);
 
          /*
           * Increase the thread id so that the next instance of a scheduler will have a

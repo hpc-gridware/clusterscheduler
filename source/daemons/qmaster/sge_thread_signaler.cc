@@ -73,8 +73,7 @@ sge_signaler_initialize() {
    cl_thread_settings_t *dummy_thread_p = nullptr;
 
    Main_Control.signal_thread_pool = new ocs::comm::ThreadList();
-   Main_Control.signal_thread_pool->create_thread(&dummy_thread_p,
-                                                  cl_com_get_log_list(), to_cstr(SIGNAL_THREAD), 0,
+   Main_Control.signal_thread_pool->create_thread(&dummy_thread_p, to_cstr(SIGNAL_THREAD), 0,
                                                   sge_signaler_main, nullptr, nullptr, CL_TT_SIGNALER);
    DRETURN_VOID;
 }

@@ -146,7 +146,10 @@ extern int main(int argc, char **argv) {
 
    printf("virtual gdi client is connecting to the virtual qmaster for each request.\n");
 
-   cl_com_setup_commlib(CL_NO_THREAD, (cl_log_t) ocs_test_cl_number<int>(argv[1], "argument 1"), nullptr);
+   if (ocs_test_cl_number<int>(argv[1], "argument 1") > CL_LOG_OFF) {
+      ocs_comm_enable_debug_messages();
+   }
+   cl_com_setup_commlib(CL_NO_THREAD);
 
    while (do_shutdown == 0) {
       ocs::ByteBuffer snd_data;
@@ -157,7 +160,10 @@ extern int main(int argc, char **argv) {
          do_shutdown = 1;
       }
 
-      cl_com_setup_commlib(CL_NO_THREAD, (cl_log_t) ocs_test_cl_number<int>(argv[1], "argument 1"), nullptr);
+      if (ocs_test_cl_number<int>(argv[1], "argument 1") > CL_LOG_OFF) {
+         ocs_comm_enable_debug_messages();
+      }
+      cl_com_setup_commlib(CL_NO_THREAD);
 
       handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, false,
                                     ocs_test_cl_number<int>(argv[2], "argument 2"), CL_TCP_DEFAULT,

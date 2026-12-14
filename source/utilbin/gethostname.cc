@@ -118,7 +118,7 @@ int main(int argc,char *argv[]) {
       usage();
    }
      
-  retval = cl_com_setup_commlib(CL_NO_THREAD ,CL_LOG_OFF, nullptr);
+  retval = cl_com_setup_commlib(CL_NO_THREAD);
   if (retval != CL_RETVAL_OK) {
      fprintf(stderr,"%s\n",cl_get_error_text(retval));
      exit(1);

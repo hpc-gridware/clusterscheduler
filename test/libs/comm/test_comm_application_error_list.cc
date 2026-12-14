@@ -183,7 +183,7 @@ namespace {
    void
    test_commlib_api() {
       reported.clear();
-      if (cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, nullptr) != CL_RETVAL_OK) {
+      if (cl_com_setup_commlib(CL_NO_THREAD) != CL_RETVAL_OK) {
          CHECK(31, "without an error function an error is refused with CL_RETVAL_UNKNOWN", false);
          CHECK(32, "with an error function errors are queued, a missing text as CL_RETVAL_PARAMS", false);
          CHECK(33, "the error function gets every error once and in order when the commlib calls back", false);

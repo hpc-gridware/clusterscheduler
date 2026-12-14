@@ -176,17 +176,17 @@ namespace {
       bool all_copied = true;
       for (int i = 0; i < THREAD_COUNT; ++i) {
          const std::string name = "thread_" + std::to_string(i);
-         all_ok = all_ok && cl_thread_setup(&threads[i], nullptr, name.c_str(), i, event_thread_main, nullptr,
+         all_ok = all_ok && cl_thread_setup(&threads[i], name.c_str(), i, event_thread_main, nullptr,
                                             &reports[i], CL_TT_USER1) == CL_RETVAL_OK;
          // the creator waits on the startup condition, so the thread cannot still be starting
          all_running = all_running && reports[i].started && threads[i].thread_state != CL_THREAD_STARTING;
          all_copied = all_copied && threads[i].thread_name == name && threads[i].thread_id == i &&
-                      threads[i].thread_type == CL_TT_USER1 && threads[i].thread_log_list == nullptr &&
+                      threads[i].thread_type == CL_TT_USER1 &&
                       threads[i].thread_pointer != nullptr;
       }
       CHECK(1, "cl_thread_setup() succeeds for every thread", all_ok);
       CHECK(2, "every thread is past its startup when cl_thread_setup() returns", all_running);
-      CHECK(3, "name, id, type and log list are stored in the settings", all_copied);
+      CHECK(3, "name, id and type are stored in the settings", all_copied);
       CHECK(4, "the calling thread has no thread config of its own", cl_thread_get_thread_config() == nullptr);
 
       bool all_triggered = true;
@@ -222,7 +222,7 @@ namespace {
       cl_thread_settings_t thread;
       ThreadReport report;
       const auto start = std::chrono::steady_clock::now();
-      cl_thread_setup(&thread, nullptr, "event thread", 1, event_thread_main, nullptr, &report, CL_TT_USER1);
+      cl_thread_setup(&thread, "event thread", 1, event_thread_main, nullptr, &report, CL_TT_USER1);
       const bool first_done = wait_for(report.first_wait_done);
       CHECK(11, "a wait without a trigger ends with CL_RETVAL_CONDITION_WAIT_TIMEOUT",
             first_done && report.first_wait == CL_RETVAL_CONDITION_WAIT_TIMEOUT);
@@ -245,7 +245,7 @@ namespace {
    test_shutdown() {
       cl_thread_settings_t thread;
       ThreadReport report;
-      CHECK(21, "the thread starts", cl_thread_setup(&thread, nullptr, "cancel thread", 1, cancel_thread_main,
+      CHECK(21, "the thread starts", cl_thread_setup(&thread, "cancel thread", 1, cancel_thread_main,
                                                      user_cleanup, &report, CL_TT_USER1) == CL_RETVAL_OK);
       CHECK(22, "cl_thread_shutdown() succeeds", cl_thread_shutdown(&thread) == CL_RETVAL_OK);
       CHECK(23, "the thread can be joined", cl_thread_join(&thread) == CL_RETVAL_OK);
@@ -312,9 +312,9 @@ namespace {
             strcmp(cl_thread_get_state(nullptr), "got no thread config") == 0);
       cl_thread_settings_t thread;
       CHECK(43, "setup without settings or name is CL_RETVAL_PARAMS",
-            cl_thread_setup(nullptr, nullptr, "x", 1, event_thread_main, nullptr, nullptr, CL_TT_USER1) ==
+            cl_thread_setup(nullptr, "x", 1, event_thread_main, nullptr, nullptr, CL_TT_USER1) ==
             CL_RETVAL_PARAMS &&
-            cl_thread_setup(&thread, nullptr, nullptr, 1, event_thread_main, nullptr, nullptr, CL_TT_USER1) ==
+            cl_thread_setup(&thread, nullptr, 1, event_thread_main, nullptr, nullptr, CL_TT_USER1) ==
             CL_RETVAL_PARAMS);
       CHECK(44, "the thread functions reject nullptr settings",
             cl_thread_join(nullptr) == CL_RETVAL_PARAMS && cl_thread_cleanup(nullptr) == CL_RETVAL_PARAMS &&

@@ -43,7 +43,7 @@
 
 namespace ocs::test {
 
-   /** @brief What the hook runs; it must not log through the commlib when the caller may hold the log list */
+   /** @brief What the hook runs; it runs in the thread that reads the clock */
    using TimeHookAction = void (*)();
 
    /** @brief The action of the armed hook, nullptr when the hook is not armed */

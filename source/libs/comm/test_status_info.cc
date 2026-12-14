@@ -106,7 +106,10 @@ extern int main(int argc, char **argv) {
       printf("wrong parameters, param1 = server host, param2 = port number, param3 = comp name, param4 = comp_id, param5=debug_level\n");
       exit(1);
    }
-   cl_com_setup_commlib(CL_RW_THREAD, (cl_log_t) ocs_test_cl_number<int>(argv[5], "argument 5"), nullptr);
+   if (ocs_test_cl_number<int>(argv[5], "argument 5") > CL_LOG_OFF) {
+      ocs_comm_enable_debug_messages();
+   }
+   cl_com_setup_commlib(CL_RW_THREAD);
 
    handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, false,
                                  ocs_test_cl_number<int>(argv[2], "argument 2"), CL_TCP_DEFAULT, "sim_client",

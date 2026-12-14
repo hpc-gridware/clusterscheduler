@@ -339,43 +339,6 @@ int comm_get_application_error(dstring *err_msg) {
    DRETURN(ret);
 }
 
-/** @brief Write the commlib log to `cl_log.txt` instead of to stderr
- *
- * A modified copy of the commlib's default flush function. It exists because an
- * interactive job's stderr carries the job's own output: anything the commlib
- * logged there would be mixed into what the user sees.
- *
- * @param entries the commlib log messages in the order they were logged
- * @return `CL_RETVAL_OK`, or `CL_RETVAL_NOT_OPEN` when `cl_log.txt` cannot be opened; the batch is then lost,
- *         the commlib has taken it out of its list already
- */
-int my_log_list_flush_list(const std::vector<ocs::comm::LogEntry> &entries) {
-   FILE *fp = fopen("cl_log.txt", "a");
-   if (fp == nullptr) {
-      return CL_RETVAL_NOT_OPEN;
-   }
-
-   for (const ocs::comm::LogEntry &entry : entries) {
-      struct timeval now{};
-      gettimeofday(&now, nullptr);
-
-      fprintf(fp, "%-76s|", entry.module_name.c_str());
-      if (entry.parameter.empty()) {
-         fprintf(fp, "%ld.%ld|%20s|%s|%s| %s\n", (long)now.tv_sec, (long)now.tv_usec, entry.thread_name.c_str(),
-                 cl_thread_convert_state_id(entry.thread_state), cl_log_list_convert_type_id(entry.type),
-                 entry.message.c_str());
-      } else {
-         fprintf(fp, "%ld.%ld|%20s|%s|%s| %s %s\n", (long)now.tv_sec, (long)now.tv_usec, entry.thread_name.c_str(),
-                 cl_thread_convert_state_id(entry.thread_state), cl_log_list_convert_type_id(entry.type),
-                 entry.message.c_str(), entry.parameter.c_str());
-      }
-      fflush(fp);
-   }
-
-   fclose(fp);
-   return CL_RETVAL_OK;
-}
-
 /**
  * @brief Initializes the communication library
  *
@@ -383,7 +346,6 @@ int my_log_list_flush_list(const std::vector<ocs::comm::LogEntry> &entries) {
  * communication function.
  *
  * @param err_msg Gets the error reason in case of error.
- * @param commlib_log_func a commlib logging function which will print CL_LOG messages
  *
  * @retval COMM_RETVAL_OK the communication library was successfully initialized
  * @retval COMM_CANT_SETUP_COMMLIB see `err_msg` for the reason
@@ -392,21 +354,14 @@ int my_log_list_flush_list(const std::vector<ocs::comm::LogEntry> &entries) {
  *
  * @see #comm_cleanup_lib
  */
-int comm_init_lib(dstring *err_msg, cl_log_func_t commlib_log_func) {
+int comm_init_lib(dstring *err_msg) {
    DENTER(TOP_LAYER);
 
    int ret, ret_val = COMM_RETVAL_OK;
 
    // comm_init_lib() is only called from sge_shepherd and uses multithreaded commlib.
    // The other communication end is qrsh that uses the singlethreaded commlib.
-   // When we pass a logging function to see commlib logging
-   // (in sge_shepherd, when compiled with EXTENSIVE_TRACING)
-   // we want to see INFO logging.
-   cl_log_type debug_level = CL_LOG_OFF;
-   if (commlib_log_func != nullptr) {
-      debug_level = CL_LOG_INFO;
-   }
-   ret = cl_com_setup_commlib(CL_RW_THREAD, debug_level, commlib_log_func);
+   ret = cl_com_setup_commlib(CL_RW_THREAD);
    if (ret != CL_RETVAL_OK) {
       sge_dstring_sprintf(err_msg, cl_get_error_text(ret));
       DPRINTF("comm_init_lib(): cl_com_setup_commlib() failed: %s (%d)\n", sge_dstring_get_string(err_msg), ret);

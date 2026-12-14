@@ -197,7 +197,7 @@ ocs_ijs_x11_get_channel(const recv_message_t *recv_mess, int *conn_id, std::uint
    return ocs_ijs_x11_get_channel(recv_mess->data, data_len, conn_id, generation, payload_len);
 }
 
-int comm_init_lib(dstring *err_msg, cl_log_func_t commlib_log_func = nullptr);
+int comm_init_lib(dstring *err_msg);
 int comm_cleanup_lib(dstring *err_msg);
 
 int comm_open_connection(bool                 b_server,

@@ -55,7 +55,6 @@
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
 #include "comm/ocs_ConnectionList.h"
-#include "comm/lists/cl_log_list.h"
 #include "uti/ocs_ByteBuffer.h"
 
 #include "ocs_module_test.h"
@@ -98,21 +97,6 @@ namespace {
    std::atomic<long> messages_received{0};   ///< messages fetched by the receiving thread
    std::atomic<bool> stop_receiver{false};   ///< tells the receiving thread to end
    std::atomic<bool> stop_watchdog{false};   ///< tells the watchdog to end
-
-   /**
-    * @brief Drop the commlib log, printing errors
-    * @param entries the messages in the order they were logged
-    * @return CL_RETVAL_OK
-    */
-   int
-   ocs_test_log_flush(const std::vector<ocs::comm::LogEntry> &entries) {
-      for (const ocs::comm::LogEntry &entry : entries) {
-         if (entry.type == CL_LOG_ERROR && !entry.message.empty()) {
-            printf("   commlib error: %s %s\n", entry.message.c_str(), entry.parameter.c_str());
-         }
-      }
-      return CL_RETVAL_OK;
-   }
 
    /**
     * @brief The number of messages the server has ready for the application
@@ -289,7 +273,6 @@ ocs_test_close_rounds(const int rounds, const cl_xml_ack_type_t ack_type, const 
          close_codes_ok = false;
       }
       ++rounds_done;
-      cl_log_list_flush();
    }
 
    stop_receiver = true;
@@ -561,7 +544,6 @@ test_close_in_acknowledge_window() {
          }
       }
       at_rest = ocs_test_quiesce() && at_rest;
-      cl_log_list_flush();
    }
    ocs_commlib_set_receive_hook(nullptr);
    client->close_connection_timeout = CLOSE_SECONDS;
@@ -606,7 +588,7 @@ test_close_in_acknowledge_window() {
 int main(int argc, char *argv[]) {
    // a writer whose peer went away gets EPIPE instead of being killed, as in the daemons
    signal(SIGPIPE, SIG_IGN);
-   if (cl_com_setup_commlib(CL_RW_THREAD, CL_LOG_WARNING, ocs_test_log_flush) != CL_RETVAL_OK) {
+   if (cl_com_setup_commlib(CL_RW_THREAD) != CL_RETVAL_OK) {
       printf("cl_com_setup_commlib() failed\n");
       return 1;
    }

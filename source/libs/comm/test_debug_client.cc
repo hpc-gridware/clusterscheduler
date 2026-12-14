@@ -287,7 +287,10 @@ extern int main(int argc, char **argv) {
 
 
    printf("startup commlib ...\n");
-   cl_com_setup_commlib(CL_NO_THREAD, (cl_log_t) ocs_test_cl_number<int>(argv[1], "argument 1"), nullptr);
+   if (ocs_test_cl_number<int>(argv[1], "argument 1") > CL_LOG_OFF) {
+      ocs_comm_enable_debug_messages();
+   }
+   cl_com_setup_commlib(CL_NO_THREAD);
 
    printf("setting up handle for connect port %d\n", ocs_test_cl_number<int>(argv[2], "argument 2"));
    handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_STREAM, false,

@@ -1461,10 +1461,6 @@ void *commlib_to_tty(void *t_conf) {
                DPRINTF("commlib_to_tty: received exit_status from shepherd: %d\n", g_exit_status);
                comm_wait_for_all_messages_sent(g_comm_handle, &err_msg);
                do_exit = 1;
-#if 0
-               cl_log_list_set_log_level(cl_com_get_log_list(), CL_LOG_OFF);
-               cl_com_set_error_func(nullptr);
-#endif
                break;
          }
       }
@@ -1505,7 +1501,7 @@ void *commlib_to_tty(void *t_conf) {
  *                           a keepalive timeout, 0 after a `~.` disconnect (CS-3237).
  * @param[out] p_err_msg     Error description on failure.
  * @return 0 on success; non-zero error code otherwise:
- *         1 invalid parameter, 2 log list not initialized,
+ *         1 invalid parameter, 2 commlib not set up,
  *         3 terminal mode error, 4 tty_to_commlib thread error,
  *         5 commlib_to_tty thread error, 6 commlib shutdown error,
  *         7 terminal mode reset error.
@@ -1521,7 +1517,6 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
    THREAD_HANDLE     *pthread_tty_to_commlib = nullptr;
    THREAD_HANDLE     *pthread_commlib_to_tty = nullptr;
    THREAD_LIB_HANDLE *thread_lib_handle = nullptr;
-   ocs::comm::LogList *cl_com_log_list = nullptr;
 
    if (handle == nullptr || p_err_msg == nullptr || p_exit_status == nullptr || remote_host == nullptr) {
       return 1;
@@ -1529,8 +1524,7 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
    g_comm_handle = handle;
    g_hostname    = strdup(remote_host);
 
-   cl_com_log_list = cl_com_get_log_list();
-   if (cl_com_log_list == nullptr) {
+   if (!cl_com_setup_commlib_complete()) {
       return 2;
    }
 
@@ -1627,7 +1621,7 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
 
    DPRINTF("creating worker threads\n");
    DPRINTF("creating tty_to_commlib thread\n");
-   ret = create_thread(thread_lib_handle, &pthread_tty_to_commlib, cl_com_log_list,
+   ret = create_thread(thread_lib_handle, &pthread_tty_to_commlib,
       "tty_to_commlib thread", 1, tty_to_commlib);
    if (ret != CL_RETVAL_OK) {
       sge_dstring_sprintf(p_err_msg, "can't create tty_to_commlib thread: %s",
@@ -1637,7 +1631,7 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
    }
 
    DPRINTF("creating commlib_to_tty thread\n");
-   ret = create_thread(thread_lib_handle, &pthread_commlib_to_tty, cl_com_log_list,
+   ret = create_thread(thread_lib_handle, &pthread_commlib_to_tty,
       "commlib_to_tty thread", 1, commlib_to_tty);
    if (ret != CL_RETVAL_OK) {
       sge_dstring_sprintf(p_err_msg, "can't create commlib_to_tty thread: %s",
@@ -1858,9 +1852,6 @@ int stop_ijs_server(COMM_HANDLE **phandle, dstring *p_err_msg) {
       ret = 1;
    } else if (*phandle != nullptr) {
       cl_com_set_error_func(nullptr);
-#if 0
-      cl_log_list_set_log_level(cl_com_get_log_list(), CL_LOG_OFF);
-#endif
       cl_com_ignore_timeouts(true);
       DPRINTF("shut down the connection from our side\n");
       ret = cl_commlib_shutdown_handle(*phandle, false);

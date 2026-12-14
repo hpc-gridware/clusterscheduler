@@ -568,7 +568,7 @@ test_list_outlives_cleanup() {
    CHECK(62, "a cache taken before the cleanup is still usable after it", still_found);
 
    // resolver threads keep resolving while the commlib is cleaned up and set up again
-   cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, nullptr);
+   cl_com_setup_commlib(CL_NO_THREAD);
    constexpr int THREADS = 4;
    constexpr int CYCLES = 50;
    pthread_t threads[THREADS];
@@ -583,7 +583,7 @@ test_list_outlives_cleanup() {
       usleep(2000);
       cl_com_cleanup_commlib();
       usleep(500);
-      cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, nullptr);
+      cl_com_setup_commlib(CL_NO_THREAD);
    }
    cleanup_race_stop = true;
    for (int i = 0; i < started; ++i) {
@@ -621,7 +621,7 @@ test_debug_host_lists() {
    cl_com_cleanup_commlib();
    const bool kept = cl_com_get_resolvable_hosts() == DEBUG_RESOLVE_HOSTS &&
                      cl_com_get_unresolvable_hosts() == DEBUG_NO_RESOLVE_HOSTS;
-   cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, nullptr);
+   cl_com_setup_commlib(CL_NO_THREAD);
    CHECK(74, "the debug host lists outlive the commlib cleanup", kept);
 }
 
@@ -766,7 +766,7 @@ int main(int argc, char *argv[]) {
    unsetenv("SGE_ADDRESS_FROM_HOSTNAME");
    rmon_set_message_hook(trace_hook);
    rmon_enable_layer(COMMD_LAYER, INFOPRINT);
-   cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, nullptr);
+   cl_com_setup_commlib(CL_NO_THREAD);
 
    int ret = ocs::module_test::run(argc, argv, {
       {"HCACHE-01", "forget a host in the host name cache (CS-3272)",

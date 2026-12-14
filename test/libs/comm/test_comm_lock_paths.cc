@@ -20,8 +20,6 @@
 
 /*
  * Module test of lock paths of the commlib (CS-3341):
- *   - application threads logging and flushing while the log list is cleaned up never use the freed
- *     list; before the fix cl_log_list_flush() read the global log list without its mutex;
  *   - a thread cancelled while it waits in cl_thread_wait_for_thread_condition() leaves the mutex of
  *     the condition free; before the fix it stayed locked by the dead thread.
  *
@@ -70,133 +68,8 @@ namespace {
    // CLOCK-01 (setup failure of the application error list, checks 1 to 6) went with that list, which is an
    // ocs::comm::ApplicationErrorList without a second raw list since CS-3262 step 8e
 
-   // ---------------------------------------------------------------------------------------------
-   // LOGLIST: logging and flushing while the log list is cleaned up
-
-   std::atomic<bool> log_list_live{false};   ///< false from the end of a cleanup to the next setup
-   std::atomic<bool> loggers_stop{false};    ///< ends the logging threads
-   std::atomic<long> flushes_on_freed{0};    ///< flush function calls on a list already freed
-   std::atomic<long> flushes{0};             ///< flush function calls
-   std::atomic<long> flushed_entries{0};     ///< messages handed to the flush function
-
-   /** @brief Flush function of the test log list
-    *
-    * Takes its time, as a flush function writing to a file does. A call that finds the list freed when it
-    * starts, or freed while it waited, is counted.
-    *
-    * @param entries the messages in the order they were logged
-    * @return #CL_RETVAL_OK
-    */
-   int
-   slow_flush(const std::vector<ocs::comm::LogEntry> &entries) {
-      flushes++;
-      if (!log_list_live.load()) {
-         flushes_on_freed++;
-         return CL_RETVAL_OK;
-      }
-      std::this_thread::sleep_for(std::chrono::microseconds(200));
-      if (!log_list_live.load()) {
-         flushes_on_freed++;
-         return CL_RETVAL_OK;
-      }
-      flushed_entries += static_cast<long>(entries.size());
-      return CL_RETVAL_OK;
-   }
-
-   /** @brief Thread body: log at the log level and flush, until told to stop
-    *
-    * The thread is no commlib thread, so the commlib takes the global log list for it. Every 16th round it
-    * flushes and then pauses, so that the setup and cleanup get the global log list mutex in between.
-    *
-    * @param arg unused
-    * @return nullptr
-    */
-   void *
-   log_and_flush([[maybe_unused]] void *arg) {
-      for (unsigned round = 1; !loggers_stop.load(); round++) {
-         // CL_LOG_WARNING is the level of a new list: the flush function only gets called for a list holding messages
-         cl_log_list_log_int(CL_LOG_WARNING, __LINE__, __func__, __FILE__, "test message", 1);
-         cl_log_list_log_ssi(CL_LOG_WARNING, __LINE__, __func__, __FILE__, "test message", "a", "b", 2);
-         if (round % 16 == 0) {
-            cl_log_list_flush();
-            std::this_thread::sleep_for(std::chrono::microseconds(500));
-         }
-      }
-      return nullptr;
-   }
-
-   /**
-    * @brief Application threads never use a log list that was cleaned up
-    * @return nothing; CHECK records the results
-    */
-   void
-   test_log_list_cleanup_race() {
-      printf("\n--- LOGLIST: logging while the log list is cleaned up ---\n");
-      unsetenv("SGE_COMMLIB_DEBUG");
-
-      int seconds = 3;
-      if (const char *env = getenv("OCS_TEST_LOG_LIST_SECONDS"); env != nullptr) {
-         if (const int value = ocs_test_number<int>(env, "OCS_TEST_LOG_LIST_SECONDS"); value > 0) {
-            seconds = value;
-         }
-      }
-
-      int n_loggers = 8;
-      if (const char *env = getenv("OCS_TEST_LOG_LIST_THREADS"); env != nullptr) {
-         if (const int value = ocs_test_number<int>(env, "OCS_TEST_LOG_LIST_THREADS"); value > 0) {
-            n_loggers = value;
-         }
-      }
-      std::vector<pthread_t> loggers;
-      loggers_stop.store(false);
-      bool started = true;
-      for (int i = 0; i < n_loggers; i++) {
-         pthread_t thread;
-         if (pthread_create(&thread, nullptr, log_and_flush, nullptr) != 0) {
-            started = false;
-            break;
-         }
-         loggers.push_back(thread);
-      }
-
-      long cycles = 0;
-      bool setup_ok = true;
-      bool config_set = true;
-      bool config_cleared = true;
-      const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
-      while (started && setup_ok && std::chrono::steady_clock::now() < end) {
-         ocs::comm::LogList *log_list = nullptr;
-         // live before the setup publishes the list, dead only after the cleanup returned
-         log_list_live.store(true);
-         if (cl_log_list_setup(&log_list, "test", 0, CL_LOG_FLUSHED, slow_flush) != CL_RETVAL_OK) {
-            setup_ok = false;
-            break;
-         }
-         // the setup makes its creator settings this thread's thread config
-         const cl_thread_settings_t *creator = cl_thread_get_thread_config();
-         config_set = config_set && creator != nullptr && creator->thread_log_list == log_list;
-         std::this_thread::sleep_for(std::chrono::microseconds(500));
-         cl_log_list_cleanup(&log_list);
-         log_list_live.store(false);
-         // the cleanup freed the creator settings, the entry must not point to them any more
-         config_cleared = config_cleared && cl_thread_get_thread_config() == nullptr;
-         cycles++;
-         std::this_thread::sleep_for(std::chrono::microseconds(300));
-      }
-
-      loggers_stop.store(true);
-      for (const pthread_t &thread : loggers) {
-         pthread_join(thread, nullptr);
-      }
-
-      printf("      %ld setup/cleanup cycles, %ld flushes of %ld messages, %ld on a freed list\n", cycles,
-             flushes.load(), flushed_entries.load(), flushes_on_freed.load());
-      CHECK(11, "LOGLIST: the logging threads and at least 20 setup/cleanup cycles ran",
-            started && setup_ok && cycles >= 20 && flushes.load() > 0);
-      CHECK(12, "LOGLIST: no flush ran on a log list that was cleaned up", flushes_on_freed.load() == 0);
-      CHECK(13, "LOGLIST: the cleanup clears the thread config entry the setup made",
-            cycles > 0 && config_set && config_cleared);
-   }
+   // CLOCK-02 (logging while the log list is cleaned up, checks 11 to 13) went with the log list, the commlib
+   // writes into the debug trace of libuti since CS-3534
 
    // ---------------------------------------------------------------------------------------------
    // CANCEL: a thread cancelled in a condition wait
@@ -291,15 +164,6 @@ namespace {
  */
 int main(int argc, char *argv[]) {
    const int ret = ocs::module_test::run(argc, argv, {
-      {"CLOCK-02", "logging while the log list is cleaned up (CS-3341)",
-       "application threads that log and flush never reach a log list that cl_log_list_cleanup() freed",
-       {"start 8 threads (OCS_TEST_LOG_LIST_THREADS) that log at the log level and flush the global log list",
-        "set up and clean up the log list in a loop for 3 seconds (OCS_TEST_LOG_LIST_SECONDS)",
-        "the flush function takes its time and counts calls on a freed list",
-        "read the thread config of the setting up thread after every setup and every cleanup"},
-       "at least 20 cycles ran, no flush function call finds its list freed and after every cleanup the "
-       "creating thread has no thread config left",
-       {}, {11, 12, 13}, test_log_list_cleanup_race},
       {"CLOCK-03", "thread cancelled in a condition wait (CS-3341)",
        "a thread cancelled in cl_thread_wait_for_thread_condition() leaves the mutex of the condition free",
        {"let a thread with deferred cancellation wait on a condition, without and with a timeout",

@@ -54,25 +54,17 @@ typedef struct cl_thread_condition_type cl_thread_condition_t;    ///< Forward d
 
 /***********************************************************************/
 
-/** @brief How much the commlib logs
+/** @brief The severity of an error the commlib reports to the application
  *
- * Each level includes the ones above it, so #CL_LOG_DEBUG produces everything.
+ * Kept from the commlib's own logging, which went into the debug trace of libuti with CS-3534.
  */
 typedef enum cl_log_type {
-   CL_LOG_OFF = 0,   ///< Nothing is logged
-   CL_LOG_ERROR,     ///< Errors only
-   CL_LOG_WARNING,   ///< Errors and warnings
-   CL_LOG_INFO,      ///< Plus progress information
-   CL_LOG_DEBUG      ///< Everything, including the message traffic
+   CL_LOG_OFF = 0,   ///< No severity
+   CL_LOG_ERROR,     ///< An error
+   CL_LOG_WARNING,   ///< A warning
+   CL_LOG_INFO,      ///< An information
+   CL_LOG_DEBUG      ///< A debug message
 } cl_log_t;
-
-/***********************************************************************/
-/* LOG_LIST */
-/***********************************************************************/
-namespace ocs::comm {
-   struct LogEntry;   ///< One queued log message, see `ocs_LogList.h`
-   class LogList;     ///< The log message queue, see `ocs_LogList.h`
-}
 
 /** @brief One error the commlib wants the application to know about
  *
@@ -89,12 +81,6 @@ typedef struct cl_application_error_list_elem_t {
    cl_log_t cl_err_type{CL_LOG_OFF};  ///< The level to report it at
 } cl_application_error_list_elem_t;
 
-/** @brief When queued log messages are written out */
-typedef enum cl_log_list_flush_method_type {
-   CL_LOG_FLUSHED,    ///< Only when the application calls `cl_log_list_flush()`
-   CL_LOG_IMMEDIATE   ///< On every log call, which gives up the point of queueing
-} cl_log_list_flush_method_t;
-
 
 /** @name The hooks an application hands to the commlib
  *
@@ -103,8 +89,6 @@ typedef enum cl_log_list_flush_method_type {
  * file, its message tags or its state.
  * @{
  */
-/// Write out a batch of log messages; called without the log list lock, see ocs::comm::LogList
-typedef int (*cl_log_func_t)(const std::vector<ocs::comm::LogEntry> &entries);
 /// Report the application's state into `info_message`, answered to a `qping -info`
 typedef unsigned long     (*cl_app_status_func_t)(std::string *info_message);
 typedef void              (*cl_error_func_t)(const cl_application_error_list_elem_t *commlib_error);   ///< Take one queued commlib error

@@ -185,7 +185,7 @@ sge_reader_initialize() {
    INFO(MSG_QMASTER_THREADCOUNT_IS, max_initial_reader_threads, to_cstr(READER_THREAD));
    Main_Control.reader_thread_pool = new ocs::comm::ThreadList();
    for (int i = 0; i < max_initial_reader_threads; i++) {
-      Main_Control.reader_thread_pool->create_thread(&dummy_thread_p, cl_com_get_log_list(), to_cstr(READER_THREAD),
+      Main_Control.reader_thread_pool->create_thread(&dummy_thread_p, to_cstr(READER_THREAD),
                                                      i, sge_reader_main, nullptr, nullptr, CL_TT_READER);
    }
    DRETURN_VOID;

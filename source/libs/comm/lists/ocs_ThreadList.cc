@@ -22,7 +22,6 @@
 #include <cstring>
 
 #include "comm/lists/cl_errors.h"
-#include "comm/lists/cl_log_list.h"
 #include "comm/lists/ocs_ThreadList.h"
 #include "uti/sge_log.h"
 
@@ -61,10 +60,9 @@ namespace ocs::comm {
    }
 
    int
-   ThreadList::create_thread(cl_thread_settings_t **new_thread, LogList *log_list, const char *name, const int id,
+   ThreadList::create_thread(cl_thread_settings_t **new_thread, const char *name, const int id,
                              void *(*start_routine)(void *), const cl_thread_cleanup_func_t cleanup_func,
                              void *user_data, const cl_thread_type_t thread_type) {
-      // log_list can be nullptr
       if (start_routine == nullptr || name == nullptr || new_thread == nullptr) {
          return CL_RETVAL_PARAMS;
       }
@@ -72,7 +70,7 @@ namespace ocs::comm {
 
       auto thread = std::make_unique<cl_thread_settings_t>();
       const int ret_val =
-              cl_thread_setup(thread.get(), log_list, name, id, start_routine, cleanup_func, user_data, thread_type);
+              cl_thread_setup(thread.get(), name, id, start_routine, cleanup_func, user_data, thread_type);
       if (ret_val != CL_RETVAL_OK) {
          cl_thread_shutdown(thread.get());
          cl_thread_join(thread.get());

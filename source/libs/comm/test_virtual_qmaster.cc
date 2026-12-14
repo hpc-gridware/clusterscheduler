@@ -161,8 +161,10 @@ extern int main(int argc, char **argv) {
    sigaction(SIGPIPE, &sa, nullptr);
 
    printf("startup commlib ...\n");
-   cl_com_setup_commlib(CL_RW_THREAD /* CL_THREAD_POOL */ , (cl_log_t) ocs_test_cl_number<int>(argv[1], "argument 1"),
-                        nullptr);
+   if (ocs_test_cl_number<int>(argv[1], "argument 1") > CL_LOG_OFF) {
+      ocs_comm_enable_debug_messages();
+   }
+   cl_com_setup_commlib(CL_RW_THREAD);
    cl_com_set_status_func(my_application_status);
 
    printf("setting up service on port %d\n", ocs_test_cl_number<int>(argv[2], "argument 2"));
@@ -183,13 +185,13 @@ extern int main(int argc, char **argv) {
 
    printf("create application threads ...\n");
    thread_list = new ocs::comm::ThreadList();
-   thread_list->create_thread(&dummy_thread_p, cl_com_get_log_list(), "message_thread_1", 100,
+   thread_list->create_thread(&dummy_thread_p, "message_thread_1", 100,
                               my_message_thread, nullptr, nullptr, CL_TT_USER1);
 #if 1
-   thread_list->create_thread(&dummy_thread_p, cl_com_get_log_list(), "message_thread_2", 101,
+   thread_list->create_thread(&dummy_thread_p, "message_thread_2", 101,
                               my_message_thread, nullptr, nullptr, CL_TT_USER1);
 #endif
-   thread_list->create_thread(&dummy_thread_p, cl_com_get_log_list(), "event_thread", 3, my_event_thread,
+   thread_list->create_thread(&dummy_thread_p, "event_thread", 3, my_event_thread,
                               nullptr, nullptr, CL_TT_USER1);
 
    gettimeofday(&last, nullptr);

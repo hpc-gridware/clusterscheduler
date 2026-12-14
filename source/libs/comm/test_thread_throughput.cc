@@ -198,7 +198,7 @@ extern int main(int argc, char **argv) {
    sigaction(SIGALRM, &sa, nullptr);
 
 
-   cl_com_setup_commlib(tmode /* CL_NO_THREAD*/ /* CL_RW_THREAD */ /*  CL_THREAD_POOL */, CL_LOG_OFF, nullptr);
+   cl_com_setup_commlib(tmode);
 
    if (getenv("CL_PORT") != nullptr) {
       port = ocs_test_cl_number<int>(getenv("CL_PORT"), "CL_PORT");
@@ -222,12 +222,12 @@ extern int main(int argc, char **argv) {
 
    for (i = 1; i <= TEST_RECEIVER_COUNT; i++) {
       printf("starting receiver thread %i\n", i);
-      thread_list->create_thread(&dummy_thread_p, cl_com_get_log_list(), "receiver", i,
+      thread_list->create_thread(&dummy_thread_p, "receiver", i,
                                  my_receive_thread, my_cleanup_func, nullptr, CL_TT_USER1);
    }
-   thread_list->create_thread(&sender_thread, cl_com_get_log_list(), "sender1", 1, my_sender_thread,
+   thread_list->create_thread(&sender_thread, "sender1", 1, my_sender_thread,
                               my_cleanup_func, nullptr, CL_TT_USER1);
-   thread_list->create_thread(&sender_thread, cl_com_get_log_list(), "sender2", 2, my_sender_thread,
+   thread_list->create_thread(&sender_thread, "sender2", 2, my_sender_thread,
                               my_cleanup_func, nullptr, CL_TT_USER1);
 
 

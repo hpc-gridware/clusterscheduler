@@ -345,7 +345,6 @@ ocs_thread_set_start_hook(const ocs_thread_start_hook_t hook) {
  * @param thread_config receives the settings; allocated by the caller. Previous contents are replaced, the name,
  *        the pthread storage and the conditions they owned are released; conditions another thread may still use
  *        are released with cl_thread_cleanup() first, which reports a failure (CS-3468)
- * @param log_list the log list the thread appends to, may be nullptr
  * @param name name of the thread, copied
  * @param id id of the thread
  * @param start_routine the thread's main function
@@ -357,7 +356,6 @@ ocs_thread_set_start_hook(const ocs_thread_start_hook_t hook) {
  *         `CL_RETVAL_*` code
  */
 int cl_thread_setup(cl_thread_settings_t *thread_config,
-                    ocs::comm::LogList *log_list,
                     const char *name,
                     int id,
                     void *(*start_routine)(void *),
@@ -381,8 +379,6 @@ int cl_thread_setup(cl_thread_settings_t *thread_config,
    std::construct_at(thread_config);
 
    thread_config->thread_name = std::move(thread_name);
-
-   thread_config->thread_log_list = log_list;
 
    thread_config->thread_id = id;
 
@@ -741,7 +737,10 @@ static int cl_thread_set_default_cancel_method() {
  * Signals the startup condition #cl_thread_setup is blocked on. Must be the
  * first thing a thread main function does after its initialisation. Also sets
  * the thread's commlib name, e.g. "qmaster_read", as its OS thread name, so
- * that perf, top -H and /proc tell the commlib threads apart (CS-3012).
+ * that perf, top -H and /proc tell the commlib threads apart (CS-3012). A thread
+ * of the commlib itself (#CL_TT_COMMLIB) also gets name and id as its component
+ * thread name and id, which label its debug messages (CS-3534); the threads of an
+ * application set those themselves.
  *
  * @param thread_config the thread's settings
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
@@ -753,7 +752,14 @@ int cl_thread_func_startup(cl_thread_settings_t *thread_config) {
    }
 
    cl_thread_set_default_cancel_method();
-   ocs_set_os_thread_name(thread_config->thread_name.c_str());
+   if (thread_config->thread_type == CL_TT_COMMLIB) {
+      // labels the debug messages of the thread and sets the OS thread name; the threads of an application name
+      // themselves before they get here
+      component_set_thread_name(thread_config->thread_name.c_str());
+      component_set_thread_id(thread_config->thread_id);
+   } else {
+      ocs_set_os_thread_name(thread_config->thread_name.c_str());
+   }
 
    /* set thread config data */
    if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
@@ -830,9 +836,7 @@ void cl_thread_default_cleanup_function(cl_thread_settings_t *thread_config) {
    if (thread_config != nullptr) {
       thread_config->thread_state.store(CL_THREAD_CANCELED, std::memory_order_release);
       DPRINTF_LAYER(COMMT_LAYER, "cl_thread_default_cleanup_function() called");
-      /*  There is no need to unset thread config - This can result in
-       *  unexpected cl_log_list - logging output.
-       */
+      /*  There is no need to unset thread config */
 #if 0
       cl_thread_unset_thread_config();
 #endif

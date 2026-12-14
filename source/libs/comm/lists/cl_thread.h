@@ -168,7 +168,6 @@ struct cl_thread_settings_type {
     * nor movable, so cl_thread_setup() resets the settings by destroying and constructing them in place. */
    std::atomic<int> thread_state{0};
    unsigned long thread_event_count{0};   ///< How often #cl_thread_wait_for_event has returned
-   ocs::comm::LogList *thread_log_list{nullptr};   ///< The log list to append to, may be nullptr
    std::unique_ptr<pthread_t> thread_pointer;   ///< The pthread itself; empty for the settings of a creator thread
    /** @name Conditions
     * Made by cl_thread_create_thread_condition() and released by cl_thread_cleanup() through
@@ -203,7 +202,6 @@ struct cl_thread_condition_type {
 
 
 int cl_thread_setup(cl_thread_settings_t *thread_config,
-                    ocs::comm::LogList *log_list,
                     const char *name,
                     int id,
                     void *(*start_routine)(void *),

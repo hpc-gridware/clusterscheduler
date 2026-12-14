@@ -544,7 +544,7 @@ test_threads() {
  * @return 0 if every check passed, else 1
  */
 int main(int argc, char *argv[]) {
-   cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_WARNING, nullptr);
+   cl_com_setup_commlib(CL_NO_THREAD);
    const int ret = ocs::module_test::run(argc, argv, {
       {"CLIST-01", "order, lookup, removal",
        "the list keeps the order, finds a connection by its endpoint key and along the list, removes from the middle",

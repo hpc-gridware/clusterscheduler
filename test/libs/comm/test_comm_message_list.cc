@@ -228,7 +228,7 @@ test_size_holding_close() {
  * @return 0 if every check passed, else 1
  */
 int main(int argc, char *argv[]) {
-   cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_WARNING, nullptr);
+   cl_com_setup_commlib(CL_NO_THREAD);
    const int ret = ocs::module_test::run(argc, argv, {
       {"MLIST-01", "order, newest message, removal and times",
        "the list keeps the order, gives the newest message, removes from the middle and notes the times",

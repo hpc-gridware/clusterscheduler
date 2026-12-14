@@ -408,7 +408,7 @@ int main(int argc, char *argv[]) {
          verbose = true;
       }
    }
-   cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, nullptr);
+   cl_com_setup_commlib(CL_NO_THREAD);
 
    int ret = ocs::module_test::run(argc, argv, {
       {"XMLMSG-01", "parses of connect, close and header messages (CS-3262)",

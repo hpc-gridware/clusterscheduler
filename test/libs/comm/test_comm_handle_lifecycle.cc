@@ -39,6 +39,7 @@
  * expected.
  */
 
+#include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -49,6 +50,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -58,10 +60,10 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
-#include "comm/lists/cl_log_list.h"
 #include "comm/lists/cl_thread.h"
 #include "uti/ocs_ByteBuffer.h"
 #include "basis_types.h"
+#include "uti/sge_rmon_macros.h"
 #if defined(OCS_WITH_OPENSSL)
 #include "uti/ocs_OpenSSL.h"
 #endif
@@ -73,22 +75,25 @@ namespace {
    constexpr unsigned long SERVER_ID = 1;   ///< component id of the server handles
    constexpr unsigned long TEST_TAG = 7;    ///< tag of the test messages
    constexpr long RECEIVE_SECONDS = 20;     ///< how long a message may take to arrive
-   int commlib_errors = 0;                  ///< errors the commlib logged since the last reset
+   /// close handshake timeouts the commlib wrote since the last reset; written by commlib threads as well
+   std::atomic<int> commlib_timeouts{0};
 
    /**
-    * @brief Print and count the errors of the commlib log
-    * @param entries the messages in the order they were logged
-    * @return CL_RETVAL_OK
+    * @brief Debug message hook of the commlib: counts the messages of a close handshake that timed out (CS-3534)
+    *
+    * Only the messages of a failed close count; the idle threads write select and condition wait timeouts all the
+    * time.
+    *
+    * @param layer the debug layer of the message, unused
+    * @param message the message
     */
-   int
-   ocs_test_log_flush(const std::vector<ocs::comm::LogEntry> &entries) {
-      for (const ocs::comm::LogEntry &entry : entries) {
-         if (entry.type == CL_LOG_ERROR && !entry.message.empty()) {
-            ++commlib_errors;
-            printf("   commlib error: %s %s\n", entry.message.c_str(), entry.parameter.c_str());
-         }
+   void
+   ocs_test_trace_hook([[maybe_unused]] const int layer, const char *const message) {
+      const std::string_view text{message};
+      if (text.starts_with("got timeout while waiting for close response message") ||
+          text.starts_with("close connection timeout") || text.starts_with("ack timeout for message")) {
+         ++commlib_timeouts;
       }
-      return CL_RETVAL_OK;
    }
 
    /**
@@ -115,7 +120,6 @@ namespace {
             cl_commlib_trigger(client, 0);
             cl_commlib_trigger(server, 0);
          }
-         cl_log_list_flush();
          cl_com_message_t *message = nullptr;
          cl_com_endpoint_t *sender = nullptr;
          const int ret = cl_commlib_receive_message(server, nullptr, nullptr, 0, false, 0, &message, &sender);
@@ -180,13 +184,11 @@ namespace {
       server->close_connection_timeout = 1;
       client->acknowledge_timeout = 1;
       server->acknowledge_timeout = 1;
-      cl_log_list_flush();
-      commlib_errors = 0;
+      commlib_timeouts = 0;
       const int client_down = cl_commlib_shutdown_handle(client, false);
       const int server_down = cl_commlib_shutdown_handle(server, false);
-      cl_log_list_flush();
-      // with threads the peer answers the close message, so the shutdowns log no error
-      const bool clean = mode != CL_RW_THREAD || commlib_errors == 0;
+      // with threads the peer answers the close message, so the shutdowns run into no timeout
+      const bool clean = mode != CL_RW_THREAD || commlib_timeouts == 0;
       const bool gone = cl_com_get_handle("server", SERVER_ID) == nullptr && cl_com_get_handle("client", 1) == nullptr;
       if (!found || !exchanged || !gone || !clean || client_down != CL_RETVAL_OK || server_down != CL_RETVAL_OK) {
          printf("   found %d, exchanged %d, gone %d, clean %d, client shutdown %s, server shutdown %s\n", found,
@@ -339,7 +341,6 @@ namespace {
       CHECK(32, "a client that does not need it is created without a client context",
             handle != nullptr && error == CL_RETVAL_OK && handle->ssl_client_context == nullptr);
       CHECK(33, "and is shut down", handle != nullptr && cl_commlib_shutdown_handle(handle, false) == CL_RETVAL_OK);
-      cl_log_list_flush();
    }
 #endif
 
@@ -479,7 +480,6 @@ namespace {
       CHECK(84, "a shutdown that does not return for messages frees the handle with its unread message",
             cl_commlib_shutdown_handle(server, false) == CL_RETVAL_OK &&
             cl_com_get_handle("server", SERVER_ID) == nullptr);
-      cl_log_list_flush();
    }
 
 #if defined(ENABLE_DEBUG_CHECKS)
@@ -573,7 +573,9 @@ namespace {
    std::function<void()>
    ocs_test_in_commlib(const cl_thread_mode_t mode, std::function<void(cl_thread_mode_t)> body) {
       return [mode, body = std::move(body)]() {
-         if (cl_com_setup_commlib(mode, CL_LOG_WARNING, ocs_test_log_flush) != CL_RETVAL_OK) {
+         rmon_set_message_hook(ocs_test_trace_hook);
+         ocs_comm_enable_debug_messages();
+         if (cl_com_setup_commlib(mode) != CL_RETVAL_OK) {
             ocs::module_test::error("setup", "cl_com_setup_commlib() failed");
             return;
          }

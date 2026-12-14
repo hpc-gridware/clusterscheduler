@@ -60,7 +60,8 @@ extern int main() {
    std::string ret_char;
 
    printf("commlib setup ...\n");
-   retval = cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_INFO, nullptr);
+   ocs_comm_enable_debug_messages();
+   retval = cl_com_setup_commlib(CL_NO_THREAD);
    if (retval != CL_RETVAL_OK) {
       printf("%s\n\n", cl_get_error_text(retval));
       exit(1);

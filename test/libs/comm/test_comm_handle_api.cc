@@ -41,7 +41,6 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
-#include "comm/lists/cl_log_list.h"
 #include "comm/ocs_ConnectionList.h"
 #include "uti/ocs_ByteBuffer.h"
 
@@ -61,20 +60,6 @@ namespace {
    int callback_fd = -1;        ///< the descriptor of its last call
    bool callback_read = false;  ///< the read flag of its last call
 
-   /**
-    * @brief Drop the commlib log, printing errors
-    * @param entries the messages in the order they were logged
-    * @return CL_RETVAL_OK
-    */
-   int
-   log_flush(const std::vector<ocs::comm::LogEntry> &entries) {
-      for (const ocs::comm::LogEntry &entry : entries) {
-         if (entry.type == CL_LOG_ERROR && !entry.message.empty()) {
-            printf("   commlib error: %s %s\n", entry.message.c_str(), entry.parameter.c_str());
-         }
-      }
-      return CL_RETVAL_OK;
-   }
 
    /**
     * @brief Move both handles once
@@ -84,7 +69,6 @@ namespace {
    trigger_all() {
       cl_commlib_trigger(client, 0);
       cl_commlib_trigger(server, 0);
-      cl_log_list_flush();
    }
 
    /**
@@ -330,7 +314,7 @@ namespace {
 int
 main(int argc, char *argv[]) {
    signal(SIGPIPE, SIG_IGN);
-   if (cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_WARNING, log_flush) != CL_RETVAL_OK) {
+   if (cl_com_setup_commlib(CL_NO_THREAD) != CL_RETVAL_OK) {
       printf("cl_com_setup_commlib() failed\n");
       return 1;
    }

@@ -28,7 +28,6 @@
 #include <utility>
 
 #include "comm/lists/cl_errors.h"
-#include "comm/lists/cl_log_list.h"
 #include "comm/cl_communication.h"
 #include "comm/ocs_ConnectionList.h"
 #include "uti/ocs_FaultPoint.h"

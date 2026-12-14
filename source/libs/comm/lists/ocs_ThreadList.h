@@ -40,8 +40,6 @@
 
 namespace ocs::comm {
 
-   class LogList;
-
    /**
     * @brief A list of threads, each started by the list and owning its settings
     *
@@ -89,7 +87,6 @@ namespace ocs::comm {
        * Wraps cl_thread_setup(), so it returns only once the new thread has reached cl_thread_func_startup().
        *
        * @param new_thread receives the settings of the new thread, nullptr on failure
-       * @param log_list the commlib log list, may be nullptr
        * @param name the thread name
        * @param id the thread id
        * @param start_routine what the thread runs
@@ -98,7 +95,7 @@ namespace ocs::comm {
        * @param thread_type what kind of thread it is
        * @return #CL_RETVAL_OK, #CL_RETVAL_PARAMS, or the error of cl_thread_setup()
        */
-      int create_thread(cl_thread_settings_t **new_thread, LogList *log_list, const char *name, int id,
+      int create_thread(cl_thread_settings_t **new_thread, const char *name, int id,
                         void *(*start_routine)(void *), cl_thread_cleanup_func_t cleanup_func, void *user_data,
                         cl_thread_type_t thread_type);
 

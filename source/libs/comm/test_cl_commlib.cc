@@ -52,7 +52,6 @@
 #include <utility>
 
 #include "comm/cl_commlib.h"
-#include "comm/lists/cl_log_list.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_rmon_macros.h"
@@ -198,7 +197,10 @@ extern int main(int argc, char **argv) {
          log_level = CL_LOG_OFF;
          break;
    }
-   cl_com_setup_commlib(CL_RW_THREAD, log_level, nullptr);
+   if (log_level > CL_LOG_OFF) {
+      ocs_comm_enable_debug_messages();
+   }
+   cl_com_setup_commlib(CL_RW_THREAD);
 
 
    cl_com_set_parameter_list_value("parameter1", "value1");

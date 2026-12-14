@@ -173,15 +173,15 @@ static pthread_mutex_t cl_com_handle_list_mutex = PTHREAD_MUTEX_INITIALIZER;
 static ocs::comm::HandleList *cl_com_handle_list = nullptr;
 
 
-/* cl_com_log_list
- * ===============
+/* cl_com_setup_done
+ * =================
  *
- * Each entry in this list can be logged via cl_log_list_flush()
- *
- * also used for setting cl_commlib_debug_resolvable_hosts and cl_commlib_debug_unresolvable_hosts
+ * Set by cl_com_setup_commlib() and reset by cl_com_cleanup_commlib(), guarded by cl_com_setup_mutex; the mutex
+ * also guards setting cl_commlib_debug_resolvable_hosts and cl_commlib_debug_unresolvable_hosts. Until CS-3534
+ * the commlib log list stood for it.
  */
-static pthread_mutex_t cl_com_log_list_mutex = PTHREAD_MUTEX_INITIALIZER;
-static ocs::comm::LogList *cl_com_log_list = nullptr;
+static pthread_mutex_t cl_com_setup_mutex = PTHREAD_MUTEX_INITIALIZER;
+static bool cl_com_setup_done = false;
 // SGE_COMMLIB_DEBUG_RESOLVE and SGE_COMMLIB_DEBUG_NO_RESOLVE: set by the first cl_com_setup_commlib() that finds
 // them and never changed or freed afterwards, so a thread resolving a host name while another one cleans the commlib
 // up never reads freed memory
@@ -446,16 +446,6 @@ ocs::comm::EndpointList *cl_com_get_endpoint_list() {
    return endpoint_list;
 }
 
-/** @brief The commlib's log message queue
- * @return the list, or nullptr before setup
- */
-ocs::comm::LogList *cl_com_get_log_list() {
-   ocs::comm::LogList *log_list = nullptr;
-   ocs::uti::ScopedMutex log_list_mutex_lock("cl_com_log_list_mutex", &cl_com_log_list_mutex);
-   log_list = cl_com_log_list;
-   return log_list;
-}
-
 /** @brief Register the hook answering a SIM, i.e. `qping -info`
  * @param status_func the hook, or nullptr to unregister
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
@@ -522,7 +512,7 @@ int cl_com_set_parameter_list_value(const char *parameter, const char *value) {
       return CL_RETVAL_PARAMS;
    }
    const bool appended = cl_com_parameter_list->set(parameter, value);
-   // logged without the list mutex, so that the application's log flush function does not run under it
+   // written without the list mutex, so that a debug message hook does not run under it
    parameter_list_mutex_lock.unlock();
    if (appended) {
       DPRINTF_LAYER(COMMD_LAYER, "adding new parameter: %s", ocs::uti::or_null(parameter));
@@ -740,28 +730,17 @@ static int cl_commlib_check_callback_functions() {
 
 
 /**
- * @brief Check whether commlib setup was called
+ * @brief Check whether the commlib is set up
  *
- * This function returns true when cl_com_setup_commlib() was called
- * at least one time.
- *
- * @return true:  cl_com_setup_commlib() was done false: There was no commlib setup till now
+ * @return true after cl_com_setup_commlib() and before cl_com_cleanup_commlib(), else false
  *
  * @note MT-NOTE: cl_com_setup_commlib_complete() is MT safe
  *
  * @see #cl_com_setup_commlib
  */
-/** @brief Has #cl_com_setup_commlib finished?
- * @return true when the commlib is ready for handles
- */
 bool cl_com_setup_commlib_complete() {
-   bool setup_complete = false;
-
-   ocs::uti::ScopedMutex log_list_mutex_lock("cl_com_log_list_mutex", &cl_com_log_list_mutex);
-   if (cl_com_log_list != nullptr) {
-      setup_complete = true;
-   }
-   return setup_complete;
+   ocs::uti::ScopedMutex setup_mutex_lock("cl_com_setup_mutex", &cl_com_setup_mutex);
+   return cl_com_setup_done;
 }
 
 /** @brief The host names that resolve to themselves without a lookup, from SGE_COMMLIB_DEBUG_RESOLVE
@@ -799,22 +778,36 @@ bool cl_com_is_valid_fd(int fd) {
    return true;
 }
 
+/** @brief Switch on the debug messages of the commlib
+ *
+ * Turns on #INFOPRINT for the two layers of the commlib, #COMMD_LAYER and #COMMT_LAYER, in the debug trace of
+ * libuti; the messages go where the trace goes, by default to stderr. The same as the letters `h` and `n` with
+ * class `i` in `SGE_DEBUG_LEVEL`.
+ *
+ * @note MT-NOTE: ocs_comm_enable_debug_messages() is not MT safe, it is meant for the start of a program
+ */
+void ocs_comm_enable_debug_messages() {
+   rmon_enable_layer(COMMD_LAYER, INFOPRINT);
+   rmon_enable_layer(COMMT_LAYER, INFOPRINT);
+}
+
 /** @brief Start the commlib, once per process
  *
- * @param t_mode      whether the commlib runs threads of its own
- * @param debug_level how much to log
- * @param flush_func  the application's log writer, may be nullptr
+ * The commlib writes its debug messages into the debug trace of libuti on #COMMD_LAYER and #COMMT_LAYER
+ * (CS-3534). For a transition period a value above 0 in the environment variable `SGE_COMMLIB_DEBUG` switches
+ * them on, see ocs_comm_enable_debug_messages(); its former levels are no longer told apart.
+ *
+ * @param t_mode whether the commlib runs threads of its own
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_func_t flush_func) {
+int cl_com_setup_commlib(cl_thread_mode_t t_mode) {
    int ret_val = CL_RETVAL_OK;
    cl_thread_settings_t *thread_p = nullptr;
    bool duplicate_call = false;
    bool different_thread_mode = false;
    char *help = nullptr;
 
-   /* setup global log list */
-   ocs::uti::ScopedMutex log_list_mutex_lock("cl_com_log_list_mutex", &cl_com_log_list_mutex);
+   ocs::uti::ScopedMutex setup_mutex_lock("cl_com_setup_mutex", &cl_com_setup_mutex);
    // set once, see cl_com_get_resolvable_hosts()
    help = getenv("SGE_COMMLIB_DEBUG_RESOLVE");
    if (help != nullptr && cl_commlib_debug_resolvable_hosts.empty()) {
@@ -835,7 +828,7 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_f
       }
    }
 
-   if (cl_com_log_list != nullptr) {
+   if (cl_com_setup_done) {
       duplicate_call = true;
       if (cl_com_handle_list != nullptr) {
          if (cl_com_handle_list->size() > 0) {
@@ -846,20 +839,13 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_f
       }
    }
 
-   if (cl_com_log_list == nullptr) {
-#ifdef CL_DO_COMMLIB_DEBUG
-      ret_val = cl_log_list_setup(&cl_com_log_list, "main", 0, /* CL_LOG_FLUSHED */ CL_LOG_IMMEDIATE  , nullptr );
-#else
-      ret_val = cl_log_list_setup(&cl_com_log_list, "main", 0, /* CL_LOG_FLUSHED */ CL_LOG_IMMEDIATE, flush_func);
-#endif
-      if (cl_com_log_list == nullptr) {
-         log_list_mutex_lock.unlock();
-         cl_com_cleanup_commlib();
-         return ret_val;
-      }
+   // transition from the commlib's own log levels (CS-3534): any level above off switches the messages on
+   if (const char *env_commlib_debug = getenv("SGE_COMMLIB_DEBUG");
+       env_commlib_debug != nullptr && cl_util_get_ulong_value(env_commlib_debug) > 0) {
+      ocs_comm_enable_debug_messages();
    }
-   log_list_mutex_lock.unlock();
-   cl_log_list_set_log_level(cl_com_log_list, debug_level);
+   cl_com_setup_done = true;
+   setup_mutex_lock.unlock();
 
    if (duplicate_call) {
       DPRINTF_LAYER(COMMD_LAYER, "duplicate call to cl_com_setup_commlib()");
@@ -932,7 +918,6 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode, cl_log_t debug_level, cl_log_f
                sge_thread_block_all_signals(&old_sigmask);
 
                ret_val = cl_com_thread_list->create_thread(&thread_p,
-                                                           cl_com_log_list,
                                                            "trigger_thread", 1, cl_com_trigger_thread, nullptr, nullptr,
                                                            CL_TT_COMMLIB);
                pthread_sigmask(SIG_SETMASK, &old_sigmask, nullptr);
@@ -1069,12 +1054,10 @@ int cl_com_cleanup_commlib() {
    cl_com_application_error_list = nullptr;
    error_list_mutex_lock.unlock();
 
-   DPRINTF_LAYER(COMMD_LAYER, "cleanup log list ...");
-   /* cleanup global cl_com_log_list */
-   ocs::uti::ScopedMutex log_list_mutex_lock("cl_com_log_list_mutex", &cl_com_log_list_mutex);
+   ocs::uti::ScopedMutex setup_mutex_lock("cl_com_setup_mutex", &cl_com_setup_mutex);
    // the debug host lists stay until the process exits, see cl_com_get_resolvable_hosts()
    cl_commlib_env_address_from_hostname.clear();
-   cl_log_list_cleanup(&cl_com_log_list);
+   cl_com_setup_done = false;
 
    return CL_RETVAL_OK;
 }
@@ -1282,7 +1265,7 @@ ocs_commlib_start_rw_thread(cl_com_handle_t *handle, const char *name, const int
 
    sigset_t old_sigmask;
    sge_thread_block_all_signals(&old_sigmask);
-   const int ret = cl_com_thread_list->create_thread(thread, cl_com_log_list, name, id, start_routine,
+   const int ret = cl_com_thread_list->create_thread(thread, name, id, start_routine,
                                                      cl_thread_read_write_thread_cleanup_function, thread_data.get(),
                                                      CL_TT_COMMLIB);
    pthread_sigmask(SIG_SETMASK, &old_sigmask, nullptr);
@@ -1731,7 +1714,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
             sge_thread_block_all_signals(&old_sigmask);
 
             return_value = cl_com_thread_list->create_thread(&(new_handle->service_thread),
-                                                             cl_com_log_list,
                                                              help_buffer, 2, cl_com_handle_service_thread, nullptr,
                                                              (void *) new_handle, CL_TT_COMMLIB);
 
@@ -7507,7 +7489,7 @@ static void *cl_com_handle_service_thread(void *t_conf) {
 
          gettimeofday(&now,nullptr);
 
-         // under the list mutex, so that no thread is freed while it is looked at; the log list is not the thread list
+         // under the list mutex, so that no thread is freed while it is looked at
          cl_com_thread_list->for_each([&now](const cl_thread_settings_t &thread) {
             if (thread.thread_last_cancel_test_time.tv_sec + 15 < now.tv_sec) {
                DPRINTF_LAYER(COMMD_LAYER, "POSSIBLE DEADLOCK DETECTED (thread_list) => %s", thread.thread_name.c_str());

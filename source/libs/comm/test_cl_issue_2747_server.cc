@@ -48,7 +48,6 @@
 #include <utility>
 
 #include "comm/cl_commlib.h"
-#include "comm/lists/cl_log_list.h"
 #include "comm/ocs_ConnectionList.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/sge_profiling.h"
@@ -139,7 +138,7 @@ extern int main(int argc, char **argv) {
       printf("INFO: commlib threads are enabled\n");
    }
 
-   cl_com_setup_commlib(thread_mode, CL_LOG_OFF, nullptr);
+   cl_com_setup_commlib(thread_mode);
 
 
    handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, true, handle_port, CL_TCP_DEFAULT, "server", 1, 1,

@@ -286,63 +286,6 @@ ocs::gdi::ClientBase::general_communication_error(const cl_application_error_lis
 }
 
 /**
- * @brief Write a batch of commlib log messages into the logging of this component
- *
- * Writes every message through the logging macros if the log level allows it, otherwise to stdout. The commlib
- * calls it without the log list lock.
- *
- * @param entries the messages in the order they were logged
- * @return CL_RETVAL_OK
- */
-int
-ocs::gdi::ClientBase::log_flush_func(const std::vector<ocs::comm::LogEntry> &entries) {
-   DENTER(COMMD_LAYER);
-
-   for (const ocs::comm::LogEntry &entry : entries) {
-      // an entry without a parameter holds an empty string, printed as such
-      const char *thread = entry.thread_name.c_str();
-      const char *message = entry.message.c_str();
-      const char *param = entry.parameter.c_str();
-      const char *module = entry.module_name.c_str();
-
-      switch (entry.type) {
-         case CL_LOG_ERROR:
-            if (log_state_get_log_level() >= LOG_ERR) {
-               ERROR("%-15s=> %s %s (%s)", thread, message, param, module);
-            } else {
-               printf("%-15s=> %s %s (%s)\n", thread, message, param, module);
-            }
-            break;
-         case CL_LOG_WARNING:
-            if (log_state_get_log_level() >= LOG_WARNING) {
-               WARNING("%-15s=> %s %s (%s)", thread, message, param, module);
-            } else {
-               printf("%-15s=> %s %s (%s)\n", thread, message, param, module);
-            }
-            break;
-         case CL_LOG_INFO:
-            if (log_state_get_log_level() >= LOG_INFO) {
-               INFO("%-15s=> %s %s (%s)", thread, message, param, module);
-            } else {
-               printf("%-15s=> %s %s (%s)\n", thread, message, param, module);
-            }
-            break;
-         case CL_LOG_DEBUG:
-            if (log_state_get_log_level() >= LOG_DEBUG) {
-               DEBUG("%-15s=> %s %s (%s)", thread, message, param, module);
-            } else {
-               printf("%-15s=> %s %s (%s)\n", thread, message, param, module);
-            }
-            break;
-         case CL_LOG_OFF:
-            break;
-      }
-   }
-
-   DRETURN(CL_RETVAL_OK);
-}
-
-/**
  * @brief Ask whether a particular communication error has occurred
  *
  * Returns the error flag that #general_communication_error recorded for the given error type.
@@ -419,29 +362,18 @@ int ocs::gdi::ClientBase::prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer
    */
 
    if (!cl_com_setup_commlib_complete()) {
-      char *env_sge_commlib_debug = getenv("SGE_DEBUG_LEVEL");
+      // the commlib writes its debug messages into the debug trace (CS-3534), SGE_DEBUG_LEVEL selects them
       switch (me_who) {
          case QMASTER:
          case DRMAA:
          case SCHEDD:
          case EXECD:
             INFO(SFNMAX, MSG_GDI_MULTI_THREADED_STARTUP);
-            /* if SGE_DEBUG_LEVEL environment is set we use gdi log flush function */
-            /* you can set commlib debug level with env SGE_COMMLIB_DEBUG */
-            if (env_sge_commlib_debug != nullptr) {
-               cl_ret = cl_com_setup_commlib(CL_RW_THREAD, CL_LOG_OFF, log_flush_func);
-            } else {
-               /* here we use default commlib flush function */
-               cl_ret = cl_com_setup_commlib(CL_RW_THREAD, CL_LOG_OFF, nullptr);
-            }
+            cl_ret = cl_com_setup_commlib(CL_RW_THREAD);
             break;
          default:
             INFO(SFNMAX, MSG_GDI_SINGLE_THREADED_STARTUP);
-            if (env_sge_commlib_debug != nullptr) {
-               cl_ret = cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, log_flush_func);
-            } else {
-               cl_ret = cl_com_setup_commlib(CL_NO_THREAD, CL_LOG_OFF, nullptr);
-            }
+            cl_ret = cl_com_setup_commlib(CL_NO_THREAD);
             /*
             ** verbose logging is switched on by default
             */

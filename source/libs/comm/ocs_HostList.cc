@@ -27,7 +27,6 @@
 #include <cstring>
 #include <unordered_map>
 
-#include "comm/lists/cl_log_list.h"
 #include "comm/lists/cl_util.h"
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"

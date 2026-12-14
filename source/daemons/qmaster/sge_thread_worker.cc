@@ -120,7 +120,7 @@ sge_worker_initialize() {
    INFO(MSG_QMASTER_THREADCOUNT_IS, max_initial_worker_threads, to_cstr(WORKER_THREAD));
    Main_Control.worker_thread_pool = new ocs::comm::ThreadList();
    for (int i = 0; i < max_initial_worker_threads; i++) {
-      Main_Control.worker_thread_pool->create_thread(&dummy_thread_p, cl_com_get_log_list(), to_cstr(WORKER_THREAD),
+      Main_Control.worker_thread_pool->create_thread(&dummy_thread_p, to_cstr(WORKER_THREAD),
                                                      i, sge_worker_main, nullptr, nullptr, CL_TT_WORKER);
    }
    DRETURN_VOID;

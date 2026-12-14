@@ -56,7 +56,6 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
-#include "comm/lists/cl_log_list.h"
 #include "uti/ocs_ByteBuffer.h"
 #include "uti/ocs_FaultPoint.h"
 #include "uti/sge_rmon_macros.h"
@@ -142,7 +141,6 @@ namespace {
          }
          cl_commlib_trigger(server, 0);
       }
-      cl_log_list_flush();
    }
 
    /**
@@ -239,7 +237,6 @@ namespace {
          cl_com_endpoint_t *sender = nullptr;
          const int ret = cl_commlib_receive_message(server, nullptr, nullptr, 0, true, 0, &message, &sender);
          cl_com_free_endpoint(&sender);
-         cl_log_list_flush();
          if (ret == CL_RETVAL_OK && message != nullptr) {
             return message;
          }
@@ -536,7 +533,6 @@ ocs_test_wait_for_ack(const unsigned long mid) {
    if (ocs_test_threaded()) {
       const int ret = cl_commlib_check_for_ack(client, server->local->comp_host.c_str(), "server", SERVER_ID, mid,
                                                true);
-      cl_log_list_flush();
       if (ret != CL_RETVAL_OK) {
          printf("   acknowledgement of message %lu: %s\n", mid, cl_get_error_text(ret));
       }
@@ -660,7 +656,7 @@ ocs_test_commlib_up(const cl_thread_mode_t mode) {
    ocs_test_commlib_down();
    rmon_set_message_hook(ocs_test_trace_hook);
    rmon_enable_layer(COMMD_LAYER, INFOPRINT);
-   if (cl_com_setup_commlib(mode, CL_LOG_OFF, nullptr) != CL_RETVAL_OK) {
+   if (cl_com_setup_commlib(mode) != CL_RETVAL_OK) {
       printf("cl_com_setup_commlib() failed\n");
       return false;
    }

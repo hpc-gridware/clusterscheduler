@@ -25,7 +25,6 @@
 #include <algorithm>
 #include <cstdlib>
 
-#include "comm/lists/cl_log_list.h"
 #include "comm/ocs_HandleList.h"
 #include "uti/sge_log.h"
 

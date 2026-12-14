@@ -100,9 +100,8 @@ sge_event_master_initialize() {
 
    Main_Control.event_master_thread_pool = new ocs::comm::ThreadList();
    cl_thread_settings_t *dummy_thread_p = nullptr;
-   Main_Control.event_master_thread_pool->create_thread(&dummy_thread_p, cl_com_get_log_list(),
-                                                        to_cstr(EVENT_MASTER_THREAD), 0, sge_event_master_main,
-                                                        nullptr, nullptr, CL_TT_EVENT_MASTER);
+   Main_Control.event_master_thread_pool->create_thread(&dummy_thread_p, to_cstr(EVENT_MASTER_THREAD), 0,
+                                                        sge_event_master_main, nullptr, nullptr, CL_TT_EVENT_MASTER);
    DRETURN_VOID;
 }
 

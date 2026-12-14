@@ -51,7 +51,6 @@
 #include <utility>
 
 #include "comm/cl_commlib.h"
-#include "comm/lists/cl_log_list.h"
 #include "comm/ocs_ConnectionList.h"
 
 #include "uti/sge_profiling.h"
@@ -230,7 +229,10 @@ extern int main(int argc, char **argv) {
          log_level = CL_LOG_OFF;
          break;
    }
-   cl_com_setup_commlib(CL_RW_THREAD, log_level, nullptr);
+   if (log_level > CL_LOG_OFF) {
+      ocs_comm_enable_debug_messages();
+   }
+   cl_com_setup_commlib(CL_RW_THREAD);
 
    if (server_mode) {
       handle = cl_com_create_handle(nullptr, framework, CL_CM_CT_MESSAGE, true, com_port, CL_TCP_DEFAULT, "server", 1, 1,
