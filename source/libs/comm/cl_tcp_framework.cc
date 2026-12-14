@@ -70,6 +70,8 @@
 #include "uti/sge_os.h"
 #include "uti/sge_unistd.h"
 #include "uti/ocs_strerror.h"
+#include "uti/sge_rmon_macros.h"
+#include "uti/ocs_or_null.h"
 
 /** @brief What the TCP framework hangs off a connection
  *
@@ -110,15 +112,15 @@ int cl_com_tcp_get_fd(cl_com_connection_t *connection, int *fd) {
 
    if ((private_com = cl_com_tcp_get_private(connection)) != nullptr) {
       if (private_com->sockfd < 0) {
-         CL_LOG_INT(CL_LOG_INFO, "return pre_sockfd: ", private_com->pre_sockfd);
+         DPRINTF_LAYER(COMMT_LAYER, "return pre_sockfd: %d", private_com->pre_sockfd);
          *fd = private_com->pre_sockfd;
       } else {
-         CL_LOG_INT(CL_LOG_INFO, "return final sockfd: ", private_com->sockfd);
+         DPRINTF_LAYER(COMMT_LAYER, "return final sockfd: %d", private_com->sockfd);
          *fd = private_com->sockfd;
       }
       return CL_RETVAL_OK;
    }
-   CL_LOG(CL_LOG_ERROR, "cannot get private connection data object!");
+   DPRINTF_LAYER(COMMT_LAYER, "cannot get private connection data object!");
    return CL_RETVAL_UNKNOWN;
 }
 
@@ -199,15 +201,19 @@ int cl_com_tcp_set_connect_port(cl_com_connection_t *connection, int port) {
 }
 
 #if 0
+/** @brief Write the TCP private data of a connection as debug messages
+ *
+ * @param connection the connection, may be nullptr
+ */
 static void cl_dump_tcp_private(cl_com_connection_t* connection) {
    cl_com_tcp_private_t* private_com = nullptr;
    if (connection == nullptr) {
-      CL_LOG(CL_LOG_DEBUG, "connection is nullptr");
+      DPRINTF_LAYER(COMMT_LAYER, "connection is nullptr");
    } else {
       if ( (private_com=cl_com_tcp_get_private(connection)) != nullptr) {
-         CL_LOG_INT(CL_LOG_DEBUG,"server port:",private_com->server_port);
-         CL_LOG_INT(CL_LOG_DEBUG,"connect_port:",private_com->connect_port);
-         CL_LOG_INT(CL_LOG_DEBUG,"socked fd:",private_com->sockfd);
+         DPRINTF_LAYER(COMMT_LAYER, "server port: %d", private_com->server_port);
+         DPRINTF_LAYER(COMMT_LAYER, "connect_port: %d", private_com->connect_port);
+         DPRINTF_LAYER(COMMT_LAYER, "socked fd: %d", private_com->sockfd);
       }
    }
 }
@@ -269,12 +275,12 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
    }
 
    if (private_com->connect_port <= 0) {
-      CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_NO_PORT_ERROR));
+      DPRINTF_LAYER(COMMT_LAYER, "%s", cl_get_error_text(CL_RETVAL_NO_PORT_ERROR));
       return CL_RETVAL_NO_PORT_ERROR;
    }
 
    if (connection->connection_state != CL_OPENING) {
-      CL_LOG(CL_LOG_ERROR, "state is not CL_OPENING - return connect error");
+      DPRINTF_LAYER(COMMT_LAYER, "state is not CL_OPENING - return connect error");
       return CL_RETVAL_CONNECT_ERROR;
    }
 
@@ -285,14 +291,14 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
       struct timeval now;
       int res_port = IPPORT_RESERVED - 1;
 
-      CL_LOG(CL_LOG_DEBUG, "connection_sub_state is CL_COM_OPEN_INIT");
+      DPRINTF_LAYER(COMMT_LAYER, "connection_sub_state is CL_COM_OPEN_INIT");
       private_com->sockfd = -1;
 
       switch (connection->tcp_connect_mode) {
          case CL_TCP_DEFAULT: {
             /* create socket */
             if ((private_com->sockfd = socket(AF_INET, SOCK_STREAM, 0)) < 0) {
-               CL_LOG(CL_LOG_ERROR, "could not create socket");
+               DPRINTF_LAYER(COMMT_LAYER, "could not create socket");
                private_com->sockfd = -1;
                cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_CREATE_SOCKET, MSG_CL_TCP_FW_SOCKET_ERROR);
                return CL_RETVAL_CREATE_SOCKET;
@@ -303,7 +309,7 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
          case CL_TCP_RESERVED_PORT: {
             /* create reserved port socket */
             if ((private_com->sockfd = rresvport(&res_port)) < 0) {
-               CL_LOG(CL_LOG_ERROR, "could not create reserved port socket");
+               DPRINTF_LAYER(COMMT_LAYER, "could not create reserved port socket");
                private_com->sockfd = -1;
                cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_CREATE_SOCKET,
                                                  MSG_CL_TCP_FW_RESERVED_SOCKET_ERROR);
@@ -314,10 +320,11 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
       }
 
       if (private_com->sockfd < 3) {
-         CL_LOG_INT(CL_LOG_WARNING, "The file descriptor is < 3. Will dup fd to be >= 3! fd value: ", private_com->sockfd);
+         DPRINTF_LAYER(COMMT_LAYER, "The file descriptor is < 3. Will dup fd to be >= 3! fd value: %d",
+                       private_com->sockfd);
          ret = sge_dup_fd_above_stderr(&(private_com->sockfd));
          if (ret != 0) {
-            CL_LOG_INT(CL_LOG_ERROR, "can't dup socket fd to be >=3, errno = %d", ret);
+            DPRINTF_LAYER(COMMT_LAYER, "can't dup socket fd to be >=3, errno = %d", ret);
             shutdown(private_com->sockfd, 2);
             close(private_com->sockfd);
             private_com->sockfd = -1;
@@ -325,12 +332,12 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
                                               MSG_CL_COMMLIB_CANNOT_DUP_SOCKET_FD);
             return CL_RETVAL_DUP_SOCKET_FD_ERROR;
          }
-         CL_LOG_INT(CL_LOG_INFO, "fd value after dup: ", private_com->sockfd);
+         DPRINTF_LAYER(COMMT_LAYER, "fd value after dup: %d", private_com->sockfd);
       }
 
       /* set local address reuse socket option */
       if (setsockopt(private_com->sockfd, SOL_SOCKET, SO_REUSEADDR, (char *) &on, sizeof(on)) != 0) {
-         CL_LOG(CL_LOG_ERROR, "could not set SO_REUSEADDR");
+         DPRINTF_LAYER(COMMT_LAYER, "could not set SO_REUSEADDR");
          private_com->sockfd = -1;
          cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SETSOCKOPT_ERROR, MSG_CL_TCP_FW_SETSOCKOPT_ERROR);
          return CL_RETVAL_SETSOCKOPT_ERROR;
@@ -338,7 +345,7 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
 
       /* this is a non blocking socket */
       if (fcntl(private_com->sockfd, F_SETFL, O_NONBLOCK) != 0) {
-         CL_LOG(CL_LOG_ERROR, "could not set O_NONBLOCK");
+         DPRINTF_LAYER(COMMT_LAYER, "could not set O_NONBLOCK");
          private_com->sockfd = -1;
          cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_FCNTL_ERROR, MSG_CL_TCP_FW_FCNTL_ERROR);
          return CL_RETVAL_FCNTL_ERROR;
@@ -354,7 +361,7 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
 
          shutdown(private_com->sockfd, 2);
          close(private_com->sockfd);
-         CL_LOG(CL_LOG_ERROR, "could not get hostname");
+         DPRINTF_LAYER(COMMT_LAYER, "could not get hostname");
          private_com->sockfd = -1;
 
          if (connection != nullptr && connection->remote != nullptr) {
@@ -376,7 +383,7 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
       int my_error;
       int i;
 
-      CL_LOG(CL_LOG_DEBUG, "connection_sub_state is CL_COM_OPEN_CONNECT");
+      DPRINTF_LAYER(COMMT_LAYER, "connection_sub_state is CL_COM_OPEN_CONNECT");
 
       errno = 0;
       i = connect(private_com->sockfd, (struct sockaddr *) &(private_com->client_addr), sizeof(struct sockaddr_in));
@@ -389,7 +396,7 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
          switch (my_error) {
             case ECONNREFUSED: {
                /* can't open connection */
-               CL_LOG_INT(CL_LOG_ERROR, "connection refused to port ", private_com->connect_port);
+               DPRINTF_LAYER(COMMT_LAYER, "connection refused to port %d", private_com->connect_port);
                shutdown(private_com->sockfd, 2);
                close(private_com->sockfd);
                private_com->sockfd = -1;
@@ -398,7 +405,7 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
             }
             case EADDRNOTAVAIL: {
                /* can't open connection */
-               CL_LOG_INT(CL_LOG_ERROR, "address not available for port ", private_com->connect_port);
+               DPRINTF_LAYER(COMMT_LAYER, "address not available for port %d", private_com->connect_port);
                shutdown(private_com->sockfd, 2);
                close(private_com->sockfd);
                private_com->sockfd = -1;
@@ -412,7 +419,7 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
             }
             default: {
                /* we have a connect error */
-               CL_LOG_INT(CL_LOG_ERROR, "connect error errno:", my_error);
+               DPRINTF_LAYER(COMMT_LAYER, "connect error errno: %d", my_error);
                shutdown(private_com->sockfd, 2);
                close(private_com->sockfd);
                private_com->sockfd = -1;
@@ -429,7 +436,7 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
       int socket_error = 0;
       socklen_t socklen = sizeof(socket_error);
 
-      CL_LOG(CL_LOG_DEBUG, "connection_sub_state is CL_COM_OPEN_CONNECT_IN_PROGRESS");
+      DPRINTF_LAYER(COMMT_LAYER, "connection_sub_state is CL_COM_OPEN_CONNECT_IN_PROGRESS");
 
 #if defined(SOLARIS) && !defined(SOLARIS64)
       getsockopt(private_com->sockfd, SOL_SOCKET, SO_ERROR, (void*)&socket_error, &socklen);
@@ -437,13 +444,13 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
       getsockopt(private_com->sockfd, SOL_SOCKET, SO_ERROR, &socket_error, &socklen);
 #endif
       if (socket_error == 0 || socket_error == EISCONN) {
-         CL_LOG(CL_LOG_INFO, "connected");
+         DPRINTF_LAYER(COMMT_LAYER, "connected");
          connection->write_buffer_timeout_time = 0;
          connection->connection_sub_state = CL_COM_OPEN_CONNECTED;
          /* we are connected */
       } else {
          if (socket_error != EINPROGRESS && socket_error != EALREADY) {
-            CL_LOG_INT(CL_LOG_ERROR, "socket error errno:", socket_error);
+            DPRINTF_LAYER(COMMT_LAYER, "socket error errno: %d", socket_error);
             shutdown(private_com->sockfd, 2);
             close(private_com->sockfd);
             private_com->sockfd = -1;
@@ -456,7 +463,7 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
              cl_com_get_ignore_timeouts_flag()) {
 
             /* we had an timeout */
-            CL_LOG(CL_LOG_ERROR, "connect timeout error");
+            DPRINTF_LAYER(COMMT_LAYER, "connect timeout error");
             connection->write_buffer_timeout_time = 0;
             shutdown(private_com->sockfd, 2);
             close(private_com->sockfd);
@@ -472,7 +479,7 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
    if (connection->connection_sub_state == CL_COM_OPEN_CONNECTED) {
       int on = 1;
 
-      CL_LOG(CL_LOG_DEBUG, "connection_sub_state is CL_COM_OPEN_CONNECTED");
+      DPRINTF_LAYER(COMMT_LAYER, "connection_sub_state is CL_COM_OPEN_CONNECTED");
 
       // set TCP_NODELAY socket option
 #if defined(SOLARIS) && !defined(SOLARIS64)
@@ -481,7 +488,7 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
       if (setsockopt(private_com->sockfd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(int)) != 0)
 #endif
       {
-         CL_LOG(CL_LOG_ERROR, "could not set TCP_NODELAY");
+         DPRINTF_LAYER(COMMT_LAYER, "could not set TCP_NODELAY");
       }
 
 #if defined(OCS_WITH_OPENSSL)
@@ -492,7 +499,8 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
          // register the client socket with the OpenSSL object
          if (ssl_ok) {
             if (!private_com->ssl_connection->set_fd(private_com->sockfd, &dstr_error)) {
-               CL_LOG_STR(CL_LOG_ERROR, "could not set ssl fd", sge_dstring_get_string(&dstr_error));
+               DPRINTF_LAYER(COMMT_LAYER, "could not set ssl fd %s",
+                             ocs::uti::or_null(sge_dstring_get_string(&dstr_error)));
                ssl_ok = false;
             }
          }
@@ -501,7 +509,8 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
          if (ssl_ok) {
             if (!private_com->ssl_connection->set_server_name_for_sni(connection->remote->comp_host.c_str(),
                                                                       &dstr_error)) {
-               CL_LOG_STR(CL_LOG_ERROR, "could not set ssl server name for sni", sge_dstring_get_string(&dstr_error));
+               DPRINTF_LAYER(COMMT_LAYER, "could not set ssl server name for sni %s",
+                             ocs::uti::or_null(sge_dstring_get_string(&dstr_error)));
                ssl_ok = false;
             }
          }
@@ -527,13 +536,13 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
 
 #if defined(OCS_WITH_OPENSSL)
    if (connection->connection_sub_state == CL_COM_OPEN_SSL_CONNECT) {
-      CL_LOG(CL_LOG_DEBUG, "connection_sub_state is CL_COM_OPEN_SSL_CONNECT");
+      DPRINTF_LAYER(COMMT_LAYER, "connection_sub_state is CL_COM_OPEN_SSL_CONNECT");
 
       DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
       auto result = private_com->ssl_connection->handshake(&dstr_error);
       switch (result) {
          case ocs::uti::OpenSSL::HandshakeResult::DONE:
-            CL_LOG(CL_LOG_INFO, "ssl connect done");
+            DPRINTF_LAYER(COMMT_LAYER, "ssl connect done");
             connection->write_buffer_timeout_time = 0;
             return CL_RETVAL_OK;
          case ocs::uti::OpenSSL::HandshakeResult::WANT_READ:
@@ -542,7 +551,7 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
             gettimeofday(&now, nullptr);
             if (connection->write_buffer_timeout_time <= now.tv_sec ||
                 cl_com_get_ignore_timeouts_flag()) {
-               CL_LOG(CL_LOG_ERROR, "ssl connect timeout");
+               DPRINTF_LAYER(COMMT_LAYER, "ssl connect timeout");
                connection->write_buffer_timeout_time = 0;
                int retval = CL_RETVAL_SSL_CONNECT_HANDSHAKE_TIMEOUT;
                return cl_com_tcp_ssl_connect_failed(private_com, retval, nullptr);
@@ -556,7 +565,8 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
             return CL_RETVAL_UNCOMPLETE_WRITE;
          }
          case ocs::uti::OpenSSL::HandshakeResult::FAILED:
-            CL_LOG_STR(CL_LOG_ERROR, "could not ssl connect", sge_dstring_get_string(&dstr_error));
+            DPRINTF_LAYER(COMMT_LAYER, "could not ssl connect %s",
+                          ocs::uti::or_null(sge_dstring_get_string(&dstr_error)));
             return cl_com_tcp_ssl_connect_failed(private_com, CL_RETVAL_SSL_CONNECT_ERROR,
                                                  sge_dstring_get_string(&dstr_error));
       }
@@ -625,7 +635,7 @@ int cl_com_tcp_setup_connection(cl_com_handle_t *handle,
       case CL_CT_SSL_TLS:
          break;
       case CL_CT_UNDEFINED: {
-         CL_LOG_STR(CL_LOG_ERROR, "unexpected framework:", cl_com_get_framework_type(*connection));
+         DPRINTF_LAYER(COMMT_LAYER, "unexpected framework: %s", cl_com_get_framework_type(*connection));
          cl_com_close_connection(connection);
          return CL_RETVAL_WRONG_FRAMEWORK;
       }
@@ -660,10 +670,12 @@ int cl_com_tcp_setup_connection(cl_com_handle_t *handle,
    }
    if (ssl_context != nullptr) {
       DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
-      CL_LOG_STR(CL_LOG_INFO, "creating SSL connection with certificate:", ssl_context->get_cert_file());
+      DPRINTF_LAYER(COMMT_LAYER, "creating SSL connection with certificate: %s",
+                    ocs::uti::or_null(ssl_context->get_cert_file()));
       com_private->ssl_connection.reset(ocs::uti::OpenSSL::OpenSSLConnection::create(ssl_context, &dstr_error));
       if (com_private->ssl_connection == nullptr) {
-         CL_LOG_STR(CL_LOG_ERROR, "error creating SSL connection:", sge_dstring_get_string(&dstr_error));
+         DPRINTF_LAYER(COMMT_LAYER, "error creating SSL connection: %s",
+                       ocs::uti::or_null(sge_dstring_get_string(&dstr_error)));
          cl_com_close_connection(connection);
          return CL_RETVAL_MALLOC;
       }
@@ -743,7 +755,7 @@ int cl_com_tcp_close_connection(cl_com_connection_t **connection) {
 
    // Now close the TCP socket (after SSL_shutdown has completed and ssl_connection is freed).
    if (sockfd >= 0) {
-      CL_LOG(CL_LOG_INFO, "closing connection");
+      DPRINTF_LAYER(COMMT_LAYER, "closing connection");
       shutdown(sockfd, 2);
       close(sockfd);
    }
@@ -790,17 +802,17 @@ int cl_com_tcp_write(cl_com_connection_t *connection, cl_byte_t *message, ssize_
    int my_errno;
 
    if (message == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "no message to write");
+      DPRINTF_LAYER(COMMT_LAYER, "no message to write");
       return CL_RETVAL_PARAMS;
    }
 
    if (only_one_write == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "only_one_write is nullptr");
+      DPRINTF_LAYER(COMMT_LAYER, "only_one_write is nullptr");
       return CL_RETVAL_PARAMS;
    }
 
    if (connection == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "no connection object");
+      DPRINTF_LAYER(COMMT_LAYER, "no connection object");
       return CL_RETVAL_PARAMS;
    }
 
@@ -810,17 +822,17 @@ int cl_com_tcp_write(cl_com_connection_t *connection, cl_byte_t *message, ssize_
    }
 
    if (size == 0) {
-      CL_LOG(CL_LOG_ERROR, "data size is zero");
+      DPRINTF_LAYER(COMMT_LAYER, "data size is zero");
       return CL_RETVAL_PARAMS;
    }
 
    if (private_com->sockfd < 0) {
-      CL_LOG(CL_LOG_ERROR, "no file descriptor");
+      DPRINTF_LAYER(COMMT_LAYER, "no file descriptor");
       return CL_RETVAL_PARAMS;
    }
 
    if (size > CL_DEFINE_MAX_MESSAGE_LENGTH) {
-      CL_LOG_INT(CL_LOG_ERROR, "data to write is > max message length =", CL_DEFINE_MAX_MESSAGE_LENGTH);
+      DPRINTF_LAYER(COMMT_LAYER, "data to write is > max message length = %d", CL_DEFINE_MAX_MESSAGE_LENGTH);
       cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_MAX_READ_SIZE, nullptr);
       return CL_RETVAL_MAX_READ_SIZE;
    }
@@ -832,7 +844,7 @@ int cl_com_tcp_write(cl_com_connection_t *connection, cl_byte_t *message, ssize_
       DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
       data_written = private_com->ssl_connection->write((char *)message, size, &dstr_error);
       if (data_written < 0) {
-         CL_LOG_STR(CL_LOG_ERROR, "ssl write error:", sge_dstring_get_string(&dstr_error));
+         DPRINTF_LAYER(COMMT_LAYER, "ssl write error: %s", ocs::uti::or_null(sge_dstring_get_string(&dstr_error)));
          return CL_RETVAL_SEND_ERROR;
       }
    } else
@@ -844,13 +856,13 @@ int cl_com_tcp_write(cl_com_connection_t *connection, cl_byte_t *message, ssize_
       if (data_written < 0) {
          if (my_errno != EWOULDBLOCK && my_errno != EAGAIN && my_errno != EINTR) {
             if (my_errno == EPIPE) {
-               CL_LOG_INT(CL_LOG_ERROR, "pipe error errno:", my_errno);
+               DPRINTF_LAYER(COMMT_LAYER, "pipe error errno: %d", my_errno);
                return CL_RETVAL_PIPE_ERROR;
             }
-            CL_LOG_INT(CL_LOG_ERROR, "send error errno:", my_errno);
+            DPRINTF_LAYER(COMMT_LAYER, "send error errno: %d", my_errno);
             return CL_RETVAL_SEND_ERROR;
          } else {
-            CL_LOG_INT(CL_LOG_INFO, "send error errno:", my_errno);
+            DPRINTF_LAYER(COMMT_LAYER, "send error errno: %d", my_errno);
             data_written = 0;
          }
       }
@@ -862,7 +874,7 @@ int cl_com_tcp_write(cl_com_connection_t *connection, cl_byte_t *message, ssize_
 
       gettimeofday(&now, nullptr);
       if (now.tv_sec >= connection->write_buffer_timeout_time) {
-         CL_LOG(CL_LOG_ERROR, "send timeout error");
+         DPRINTF_LAYER(COMMT_LAYER, "send timeout error");
          return CL_RETVAL_SEND_TIMEOUT;
       }
       return CL_RETVAL_UNCOMPLETE_WRITE;
@@ -885,17 +897,17 @@ cl_com_tcp_read(cl_com_connection_t *connection, cl_byte_t *message, ssize_t siz
    int my_errno;
 
    if (message == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "no message buffer");
+      DPRINTF_LAYER(COMMT_LAYER, "no message buffer");
       return CL_RETVAL_PARAMS;
    }
 
    if (only_one_read == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "only_one_read is nullptr");
+      DPRINTF_LAYER(COMMT_LAYER, "only_one_read is nullptr");
       return CL_RETVAL_PARAMS;
    }
 
    if (connection == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "no connection object");
+      DPRINTF_LAYER(COMMT_LAYER, "no connection object");
       return CL_RETVAL_PARAMS;
    }
 
@@ -905,18 +917,18 @@ cl_com_tcp_read(cl_com_connection_t *connection, cl_byte_t *message, ssize_t siz
    }
 
    if (private_com->sockfd < 0) {
-      CL_LOG(CL_LOG_ERROR, "no file descriptor");
+      DPRINTF_LAYER(COMMT_LAYER, "no file descriptor");
       return CL_RETVAL_PARAMS;
    }
 
 
    if (size == 0) {
-      CL_LOG(CL_LOG_ERROR, "no data size");
+      DPRINTF_LAYER(COMMT_LAYER, "no data size");
       return CL_RETVAL_PARAMS;
    }
 
    if (size > CL_DEFINE_MAX_MESSAGE_LENGTH) {
-      CL_LOG_INT(CL_LOG_ERROR, "data to read is > max message length =", CL_DEFINE_MAX_MESSAGE_LENGTH);
+      DPRINTF_LAYER(COMMT_LAYER, "data to read is > max message length = %d", CL_DEFINE_MAX_MESSAGE_LENGTH);
       cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_MAX_READ_SIZE, nullptr);
       return CL_RETVAL_MAX_READ_SIZE;
    }
@@ -926,7 +938,7 @@ cl_com_tcp_read(cl_com_connection_t *connection, cl_byte_t *message, ssize_t siz
       DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
       data_read = private_com->ssl_connection->read((char *)message, size, &dstr_error);
       if (data_read < 0) {
-         CL_LOG_STR(CL_LOG_ERROR, "ssl read error:", sge_dstring_get_string(&dstr_error));
+         DPRINTF_LAYER(COMMT_LAYER, "ssl read error: %s", ocs::uti::or_null(sge_dstring_get_string(&dstr_error)));
          return CL_RETVAL_READ_ERROR;
       }
       // Data read > 0 means OK: We read some data.
@@ -941,18 +953,18 @@ cl_com_tcp_read(cl_com_connection_t *connection, cl_byte_t *message, ssize_t siz
       if (data_read <= 0) {
          if (my_errno != EWOULDBLOCK && my_errno != EAGAIN && my_errno != EINTR && my_errno != 0) {
             if (my_errno == EPIPE) {
-               CL_LOG_INT(CL_LOG_ERROR, "pipe error (only_one_read != nullptr) errno:", my_errno);
+               DPRINTF_LAYER(COMMT_LAYER, "pipe error (only_one_read != nullptr) errno: %d", my_errno);
                return CL_RETVAL_PIPE_ERROR;
             }
-            CL_LOG_INT(CL_LOG_ERROR, "receive error (only_one_read != nullptr) errno:", my_errno);
+            DPRINTF_LAYER(COMMT_LAYER, "receive error (only_one_read != nullptr) errno: %d", my_errno);
             return CL_RETVAL_READ_ERROR;
          } else {
             if (data_read == 0) {
                /* this should only happen if the connection is down */
-               CL_LOG(CL_LOG_WARNING, "client connection disconnected");
+               DPRINTF_LAYER(COMMT_LAYER, "client connection disconnected");
                return CL_RETVAL_READ_ERROR;
             }
-            CL_LOG_INT(CL_LOG_INFO, "receive error errno:", my_errno);
+            DPRINTF_LAYER(COMMT_LAYER, "receive error errno: %d", my_errno);
             data_read = 0;
          }
       }
@@ -984,7 +996,7 @@ int cl_com_tcp_read_GMSH(cl_com_connection_t *connection, unsigned long *only_on
    unsigned long processed_data = 0;
 
    if (connection == nullptr || only_one_read == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "parameters not initalized");
+      DPRINTF_LAYER(COMMT_LAYER, "parameters not initalized");
       return CL_RETVAL_PARAMS;
    }
 
@@ -999,7 +1011,7 @@ int cl_com_tcp_read_GMSH(cl_com_connection_t *connection, unsigned long *only_on
       *only_one_read = data_read;
 
       if (retval != CL_RETVAL_OK) {
-         CL_LOG_STR(CL_LOG_INFO, "uncomplete read:", cl_get_error_text(retval));
+         DPRINTF_LAYER(COMMT_LAYER, "uncomplete read: %s", cl_get_error_text(retval));
          return retval;
       }
    }
@@ -1010,7 +1022,7 @@ int cl_com_tcp_read_GMSH(cl_com_connection_t *connection, unsigned long *only_on
 
       /* check buffer overflow */
       if (connection->data_read_buffer_pos >= connection->data_buffer_size) {
-         CL_LOG(CL_LOG_WARNING, "buffer overflow");
+         DPRINTF_LAYER(COMMT_LAYER, "buffer overflow");
          return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
       }
 
@@ -1024,20 +1036,20 @@ int cl_com_tcp_read_GMSH(cl_com_connection_t *connection, unsigned long *only_on
       *only_one_read = data_read;
 
       if (retval != CL_RETVAL_OK) {
-         CL_LOG(CL_LOG_WARNING, "uncomplete read(2):");
+         DPRINTF_LAYER(COMMT_LAYER, "uncomplete read(2):");
          return retval;
       }
    }
 
    if (connection->data_read_buffer_pos >= connection->data_buffer_size) {
-      CL_LOG(CL_LOG_WARNING, "buffer overflow (2)");
+      DPRINTF_LAYER(COMMT_LAYER, "buffer overflow (2)");
       return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
    }
 
    connection->data_read_buffer[connection->data_read_buffer_pos] = 0;
    /* header should be now complete */
    if (strcmp((char *) &(connection->data_read_buffer[connection->data_read_buffer_pos - 7]), "</gmsh>") != 0) {
-      CL_LOG(CL_LOG_WARNING, "can't find gmsh end tag");
+      DPRINTF_LAYER(COMMT_LAYER, "can't find gmsh end tag");
       return CL_RETVAL_GMSH_ERROR;
    }
 
@@ -1046,35 +1058,41 @@ int cl_com_tcp_read_GMSH(cl_com_connection_t *connection, unsigned long *only_on
                               connection->read_gmsh_header.get(), &processed_data);
    connection->data_read_buffer_processed = connection->data_read_buffer_processed + processed_data;
    if (connection->read_gmsh_header->dl == 0) {
-      CL_LOG(CL_LOG_ERROR, "gmsh header has dl=0 entry");
+      DPRINTF_LAYER(COMMT_LAYER, "gmsh header has dl=0 entry");
       return CL_RETVAL_GMSH_ERROR;
    }
    if (connection->read_gmsh_header->dl > CL_DEFINE_MAX_MESSAGE_LENGTH) {
-      CL_LOG(CL_LOG_ERROR, "gmsh header dl entry is larger than CL_DEFINE_MAX_MESSAGE_LENGTH");
+      DPRINTF_LAYER(COMMT_LAYER, "gmsh header dl entry is larger than CL_DEFINE_MAX_MESSAGE_LENGTH");
       cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_MAX_MESSAGE_LENGTH_ERROR, nullptr);
       return CL_RETVAL_MAX_MESSAGE_LENGTH_ERROR;
    }
    return retval;
 }
 
+/** @brief Make the prepared socket of a service handler listen and take it as the server socket
+ *
+ * @param connection the service handler connection, its pre_sockfd is bound already
+ * @return #CL_RETVAL_OK, #CL_RETVAL_PARAMS for a missing connection, framework data or socket,
+ *         #CL_RETVAL_LISTEN_ERROR when listen() fails; the socket is closed then
+ */
 static int cl_com_tcp_connection_request_handler_setup_finalize(cl_com_connection_t *connection) {
    cl_com_tcp_private_t *private_com = nullptr;
    int sockfd = 0;
 
    if (connection == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "no connection");
+      DPRINTF_LAYER(COMMT_LAYER, "no connection");
       return CL_RETVAL_PARAMS;
    }
    private_com = cl_com_tcp_get_private(connection);
    if (private_com == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "framework not initalized");
+      DPRINTF_LAYER(COMMT_LAYER, "framework not initalized");
       return CL_RETVAL_PARAMS;
    }
 
    sockfd = private_com->pre_sockfd;
 
    if (sockfd < 0) {
-      CL_LOG(CL_LOG_ERROR, "pre_sockfd not valid");
+      DPRINTF_LAYER(COMMT_LAYER, "pre_sockfd not valid");
       return CL_RETVAL_PARAMS;
    }
 
@@ -1099,21 +1117,21 @@ static int cl_com_tcp_connection_request_handler_setup_finalize(cl_com_connectio
        * pre_sockfd is closed once per loop from now on - and after the first one
        * the number belongs to whoever opened next. */
       private_com->pre_sockfd = -1;
-      CL_LOG(CL_LOG_ERROR, "listen error");
+      DPRINTF_LAYER(COMMT_LAYER, "listen error");
       return CL_RETVAL_LISTEN_ERROR;
    }
-   CL_LOG_INT(CL_LOG_INFO, "listening with backlog=", cl_listen_backlog);
+   DPRINTF_LAYER(COMMT_LAYER, "listening with backlog= %d", cl_listen_backlog);
 
    /* set server socked file descriptor and mark connection as service handler */
    private_com->sockfd = sockfd;
 
-   CL_LOG(CL_LOG_INFO, "===============================");
-   CL_LOG(CL_LOG_INFO, "TCP server setup done:");
-   CL_LOG_INT(CL_LOG_INFO, "server fd:", private_com->sockfd);
-   CL_LOG_STR(CL_LOG_INFO, "host:     ", connection->local->comp_host.c_str());
-   CL_LOG_STR(CL_LOG_INFO, "component:", connection->local->comp_name.c_str());
-   CL_LOG_INT(CL_LOG_INFO, "id:       ", (int) (connection->local->comp_id));
-   CL_LOG(CL_LOG_INFO, "===============================");
+   DPRINTF_LAYER(COMMT_LAYER, "===============================");
+   DPRINTF_LAYER(COMMT_LAYER, "TCP server setup done:");
+   DPRINTF_LAYER(COMMT_LAYER, "server fd: %d", private_com->sockfd);
+   DPRINTF_LAYER(COMMT_LAYER, "host: %s", connection->local->comp_host.c_str());
+   DPRINTF_LAYER(COMMT_LAYER, "component: %s", connection->local->comp_name.c_str());
+   DPRINTF_LAYER(COMMT_LAYER, "id: %d", (int) (connection->local->comp_id));
+   DPRINTF_LAYER(COMMT_LAYER, "===============================");
    return CL_RETVAL_OK;
 }
 
@@ -1140,16 +1158,16 @@ int cl_com_tcp_connection_request_handler_setup(cl_com_connection_t *connection,
    int on = 1;
    int ret;
 
-   CL_LOG(CL_LOG_INFO, "setting up TCP request handler ...");
+   DPRINTF_LAYER(COMMT_LAYER, "setting up TCP request handler ...");
 
    if (connection == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "no connection");
+      DPRINTF_LAYER(COMMT_LAYER, "no connection");
       return CL_RETVAL_PARAMS;
    }
 
    private_com = cl_com_tcp_get_private(connection);
    if (private_com == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "framework not initalized");
+      DPRINTF_LAYER(COMMT_LAYER, "framework not initalized");
       return CL_RETVAL_NO_FRAMEWORK_INIT;
    }
 
@@ -1161,21 +1179,21 @@ int cl_com_tcp_connection_request_handler_setup(cl_com_connection_t *connection,
 #endif
 
    if (private_com->server_port < 0) {
-      CL_LOG(CL_LOG_ERROR, cl_get_error_text(CL_RETVAL_NO_PORT_ERROR));
+      DPRINTF_LAYER(COMMT_LAYER, "%s", cl_get_error_text(CL_RETVAL_NO_PORT_ERROR));
       return CL_RETVAL_NO_PORT_ERROR;
    }
 
    /* create socket */
    if ((sockfd = socket(AF_INET, SOCK_STREAM, 0)) < 0) {
-      CL_LOG(CL_LOG_ERROR, "could not create socket");
+      DPRINTF_LAYER(COMMT_LAYER, "could not create socket");
       return CL_RETVAL_CREATE_SOCKET;
    }
 
    if (sockfd < 3) {
-      CL_LOG_INT(CL_LOG_WARNING, "The file descriptor is < 3. Will dup fd to be >= 3! fd value: ", sockfd);
+      DPRINTF_LAYER(COMMT_LAYER, "The file descriptor is < 3. Will dup fd to be >= 3! fd value: %d", sockfd);
       ret = sge_dup_fd_above_stderr(&sockfd);
       if (ret != 0) {
-         CL_LOG_INT(CL_LOG_ERROR, "can't dup socket fd to be >=3, errno = %d", ret);
+         DPRINTF_LAYER(COMMT_LAYER, "can't dup socket fd to be >=3, errno = %d", ret);
          shutdown(sockfd, 2);
          close(sockfd);
          sockfd = -1;
@@ -1183,11 +1201,11 @@ int cl_com_tcp_connection_request_handler_setup(cl_com_connection_t *connection,
                                            MSG_CL_COMMLIB_CANNOT_DUP_SOCKET_FD);
          return CL_RETVAL_DUP_SOCKET_FD_ERROR;
       }
-      CL_LOG_INT(CL_LOG_INFO, "fd value after dup: ", sockfd);
+      DPRINTF_LAYER(COMMT_LAYER, "fd value after dup: %d", sockfd);
    }
 
    if (setsockopt(sockfd, SOL_SOCKET, SO_REUSEADDR, (char *) &on, sizeof(on)) != 0) {
-      CL_LOG(CL_LOG_ERROR, "could not set SO_REUSEADDR");
+      DPRINTF_LAYER(COMMT_LAYER, "could not set SO_REUSEADDR");
       return CL_RETVAL_SETSOCKOPT_ERROR;
    }
 
@@ -1201,7 +1219,7 @@ int cl_com_tcp_connection_request_handler_setup(cl_com_connection_t *connection,
    if (bind(sockfd, (struct sockaddr *) &serv_addr, sizeof(serv_addr)) < 0) {
       shutdown(sockfd, 2);
       close(sockfd);
-      CL_LOG_INT(CL_LOG_ERROR, "could not bind server socket port:", private_com->server_port);
+      DPRINTF_LAYER(COMMT_LAYER, "could not bind server socket port: %d", private_com->server_port);
       return CL_RETVAL_BIND_SOCKET;
    }
 
@@ -1212,18 +1230,18 @@ int cl_com_tcp_connection_request_handler_setup(cl_com_connection_t *connection,
       if (getsockname(sockfd, (struct sockaddr *) &serv_addr, &length) == -1) {
          shutdown(sockfd, 2);
          close(sockfd);
-         CL_LOG_INT(CL_LOG_ERROR, "could not bind random server socket port:", private_com->server_port);
+         DPRINTF_LAYER(COMMT_LAYER, "could not bind random server socket port: %d", private_com->server_port);
          return CL_RETVAL_BIND_SOCKET;
       }
       private_com->server_port = ntohs(serv_addr.sin_port);
-      CL_LOG_INT(CL_LOG_INFO, "random server port is:", private_com->server_port);
+      DPRINTF_LAYER(COMMT_LAYER, "random server port is: %d", private_com->server_port);
    }
 
    /* if only_prepare_service is enabled we don't want to set the port into
       listen mode now, we have to do it later */
    private_com->pre_sockfd = sockfd;
    if (only_prepare_service) {
-      CL_LOG_INT(CL_LOG_INFO, "service socket prepared for listen, using sockfd=", sockfd);
+      DPRINTF_LAYER(COMMT_LAYER, "service socket prepared for listen, using sockfd= %d", sockfd);
       return CL_RETVAL_OK;
    }
 
@@ -1248,7 +1266,7 @@ int cl_com_tcp_connection_request_handler_cleanup(cl_com_connection_t *connectio
 
    cl_com_tcp_private_t *private_com = nullptr;
 
-   CL_LOG(CL_LOG_INFO, "cleanup of request handler ...");
+   DPRINTF_LAYER(COMMT_LAYER, "cleanup of request handler ...");
    if (connection == nullptr) {
       return CL_RETVAL_PARAMS;
    }
@@ -1296,23 +1314,23 @@ int cl_com_tcp_connection_request_handler(cl_com_connection_t *connection, cl_co
    cl_com_tcp_private_t *private_com = nullptr;
 
    if (connection == nullptr || new_connection == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "no connection or no accept connection");
+      DPRINTF_LAYER(COMMT_LAYER, "no connection or no accept connection");
       return CL_RETVAL_PARAMS;
    }
 
    if (*new_connection != nullptr) {
-      CL_LOG(CL_LOG_ERROR, "accept connection is not free");
+      DPRINTF_LAYER(COMMT_LAYER, "accept connection is not free");
       return CL_RETVAL_PARAMS;
    }
 
    private_com = cl_com_tcp_get_private(connection);
    if (private_com == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "framework is not initalized");
+      DPRINTF_LAYER(COMMT_LAYER, "framework is not initalized");
       return CL_RETVAL_NO_FRAMEWORK_INIT;
    }
 
    if (connection->service_handler_flag != CL_COM_SERVICE_HANDLER) {
-      CL_LOG(CL_LOG_ERROR, "connection is no service handler");
+      DPRINTF_LAYER(COMMT_LAYER, "connection is no service handler");
       return CL_RETVAL_NOT_SERVICE_HANDLER;
    }
 
@@ -1325,10 +1343,10 @@ int cl_com_tcp_connection_request_handler(cl_com_connection_t *connection, cl_co
       cl_com_tcp_private_t *tmp_private = nullptr;
 
       if (new_sfd < 3) {
-         CL_LOG_INT(CL_LOG_WARNING, "The file descriptor is < 3. Will dup fd to be >= 3! fd value: ", new_sfd);
+         DPRINTF_LAYER(COMMT_LAYER, "The file descriptor is < 3. Will dup fd to be >= 3! fd value: %d", new_sfd);
          retval = sge_dup_fd_above_stderr(&new_sfd);
          if (retval != 0) {
-            CL_LOG_INT(CL_LOG_ERROR, "can't dup socket fd to be >=3, errno = %d", retval);
+            DPRINTF_LAYER(COMMT_LAYER, "can't dup socket fd to be >=3, errno = %d", retval);
             shutdown(new_sfd, 2);
             close(new_sfd);
             new_sfd = -1;
@@ -1336,14 +1354,14 @@ int cl_com_tcp_connection_request_handler(cl_com_connection_t *connection, cl_co
                                               MSG_CL_COMMLIB_CANNOT_DUP_SOCKET_FD);
             return CL_RETVAL_DUP_SOCKET_FD_ERROR;
          }
-         CL_LOG_INT(CL_LOG_INFO, "fd value after dup: ", new_sfd);
+         DPRINTF_LAYER(COMMT_LAYER, "fd value after dup: %d", new_sfd);
       }
 
       cl_com_cached_gethostbyaddr(&(cli_addr.sin_addr), &resolved_host_name, nullptr, nullptr);
       if (!resolved_host_name.empty()) {
-         CL_LOG_STR(CL_LOG_INFO, "new connection from host", resolved_host_name.c_str());
+         DPRINTF_LAYER(COMMT_LAYER, "new connection from host %s", resolved_host_name.c_str());
       } else {
-         CL_LOG(CL_LOG_WARNING, "could not resolve incoming hostname");
+         DPRINTF_LAYER(COMMT_LAYER, "could not resolve incoming hostname");
       }
 
       /* here we can investigate more information about the client */
@@ -1392,7 +1410,7 @@ int cl_com_tcp_connection_request_handler(cl_com_connection_t *connection, cl_co
       if (setsockopt(new_sfd, IPPROTO_TCP, TCP_NODELAY, &sso, sizeof(int)) == -1)
 #endif
       {
-         CL_LOG(CL_LOG_ERROR, "could not set TCP_NODELAY");
+         DPRINTF_LAYER(COMMT_LAYER, "could not set TCP_NODELAY");
       }
 
 #if defined(OCS_WITH_OPENSSL)
@@ -1404,7 +1422,8 @@ int cl_com_tcp_connection_request_handler(cl_com_connection_t *connection, cl_co
          // the CL_ACCEPTING state, see cl_com_tcp_connection_complete_accept()
          if (ssl_ok) {
             if (!tmp_private->ssl_connection->set_fd(new_sfd, &dstr_error)) {
-               CL_LOG_STR(CL_LOG_ERROR, "could not set ssl fd", sge_dstring_get_string(&dstr_error));
+               DPRINTF_LAYER(COMMT_LAYER, "could not set ssl fd %s",
+                             ocs::uti::or_null(sge_dstring_get_string(&dstr_error)));
                ssl_ok = false;
             }
          }
@@ -1484,7 +1503,7 @@ int cl_com_tcp_connection_complete_accept(cl_com_connection_t *connection) {
       auto result = private_com->ssl_connection->handshake(&dstr_error);
       switch (result) {
          case ocs::uti::OpenSSL::HandshakeResult::DONE:
-            CL_LOG(CL_LOG_INFO, "ssl accept done");
+            DPRINTF_LAYER(COMMT_LAYER, "ssl accept done");
             connection->data_write_flag = CL_COM_DATA_NOT_READY;
             break;
          case ocs::uti::OpenSSL::HandshakeResult::WANT_READ:
@@ -1493,7 +1512,7 @@ int cl_com_tcp_connection_complete_accept(cl_com_connection_t *connection) {
             gettimeofday(&now, nullptr);
             if (connection->read_buffer_timeout_time != 0 &&
                 now.tv_sec >= connection->read_buffer_timeout_time) {
-               CL_LOG(CL_LOG_ERROR, "ssl accept timeout");
+               DPRINTF_LAYER(COMMT_LAYER, "ssl accept timeout");
                return CL_RETVAL_SSL_ACCEPT_HANDSHAKE_TIMEOUT;
             }
             if (result == ocs::uti::OpenSSL::HandshakeResult::WANT_WRITE) {
@@ -1504,7 +1523,7 @@ int cl_com_tcp_connection_complete_accept(cl_com_connection_t *connection) {
             return CL_RETVAL_UNCOMPLETE_READ;
          }
          case ocs::uti::OpenSSL::HandshakeResult::FAILED:
-            CL_LOG_STR(CL_LOG_ERROR, "ssl accept error:", sge_dstring_get_string(&dstr_error));
+            DPRINTF_LAYER(COMMT_LAYER, "ssl accept error: %s", ocs::uti::or_null(sge_dstring_get_string(&dstr_error)));
             return CL_RETVAL_SSL_ACCEPT_ERROR;
       }
    }
@@ -1593,12 +1612,12 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
    struct timeval timeout;
 
    if (poll_handle == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "poll_handle == nullptr");
+      DPRINTF_LAYER(COMMT_LAYER, "poll_handle == nullptr");
       return CL_RETVAL_PARAMS;
    }
 
    if (handle == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "handle == nullptr");
+      DPRINTF_LAYER(COMMT_LAYER, "handle == nullptr");
       return CL_RETVAL_PARAMS;
    }
 
@@ -1644,7 +1663,7 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
    if (poll_handle->poll_fd_count < connection_list.size(connection_list_lock) + fd_offset) {
       /* This should not happen, but we want to be on the save side */
       int poll_return = cl_com_malloc_poll_array(poll_handle, connection_list.size(connection_list_lock) + fd_offset);
-      CL_LOG(CL_LOG_WARNING, "max_open_connection count < current connection size - this must NOT happen!");
+      DPRINTF_LAYER(COMMT_LAYER, "max_open_connection count < current connection size - this must NOT happen!");
       if (poll_return != CL_RETVAL_OK) {
          return poll_return;
       }
@@ -1664,11 +1683,11 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
 
       /* this is to come out of select when for new connections */
       if (cl_com_tcp_get_private(service_connection) == nullptr) {
-         CL_LOG(CL_LOG_ERROR, "service framework is not initalized");
+         DPRINTF_LAYER(COMMT_LAYER, "service framework is not initalized");
          return CL_RETVAL_NO_FRAMEWORK_INIT;
       }
       if (service_connection->service_handler_flag != CL_COM_SERVICE_HANDLER) {
-         CL_LOG(CL_LOG_ERROR, "service connection is no service handler");
+         DPRINTF_LAYER(COMMT_LAYER, "service connection is no service handler");
          return CL_RETVAL_NOT_SERVICE_HANDLER;
       }
       service_connection->is_read_selected = false;
@@ -1705,7 +1724,7 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
 
       if ((con_private = cl_com_tcp_get_private(connection)) == nullptr) {
          connection_list_lock.unlock();
-         CL_LOG(CL_LOG_ERROR, "no private data pointer");
+         DPRINTF_LAYER(COMMT_LAYER, "no private data pointer");
          return CL_RETVAL_NO_FRAMEWORK_INIT;
       }
       if (do_read_select != 0) {
@@ -1807,7 +1826,8 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                      }
                      break;
                   case CL_OPENING:
-                     CL_LOG_STR(CL_LOG_DEBUG, "connection_sub_state:", cl_com_get_connection_sub_state(connection));
+                     DPRINTF_LAYER(COMMT_LAYER, "connection_sub_state: %s",
+                                   cl_com_get_connection_sub_state(connection));
                      switch (connection->connection_sub_state) {
                         case CL_COM_OPEN_INIT:
                         case CL_COM_OPEN_CONNECT: {
@@ -1882,8 +1902,8 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                break;
             }
             case CL_CT_UNDEFINED: {
-               CL_LOG_STR(CL_LOG_WARNING, "ignoring unexpected connection type:",
-                          cl_com_get_framework_type(connection));
+               DPRINTF_LAYER(COMMT_LAYER, "ignoring unexpected connection type: %s",
+                             cl_com_get_framework_type(connection));
             }
          }
       }
@@ -1914,13 +1934,13 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
 
    /* we don't have any file descriptor for select(), find out why: */
    if (max_fd == -1) {
-      CL_LOG_INT(CL_LOG_INFO, "max fd =", max_fd);
+      DPRINTF_LAYER(COMMT_LAYER, "max fd = %d", max_fd);
 /* TODO: remove CL_W_SELECT and CL_R_SELECT handling and use one handling for 
          CL_W_SELECT, CL_R_SELECT and CL_RW_SELECT ? */
       if (select_mode == CL_W_SELECT) {
          /* return immediate for only write select ( only called by write thread) */
          connection_list_lock.unlock();
-         CL_LOG(CL_LOG_INFO, "returning, because of no select descriptors (CL_W_SELECT)");
+         DPRINTF_LAYER(COMMT_LAYER, "returning, because of no select descriptors (CL_W_SELECT)");
          return CL_RETVAL_NO_SELECT_DESCRIPTORS;
       } else {
 
@@ -1938,15 +1958,15 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
           *    this is the first call without guilty file descriptors 
           */
          if (poll_state.select_not_called_count < 3) {
-            CL_LOG_INT(CL_LOG_INFO, "no usable file descriptor for select() call nr.:",
-                       poll_state.select_not_called_count);
+            DPRINTF_LAYER(COMMT_LAYER, "no usable file descriptor for select() call nr.: %d",
+                          poll_state.select_not_called_count);
             poll_state.select_not_called_count += 1;
             connection_list_lock.unlock();
             return CL_RETVAL_NO_SELECT_DESCRIPTORS;
          } else {
-            CL_LOG(CL_LOG_WARNING, "no usable file descriptors (repeated!) - select() will be used for wait");
+            DPRINTF_LAYER(COMMT_LAYER, "no usable file descriptors (repeated!) - select() will be used for wait");
             poll_state.select_not_called_count = 0;
-            CL_LOG(CL_LOG_INFO, "no select descriptors");
+            DPRINTF_LAYER(COMMT_LAYER, "no select descriptors");
             connection_list_lock.unlock();
             sge_sleep(timeout.tv_sec, timeout.tv_usec);
             return CL_RETVAL_NO_SELECT_DESCRIPTORS;
@@ -1968,7 +1988,7 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
          return to application as fast as possible, don't wait for a new connect */
       poll_state.last_nr_of_descriptors = nr_of_descriptors;
       connection_list_lock.unlock();
-      CL_LOG(CL_LOG_INFO, "last connection closed");
+      DPRINTF_LAYER(COMMT_LAYER, "last connection closed");
       retval = CL_RETVAL_NO_SELECT_DESCRIPTORS;
    } else {
 
@@ -1986,12 +2006,12 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
              * poll() and select() set errno to EINTR if interrupted
              */
             if (my_errno == EINTR) {
-               CL_LOG(CL_LOG_WARNING, "select interrupted (errno=EINTR)");
+               DPRINTF_LAYER(COMMT_LAYER, "select interrupted (errno=EINTR)");
                retval = CL_RETVAL_SELECT_INTERRUPT;
                break;
             }
 
-            CL_LOG_STR(CL_LOG_ERROR, "select error", ocs_strerror(my_errno));
+            DPRINTF_LAYER(COMMT_LAYER, "select error %s", ocs_strerror(my_errno));
             retval = CL_RETVAL_SELECT_ERROR;
 
             /*
@@ -2002,9 +2022,9 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
              */
             if (my_errno == EBADF || my_errno == EINVAL) {
                if (my_errno == EBADF) {
-                  CL_LOG(CL_LOG_WARNING, "errno=EBADF, checking file descriptors");
+                  DPRINTF_LAYER(COMMT_LAYER, "errno=EBADF, checking file descriptors");
                } else {
-                  CL_LOG(CL_LOG_WARNING, "errno=EINVAL, checking file descriptors");
+                  DPRINTF_LAYER(COMMT_LAYER, "errno=EINVAL, checking file descriptors");
                }
                /* now check all file descriptors and close those which errors */
                connection_list_lock.lock();
@@ -2026,7 +2046,8 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                      const int reported_error = (get_sock_opt_error != 0) ? errno : socket_error;
                      connection->connection_state = CL_CLOSING;
                      connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
-                     CL_LOG_STR(CL_LOG_ERROR, "select() or poll() - socket error is: ", ocs_strerror(reported_error));
+                     DPRINTF_LAYER(COMMT_LAYER, "select() or poll() - socket error is: %s",
+                                   ocs_strerror(reported_error));
                      cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SELECT_ERROR,
                                                        ocs_strerror(reported_error));
 
@@ -2036,7 +2057,7 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                                  connection->remote->comp_host.c_str(),
                                  connection->remote->comp_name.c_str(),
                                  connection->remote->comp_id);
-                        CL_LOG_STR(CL_LOG_ERROR, "select error:", tmp_string);
+                        DPRINTF_LAYER(COMMT_LAYER, "select error: %s", ocs::uti::or_null(tmp_string));
                         cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SELECT_ERROR, tmp_string);
                      }
                   }
@@ -2055,11 +2076,11 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                }
                break;
             }
-            CL_LOG_INT(CL_LOG_WARNING, "unexpected errno value: ", (int) my_errno);
+            DPRINTF_LAYER(COMMT_LAYER, "unexpected errno value: %d", (int) my_errno);
             break;
          }
          case 0:
-            CL_LOG(CL_LOG_INFO, "----->>>>>>>>>>> poll() timeout <<<<<<<<<<<<<<<<<---");
+            DPRINTF_LAYER(COMMT_LAYER, "----->>>>>>>>>>> poll() timeout <<<<<<<<<<<<<<<<<---");
             retval = CL_RETVAL_SELECT_TIMEOUT;
             break;
          default:
@@ -2085,16 +2106,16 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                   /* Do we have poll errors ? */
                   if ((ufds[fd_index].revents & (POLLERR | POLLHUP | POLLNVAL)) && connection != service_connection) {
                      if (ufds[fd_index].revents & POLLNVAL) {
-                        CL_LOG_INT(CL_LOG_WARNING, "poll() revents POLLNVAL is set - checking file descriptor: ",
-                                   (int) ufds[fd_index].fd);
+                        DPRINTF_LAYER(COMMT_LAYER, "poll() revents POLLNVAL is set - checking file descriptor: %d",
+                                      (int) ufds[fd_index].fd);
                      }
                      if (ufds[fd_index].revents & POLLERR) {
-                        CL_LOG_INT(CL_LOG_WARNING, "poll() revents POLLERR is set - checking file descriptor: ",
-                                   (int) ufds[fd_index].fd);
+                        DPRINTF_LAYER(COMMT_LAYER, "poll() revents POLLERR is set - checking file descriptor: %d",
+                                      (int) ufds[fd_index].fd);
                      }
                      if (ufds[fd_index].revents & POLLHUP) {
-                        CL_LOG_INT(CL_LOG_WARNING, "poll() revents POLLHUP is set - checking file descriptor: ",
-                                   (int) ufds[fd_index].fd);
+                        DPRINTF_LAYER(COMMT_LAYER, "poll() revents POLLHUP is set - checking file descriptor: %d",
+                                      (int) ufds[fd_index].fd);
                      }
                      /* check the connection */
                      con_private = cl_com_tcp_get_private(connection);
@@ -2114,7 +2135,7 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                         const int reported_error = (get_sock_opt_error != 0) ? errno : socket_error;
                         connection->connection_state = CL_CLOSING;
                         connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
-                        CL_LOG_STR(CL_LOG_ERROR, "socket error: ", ocs_strerror(reported_error));
+                        DPRINTF_LAYER(COMMT_LAYER, "socket error: %s", ocs_strerror(reported_error));
                         cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SELECT_ERROR,
                                                           ocs_strerror(reported_error));
                         if (connection->remote != nullptr) {
@@ -2123,7 +2144,7 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                                     connection->remote->comp_host.c_str(),
                                     connection->remote->comp_name.c_str(),
                                     connection->remote->comp_id);
-                           CL_LOG_STR(CL_LOG_ERROR, "poll() revents error:", tmp_string);
+                           DPRINTF_LAYER(COMMT_LAYER, "poll() revents error: %s", ocs::uti::or_null(tmp_string));
                            cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SELECT_ERROR, tmp_string);
                         }
                      }
