@@ -24,10 +24,13 @@
  * grammar, and the negative cases the reader must reject at syntax time
  * (validation is a separate layer; not exercised here). */
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <string>
+#include <utility>
 
 #include <sys/wait.h>
 #include <unistd.h>
@@ -304,6 +307,178 @@ test_reject_amount_above_limit() {
    T_ASSERT(read_bounded("1048577(A 0-1048575)", false, 0, nullptr));
    T_ASSERT(read_bounded("4(0-3)", true, 4, "3"));
    return 0;
+}
+
+/**
+ * @brief Read a value and report how long the reader took
+ *
+ * @param input the value
+ * @param[out] ce receives the complex entry the value was read into; a previous one is freed
+ * @param[out] alp receives the answer list of the reader; a previous one is freed
+ * @return the seconds the reader took; @p ce holds no map if it refused the value
+ */
+static double
+ocs_read_timed(const char *const input, lListElem **ce, lList **alp) {
+   lFreeElem(ce);
+   lFreeList(alp);
+   *ce = make_rsmap_ce("gpu");
+   const auto start = std::chrono::steady_clock::now();
+   [[maybe_unused]] const int rc = run_reader(*ce, input, alp);
+   return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
+/**
+ * @brief Whether a map holds the given ids in the given order with the given amounts
+ *
+ * @param rm the map
+ * @param expect the ids and their amounts, in the order of the list
+ * @return true if @p rm holds exactly these elements
+ */
+static bool
+ocs_map_is(const lList *const rm, const std::initializer_list<std::pair<const char *, u_long32>> expect) {
+   if (rm == nullptr || lGetNumberOfElem(rm) != expect.size()) {
+      return false;
+   }
+   auto it = expect.begin();
+   const lListElem *resl;
+   for_each_ep(resl, rm) {
+      const char *const value = lGetString(resl, RESL_value);
+      if (value == nullptr || strcmp(value, it->first) != 0 || lGetUlong(resl, RESL_amount) != it->second) {
+         return false;
+      }
+      ++it;
+   }
+   return true;
+}
+
+/**
+ * @brief Whether a map holds the ids 0 to n-1 in this order, each with the given amount
+ *
+ * @param rm the map
+ * @param n the number of ids
+ * @param amount the amount of every id
+ * @return true if @p rm holds exactly these elements
+ */
+static bool
+ocs_map_is_sequence(const lList *const rm, const u_long32 n, const u_long32 amount) {
+   if (rm == nullptr || lGetNumberOfElem(rm) != n) {
+      return false;
+   }
+   u_long32 expect = 0;
+   const lListElem *resl;
+   for_each_ep(resl, rm) {
+      const char *const value = lGetString(resl, RESL_value);
+      if (value == nullptr || std::to_string(expect) != value || lGetUlong(resl, RESL_amount) != amount) {
+         return false;
+      }
+      ++expect;
+   }
+   return true;
+}
+
+/**
+ * @brief The largest ranges a value may hold are read in linear time (CS-3486)
+ *
+ * store_resl() searched the ids stored so far for every new id, so a range of n ids took O(n^2) string comparisons:
+ * "1048576(0-1048575)", valid at the upper bound of MAX_RSMAP_IDS, ran for hours. Read in a child bounded by
+ * alarm(); the bound is generous for a Debug or sanitizer build, the old reader exceeded it by orders of magnitude.
+ * Besides the time it checks that every id is stored once, in the order of the range, and that an id given twice
+ * by overlapping ranges counts 2.
+ *
+ * @return 0 if every assertion held, 1 otherwise
+ */
+static int
+test_large_range_linear_time() {
+   T_START("large_range_linear_time");
+   fflush(stdout);
+   fflush(stderr);
+   const pid_t pid = fork();
+   T_ASSERT(pid >= 0);
+   if (pid == 0) {
+      alarm(60);
+      lListElem *ce = nullptr;
+      lList *alp = nullptr;
+      const double all = ocs_read_timed("1048576(0-1048575)", &ce, &alp);
+      bool ok = alp == nullptr && ocs_map_is_sequence(lGetList(ce, CE_resource_map_list), 1048576, 1);
+      printf("1048576(0-1048575): %.3f s\n", all);
+
+      const double twice = ocs_read_timed("1048576(0-524287 0-524287)", &ce, &alp);
+      ok = ok && alp == nullptr && ocs_map_is_sequence(lGetList(ce, CE_resource_map_list), 524288, 2);
+      printf("1048576(0-524287 0-524287): %.3f s\n", twice);
+      fflush(stdout);
+      _exit(ok ? 0 : 1);
+   }
+   int status = 0;
+   T_ASSERT(waitpid(pid, &status, 0) == pid);
+   if (WIFSIGNALED(status)) {
+      fprintf(stderr, "reading the largest ranges was killed by signal %d\n", WTERMSIG(status));
+   }
+   T_ASSERT(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+   return 0;
+}
+
+/**
+ * @brief Overlapping ranges and repeated single ids fold into one element per id with its count (CS-3486)
+ *
+ * The elements stay in the order in which their ids first appear, whether an id comes from a range or stands alone.
+ *
+ * @return 0 if every assertion held, 1 otherwise
+ */
+static int
+test_overlapping_ranges_and_repeated_ids() {
+   T_START("overlapping_ranges_and_repeated_ids");
+   lListElem *ce = nullptr;
+   lList *alp = nullptr;
+   bool ok = true;
+
+   ocs_read_timed("10(0-3 2-4 3 A A)", &ce, &alp);
+   ok = ok && alp == nullptr &&
+        ocs_map_is(lGetList(ce, CE_resource_map_list), {{"0", 1}, {"1", 1}, {"2", 2}, {"3", 3}, {"4", 1}, {"A", 2}});
+   if (ok) {
+      ocs_read_timed("5(B 0-1 B 1)", &ce, &alp);
+      ok = alp == nullptr && ocs_map_is(lGetList(ce, CE_resource_map_list), {{"B", 2}, {"0", 1}, {"1", 2}});
+   }
+   if (ok) {
+      // the amount counts every id as given, the elements only the distinct ones
+      ocs_read_timed("4(0-3 2-4 3 A A)", &ce, &alp);
+      ok = alp != nullptr && lGetNumberOfElem(alp) > 0 && lGetList(ce, CE_resource_map_list) == nullptr;
+   }
+#if defined(WITH_EXTENSIONS)
+   if (ok) {
+      // a repeated annotated id keeps one property list; a bare id of a range later on conflicts with it
+      ocs_read_timed("3(2[a=b] 2[a=b] 1)", &ce, &alp);
+      const lListElem *two = lGetElemStr(lGetList(ce, CE_resource_map_list), RESL_value, "2");
+      ok = alp == nullptr && ocs_map_is(lGetList(ce, CE_resource_map_list), {{"2", 2}, {"1", 1}}) &&
+           two != nullptr && lGetNumberOfElem(lGetList(two, RESL_properties)) == 1;
+   }
+   if (ok) {
+      ocs_read_timed("3(1-2 2[a=b])", &ce, &alp);
+      ok = alp != nullptr && lGetNumberOfElem(alp) > 0 && lGetList(ce, CE_resource_map_list) == nullptr;
+   }
+#endif
+   lFreeElem(&ce);
+   lFreeList(&alp);
+   T_ASSERT(ok);
+   return 0;
+}
+
+/**
+ * @brief Read one value and print how long the reader took, for a measurement by hand (CS-3486)
+ *
+ * @param input the value
+ * @return EXIT_SUCCESS if the reader accepted the value, EXIT_FAILURE otherwise
+ */
+static int
+ocs_time_value(const char *const input) {
+   lListElem *ce = nullptr;
+   lList *alp = nullptr;
+   const double seconds = ocs_read_timed(input, &ce, &alp);
+   const lList *const rm = lGetList(ce, CE_resource_map_list);
+   printf("%s: %.3f s, %u ids%s\n", input, seconds, lGetNumberOfElem(rm), rm != nullptr ? "" : " (refused)");
+   const int ret = rm != nullptr ? EXIT_SUCCESS : EXIT_FAILURE;
+   lFreeElem(&ce);
+   lFreeList(&alp);
+   return ret;
 }
 
 /* ------------------------------------------------------------------ */
@@ -700,9 +875,22 @@ test_characteristics_rejected_in_ocs() {
 
 }  /* anonymous namespace */
 
-int main(int, char **) {
+/**
+ * @brief Run the checks of the flatfile spooling of resource maps
+ *
+ * With `-time <value>` it only reads the value and prints how long that took.
+ *
+ * @param argc the number of arguments
+ * @param argv the arguments: none, or `-time <value>`
+ * @return EXIT_SUCCESS if every check holds; a failed check exits with 1
+ */
+int main(int argc, char **argv) {
    DENTER_MAIN(TOP_LAYER, "test_ff_rsmap");
    lInit(nmv);
+
+   if (argc == 3 && strcmp(argv[1], "-time") == 0) {
+      DRETURN(ocs_time_value(argv[2]));
+   }
 
    /* base grammar - available in both OCS and GCS */
    test_bare_ids();
@@ -713,6 +901,8 @@ int main(int, char **) {
    test_write_range_compaction();
    test_range_at_uint32_max();
    test_reject_amount_above_limit();
+   test_overlapping_ranges_and_repeated_ids();
+   test_large_range_linear_time();
 
 #if defined(WITH_EXTENSIONS)
    /* per-instance characteristics - GCS only */
