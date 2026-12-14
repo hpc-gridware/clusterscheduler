@@ -55,6 +55,8 @@
  * CS-3415: qmaster discards what a JSV wrote before START and the PARAM, ENV and RESULT lines before STARTED,
  * and reads the answer of a job up to its RESULT line also after rejecting one of its lines. The answer is
  * therefore written to a pipe only after START arrived, and starts with STARTED.
+ *
+ * CS-3536: a client JSV with a user was accepted, and an '@' inside the path split off a user.
  */
 
 #include <cstdio>
@@ -70,6 +72,7 @@
 
 #include <fcntl.h>
 
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -80,6 +83,7 @@
 #include "sgeobj/sge_jsv.h"
 #include "sgeobj/sge_jsv_script.h"
 #include "sgeobj/msg_sgeobjlib.h"
+#include "uti/sge_dstring.h"
 #include "uti/sge_time.h"
 
 // ---------------------------------------------------------------------------
@@ -832,6 +836,91 @@ test_env_empty_value() {
 
 
 /**
+ * @brief Parse a JSV URL into strings
+ *
+ * @param url the URL
+ * @param in_client whether the URL is the one of a client JSV
+ * @param[out] type receives the type, "<null>" if the URL has none
+ * @param[out] user receives the user, "<null>" if the URL has none
+ * @param[out] path receives the path, "<null>" if the URL has none
+ * @param[out] has_error receives whether the answer list holds an error
+ * @return what jsv_url_parse() returned
+ */
+static bool
+ocs_parse_url(const char *const url, const bool in_client, std::string &type, std::string &user, std::string &path,
+              bool &has_error) {
+   dstring input = DSTRING_INIT;
+   dstring d_type = DSTRING_INIT;
+   dstring d_user = DSTRING_INIT;
+   dstring d_path = DSTRING_INIT;
+   lList *answer_list = nullptr;
+   sge_dstring_copy_string(&input, url);
+   const bool ok = jsv_url_parse(&input, &answer_list, &d_type, &d_user, &d_path, in_client);
+   const auto to_string = [](const dstring *const d) {
+      const char *const s = sge_dstring_get_string(d);
+      return std::string{s != nullptr ? s : "<null>"};
+   };
+   type = to_string(&d_type);
+   user = to_string(&d_user);
+   path = to_string(&d_path);
+   has_error = answer_list_has_error(&answer_list);
+   lFreeList(&answer_list);
+   sge_dstring_free(&input);
+   sge_dstring_free(&d_type);
+   sge_dstring_free(&d_user);
+   sge_dstring_free(&d_path);
+   return ok;
+}
+
+/**
+ * @brief A client JSV with a user is refused, a ':' or '@' inside the path is no separator (CS-3536)
+ *
+ * The path `none` passes the check for an executable file, so the split can be checked without one.
+ *
+ * @return nothing
+ */
+static void
+test_url_parse() {
+   printf("\n--- JSV URL parsing ---\n");
+   std::string type, user, path;
+   bool has_error = false;
+
+   // the error message alone did not reject the URL
+   bool ok = ocs_parse_url("script:root@none", true, type, user, path, has_error);
+   CHECK(92, "a client JSV with a user is refused", !ok && has_error);
+
+   ok = ocs_parse_url("script:root@none", false, type, user, path, has_error);
+   CHECK(93, "a server JSV with type, user and path",
+         ok && !has_error && type == "script" && user == "root" && path == "none");
+
+   ok = ocs_parse_url("script:root@/bin/sh", false, type, user, path, has_error);
+   CHECK(94, "a server JSV with type, user and absolute path",
+         ok && !has_error && type == "script" && user == "root" && path == "/bin/sh");
+
+   // an '@' or ':' behind the first '/' is part of the path
+   char dir_template[] = "/tmp/test_sgeobj_jsv_XXXXXX";
+   const char *const dir = mkdtemp(dir_template);
+   const std::string sub = std::string{dir != nullptr ? dir : "/nonexistent"} + "/a:b@c";
+   const std::string script = sub + "/x";
+   bool created = false;
+   if (dir != nullptr && mkdir(sub.c_str(), 0700) == 0) {
+      if (FILE *fp = fopen(script.c_str(), "w"); fp != nullptr) {
+         fputs("#!/bin/sh\n", fp);
+         fclose(fp);
+         created = chmod(script.c_str(), 0700) == 0;
+      }
+   }
+   ok = created && ocs_parse_url(script.c_str(), false, type, user, path, has_error);
+   CHECK(95, "a ':' and an '@' inside the path give neither type nor user",
+         ok && !has_error && type == "<null>" && user == "<null>" && path == script);
+   unlink(script.c_str());
+   rmdir(sub.c_str());
+   if (dir != nullptr) {
+      rmdir(dir);
+   }
+}
+
+/**
  * @brief Entry point
  * @return 0 when every check passed, 1 otherwise
  */
@@ -853,6 +942,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_date_params();
    test_checkpoint_interval();
    test_env_empty_value();
+   test_url_parse();
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    return s_fail == 0 ? 0 : 1;

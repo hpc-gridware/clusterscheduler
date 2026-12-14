@@ -406,50 +406,60 @@ jsv_stop(lListElem *jsv, lList **answer_list, bool try_soft_quit) {
    DRETURN(ret);
 }
 
-/****** sgeobj/jsv/jsv_url_parse() ************************************************
-*  NAME
-*     jsv_url_parse() -- parses a JSV URL 
-*
-*  SYNOPSIS
-*     bool 
-*     jsv_url_parse(dstring *jsv_url, lList **answer_list, dstring *type, 
-*                   dstring *user, dstring *path, bool in_client) 
-*
-*  FUNCTION
-*     This function parses the given 'jsv_url' and fills the dstring 'type', 
-*     'user' and 'path' with the parsed elements. If one of the elements was
-*     not specified with the JSV URL then the corresponding variable will 
-*     not be changed. 
-*
-*     A JSV URL has following format:
-*     
-*        jsi_url := client_jsv_url | server_jsv_url ;
-*        server_jsi_url := [ type ":" ] [ user "@" ] path ;
-*        client_jsi_url := [ type ":" ] path ;
-*
-*     Within client JSVs it is not allowed to specify a user. This function
-*     has to be used with value 'true' for the parameter 'in_client'. 
-*     If an error happens during parsing then this function will fill
-*     'answer_list' with a corresponding message and the function will
-*     return with value 'false' otherwiese 'true' will be returned.
-*
-*  INPUTS
-*     dstring *jsv_url    - dstring containing a JSV url 
-*     lList **answer_list - answer_list
-*     dstring *type       - "script" 
-*     dstring *user       - specified username or nullptr
-*     dstring *path       - absolute path to a script or binary 
-*     bool in_client      - true in commandline clients
-*                           false within qmaster 
-*
-*  RESULT
-*     bool - error state
-*        true  - success
-*        false - error
-*
-*  NOTES
-*     MT-NOTE: jsv_url_parse() is MT safe 
-*******************************************************************************/
+/**
+ * @brief Split a part of a JSV URL at a separator that stands in front of the path (CS-3536)
+ *
+ * The path of a JSV URL is absolute, so a separator is one only in front of the first '/'; a ':' or '@' behind it
+ * belongs to the path. With a separator there, the part is split like sge_dstring_split() does; otherwise the whole
+ * part is appended to @p after and @p before is not changed.
+ *
+ * @param string the part of the URL to split
+ * @param separator the separator, ':' for the type or '@' for the user
+ * @param before receives the characters in front of the separator
+ * @param after receives the characters behind the separator, or the whole part without one
+ * @return nothing
+ */
+static void
+ocs_jsv_url_split(dstring *string, const char separator, dstring *before, dstring *after) {
+   const char *const s = sge_dstring_get_string(string);
+   if (s == nullptr) {
+      return;
+   }
+   const char *const sep = strchr(s, separator);
+   if (const char *const slash = strchr(s, '/'); sep != nullptr && (slash == nullptr || sep < slash)) {
+      sge_dstring_split(string, separator, before, after);
+   } else {
+      sge_dstring_append(after, s);
+   }
+}
+
+/**
+ * @brief Parse a JSV URL
+ *
+ * Fills the dstrings @p type, @p user and @p path with the parsed elements. If one of the elements was not
+ * specified within the JSV URL then the corresponding variable is not changed.
+ *
+ * A JSV URL has the following format:
+ *
+ *    jsi_url := client_jsv_url | server_jsv_url ;
+ *    server_jsi_url := [ type ":" ] [ user "@" ] path ;
+ *    client_jsi_url := [ type ":" ] path ;
+ *
+ * A ':' or '@' behind the first '/' is part of the absolute path, not a separator (CS-3536).
+ * Within client JSVs it is not allowed to specify a user; this function has to be called with @p in_client set to
+ * true there. If an error happens during parsing then @p answer_list is filled with a corresponding message and
+ * false is returned.
+ *
+ * MT-NOTE: jsv_url_parse() is MT safe
+ *
+ * @param jsv_url dstring containing a JSV URL
+ * @param answer_list receives the error messages
+ * @param type receives the type ("script")
+ * @param user receives the specified user name
+ * @param path receives the absolute path to a script or binary
+ * @param in_client true in command line clients, false within qmaster
+ * @return true on success, false on error
+ */
 bool jsv_url_parse(dstring *jsv_url, lList **answer_list, dstring *type, 
                    dstring *user, dstring *path, bool in_client)
 {
@@ -464,9 +474,11 @@ bool jsv_url_parse(dstring *jsv_url, lList **answer_list, dstring *type,
        * string till the first ':' is the type. then the user name follows
        * till the '@' character and after that we have the path name.
        * strip also white space at the and of each token silently.
-       */ 
-      sge_dstring_split(jsv_url, ':', type, &tmp);
-      sge_dstring_split(&tmp, '@', user, path);
+       * CS-3536: the path is absolute, so a separator is one only in front of the first '/'.
+       * A ':' or '@' inside the path belongs to the path.
+       */
+      ocs_jsv_url_split(jsv_url, ':', type, &tmp);
+      ocs_jsv_url_split(&tmp, '@', user, path);
       sge_dstring_free(&tmp);
       sge_dstring_strip_white_space_at_eol(type);
       sge_dstring_strip_white_space_at_eol(user);
@@ -488,8 +500,10 @@ bool jsv_url_parse(dstring *jsv_url, lList **answer_list, dstring *type,
           (t != nullptr && strcmp(t, "script") == 0)) {
 
          if (in_client && u != nullptr) {
+            // CS-3536: a client JSV runs as the submit user, a user in its URL is an error
             answer_list_add_sprintf(answer_list, STATUS_EEXIST, 
                                     ANSWER_QUALITY_ERROR, MSG_JSV_USER_S);
+            success = false;
          } else {
             if (p != nullptr) {
                if ((sge_is_file(p) && sge_is_executable(p)) || strcasecmp("none", p) == 0) {
