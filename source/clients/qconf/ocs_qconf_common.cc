@@ -498,7 +498,7 @@ qconf_names_conf_hosts(const qconf_op &op, std::vector<std::string> &names, bool
          }
       }
       const char *hostname = host_ep->get<EH_name>();
-      names.emplace_back((strcasecmp(hostname, "global") == 0) ? SGE_GLOBAL_NAME : hostname);
+      names.emplace_back((strcasecmp(hostname, SGE_GLOBAL_NAME) == 0) ? SGE_GLOBAL_NAME : hostname);
    }
 }
 

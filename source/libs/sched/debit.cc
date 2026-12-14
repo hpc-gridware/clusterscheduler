@@ -300,7 +300,7 @@ static int debit_job_from_hosts(const ocs::tom::ConstElement<ocs::tom::JB> job,
 
    const auto so = ocs::tom::sort_order<ocs::tom::asc<EH_sort_value>>();
 
-   const auto global = ocs::tom::ConstElement<ocs::tom::EH>::from_typed(host_list_locate(host_list, "global"));
+   const auto global = ocs::tom::ConstElement<ocs::tom::EH>::from_typed(host_list_locate(host_list, SGE_GLOBAL_NAME));
    bool do_per_global_host_booking = true;
 
    const std::optional<std::string> load_formula = sconf_get_load_formula();

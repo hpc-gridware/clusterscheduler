@@ -1203,7 +1203,7 @@ sge_commit_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_jatep,
                                          nullptr) > 0) {
                   /* this info is not spooled */
                   sge_add_event(0, sgeE_EXECHOST_MOD, 0, 0,
-                                "global", nullptr, nullptr, global_host_ep, gdi_session);
+                                SGE_GLOBAL_NAME, nullptr, nullptr, global_host_ep, gdi_session);
                   ocs::ReportingFileWriter::create_host_consumable_records(&answer_list, global_host_ep, jep, now);
                   answer_list_output(&answer_list);
                }

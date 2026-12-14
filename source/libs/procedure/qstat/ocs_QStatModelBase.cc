@@ -1309,7 +1309,7 @@ int ocs::QStatModelBase::select_by_queue_user_list(const ocs::tom::ConstList<ocs
 
    /* untag all queues where no of the users has access */
 
-   auto ehep = ocs::tom::ConstElement<ocs::tom::EH>::from_typed(host_list_locate(exechost_list, "global"));
+   auto ehep = ocs::tom::ConstElement<ocs::tom::EH>::from_typed(host_list_locate(exechost_list, SGE_GLOBAL_NAME));
    if (ehep != nullptr) {
       global_acl  = ehep.get<EH_acl>();
       global_xacl = ehep.get<EH_xacl>();

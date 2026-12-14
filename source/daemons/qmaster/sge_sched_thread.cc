@@ -413,7 +413,7 @@ do_load_adjustment(scheduler_all_data_t *lists, const ocs::tom::ConstList<ocs::t
          if so this will make it necessary to check load thresholds
          of each queue after each dispatched job */
       {
-         const auto gep = ocs::tom::ConstElement<ocs::tom::EH>(host_list_locate(host_list, "global"));
+         const auto gep = ocs::tom::ConstElement<ocs::tom::EH>(host_list_locate(host_list, SGE_GLOBAL_NAME));
          if (gep) {
             for (const auto lcep : job_load_adjustments) {
                const char *attr = lcep.get<CE_name>();

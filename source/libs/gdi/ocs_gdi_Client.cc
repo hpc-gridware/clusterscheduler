@@ -306,7 +306,7 @@ ocs::gdi::Client::gdi_get_configuration(const char *config_name, const bool with
    /* resolve hostname, unless the global config is requested */
    uint32_t is_global_requested = 0;
    ocs::tom::ElementPtr<ocs::tom::EH> hep;
-   if (!strcasecmp(config_name, "global")) {
+   if (!strcasecmp(config_name, SGE_GLOBAL_NAME)) {
       is_global_requested = 1;
    } else {
       hep = ocs::tom::ElementPtr<ocs::tom::EH>::create();

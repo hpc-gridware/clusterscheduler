@@ -1257,7 +1257,7 @@ bool spool_classic_default_delete_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_l
          ret = sge_unlink(CENTRY_DIR, key);
          break;
       case SGE_TYPE_CONFIG:
-         if(sge_hostcmp(key, "global") == 0) {
+         if(sge_hostcmp(key, SGE_GLOBAL_NAME) == 0) {
             answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN,
                                     ANSWER_QUALITY_ERROR,
                                     MSG_SPOOL_GLOBALCONFIGNOTDELETED);

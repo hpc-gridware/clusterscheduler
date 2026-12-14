@@ -237,7 +237,7 @@ sge_read_configuration(const ocs::tom::ElementData *aSpoolContext, ocs::tom::Lis
    }
 
    // add potentially missing attributes, in this order
-   const auto spooled_global = configs.find_first<CONF_name>(ocs::tom::Host("global"));
+   const auto spooled_global = configs.find_first<CONF_name>(ocs::tom::Host(SGE_GLOBAL_NAME));
    if (spooled_global) {
       const ocs::tom::ConstList<ocs::tom::CF> entries = spooled_global.get<CONF_entries>();
       const std::pair<const char *, const char *> defaults[] = {

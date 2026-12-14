@@ -377,7 +377,7 @@ int sge_del_host(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
       DRETURN(STATUS_ESEMANTIC);
    }
 
-   if (target == ocs::gdi::Target::EH_LIST && !strcasecmp(unique, "global")) {
+   if (target == ocs::gdi::Target::EH_LIST && !strcasecmp(unique, SGE_GLOBAL_NAME)) {
       ERROR(SFNMAX, MSG_OBJ_DELGLOBALHOST);
       answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
       DRETURN(STATUS_ESEMANTIC);
