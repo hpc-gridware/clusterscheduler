@@ -220,7 +220,7 @@ _spool_get_fields_to_spool(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const o
 
    /* do we have to strip field prefixes, e.g. "QU_" from field names? */
    if (instr->copy_field_names && instr->strip_field_prefix) {
-      // no prefix is the empty string, which strips nothing, as the nullptr of the dstring form did
+      // no prefix is the empty string, which strips nothing, as the nullptr of the sge_dstring buffer form did
       strip = ocs_object_name_prefix(descr).size();
    }
 

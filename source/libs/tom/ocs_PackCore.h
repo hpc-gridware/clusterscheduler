@@ -38,7 +38,6 @@
 #include "tom/ocs_Types.h"
 #include "tom/ocs_PackBuffer.h"
 #include "uti/ocs_Alloc.h"
-#include "uti/sge_dstring.h"
 #include "uti/ocs_Exception.h"
 
 namespace ocs::tom {

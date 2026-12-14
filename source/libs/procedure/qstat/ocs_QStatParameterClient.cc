@@ -535,7 +535,7 @@ bool ocs::QStatParameterClient::parse_parameters(ocs::tom::ListPtr<ocs::tom::AN>
 
    bool more = true;
    // get name of files that contain default options
-   dstring file = DSTRING_INIT;
+   std::string file;
    const char *common_file = SGE_COMMON_DEF_QSTAT_FILE;
    const char *home_file = SGE_HOME_DEF_QSTAT_FILE;
 
@@ -545,13 +545,12 @@ bool ocs::QStatParameterClient::parse_parameters(ocs::tom::ListPtr<ocs::tom::AN>
    }
 
    // get options from the global and user specific files
-   if (get_root_file_path(&file, cell_root, common_file)) {
-      switch_list_qstat_parse_from_file(file_switches, &alp, sge_dstring_get_string(&file));
+   if (get_root_file_path(file, cell_root, common_file)) {
+      switch_list_qstat_parse_from_file(file_switches, &alp, file.c_str());
    }
-   if (get_user_home_file_path(&file, home_file, username, &alp)) {
-      switch_list_qstat_parse_from_file(file_switches, &alp, sge_dstring_get_string(&file));
+   if (get_user_home_file_path(file, home_file, username, &alp)) {
+      switch_list_qstat_parse_from_file(file_switches, &alp, file.c_str());
    }
-   sge_dstring_free(&file);
 
    // get options from the command line
    switch_list_qstat_parse_from_cmdline(cmdline_switches, &alp, argv);

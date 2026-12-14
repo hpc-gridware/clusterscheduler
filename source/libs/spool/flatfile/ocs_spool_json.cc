@@ -375,7 +375,7 @@ static void
 spool_json_write_symbolic_value(rapidjson::PrettyWriter<rapidjson::StringBuffer> &writer,
                                 const ocs::tom::ConstRawElement object, const ocs_spool_field_ops &ops) {
    std::string buf;
-   // no word, the kind none, is written as null, as the nullptr of the dstring form was
+   // no word, the kind none, is written as null, as the nullptr of the sge_dstring buffer form was
    ocs_object_append_symbolic(buf, ops.symbolic, object.get<std::uint32_t>(ops.nm)) ? writer.String(buf.c_str())
                                                                                      : writer.Null();
 }
@@ -1433,9 +1433,9 @@ bool spool_json_write_name_list_ex(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
  *
  * E.g. a typed complex-value number -> its decimal string, which qmaster re-types.
  *
- * A null, an object or an array has no string form: then nullptr is returned, as the dstring version did for the
- * untouched buffer every caller passed (an empty JSON string gives "", not nullptr). The callers rely on it:
- * ocs_spool_parse_value() gets nullptr for "no value", the others map nullptr to "" or to "NONE".
+ * A null, an object or an array has no string form: then nullptr is returned, as the former sge_dstring buffer
+ * version did for the untouched buffer every caller passed (an empty JSON string gives "", not nullptr). The callers
+ * rely on it: ocs_spool_parse_value() gets nullptr for "no value", the others map nullptr to "" or to "NONE".
  *
  * @param v    the JSON value
  * @param out  buffer receiving the string form, its old content is dropped
@@ -1995,7 +1995,7 @@ spool_json_read_flatten(const ocs::tom::RawElement ep, const spooling_field *fie
                vb += ve;
             }
          }
-         // an empty array joins to nothing, which maps to NONE below as the untouched dstring (nullptr) did
+         // an empty array joins to nothing, which maps to NONE below as the untouched sge_dstring buffer (nullptr) did
          vstr = vb.c_str();
       } else {
          vstr = spool_json_value_to_string(m->value, vb);

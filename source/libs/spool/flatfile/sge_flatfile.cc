@@ -833,7 +833,7 @@ bool spool_flatfile_align_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, con
    for (const ocs::tom::ConstRawElement object : ocs::tom::ConstRawList(list)) {
       for (i = 0; fields[i].nm != NoName; i++) {
          buffer.clear();
-         // a field without a text form counts as an empty value, as the nullptr of the dstring form did
+         // a field without a text form counts as an empty value, as the nullptr of the sge_dstring buffer form did
          ocs_spool_row_append(buffer, fields[i], object, answer_list);
          fields[i].width = std::max(static_cast<size_t>(fields[i].width), buffer.size() + padding);
       }
@@ -1482,7 +1482,7 @@ spool_flatfile_write_object_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
    std::string field_buffer;
    std::string value;
    // whether a field name was written in this call: a sublist is passed the name buffer from then on, also for a
-   // field without a name (empty then), and nullptr before, as the reused dstring gave its text
+   // field without a name (empty then), and nullptr before, as the reused sge_dstring buffer gave its text
    bool field_name_written = false;
 
    int supress_field;
@@ -1529,7 +1529,7 @@ spool_flatfile_write_object_fields(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
 
       /* if not first field, output field_delimiter */
       if (!first_field || recurse) {
-         // a NUL delimiter appended nothing to the dstring
+         // a NUL delimiter appended nothing to the sge_dstring buffer
          if (field_delimiter != '\0') {
             field_buffer.push_back(field_delimiter);
          }
@@ -2097,8 +2097,8 @@ _spool_flatfile_read_live_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, o
 
    // the value of the current field, reused for every field of the object
    std::string buffer;
-   // the dstring this replaces gave nullptr instead of "" until a first value of the object was appended to it;
-   // the value callbacks get the same text as before
+   // the sge_dstring buffer this replaces gave nullptr instead of "" until a first value of the object was appended
+   // to it; the value callbacks get the same text as before
    bool buffer_written = false;
    bool stop = false;
 

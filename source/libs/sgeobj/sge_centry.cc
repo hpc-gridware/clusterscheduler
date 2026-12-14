@@ -1848,8 +1848,8 @@ ocs_centry_value_to_uint64(const double value) {
  * @param[out] dbl_value receives the value as a double, may be nullptr
  * @param[out] uint64_value receives the value as an unsigned integer, clamped by ocs_centry_value_to_uint64(), may
  *                          be nullptr
- * @return false if the resource is of a string type and has no value (nothing is appended then; the dstring form
- *         returned nullptr), true otherwise
+ * @return false if the resource is of a string type and has no value (nothing is appended then; the former C
+ *         string buffer form returned nullptr), true otherwise
  *
  * @note MT-NOTE: ocs_centry_dominant_value_append() is MT safe
  */

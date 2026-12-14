@@ -47,7 +47,6 @@
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
 #include "uti/ocs_string_format.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_string.h"
 #include "uti/sge_stdlib.h"
 
@@ -167,36 +166,6 @@ bool get_user_home_file_path(std::string &absolut_filename, const char *filename
    }
 
    DRETURN(false);
-}
-
-/**
- * @brief Get the absolute path of a file in the user's home directory into a dstring
- *
- * Bridge for the callers in libs/procedure that still pass a dstring; see the std::string form.
- *
- * @param absolut_filename receives the absolute file name; it is cleared on failure; nullptr fails
- * @param filename file name; nullptr fails
- * @param user user name
- * @param answer_list receives warnings, as for the std::string form
- *
- * @return true when @p absolut_filename holds the path, false otherwise
- *
- * @note MT-NOTE: get_user_home_file_path() is MT safe
- */
-bool get_user_home_file_path(dstring *absolut_filename, const char *filename, const char *user,
-                             ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
-   if (absolut_filename == nullptr || filename == nullptr) {
-      return false;
-   }
-
-   std::string path;
-   const bool ret = get_user_home_file_path(path, filename, user, answer_list);
-   if (ret) {
-      sge_dstring_copy_string(absolut_filename, path.c_str());
-   } else {
-      sge_dstring_clear(absolut_filename);
-   }
-   return ret;
 }
 
 /**
@@ -629,25 +598,6 @@ const char *get_root_file_path(std::string &absolut_filename, const char *cell_r
    absolut_filename.clear();
    ocs::uti::sprintf_append(absolut_filename, "%s/%s", cell_root, filename);
    DRETURN(absolut_filename.c_str());
-}
-
-/**
- * @brief Creates the absolute filename of a file in SGE_ROOT in a dstring
- *
- * Bridge for the callers in libs/procedure that still pass a dstring; see the std::string form.
- *
- * @param absolut_filename receives the absolute filename; it is replaced
- * @param cell_root sge root path
- * @param filename file name
- *
- * @return pointer to the filename in @p absolut_filename, nullptr if @p absolut_filename is nullptr
- *
- * @note MT-NOTE: get_root_file_path() is MT safe
- */
-const char *get_root_file_path(dstring *absolut_filename, const char *cell_root, const char *filename) {
-   std::string path;
-   get_root_file_path(path, cell_root, filename);
-   return sge_dstring_copy_string(absolut_filename, path.c_str());
 }
 
 /**

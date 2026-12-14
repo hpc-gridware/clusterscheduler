@@ -70,7 +70,7 @@
  * @param ep the element, maybe empty
  * @param[out] answer_list receives the message for an empty element or an element that does not hold the field
  * @return true if a text was appended (it may be empty for an empty string value); false for a list, an object or
- *         a reference field, and on an error - the dstring form returned nullptr then
+ *         a reference field, and on an error - the sge_dstring buffer form returned nullptr then
  */
 bool
 ocs_spool_append_value(std::string &out, const ocs_spool_field_ops &ops, const ocs::tom::ConstRawElement ep,

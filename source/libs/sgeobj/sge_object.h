@@ -56,7 +56,6 @@
 #include <vector>
 
 #include "uti/sge.h"
-#include "uti/sge_dstring.h"
 
 #include "tom/ocs_Types.h"
 

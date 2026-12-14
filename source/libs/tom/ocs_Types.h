@@ -2,7 +2,6 @@
 
 #include <cstdio>
 
-#include "uti/sge_dstring.h"
 #include "tom/ocs_PackBuffer.h"
 /*___INFO__MARK_BEGIN__*/
 /*************************************************************************

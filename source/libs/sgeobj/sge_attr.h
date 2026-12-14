@@ -46,7 +46,6 @@
 
 #include <string>
 
-#include "uti/sge_dstring.h"
 
 #include "sgeobj/tom/ocs_tom_ASTRING.h"
 #include "sgeobj/sge_answer.h"

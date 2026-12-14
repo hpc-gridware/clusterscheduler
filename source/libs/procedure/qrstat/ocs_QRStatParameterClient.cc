@@ -187,32 +187,28 @@ ocs::QRStatParameterClient::parse_parameters(ocs::tom::ListPtr<ocs::tom::AN> *an
    DENTER(TOP_LAYER);
    ocs::tom::ListPtr<ocs::tom::SPA> pcmdline;
 
-   dstring file = DSTRING_INIT;
+   std::string file;
    const char *user = component_get_username();
    const char *cell_root = bootstrap_get_cell_root();
 
    // Read switches from global file
-   get_root_file_path(&file, cell_root, SGE_COMMON_DEF_QRSTAT_FILE);
-   if (!sge_parse_from_file_qrstat(sge_dstring_get_string(&file), pcmdline, answer_list)) {
-      sge_dstring_free(&file);
+   get_root_file_path(file, cell_root, SGE_COMMON_DEF_QRSTAT_FILE);
+   if (!sge_parse_from_file_qrstat(file.c_str(), pcmdline, answer_list)) {
       pcmdline.reset();
       DRETURN(false);
    }
 
    // Read switches from user specific file
-   if (!get_user_home_file_path(&file, SGE_HOME_DEF_QRSTAT_FILE, user, answer_list)) {
-      sge_dstring_free(&file);
+   if (!get_user_home_file_path(file, SGE_HOME_DEF_QRSTAT_FILE, user, answer_list)) {
       pcmdline.reset();
       DRETURN(false);
    }
 
-   if (!sge_parse_from_file_qrstat(sge_dstring_get_string(&file), pcmdline, answer_list)) {
-      sge_dstring_free(&file);
+   if (!sge_parse_from_file_qrstat(file.c_str(), pcmdline, answer_list)) {
       pcmdline.reset();
       DRETURN(false);
    }
 
-   sge_dstring_free(&file);
 
    *answer_list = ocs_parse_cmdline(QRSTAT, argv+1, environ, pcmdline, FLG_USE_PSEUDOS);
    if (*answer_list != nullptr) {

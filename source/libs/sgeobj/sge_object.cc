@@ -545,7 +545,8 @@ namespace {
  * @param[out] out receives the text, appended
  * @param kind the kind of the field, not ocs_object_symbolic::none
  * @param value the field's value
- * @return true when a text was appended, false for ocs_object_symbolic::none (the dstring form returned nullptr)
+ * @return true when a text was appended, false for ocs_object_symbolic::none (the former sge_dstring buffer form
+ *         returned nullptr)
  *
  * @note MT-NOTE: ocs_object_append_symbolic() is MT safe
  */
@@ -1173,7 +1174,7 @@ object_get_primary_key(const ocs::tom::FieldDescr *descr) {
  *
  * @param descr object type to use, may be nullptr
  *
- * @return the prefix, empty if there is none (the dstring form returned nullptr then)
+ * @return the prefix, empty if there is none (the sge_dstring buffer form returned nullptr then)
  *
  * @note MT-NOTE: ocs_object_name_prefix() is MT safe
  *

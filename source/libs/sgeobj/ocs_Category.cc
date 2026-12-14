@@ -74,7 +74,7 @@ ocs::Category::get_next_id(const ocs::tom::ConstList<ocs::tom::CT> master_catego
  *
  * A job without any category relevant request gets the category `-`. A job whose requests render as blanks
  * only (an existing but empty queue or resource request list) gets an empty category string, as it did when the
- * string was a dstring.
+ * string was an sge_dstring buffer.
  *
  * @param category_str   The target string, receives the category; its previous content is replaced
  * @param job            The job for the category creating (JB, possibly reduced)
@@ -192,7 +192,7 @@ ocs::Category::build_string(std::string &category_str, const ocs::tom::Element<o
    ocs_unparse_ulong_option_append(category_str, job.get<JB_ar>(), "-ar");
 
    // avoid an empty category string in case job has no specific requests; a string of blanks only becomes empty
-   // after stripping, as the dstring did
+   // after stripping, as the sge_dstring buffer did
    if (category_str.empty()) {
       category_str.push_back('-');
    } else {

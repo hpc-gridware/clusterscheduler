@@ -54,7 +54,6 @@
 #include "uti/ocs_Tokenizer.h"
 #include "uti/ocs_string_format.h"
 #include "uti/sge.h"               // INFINITY_STR
-#include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_rmon_macros.h"
@@ -255,42 +254,6 @@ std::string &ocs_double_append(std::string &out, const double value, const ocs::
       default:
          return ocs_double_append(out, value);
    }
-}
-
-/**
- * @brief Append a time span to a dstring, a bridge over ocs_double_time_append()
- *
- * Goes with its last caller (CS-3463).
- *
- * @param value the value to render, in seconds
- * @param[out] string receives the text, appended; nothing happens for nullptr
- * @param with_microseconds true to append the fractional part
- * @return true
- */
-bool double_print_time_to_dstring(const double value, dstring *string, const bool with_microseconds) {
-   if (string != nullptr) {
-      std::string text;
-      sge_dstring_append(string, ocs_double_time_append(text, value, with_microseconds).c_str());
-   }
-   return true;
-}
-
-/**
- * @brief Append a double the way its resource type is written to a dstring, a bridge over ocs_double_append()
- *
- * Goes with its last caller (CS-3463).
- *
- * @param value the value to render
- * @param[out] string receives the text, appended; nothing happens for nullptr
- * @param type the resource type deciding the format
- * @return true
- */
-bool double_print_to_dstring(const double value, dstring *string, const ocs::CEntry::Type type) {
-   if (string != nullptr) {
-      std::string text;
-      sge_dstring_append(string, ocs_double_append(text, value, type).c_str());
-   }
-   return true;
 }
 
 /**

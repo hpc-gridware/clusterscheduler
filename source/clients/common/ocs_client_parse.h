@@ -40,8 +40,6 @@
 #include <cinttypes>
 #include <string>
 
-#include "uti/sge_dstring.h"
-
 #include "tom/ocs_Types.h"
 #include "tom/ocs_List.h"
 #include "sgeobj/tom/ocs_tom_SPA.h"
@@ -110,10 +108,3 @@ bool get_user_home_file_path(std::string &absolut_filename, const char *filename
 const char *get_root_file_path(std::string &absolut_filename, const char *cell_root, const char *filename);
 
 bool get_user_home(std::string &home_dir, const char *user, ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
-
-// Bridges for the callers in libs/procedure (qstat, qhost, qquota, qrstat), which still pass a dstring;
-// they go away once those callers use the std::string forms above.
-bool get_user_home_file_path(dstring *absolut_filename, const char *filename, const char *user,
-                             ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
-
-const char *get_root_file_path(dstring *absolut_filename, const char *cell_root, const char *filename);

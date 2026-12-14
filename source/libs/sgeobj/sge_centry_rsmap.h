@@ -28,7 +28,6 @@
 #include <cinttypes>
 #include <string>
 #include "tom/ocs_Types.h"
-#include "uti/sge_dstring.h"
 
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"

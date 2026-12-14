@@ -38,6 +38,9 @@
  * @see sge_manop.h
  */
 
+#include <string>
+
+#include "uti/ocs_string_format.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "tom/ocs_Types.h"
@@ -63,14 +66,13 @@ static bool
 user_list_is_group_in_list(const char *group, const ocs::tom::ConstList<ocs::tom::UE> usr_grp_sgrp_list) {
    DENTER(TOP_LAYER);
    bool ret = false;
-   dstring group_name = DSTRING_INIT;
+   std::string group_name;
 
-   sge_dstring_sprintf(&group_name, "@%s", group);
-   if (usr_grp_sgrp_list.find_first<UE_name>(sge_dstring_get_string(&group_name))) {
+   ocs::uti::sprintf_append(group_name, "@%s", group);
+   if (usr_grp_sgrp_list.find_first<UE_name>(group_name.c_str())) {
       DTRACE;
       ret = true;
    }
-   sge_dstring_free(&group_name);
    DRETURN(ret);
 }
 

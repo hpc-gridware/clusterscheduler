@@ -68,9 +68,11 @@
 
 #include <cstdarg>
 #include <cstring>
+#include <string>
 
 #include "tom/ocs_Types.h"
 
+#include "uti/ocs_string_format.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -380,20 +382,16 @@ bool answer_list_add_sprintf(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, uint3
 
    bool ret = false;
 
-   if (answer_list != nullptr) {
-      dstring buffer = DSTRING_INIT;
-      const char *message;
+   // without a format nothing is added, as before (CS-3463)
+   if (answer_list != nullptr && fmt != nullptr) {
+      std::string message;
       va_list ap;
 
       va_start(ap, fmt);
-      message = sge_dstring_vsprintf(&buffer, fmt, ap);
+      ocs::uti::vsprintf_append(message, fmt, ap);
       va_end(ap);
 
-      if (message != nullptr) {
-         ret = answer_list_add(answer_list, message, status, quality);
-      }
-
-      sge_dstring_free(&buffer);
+      ret = answer_list_add(answer_list, message.c_str(), status, quality);
    }
 
    DRETURN(ret);

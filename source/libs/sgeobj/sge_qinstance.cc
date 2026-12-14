@@ -50,8 +50,9 @@
 
 #include <cstring>
 #include <type_traits>
+#include <string>
 
-#include "uti/sge_dstring.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_string.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -577,17 +578,17 @@ bool qinstance_message_trash_all_of_type_X(const ocs::tom::Element<ocs::tom::QU>
  * as hostname part of the full name.
  *
  * @param this_elem QU
+ * @return nothing
  *
  * @note MT-NOTE: qinstance_set_full_name() is MT safe
  */
 void qinstance_set_full_name(const ocs::tom::Element<ocs::tom::QU> this_elem) {
-   dstring buffer = DSTRING_INIT;
    const char *cqueue_name = this_elem.get<QU_qname>();
    const char *hostname = this_elem.get<QU_qhostname>();
 
-   sge_dstring_sprintf(&buffer, "%s@%s", cqueue_name, hostname);
-   this_elem.set<QU_full_name>(sge_dstring_get_string(&buffer));
-   sge_dstring_free(&buffer);
+   std::string full_name;
+   ocs::uti::sprintf_append(full_name, "%s@%s", cqueue_name, hostname);
+   this_elem.set<QU_full_name>(full_name.c_str());
 }
 
 
@@ -973,6 +974,7 @@ template int rc_debit_consumable<ocs::tom::EH, EH_consumable_config_list, EH_res
  * when it does not exist yet.
  *
  * @param[in,out] this_elem the queue instance to update
+ * @return nothing
  */
 void qinstance_set_conf_slots_used(const ocs::tom::Element<ocs::tom::QU> this_elem) {
    DENTER(QINSTANCE_LAYER);
@@ -981,11 +983,12 @@ void qinstance_set_conf_slots_used(const ocs::tom::Element<ocs::tom::QU> this_el
       slots = this_elem.emplace_back_in<QU_consumable_config_list, CE_name>("slots");
    }
    if (slots) {
-      DSTRING_STATIC(buffer, 32);
       uint32_t slots_value = this_elem.get<QU_job_slots>();
 
       slots.set<CE_doubleval>(slots_value);
-      slots.set<CE_stringval>(sge_dstring_sprintf(&buffer, sge_u32, slots_value));
+      std::string slots_text;
+      ocs::uti::append_number(slots_text, slots_value);
+      slots.set<CE_stringval>(slots_text.c_str());
    }
    DRETURN_VOID;
 }
@@ -1075,7 +1078,8 @@ qinstance_verify_full_name(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const c
 
    /* the cqueue name */
    if (ret) {
-      // a name without a cluster queue part (`@host`) is checked as nullptr, as the untouched dstring gave it
+      // a name without a cluster queue part (`@host`) is checked as nullptr, as the untouched sge_dstring buffer
+      // gave it
       if (verify_obj_name(answer_list, cqueue_name.empty() ? nullptr : cqueue_name.c_str(),
                           MAX_VERIFY_STRING, "cluster queue") != STATUS_OK) {
          ret = false;

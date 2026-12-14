@@ -42,7 +42,9 @@
 #include <strings.h>
 #include <cctype>
 #include <limits>
+#include <string>
 
+#include "uti/ocs_string_format.h"
 #include "uti/config_file.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -398,9 +400,9 @@ pe_validate_allocation_rule(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const 
             ret = false;
          } else {
             // disallow e.g., "4x"
-            DSTRING_STATIC(dstr, 32);
-            const char *rewritten_allocation_rule = sge_dstring_sprintf(&dstr, "%d", rule);
-            if (strcmp(rewritten_allocation_rule, allocation_rule) != 0) {
+            std::string rewritten_allocation_rule;
+            ocs::uti::append_number(rewritten_allocation_rule, rule);
+            if (rewritten_allocation_rule != allocation_rule) {
                ret = false;
             }
          }

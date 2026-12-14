@@ -586,7 +586,7 @@ void ocs::QStatDefaultController::process_job(OutputBuffer &out, const ocs::tom:
    summary.is_array = job_is_array(job);
 
    if (summary.is_array) {
-      // an empty text is passed as nullptr, as the untouched dstring gave it (a hold id list without ids)
+      // an empty text is passed as nullptr, as the untouched sge_dstring buffer gave it (a hold id list without ids)
       summary.task_id = dyn_task_str.empty() ? nullptr : dyn_task_str.c_str();
    } else {
       summary.task_id = nullptr;
@@ -1450,7 +1450,7 @@ ocs::QStatDefaultController::process_queue(OutputBuffer &out, const ocs::tom::El
          resource_string.clear();
          char dom[5];
          uint32_t dominant = 0;
-         // nullptr for a string resource without a value, as the dstring form returned
+         // nullptr for a string resource without a value, as the sge_dstring buffer form returned
          const char *s = ocs_centry_dominant_value_append(resource_string, rep, dominant, nullptr, nullptr)
                             ? resource_string.c_str() : nullptr;
          monitor_dominance(dom, dominant);

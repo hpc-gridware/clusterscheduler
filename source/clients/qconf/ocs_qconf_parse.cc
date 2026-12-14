@@ -51,7 +51,6 @@
 
 #include "uti/ocs_Pattern.h"
 #include "uti/ocs_Tokenizer.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_edit.h"
 #include "uti/sge_tmpnam.h"
 #include "uti/sge_io.h"

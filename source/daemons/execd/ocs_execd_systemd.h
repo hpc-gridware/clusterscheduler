@@ -30,7 +30,6 @@
 #include "sgeobj/tom/ocs_tom_JB.h"
 #include "tom/ocs_Element.h"
 // nothing declared here needs it any more (CS-3463); kept for the files including this header which may rely on it
-#include "uti/sge_dstring.h"
 
 namespace ocs::execd {
 

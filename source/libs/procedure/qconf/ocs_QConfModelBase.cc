@@ -1425,7 +1425,7 @@ ocs::QConfModelBase::make_cqueue_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *answe
                                  MSG_CQUEUE_NOQMATCHING_S, name);
          DRETURN(false);
       }
-      // the fresh dstring stayed nullptr when the name had no cluster queue part (`@host`), or was nullptr
+      // the fresh sge_dstring buffer stayed nullptr when the name had no cluster queue part (`@host`), or was nullptr
       if (cqueue_name.empty()) {
          answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
                                  MSG_CQUEUE_NAMENOTCORRECT_SS, name, name);

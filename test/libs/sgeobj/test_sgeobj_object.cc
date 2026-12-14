@@ -33,7 +33,6 @@
 
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_component.h"
-#include "uti/sge_dstring.h"
 #include "uti/ocs_Alloc.h"
 
 #include "sgeobj/tom/ocs_tom_all.h"

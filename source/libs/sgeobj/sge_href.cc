@@ -46,7 +46,6 @@
 #include <utility>
 
 #include "uti/ocs_Pattern.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"

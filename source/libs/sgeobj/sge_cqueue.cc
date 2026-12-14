@@ -127,8 +127,8 @@
  * `all.q@hostname`  all.q        hostname     true          false
  * `all.q@@hgrp`     all.q        `@hgrp`        false         true
  *
- * A part that is not in the name is left empty; with the former dstring outputs it was nullptr when the dstring
- * had not been written before. On a syntax error (`q@` or `q@@`) the parts hold what was read up to the error.
+ * A part that is not in the name is left empty; with the former sge_dstring buffer outputs it was nullptr when the
+ * buffer had not been written before. On a syntax error (`q@` or `q@@`) the parts hold what was read up to the error.
  *
  * @param name CQ/QD or QI name; nullptr leaves both parts untouched and returns true
  * @param[out] cqueue_name CQ part of the name, its previous content is replaced
@@ -1003,7 +1003,7 @@ bool cqueue_xattr_pre_gdi(ocs::tom::ListData *this_list, ocs::tom::ListPtr<ocs::
              * Change QI/QD name to CQ name
              */
             // a name without a cluster queue part (`@host`) gets no name, as for the first request; the reused
-            // dstring gave "" for later ones (CS-3463)
+            // sge_dstring buffer gave "" for later ones (CS-3463)
             cqueue->set<CQ_name>(cqueue_name.empty() ? nullptr : cqueue_name.c_str());
 
             /*

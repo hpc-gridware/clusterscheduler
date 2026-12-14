@@ -34,7 +34,6 @@
 #include <string>
 #include <utility>
 
-#include "uti/sge_dstring.h"
 
 #include "sgeobj/ocs_DataStore.h"
 #include "sgeobj/ocs_PriorityData.h"

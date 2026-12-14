@@ -63,7 +63,6 @@
 #include "tom/ocs_List.h"
 #include "tom/ocs_Raw.h"
 #include "tom/ocs_Select.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_time.h"
 
 #include "ocs_module_test.h"

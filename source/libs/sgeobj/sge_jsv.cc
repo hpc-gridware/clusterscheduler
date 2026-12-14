@@ -560,7 +560,7 @@ bool ocs_jsv_url_parse(const char *jsv_url, ocs::tom::ListPtr<ocs::tom::AN> *ans
 
       const char *t = type ? type->c_str() : nullptr;
       const char *u = user ? user->c_str() : nullptr;
-      // the path is always there, possibly empty, as it was with the dstring
+      // the path is always there, possibly empty, as it was with the sge_dstring buffer
       const char *p = path.c_str();
 
       DPRINTF("type = %s\n", t != nullptr? t : "<null>");
@@ -684,7 +684,7 @@ bool jsv_list_add(const char *name, const char *context, ocs::tom::ListPtr<ocs::
       if (!ocs_jsv_url_parse(jsv_url, answer_list, type, user, path, in_client)) {
          ret = false;
       } else {
-         // a part the URL does not name is nullptr, as the untouched dstring gave it
+         // a part the URL does not name is nullptr, as the untouched sge_dstring buffer gave it
          const auto new_jsv = jsv_create(name, context, answer_list, jsv_url, type ? type->c_str() : nullptr,
                                          user ? user->c_str() : nullptr, path.c_str());
          if (!new_jsv) {

@@ -71,12 +71,6 @@ ocs_double_append(std::string &out, double value);
 std::string &
 ocs_double_append(std::string &out, double value, ocs::CEntry::Type type);
 
-// bridges whose last caller is the comparison in test_sgeobj_ulong (CS-3463); they go with the dstring module
-bool
-double_print_time_to_dstring(double value, dstring *string, bool with_microseconds);
-bool
-double_print_to_dstring(double value, dstring *string, ocs::CEntry::Type type);
-
 bool
 ulong_parse_date_time_from_string(uint32_t *this_ulong,
                                   ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *date_str);

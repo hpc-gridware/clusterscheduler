@@ -357,7 +357,7 @@ bool qref_list_resolve(const ocs::tom::ConstList<ocs::tom::QR> src_qref_list,
             continue;
          }
          // a pattern without a cluster queue part (`@host`) matches no cluster queue, as for the first pattern;
-         // the reused dstring gave "" for later ones (CS-3463)
+         // the reused sge_dstring buffer gave "" for later ones (CS-3463)
          const char *cq_pattern = cqueue_name.empty() ? nullptr : cqueue_name.c_str();
 
          const auto cq_ref_list = cqueue_list_find_all_matching_references(cqueue_list, answer_list, cq_pattern);

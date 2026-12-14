@@ -279,8 +279,8 @@ bool ar_validate(const ocs::tom::Element<ocs::tom::AR> ar, ocs::tom::ListPtr<ocs
             bool has_domain = false;
 
             ocs_cqueue_name_split(qname, cqueue_buffer, hostname_buffer, &has_hostname, &has_domain);
-            // a name without a host part gives no host, as for the first entry; the reused dstring gave "" for
-            // later ones (CS-3463)
+            // a name without a host part gives no host, as for the first entry; the reused sge_dstring buffer gave
+            // "" for later ones (CS-3463)
             const char *hostname = hostname_buffer.empty() ? nullptr : hostname_buffer.c_str();
             jg.set<JG_qhostname>(ocs::tom::Host(hostname));
          }

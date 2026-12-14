@@ -132,7 +132,7 @@ ocs::QHostViewBase::show_host(OutputBuffer &out, const ocs::tom::ConstElement<oc
     * @param lep the attribute (CE)
     * @param dbl_value receives the value as a double, may be nullptr
     * @param uint64_value receives the value as an unsigned integer, may be nullptr
-    * @return the text, nullptr for a string attribute without a value, as the dstring form returned
+    * @return the text, nullptr for a string attribute without a value, as the sge_dstring buffer form returned
     */
    const auto dominant_value = [&](const ocs::tom::ConstElement<ocs::tom::CE> lep, double *dbl_value,
                                    uint64_t *uint64_value) -> const char * {

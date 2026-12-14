@@ -309,25 +309,22 @@ bool ocs::QQuotaParameterClient::parse_parameters(ocs::tom::ListPtr<ocs::tom::AN
    DENTER(TOP_LAYER);
    ocs::tom::ListPtr<ocs::tom::SPA> pcmdline;
 
-   dstring file = DSTRING_INIT;
+   std::string file;
    const char *user = component_get_username();
    const char *cell_root = bootstrap_get_cell_root();
 
    /* arguments from SGE_ROOT/common/sge_qquota file */
-   get_root_file_path(&file, cell_root, SGE_COMMON_DEF_QQUOTA_FILE);
-   if (!parse_cmdline_from_file(sge_dstring_get_string(&file), pcmdline, answer_list)) {
-      sge_dstring_free(&file);
+   get_root_file_path(file, cell_root, SGE_COMMON_DEF_QQUOTA_FILE);
+   if (!parse_cmdline_from_file(file.c_str(), pcmdline, answer_list)) {
       DRETURN(false);
    }
 
    /* arguments from $HOME/.qquota file */
-   get_user_home_file_path(&file, SGE_HOME_DEF_QQUOTA_FILE, user, answer_list);
-   if (!parse_cmdline_from_file(sge_dstring_get_string(&file), pcmdline, answer_list)) {
-      sge_dstring_free(&file);
+   get_user_home_file_path(file, SGE_HOME_DEF_QQUOTA_FILE, user, answer_list);
+   if (!parse_cmdline_from_file(file.c_str(), pcmdline, answer_list)) {
       DRETURN(false);
    }
 
-   sge_dstring_free(&file);
 
    if (!parse_cmdline_and_env(argv, pcmdline, answer_list)) {
       DRETURN(false);

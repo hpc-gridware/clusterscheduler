@@ -29,8 +29,8 @@
 #include <chrono>
 
 #include <cinttypes>
+#include <string>
 #include "uti/ocs_parse_number.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_unistd.h"
 #include "uti/sge_stdlib.h"
 
@@ -134,11 +134,10 @@ create_rand_file(const char *filename) {
 
 static bool
 load_or_create_rand_file() {
-   DSTRING_STATIC(filename_dstr, 100);
-   const char *filename_str;
    SGE_STRUCT_STAT stat_buf{0};
 
-   filename_str = sge_dstring_sprintf(&filename_dstr, "test_performance_rand_%d.txt", num_jobs);
+   const std::string filename = "test_performance_rand_" + std::to_string(num_jobs) + ".txt";
+   const char *filename_str = filename.c_str();
 
    if (SGE_STAT(filename_str, &stat_buf) == 0) {
       // file exists, read contents

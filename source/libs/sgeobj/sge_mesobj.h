@@ -40,7 +40,6 @@
  * @see sge_mesobj.cc
  */
 
-#include "uti/sge_dstring.h"
 
 #include "tom/ocs_Types.h"
 

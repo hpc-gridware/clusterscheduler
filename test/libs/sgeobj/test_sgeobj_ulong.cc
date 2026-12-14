@@ -350,8 +350,8 @@ test_parse_task_concurrency() {
 /**
  * @brief The text of times, memory sizes and numbers [T40–T53] (CS-3463)
  *
- * Pins what ocs_double_*_append() and the dstring bridges over them write, so the move from dstring to
- * std::string cannot change the text unnoticed.
+ * Pins what ocs_double_*_append() write, the text the former C buffer functions wrote, so the move to
+ * std::string cannot change it unnoticed.
  *
  * @return nothing; CHECK records the results
  */
@@ -375,12 +375,10 @@ test_double_print() {
    out = "x=";
    CHECK(51, "typed memory appends", ocs_double_append(out, 1048576, ocs::CEntry::Type::MEM) == "x=1.000M");
 
-   CHECK(52, "bridge: nullptr dstring", double_print_to_dstring(1.5, nullptr, ocs::CEntry::Type::DOUBLE));
-   dstring ds = DSTRING_INIT;
-   sge_dstring_copy_string(&ds, "x");
-   double_print_time_to_dstring(1.5, &ds, true);
-   CHECK(53, "bridge: appends to the dstring", strcmp(sge_dstring_get_string(&ds), "x00:00:01.500000") == 0);
-   sge_dstring_free(&ds);
+   out.clear();
+   CHECK(52, "typed double", ocs_double_append(out, 1.5, ocs::CEntry::Type::DOUBLE) == "1.500000");
+   out = "x";
+   CHECK(53, "time with microseconds appends", ocs_double_time_append(out, 1.5, true) == "x00:00:01.500000");
 }
 
 // ---------------------------------------------------------------------------
@@ -492,13 +490,13 @@ int main(int argc, char *argv[]) {
        "the valid values are accepted, everything else is rejected with an error answer naming the text",
        {}, {32, 33, 34, 35, 36, 37, 38, 39}, test_parse_task_concurrency},
       {"ULONG-07", "text of times, memory sizes and numbers (CS-3463)",
-       "ocs_double_time_append(), ocs_double_memory_append(), ocs_double_int_append(), ocs_double_append() and "
-       "the dstring bridges over them write the same text the dstring functions wrote",
+       "ocs_double_time_append(), ocs_double_memory_append(), ocs_double_int_append() and ocs_double_append() "
+       "write the same text the former C buffer functions wrote",
        {"render times below and above a day, with microseconds and infinity",
         "render memory sizes with and without a unit",
         "render an int in and out of range, a plain double and typed values",
-        "append through the dstring bridges"},
-       "every text is as pinned, the bridges append to the dstring and accept nullptr",
+        "append to a text already there"},
+       "every text is as pinned, appending keeps the text already there",
        {}, {40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53}, test_double_print},
       {"ULONG-08", "text of the dominant value of a resource (CS-3463)",
        "ocs_centry_dominant_value_append() writes the value that applies in the format of the resource's type, as "

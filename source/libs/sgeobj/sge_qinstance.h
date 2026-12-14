@@ -43,7 +43,6 @@
 
 #include <string>
 
-#include "uti/sge_dstring.h"
 
 #include "gdi/ocs_gdi_Packet.h"
 

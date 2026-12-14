@@ -75,6 +75,7 @@
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
+#include "uti/sge_string.h"
 #include "uti/sge_time.h"
 #include "uti/sge_unistd.h"
 
@@ -1574,7 +1575,7 @@ bool job_is_ckpt_referenced(const ocs::tom::ConstElement<ocs::tom::JB> job,
  * @param str containes the state flags for 'qstat'/'qhost'
  * @param op job state bitmask
  */
-/* JG: TODO: use dstring! */
+/* JG: TODO: use std::string! */
 void job_get_state_string(char *str, uint32_t op) {
    DENTER(TOP_LAYER);
 
@@ -4597,12 +4598,16 @@ void job_set_command_line(const ocs::tom::Element<ocs::tom::JB> job, const char 
  * @param[in] job    we store the result here (JB)
  * @param[in] argc   the argument count
  * @param[in] argv   the argument vector
+ * @return nothing
  */
 void
 job_set_command_line(const ocs::tom::Element<ocs::tom::JB> job, const int argc, const char *argv[]) {
-   dstring dstr = DSTRING_INIT;
-   job.set<JB_submission_command_line>(sge_dstring_from_argv(&dstr, argc, argv, true, true));
-   sge_dstring_free(&dstr);
+   std::string command_line;
+   ocs_argv_join_append(command_line, argc, argv, true, true);
+   // nothing appended leaves the attribute unset (nullptr), as the untouched buffer did before (CS-3463); a
+   // single empty argument gives an empty text
+   const bool nothing_appended = argc <= 0 || (argc == 1 && argv[0] == nullptr);
+   job.set<JB_submission_command_line>(nothing_appended ? nullptr : command_line.c_str());
 }
 
 

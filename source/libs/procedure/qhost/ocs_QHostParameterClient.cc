@@ -333,17 +333,16 @@ bool ocs::QHostParameterClient::parse_parameters(ocs::tom::ListPtr<ocs::tom::AN>
    ocs::tom::ListPtr<ocs::tom::SPA> file_switches;
 
    // find cluster wide qhost file and parse it
-   dstring file = DSTRING_INIT;
+   std::string file;
    const char *cell_root = bootstrap_get_cell_root();
-   get_root_file_path(&file, cell_root, SGE_COMMON_DEF_QHOST_FILE);
-   parse_cmdline_from_file(file_switches, alpp, sge_dstring_get_string(&file));
+   get_root_file_path(file, cell_root, SGE_COMMON_DEF_QHOST_FILE);
+   parse_cmdline_from_file(file_switches, alpp, file.c_str());
 
    // find user specific qhost file and parse it
    const char *username = component_get_username();
-   if (get_user_home_file_path(&file, SGE_HOME_DEF_QHOST_FILE, username, alpp)) {
-      parse_cmdline_from_file(file_switches, alpp, sge_dstring_get_string(&file));
+   if (get_user_home_file_path(file, SGE_HOME_DEF_QHOST_FILE, username, alpp)) {
+      parse_cmdline_from_file(file_switches, alpp, file.c_str());
    }
-   sge_dstring_free(&file);
 
    ocs::tom::ListPtr<ocs::tom::SPA> cmdline_switches;
 

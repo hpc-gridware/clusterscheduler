@@ -58,7 +58,6 @@
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_string_format.h"
 #include "uti/sge_bootstrap_files.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"

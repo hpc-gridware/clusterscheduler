@@ -47,7 +47,6 @@
 #include <cstring>
 #include <limits>
 
-#include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/sge_rmon_macros.h"
