@@ -40,6 +40,10 @@
 #include <unistd.h>
 #include <libgen.h>
 
+#include <atomic>
+#include <cstdint>
+#include <type_traits>
+
 #include "uti/sge_stdlib.h"
 
 #include "comm/lists/cl_lists.h"
@@ -47,6 +51,47 @@
 
 static pthread_mutex_t global_cl_log_list_mutex = PTHREAD_MUTEX_INITIALIZER;
 static cl_raw_list_t *global_cl_log_list = nullptr;
+
+/** @brief Marks #global_cl_log_level when there is no #global_cl_log_list */
+static constexpr int64_t OCS_CL_LOG_NO_GLOBAL_LIST = -1;
+
+/** @brief Level of #global_cl_log_list, or #OCS_CL_LOG_NO_GLOBAL_LIST (CS-3532)
+ *
+ * Only written while #global_cl_log_list_mutex is held, together with #global_cl_log_list or its level. An
+ * application thread reads it without the mutex to drop a message that the global list would not take, without a
+ * system call and without the mutex; it never dereferences the list for that. 64 bit wide, so that no level, also
+ * an unchecked one from `SGE_COMMLIB_DEBUG`, can take the value of the marker.
+ */
+static std::atomic<int64_t> global_cl_log_level{OCS_CL_LOG_NO_GLOBAL_LIST};
+
+/**
+ * @brief The value of #global_cl_log_level for a level
+ * @param level the level of the global log list
+ * @return @p level as a value that never equals #OCS_CL_LOG_NO_GLOBAL_LIST
+ */
+static int64_t
+ocs_cl_log_level_value(const cl_log_t level) {
+   return static_cast<int64_t>(static_cast<std::make_unsigned_t<std::underlying_type_t<cl_log_t>>>(level));
+}
+
+/**
+ * @brief Unlocked check whether the global log list may take a message of a level (CS-3532)
+ *
+ * Reads #global_cl_log_level only. A level changed concurrently may be seen late, as with the locked check; a
+ * message that passes here is checked again under #global_cl_log_list_mutex before it is queued.
+ *
+ * @param log_type the level of the message
+ * @return true if there is a global log list and its level is not #CL_LOG_OFF and at least @p log_type
+ */
+static bool
+ocs_cl_log_list_global_may_pass(const cl_log_t log_type) {
+   const int64_t level = global_cl_log_level.load(std::memory_order_relaxed);
+   if (level == OCS_CL_LOG_NO_GLOBAL_LIST) {
+      return false;
+   }
+   const auto current = static_cast<cl_log_t>(level);
+   return current != CL_LOG_OFF && current >= log_type;
+}
 
 
 /* this functions must lock / unlock the raw list manually */
@@ -169,6 +214,19 @@ const char *cl_log_list_convert_type_id(cl_log_t id) {  /* CR check */
    }
 }
 
+/**
+ * @brief Set the log level of a log list
+ *
+ * The environment variable `SGE_COMMLIB_DEBUG` overrides @p new_log_level.
+ *
+ * When @p list_p is the global log list, the level copy that application threads check without the mutex is
+ * updated as well, under #global_cl_log_list_mutex (CS-3532).
+ *
+ * @param list_p the log list
+ * @param new_log_level the new level
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for a missing list or a level out of range,
+ *         #CL_RETVAL_LIST_DATA_IS_NULL for a list without list data
+ */
 int cl_log_list_set_log_level(cl_raw_list_t *list_p, cl_log_t new_log_level) {  /* CR check */
    cl_log_list_data_t *ldata = nullptr;
    cl_log_t log_level = CL_LOG_OFF;
@@ -193,6 +251,11 @@ int cl_log_list_set_log_level(cl_raw_list_t *list_p, cl_log_t new_log_level) {  
    if (ldata != nullptr) {
       CL_LOG_STR(CL_LOG_INFO, "setting loglevel to", cl_log_list_convert_type_id(log_level));
       ldata->current_log_level = log_level;
+      pthread_mutex_lock(&global_cl_log_list_mutex);
+      if (list_p == global_cl_log_list) {
+         global_cl_log_level.store(ocs_cl_log_level_value(log_level), std::memory_order_relaxed);
+      }
+      pthread_mutex_unlock(&global_cl_log_list_mutex);
       return CL_RETVAL_OK;
    }
 
@@ -259,19 +322,18 @@ static cl_log_list_elem_t* cl_log_list_get_last_elem(cl_raw_list_t* list_p, cl_l
 
 
 
-/* setup log list 
-
-   cl_raw_list_t** list_p       -> address to raw list pointer to setup 
-   const char*     creator_name -> name of the creator thread (e.g. "application")
-   int id                       -> creator id
-
-   return values
-
-      CL_RETVAL_OK   - list initalized, to cleanup call cl_log_list_cleanup()
-      CL_RETVAL_XXX  - error code   
-
-   CL_RETVAL_XXX integer
-*/
+/**
+ * @brief Set up a log list and make it the global log list of application threads
+ *
+ * The global list's level is copied for the unlocked check of application threads (CS-3532).
+ *
+ * @param list_p address of the raw list pointer to set up; *list_p has to be nullptr
+ * @param creator_name name of the creator thread (e.g. "application")
+ * @param creator_id id of the creator thread
+ * @param flush_type #CL_LOG_FLUSHED or #CL_LOG_IMMEDIATE
+ * @param flush_func the flush function, nullptr for cl_log_list_flush_list()
+ * @return #CL_RETVAL_OK if the list is initialized (clean it up with cl_log_list_cleanup()), else an error code
+ */
 int cl_log_list_setup(cl_raw_list_t **list_p, const char *creator_name, int creator_id,
                       cl_log_list_flush_method_t flush_type, cl_log_func_t flush_func) {
    int ret_val;
@@ -359,11 +421,20 @@ int cl_log_list_setup(cl_raw_list_t **list_p, const char *creator_name, int crea
 
    pthread_mutex_lock(&global_cl_log_list_mutex);
    global_cl_log_list = *list_p;
+   global_cl_log_level.store(ocs_cl_log_level_value(ldata->current_log_level), std::memory_order_relaxed);
    pthread_mutex_unlock(&global_cl_log_list_mutex);
 
    return CL_RETVAL_OK;
 }
 
+/**
+ * @brief Clean up a log list and unset the global log list
+ *
+ * The level copy of the unlocked check is set to "no global list" together with the global list (CS-3532).
+ *
+ * @param list_p address of the raw list pointer to clean up
+ * @return #CL_RETVAL_OK on success, else an error code
+ */
 int cl_log_list_cleanup(cl_raw_list_t **list_p) {          /* CR check */
    int ret_val;
    int ret_val2;
@@ -379,6 +450,7 @@ int cl_log_list_cleanup(cl_raw_list_t **list_p) {          /* CR check */
 
    pthread_mutex_lock(&global_cl_log_list_mutex);
    global_cl_log_list = nullptr;
+   global_cl_log_level.store(OCS_CL_LOG_NO_GLOBAL_LIST, std::memory_order_relaxed);
    pthread_mutex_unlock(&global_cl_log_list_mutex);
 
    /* set ldata and creator_settings */
@@ -430,6 +502,22 @@ cl_thread_settings_t* cl_log_list_get_creator_thread(cl_thread_settings_t* threa
 }
 #endif
 
+/**
+ * @brief Queue a log message in the log list of the calling thread
+ *
+ * A commlib thread logs into its own list, an application thread into the global log list. An application thread
+ * first checks the level copy of the global list without the mutex, so a message below the level does not take
+ * #global_cl_log_list_mutex (CS-3532). With #CL_LOG_IMMEDIATE the list is flushed right after.
+ *
+ * @param log_type the level of the message
+ * @param line the source line the message came from
+ * @param function_name the function the message came from
+ * @param module_name the source file the message came from
+ * @param log_text the message
+ * @param log_param an optional parameter of the message, may be nullptr
+ * @return #CL_RETVAL_OK if the message was queued or dropped by the level, #CL_RETVAL_LOG_NO_LOGLIST without a
+ *         log list, else an error code
+ */
 int
 cl_log_list_log(cl_log_t log_type, int line, const char *function_name, const char *module_name, const char *log_text,
                 const char *log_param) {
@@ -505,6 +593,13 @@ cl_log_list_log(cl_log_t log_type, int line, const char *function_name, const ch
        *  commlib setup function. A thread config should be provided for these
        *  threads, or the application should use commlib threads ( lists/thread module ) 
        */
+      // CS-3532: unlocked fast path, a message the global list would not take costs neither getpid() nor the mutex
+      if (global_cl_log_level.load(std::memory_order_relaxed) == OCS_CL_LOG_NO_GLOBAL_LIST) {
+         return CL_RETVAL_LOG_NO_LOGLIST;
+      }
+      if (!ocs_cl_log_list_global_may_pass(log_type)) {
+         return CL_RETVAL_OK;  /* message log doesn't match current log level or is switched off */
+      }
       pthread_mutex_lock(&global_cl_log_list_mutex);
       /* This must be an application thread */
       if (global_cl_log_list != nullptr) {
@@ -552,6 +647,22 @@ cl_log_list_log(cl_log_t log_type, int line, const char *function_name, const ch
    }
 }
 
+/**
+ * @brief Queue a log message with two strings and an integer as parameter
+ *
+ * The level is checked before the parameter is formatted; for an application thread first without the mutex
+ * (CS-3532).
+ *
+ * @param log_type the level of the message
+ * @param line the source line the message came from
+ * @param function_name the function the message came from
+ * @param module_name the source file the message came from
+ * @param log_text the message
+ * @param log_1 the first string, may be nullptr
+ * @param log_2 the second string, may be nullptr
+ * @param log_3 the integer
+ * @return the result of cl_log_list_log(), #CL_RETVAL_OK if the level drops the message
+ */
 int cl_log_list_log_ssi(cl_log_t log_type, int line, const char *function_name, const char *module_name,
                         const char *log_text,
                         const char *log_1, const char *log_2, int log_3) {
@@ -576,6 +687,9 @@ int cl_log_list_log_ssi(cl_log_t log_type, int line, const char *function_name, 
        *  commlib setup function. A thread config should be provided for these
        *  threads, or the application should use commlib threads ( lists/thread module ) 
        */
+      if (!ocs_cl_log_list_global_may_pass(log_type)) {
+         return CL_RETVAL_OK;  // CS-3532: the global list would not take it, no need for the mutex
+      }
       pthread_mutex_lock(&global_cl_log_list_mutex);
       if (global_cl_log_list != nullptr) {
          ldata = (cl_log_list_data_t *)global_cl_log_list->list_data;
@@ -606,6 +720,20 @@ int cl_log_list_log_ssi(cl_log_t log_type, int line, const char *function_name, 
    return ret_val;
 }
 
+/**
+ * @brief Queue a log message with an integer as parameter
+ *
+ * The level is checked before the parameter is formatted; for an application thread first without the mutex
+ * (CS-3532).
+ *
+ * @param log_type the level of the message
+ * @param line the source line the message came from
+ * @param function_name the function the message came from
+ * @param module_name the source file the message came from
+ * @param log_text the message
+ * @param param the integer
+ * @return the result of cl_log_list_log(), #CL_RETVAL_OK if the level drops the message
+ */
 int cl_log_list_log_int(cl_log_t log_type, int line, const char *function_name, const char *module_name,
                         const char *log_text, int param) {
    int ret_val;
@@ -626,6 +754,9 @@ int cl_log_list_log_int(cl_log_t log_type, int line, const char *function_name, 
        *  commlib setup function. A thread config should be provided for these
        *  threads, or the application should use commlib threads ( lists/thread module ) 
        */
+      if (!ocs_cl_log_list_global_may_pass(log_type)) {
+         return CL_RETVAL_OK;  // CS-3532: the global list would not take it, no need for the mutex
+      }
       pthread_mutex_lock(&global_cl_log_list_mutex);
       if (global_cl_log_list != nullptr) {
          ldata = (cl_log_list_data_t *)global_cl_log_list->list_data;
