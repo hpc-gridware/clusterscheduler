@@ -575,23 +575,6 @@ std::string &ocs_centry_resource_append(std::string &out, const ocs::tom::ConstE
    return out;
 }
 
-/**
- * @brief Append the value of a complex entry to a dstring, a bridge over ocs_centry_resource_append()
- *
- * Goes with its last caller (CS-3463).
- *
- * @param this_elem CE element, may be an empty handle
- * @param string dynamic string, may be nullptr
- * @return always true
- */
-bool centry_print_resource_to_dstring(const ocs::tom::ConstElement<ocs::tom::CE> this_elem, dstring *string) {
-   if (this_elem && string != nullptr) {
-      std::string text;
-      sge_dstring_append(string, ocs_centry_resource_append(text, this_elem).c_str());
-   }
-   return true;
-}
-
 
 /**
  * @brief Find Centry element

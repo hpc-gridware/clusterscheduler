@@ -44,7 +44,6 @@
 #include "uti/ocs_Pattern.h"
 #include "uti/ocs_string_format.h"
 #include "uti/sge_component.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -998,9 +997,9 @@ hgroup_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Const
                 * freed memory. It did -- "qconf -dhgrp @fake_hostgroup" reported
                 * removing "C", whatever happened to be left at that address.
                 */
-               dstring stored_name_dstring = DSTRING_INIT;
-               sge_dstring_copy_string(&stored_name_dstring, hgroup.get<HGRP_name>());
-               const char *stored_name = sge_dstring_get_string(&stored_name_dstring);
+               const char *hgroup_name = hgroup.get<HGRP_name>();
+               const std::string stored_name_copy = hgroup_name != nullptr ? hgroup_name : "";
+               const char *stored_name = stored_name_copy.c_str();
 
                if (sge_event_spool(answer_list, 0, sgeE_HGROUP_DEL,
                                    0, 0, stored_name, nullptr, nullptr, nullptr, nullptr, nullptr, true, true, packet->gdi_session)) {
@@ -1017,7 +1016,6 @@ hgroup_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Const
                   answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
                   ret = false;
                }
-               sge_dstring_free(&stored_name_dstring);
             }
          } else {
             ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, "host group", name);

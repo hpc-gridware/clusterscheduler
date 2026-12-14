@@ -72,6 +72,7 @@
 #include "sgeobj/sge_manop.h"
 #include "sgeobj/sge_job.h"
 #include "sgeobj/sge_ja_task.h"
+#include "sgeobj/sge_mailrec.h"
 #include "sgeobj/sge_cqueue.h"
 #include "sgeobj/sge_qinstance_state.h"
 #include "sgeobj/sge_host.h"
@@ -2315,20 +2316,17 @@ static void
 sge_ar_send_mail(const ocs::tom::ConstElement<ocs::tom::AR> ar, const int type) {
    DENTER(TOP_LAYER);
 
-   dstring buffer = DSTRING_INIT;
-   dstring subject = DSTRING_INIT;
-   dstring body = DSTRING_INIT;
+   std::string subject;
+   std::string body;
    uint32_t ar_id;
    const char *ar_name;
    const char *mail_type = nullptr;
    std::string time_str;
 
    if (!ocs::uti::has_all(ar.get<AR_mail_options>(), type)) {
-      sge_dstring_append_mailopt(&buffer, type);
-      DPRINTF("mailopt %s was not requested\n", sge_dstring_get_string(&buffer));
-      sge_dstring_free(&subject);
-      sge_dstring_free(&body);
-      sge_dstring_free(&buffer);
+      std::string mailopt;
+      ocs_mailopt_append(mailopt, type);
+      DPRINTF("mailopt %s was not requested\n", mailopt.c_str());
       DRETURN_VOID;
    }
 
@@ -2338,48 +2336,48 @@ sge_ar_send_mail(const ocs::tom::ConstElement<ocs::tom::AR> ar, const int type) 
    switch (type) {
       case MAIL_AT_BEGINNING:
          time_str = ocs_ctime64(ar.get<AR_start_time>());
-         sge_dstring_sprintf(&subject, MSG_MAIL_ARSTARTEDSUBJ_US,
-                             ar_id, ar_name ? ar_name : "none");
-         sge_dstring_sprintf(&body, MSG_MAIL_ARSTARTBODY_USSS,
-                             ar_id, ar_name ? ar_name : "none", ar.get<AR_owner>(),
-                             time_str.c_str());
+         ocs::uti::sprintf_append(subject, MSG_MAIL_ARSTARTEDSUBJ_US,
+                                  ar_id, ar_name ? ar_name : "none");
+         ocs::uti::sprintf_append(body, MSG_MAIL_ARSTARTBODY_USSS,
+                                  ar_id, ar_name ? ar_name : "none", ar.get<AR_owner>(),
+                                  time_str.c_str());
          mail_type = MSG_MAIL_TYPE_ARSTART;
          break;
       case MAIL_AT_EXIT:
          if (ar.get<AR_state>() == AR_DELETED) {
             time_str = ocs_ctime64(sge_get_gmt64());
-            sge_dstring_sprintf(&subject, MSG_MAIL_ARDELETEDSUBJ_US,
-                                ar_id, ar_name ? ar_name : "none");
-            sge_dstring_sprintf(&body, MSG_MAIL_ARDELETETBODY_USSS,
-                                ar_id, ar_name ? ar_name : "none", ar.get<AR_owner>(),
-                                time_str.c_str());
+            ocs::uti::sprintf_append(subject, MSG_MAIL_ARDELETEDSUBJ_US,
+                                     ar_id, ar_name ? ar_name : "none");
+            ocs::uti::sprintf_append(body, MSG_MAIL_ARDELETETBODY_USSS,
+                                     ar_id, ar_name ? ar_name : "none", ar.get<AR_owner>(),
+                                     time_str.c_str());
             mail_type = MSG_MAIL_TYPE_ARDELETE;
          } else {
             time_str = ocs_ctime64(ar.get<AR_end_time>());
-            sge_dstring_sprintf(&subject, MSG_MAIL_AREXITEDSUBJ_US,
-                                ar_id, ar_name ? ar_name : "none");
-            sge_dstring_sprintf(&body, MSG_MAIL_AREXITBODY_USSS,
-                                ar_id, ar_name ? ar_name : "none", ar.get<AR_owner>(),
-                                time_str.c_str());
+            ocs::uti::sprintf_append(subject, MSG_MAIL_AREXITEDSUBJ_US,
+                                     ar_id, ar_name ? ar_name : "none");
+            ocs::uti::sprintf_append(body, MSG_MAIL_AREXITBODY_USSS,
+                                     ar_id, ar_name ? ar_name : "none", ar.get<AR_owner>(),
+                                     time_str.c_str());
             mail_type = MSG_MAIL_TYPE_AREND;
          }
          break;
       case MAIL_AT_ABORT:
          if (ar.get<AR_state>() == AR_ERROR) {
             time_str = ocs_ctime64(sge_get_gmt64());
-            sge_dstring_sprintf(&subject, MSG_MAIL_ARERRORSUBJ_US,
-                                ar_id, ar_name ? ar_name : "none");
-            sge_dstring_sprintf(&body, MSG_MAIL_ARERRORBODY_USSS,
-                                ar_id, ar_name ? ar_name : "none", ar.get<AR_owner>(),
-                                time_str.c_str());
+            ocs::uti::sprintf_append(subject, MSG_MAIL_ARERRORSUBJ_US,
+                                     ar_id, ar_name ? ar_name : "none");
+            ocs::uti::sprintf_append(body, MSG_MAIL_ARERRORBODY_USSS,
+                                     ar_id, ar_name ? ar_name : "none", ar.get<AR_owner>(),
+                                     time_str.c_str());
             mail_type = MSG_MAIL_TYPE_ARERROR;
          } else {
             time_str = ocs_ctime64(sge_get_gmt64());
-            sge_dstring_sprintf(&subject, MSG_MAIL_AROKSUBJ_US,
-                                ar_id, ar_name ? ar_name : "none");
-            sge_dstring_sprintf(&body, MSG_MAIL_AROKBODY_USSS,
-                                ar_id, ar_name ? ar_name : "none", ar.get<AR_owner>(),
-                                time_str.c_str());
+            ocs::uti::sprintf_append(subject, MSG_MAIL_AROKSUBJ_US,
+                                     ar_id, ar_name ? ar_name : "none");
+            ocs::uti::sprintf_append(body, MSG_MAIL_AROKBODY_USSS,
+                                     ar_id, ar_name ? ar_name : "none", ar.get<AR_owner>(),
+                                     time_str.c_str());
             mail_type = MSG_MAIL_TYPE_AROK;
          }
          break;
@@ -2388,12 +2386,9 @@ sge_ar_send_mail(const ocs::tom::ConstElement<ocs::tom::AR> ar, const int type) 
          break;
    }
 
-   mail_to_users(QMASTER, ar.get<AR_mail_list>(), sge_dstring_get_string(&subject), sge_dstring_get_string(&body),
-             mail_type);
-
-   sge_dstring_free(&buffer);
-   sge_dstring_free(&subject);
-   sge_dstring_free(&body);
+   // an unknown type writes neither text; mail_to_users() gets nullptr for them then, as before
+   mail_to_users(QMASTER, ar.get<AR_mail_list>(), subject.empty() ? nullptr : subject.c_str(),
+                 body.empty() ? nullptr : body.c_str(), mail_type);
 
    DRETURN_VOID;
 }

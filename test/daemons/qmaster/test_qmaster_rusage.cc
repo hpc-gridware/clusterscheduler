@@ -20,6 +20,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <string>
 
 #include <rapidjson/document.h>
 #include <rapidjson/stringbuffer.h>
@@ -138,6 +139,52 @@ write_acct_record(bool accounting_summary, bool intermediate, double *wallclock,
 }
 
 /**
+ * @brief Write one final acct record of a sequential job in the delimiter separated (classic) format
+ *
+ * The values are fixed and the record is final, so no field depends on the current time and the text can be
+ * compared byte for byte against the record the former dstring based writer produced.
+ *
+ * @param[out] record receives the record text, replacing its content
+ * @return true if sge_write_rusage() wrote a record
+ */
+static bool
+write_classic_acct_record(std::string &record) {
+   auto job = ocs::tom::ElementPtr<ocs::tom::JB>::create();
+   job->set<JB_job_number>(4711);
+   job->set<JB_job_name>("sleeper");
+   job->set<JB_owner>("testuser");
+   job->set<JB_group>("testgroup");
+   job->set<JB_account>("sge");
+   job->set<JB_project>("testproject");
+
+   auto ja_task = ocs::tom::ElementPtr<ocs::tom::JAT>::create();
+   ja_task->set<JAT_task_number>(1);
+   ocs::tom::List<ocs::tom::UA> usage = ja_task->get_or_create<JAT_scaled_usage_list>("usage");
+   usage_list_set_ulong64_usage(usage, "submission_time", 1700000000000000ULL);
+   usage_list_set_ulong64_usage(usage, "start_time", 1700000010000000ULL);
+   usage_list_set_ulong64_usage(usage, "end_time", 1700000070500000ULL);
+   usage_list_set_double_usage(usage, "exit_status", 3);
+   usage_list_set_double_usage(usage, "ru_wallclock", 60);
+   usage_list_set_double_usage(usage, "ru_utime", 12.25);
+   usage_list_set_double_usage(usage, "ru_stime", 0.5);
+   usage_list_set_double_usage(usage, "ru_maxrss", 2048);
+   usage_list_set_double_usage(usage, "ru_minflt", 77);
+   usage_list_set_double_usage(usage, USAGE_ATTR_CPU_ACCT, 12.75);
+   usage_list_set_double_usage(usage, USAGE_ATTR_MEM_ACCT, 1.5);
+   usage_list_set_double_usage(usage, USAGE_ATTR_IO_ACCT, 0.125);
+   usage_list_set_double_usage(usage, USAGE_ATTR_IOW_ACCT, 0.0625);
+   usage_list_set_double_usage(usage, USAGE_ATTR_MAXVMEM_ACCT, 1048576);
+
+   auto jr = ocs::tom::ElementPtr<ocs::tom::JR>::create();
+   jr->set<JR_job_number>(4711);
+   jr->set<JR_queue_name>("all.q@testhost");
+
+   // sge_write_rusage() appends, the record replaces what record held before
+   record.clear();
+   return sge_write_rusage(&record, nullptr, *jr, *job, *ja_task, "-l h_rt=100", nullptr, ':', false, false);
+}
+
+/**
  * Compares one value of the acct record against what it has to be.
  */
 static int
@@ -193,6 +240,27 @@ main(int argc, char *argv[]) {
                                cpu, CPU_MASTER);
       } else {
          failed++;
+      }
+   }
+
+   // The classic accounting record is parsed by qacct and by customer scripts, so its text is pinned byte for
+   // byte: the expected line is the one the former dstring based writer produced.
+   printf("classic accounting record\n");
+   {
+      static constexpr const char *expected =
+         "all.q:testhost:testgroup:testuser:sleeper:4711:sge:0:1700000000:1700000010:1700000070:0:3:60:12.250000:"
+         "0.500000:2048.000000:0:0:0:0:77:0:0:0.000000:0:0:0:0:0:0:testproject:NONE:NONE:0:0:12.750000:1.500000:"
+         "0.125000:-l h_rt=100:0.062500:NONE:1048576.000000:0:0\n";
+      std::string record;
+      if (!write_classic_acct_record(record)) {
+         printf("FAILED: sge_write_rusage() did not write a classic record\n");
+         failed++;
+      } else if (record != expected) {
+         printf("FAILED: classic record differs\n   is:       \"%s\"\n   expected: \"%s\"\n", record.c_str(),
+                expected);
+         failed++;
+      } else {
+         printf("   %s\n", record.c_str());
       }
    }
 

@@ -424,22 +424,6 @@ std::string ocs_qinstance_state(const ocs::tom::ConstElement<ocs::tom::QU> this_
    return out;
 }
 
-/**
- * @brief Append the state letters to a dstring, a bridge over ocs_qinstance_state_append()
- *
- * Goes with its last caller (CS-3463). As before, the text of the dstring is not nullptr afterwards, also when
- * no letter was appended.
- *
- * @param this_elem the queue instance to read
- * @param[out] string receives the letters, appended
- * @return always true
- */
-bool qinstance_state_append_to_dstring(const ocs::tom::ConstElement<ocs::tom::QU> this_elem, dstring *string) {
-   std::string text;
-   sge_dstring_append(string, ocs_qinstance_state_append(text, this_elem).c_str());
-   return true;
-}
-
 
 /**
  * @brief Set or clear #QI_ORPHANED

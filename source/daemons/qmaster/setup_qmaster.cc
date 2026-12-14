@@ -53,6 +53,7 @@
 #include "uti/ocs_OpenSSL.h"
 #include "uti/ocs_TerminationManager.h"
 #include "uti/config_file.h"
+#include "uti/ocs_string_format.h"
 #include "uti/ocs_Bits.h"
 #include "uti/sge_bootstrap_env.h"
 #include "uti/sge_bootstrap_files.h"
@@ -1563,13 +1564,14 @@ ocs_qmaster_check_unique_keys(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    DENTER(TOP_LAYER);
 
    std::string unrepaired;
-   dstring entry = DSTRING_INIT;
+   std::string entry;
 
    for (const auto &duplicate : ocs::spool::duplicate_objects()) {
-      sge_dstring_sprintf(&entry, MSG_QMASTER_DUPLICATEOBJECT_SSSSS, duplicate.type.c_str(),
-                          duplicate.field.c_str(), duplicate.key.c_str(), duplicate.first_spool_key.c_str(),
-                          duplicate.second_spool_key.c_str());
-      ocs_qmaster_append_entry(unrepaired, sge_dstring_get_string(&entry));
+      entry.clear();
+      ocs::uti::sprintf_append(entry, MSG_QMASTER_DUPLICATEOBJECT_SSSSS, duplicate.type.c_str(),
+                               duplicate.field.c_str(), duplicate.key.c_str(), duplicate.first_spool_key.c_str(),
+                               duplicate.second_spool_key.c_str());
+      ocs_qmaster_append_entry(unrepaired, entry.c_str());
    }
    ocs::spool::clear_duplicate_objects();
 
@@ -1584,7 +1586,6 @@ ocs_qmaster_check_unique_keys(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
          ocs_qmaster_repair_master_list<ocs_object_type_entry_t<decltype(type_entry)>>(unrepaired);
       });
    }
-   sge_dstring_free(&entry);
 
    if (!unrepaired.empty()) {
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_CRITICAL, MSG_QMASTER_UNIQUEKEYSFAILED_S,

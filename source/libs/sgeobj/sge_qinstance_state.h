@@ -42,8 +42,6 @@
 #include "tom/ocs_Types.h"
 #include <string>
 
-#include "uti/sge_dstring.h"
-
 #include "tom/ocs_Element.h"
 #include "sgeobj/tom/ocs_tom_QU.h"
 #include "sgeobj/sge_answer.h"
@@ -185,8 +183,5 @@ bool qinstance_state_is_full(ocs::tom::ConstElement<ocs::tom::QU> this_elem);
 
 std::string &ocs_qinstance_state_append(std::string &out, ocs::tom::ConstElement<ocs::tom::QU> this_elem);
 std::string ocs_qinstance_state(ocs::tom::ConstElement<ocs::tom::QU> this_elem);
-
-// bridge for the classic reporting in qmaster, whose record buffers are still dstrings (CS-3463, step 2.10)
-bool qinstance_state_append_to_dstring(ocs::tom::ConstElement<ocs::tom::QU> this_elem, dstring *string);
 
 bool qinstance_set_state(ocs::tom::Element<ocs::tom::QU> this_elem, bool set_state, uint32_t bit);

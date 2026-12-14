@@ -37,7 +37,8 @@
  * @brief The classic delimiter-separated accounting and reporting files
  */
 
-#include "uti/sge_dstring.h"
+#include <string>
+
 #include "uti/sge_monitor.h"
 
 #include "tom/ocs_Types.h"
@@ -147,14 +148,15 @@ namespace ocs {
 
       // non virtual functions
       static void
-      create_single_ar_acct_record(dstring *dstr, ocs::tom::ConstElement<ocs::tom::AR> ar, const char *cqueue_name,
-                                   const char *hostname, uint32_t slots, uint64_t report_time);
+      create_single_ar_acct_record(std::string &records, ocs::tom::ConstElement<ocs::tom::AR> ar,
+                                   const char *cqueue_name, const char *hostname, uint32_t slots,
+                                   uint64_t report_time);
 
       bool
-      write_load_values(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, dstring *buffer,
+      write_load_values(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, std::string &buffer,
                         ocs::tom::ConstList<ocs::tom::HL> load_list, ocs::tom::ConstList<ocs::tom::STU> variables);
       void
-      reporting_write_consumables(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, dstring *buffer,
+      reporting_write_consumables(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, std::string &buffer,
                                   ocs::tom::ConstList<ocs::tom::RUE> actual,
                                   ocs::tom::ConstList<ocs::tom::CE> total, ocs::tom::ConstElement<ocs::tom::EH> host,
                                   ocs::tom::ConstElement<ocs::tom::JB> job) const;

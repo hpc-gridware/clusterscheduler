@@ -41,7 +41,6 @@
 
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_string_format.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_rmon_macros.h"
@@ -284,13 +283,14 @@ ocs::ClassicAccountingFileWriter::create_acct_record(ocs::tom::ListPtr<ocs::tom:
       const auto category = master_category_list.find_first<CT_id>(category_id);
       const char *category_string = category.get<CT_str>();
 
-      dstring job_dstring = DSTRING_INIT;
-      ret = sge_write_rusage(&job_dstring, nullptr, job_report, job, ja_task,
+      // the record is built outside of the buffer lock, only appending it is done under the lock
+      std::string job_record;
+      ret = sge_write_rusage(&job_record, nullptr, job_report, job, ja_task,
                              category_string, nullptr, REPORTING_DELIMITER, false, false);
       if (ret) {
          /* write accounting file */
          ocs::uti::ScopedMutex buffer_lock(typeid(*this).name(), &buffer_mutex);
-         buffer += sge_dstring_get_string(&job_dstring);
+         buffer += job_record;
          buffer_lock.unlock();
       }
 
@@ -298,8 +298,6 @@ ocs::ClassicAccountingFileWriter::create_acct_record(ocs::tom::ListPtr<ocs::tom:
       if (accounting_immediate_flush) {
          ret = flush();
       }
-
-      sge_dstring_free(&job_dstring);
    }
 
    DRETURN(ret);
@@ -364,7 +362,7 @@ ocs::ClassicReportingFileWriter::create_acct_record(ocs::tom::ListPtr<ocs::tom::
    const char *category_string = category.get<CT_str>();
 
    // reporting records will be written both for intermediate and final job reports
-   /* job_dstring might have been filled with accounting record - this one
+   /* job_record might have been filled with accounting record - this one
     * contains total accounting values.
     * If we have written intermediate accounting records earlier, or this
     * call will write intermediate accounting, we have to create our own
@@ -375,15 +373,13 @@ ocs::ClassicReportingFileWriter::create_acct_record(ocs::tom::ListPtr<ocs::tom::
    bool intermediate_written = intermediate_usage_written(job_report, ja_task);
    bool do_intermediate = (intermediate_written || intermediate);
 
-   dstring job_dstring = DSTRING_INIT;
-   bool ret = sge_write_rusage(&job_dstring, nullptr, job_report, job, ja_task,
+   std::string job_record;
+   bool ret = sge_write_rusage(&job_record, nullptr, job_report, job, ja_task,
                                category_string, nullptr, REPORTING_DELIMITER,
                                do_intermediate, false);
    if (ret) {
-      create_record("acct", sge_dstring_get_string(&job_dstring));
+      create_record("acct", job_record.c_str());
    }
-
-   sge_dstring_free(&job_dstring);
 
    DRETURN(ret);
 }
@@ -571,8 +567,11 @@ ocs::ClassicReportingFileWriter::create_job_log(ocs::tom::ListPtr<ocs::tom::AN> 
 /**
  * @brief Dump consumables to a buffer
  *
+ * Appends a comma separated `name=utilization=total` list. A ',' follows an entry whenever the utilization list
+ * has a further element, also when that element is not written, so the list can end with a ','.
+ *
  * @param answer_list used to return error messages
- * @param buffer target buffer
+ * @param buffer the record being built; the list is appended to it
  * @param actual actual consumable values
  * @param total configured consumable values
  * @param host host for which to output data
@@ -582,15 +581,13 @@ ocs::ClassicReportingFileWriter::create_job_log(ocs::tom::ListPtr<ocs::tom::AN> 
  */
 void
 ocs::ClassicReportingFileWriter::reporting_write_consumables(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
-                                                             dstring *buffer,
+                                                             std::string &buffer,
                                                              const ocs::tom::ConstList<ocs::tom::RUE> actual,
                                                              const ocs::tom::ConstList<ocs::tom::CE> total,
                                                              const ocs::tom::ConstElement<ocs::tom::EH> host,
                                                              const ocs::tom::ConstElement<ocs::tom::JB> job) const {
    DENTER(TOP_LAYER);
 
-   // the utilization as text, reused for every consumable; buffer is a dstring until this function is converted
-   std::string utilization;
    for (const auto cep : actual) {
       const char *name = cep.get<RUE_name>();
       bool log_variable = true;
@@ -621,15 +618,16 @@ ocs::ClassicReportingFileWriter::reporting_write_consumables(ocs::tom::ListPtr<o
       if (log_variable) {
          const auto tep = total.find_first<CE_name>(name);
          if (tep) {
-            sge_dstring_append(buffer, name);
-            sge_dstring_append_char(buffer, '=');
-            utilization.clear();
-            sge_dstring_append(buffer, ocs_utilization_append(utilization, cep).c_str());
-            sge_dstring_append_char(buffer, '=');
-            centry_print_resource_to_dstring(tep, buffer);
+            if (name != nullptr) {
+               buffer += name;
+            }
+            buffer.push_back('=');
+            ocs_utilization_append(buffer, cep);
+            buffer.push_back('=');
+            ocs_centry_resource_append(buffer, tep);
 
             if (cep.next()) {
-               sge_dstring_append_char(buffer, ',');
+               buffer.push_back(',');
             }
          }
       }
@@ -658,22 +656,19 @@ ocs::ClassicReportingFileWriter::create_queue_record(ocs::tom::ListPtr<ocs::tom:
    bool ret = true;
 
    if (queue != nullptr) {
-      dstring queue_dstring = DSTRING_INIT;
-
-      sge_dstring_sprintf(&queue_dstring, "%s%c%s%c" sge_u64 "%c",
-                          queue.get<QU_qname>(),
-                          REPORTING_DELIMITER,
-                          queue.get<QU_qhostname>().c_str(),
-                          REPORTING_DELIMITER,
-                          (uint64_t)sge_gmt64_to_time_t(report_time),
-                          REPORTING_DELIMITER);
-      qinstance_state_append_to_dstring(queue, &queue_dstring);
-      sge_dstring_append_char(&queue_dstring, '\n');
+      std::string queue_record;
+      ocs::uti::sprintf_append(queue_record, "%s%c%s%c" sge_u64 "%c",
+                               queue.get<QU_qname>(),
+                               REPORTING_DELIMITER,
+                               queue.get<QU_qhostname>().c_str(),
+                               REPORTING_DELIMITER,
+                               (uint64_t)sge_gmt64_to_time_t(report_time),
+                               REPORTING_DELIMITER);
+      ocs_qinstance_state_append(queue_record, queue);
+      queue_record.push_back('\n');
 
       /* write record to reporting buffer */
-      create_record("queue", sge_dstring_get_string(&queue_dstring));
-
-      sge_dstring_free(&queue_dstring);
+      create_record("queue", queue_record.c_str());
    }
 
    DRETURN(ret);
@@ -703,34 +698,31 @@ ocs::ClassicReportingFileWriter::create_queue_consumable_record(ocs::tom::ListPt
    bool ret = true;
 
    if (host != nullptr && queue != nullptr) {
-      dstring consumable_dstring = DSTRING_INIT;
+      std::string consumables;
 
       /* dump consumables */
-      reporting_write_consumables(answer_list, &consumable_dstring,
+      reporting_write_consumables(answer_list, consumables,
                                   queue.get<QU_resource_utilization>(),
                                   queue.get<QU_consumable_config_list>(),
                                   host, job);
 
-      if (sge_dstring_strlen(&consumable_dstring) > 0) {
-         dstring queue_dstring = DSTRING_INIT;
-         sge_dstring_sprintf(&queue_dstring, "%s%c%s%c" sge_u64 "%c",
-                             queue.get<QU_qname>(),
-                             REPORTING_DELIMITER,
-                             queue.get<QU_qhostname>().c_str(),
-                             REPORTING_DELIMITER,
-                             (uint64_t)sge_gmt64_to_time_t(report_time),
-                             REPORTING_DELIMITER);
-         qinstance_state_append_to_dstring(queue, &queue_dstring);
-         sge_dstring_sprintf_append(&queue_dstring, "%c%s\n",
-                                    REPORTING_DELIMITER,
-                                    sge_dstring_get_string(&consumable_dstring));
+      if (!consumables.empty()) {
+         std::string queue_record;
+         ocs::uti::sprintf_append(queue_record, "%s%c%s%c" sge_u64 "%c",
+                                  queue.get<QU_qname>(),
+                                  REPORTING_DELIMITER,
+                                  queue.get<QU_qhostname>().c_str(),
+                                  REPORTING_DELIMITER,
+                                  (uint64_t)sge_gmt64_to_time_t(report_time),
+                                  REPORTING_DELIMITER);
+         ocs_qinstance_state_append(queue_record, queue);
+         queue_record.push_back(REPORTING_DELIMITER);
+         queue_record += consumables;
+         queue_record.push_back('\n');
 
          /* write record to reporting buffer */
-         create_record("queue_consumable", sge_dstring_get_string(&queue_dstring));
-         sge_dstring_free(&queue_dstring);
+         create_record("queue_consumable", queue_record.c_str());
       }
-
-      sge_dstring_free(&consumable_dstring);
    }
 
 
@@ -757,28 +749,24 @@ ocs::ClassicReportingFileWriter::create_host_record(ocs::tom::ListPtr<ocs::tom::
    bool ret = true;
 
    if (host != nullptr) {
-      dstring load_dstring = DSTRING_INIT;
+      std::string load_values;
 
-      write_load_values(answer_list, &load_dstring, host.get<EH_load_list>(),
+      write_load_values(answer_list, load_values, host.get<EH_load_list>(),
                         host.get<EH_merged_report_variables>());
 
       /* As long as we have no host status information, dump host data only if we have
        * load values to report.
        */
-      if (sge_dstring_strlen(&load_dstring) > 0) {
-         dstring host_dstring = DSTRING_INIT;
-         sge_dstring_sprintf(&host_dstring, "%s%c" sge_u64 "%c%s%c%s\n",
-                             host.get<EH_name>().c_str(), REPORTING_DELIMITER,
-                             (uint64_t)sge_gmt64_to_time_t(report_time), REPORTING_DELIMITER,
-                             "X", REPORTING_DELIMITER,
-                             sge_dstring_get_string(&load_dstring));
+      if (!load_values.empty()) {
+         std::string host_record;
+         ocs::uti::sprintf_append(host_record, "%s%c" sge_u64 "%c%s%c%s\n",
+                                  host.get<EH_name>().c_str(), REPORTING_DELIMITER,
+                                  (uint64_t)sge_gmt64_to_time_t(report_time), REPORTING_DELIMITER,
+                                  "X", REPORTING_DELIMITER,
+                                  load_values.c_str());
          /* write record to reporting buffer */
-         create_record("host", sge_dstring_get_string(&host_dstring));
-
-         sge_dstring_free(&host_dstring);
+         create_record("host", host_record.c_str());
       }
-
-      sge_dstring_free(&load_dstring);
    }
 
    DRETURN(ret);
@@ -806,30 +794,25 @@ ocs::ClassicReportingFileWriter::create_host_consumable_record(ocs::tom::ListPtr
    bool ret = true;
 
    if (host != nullptr) {
-      dstring consumable_dstring = DSTRING_INIT;
+      std::string consumables;
 
       /* dump consumables */
-      reporting_write_consumables(answer_list, &consumable_dstring,
+      reporting_write_consumables(answer_list, consumables,
                                   host.get<EH_resource_utilization>(),
                                   host.get<EH_consumable_config_list>(),
                                   host, job);
 
-      if (sge_dstring_strlen(&consumable_dstring) > 0) {
-         dstring host_dstring = DSTRING_INIT;
-
-         sge_dstring_sprintf(&host_dstring, "%s%c" sge_u64 "%c%s%c%s\n",
-                             host.get<EH_name>().c_str(), REPORTING_DELIMITER,
-                             (uint64_t)sge_gmt64_to_time_t(report_time), REPORTING_DELIMITER,
-                             "X", REPORTING_DELIMITER,
-                             sge_dstring_get_string(&consumable_dstring));
-
+      if (!consumables.empty()) {
+         std::string host_record;
+         ocs::uti::sprintf_append(host_record, "%s%c" sge_u64 "%c%s%c%s\n",
+                                  host.get<EH_name>().c_str(), REPORTING_DELIMITER,
+                                  (uint64_t)sge_gmt64_to_time_t(report_time), REPORTING_DELIMITER,
+                                  "X", REPORTING_DELIMITER,
+                                  consumables.c_str());
 
          /* write record to reporting buffer */
-         create_record("host_consumable", sge_dstring_get_string(&host_dstring));
-         sge_dstring_free(&host_dstring);
+         create_record("host_consumable", host_record.c_str());
       }
-
-      sge_dstring_free(&consumable_dstring);
    }
 
    DRETURN(ret);
@@ -911,7 +894,7 @@ ocs::ClassicReportingFileWriter::get_sharelog_renderer() const {
  * @note MT-NOTE: write_load_values() is MT-safe
  */
 bool
-ocs::ClassicReportingFileWriter::write_load_values(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, dstring *buffer,
+ocs::ClassicReportingFileWriter::write_load_values(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, std::string &buffer,
                                                    const ocs::tom::ConstList<ocs::tom::HL> load_list,
                                                    const ocs::tom::ConstList<ocs::tom::STU> variables) {
    DENTER(TOP_LAYER);
@@ -925,10 +908,9 @@ ocs::ClassicReportingFileWriter::write_load_values(ocs::tom::ListPtr<ocs::tom::A
          if (first) {
             first = false;
          } else {
-            sge_dstring_append_char(buffer, ',');
+            buffer.push_back(',');
          }
-         sge_dstring_sprintf_append(buffer, "%s=%s",
-                                    name, load.get<HL_value>());
+         ocs::uti::sprintf_append(buffer, "%s=%s", name, load.get<HL_value>());
       }
 
    }
@@ -992,7 +974,7 @@ ocs::ClassicReportingFileWriter::create_new_ar_record(ocs::tom::ListPtr<ocs::tom
  *
  * @return true  success false failure
  *
- * @note MT-NOTE: reporting_flush() is MT-safe
+ * @note MT-NOTE: create_ar_attribute_record() is MT-safe
  */
 bool
 ocs::ClassicReportingFileWriter::create_ar_attribute_record(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
@@ -1005,42 +987,40 @@ ocs::ClassicReportingFileWriter::create_ar_attribute_record(ocs::tom::ListPtr<oc
    const char *ar_name;
    const char *ar_account;
    std::string ar_granted_resources;
-   dstring dstr = DSTRING_INIT;
+   std::string record;
 
    pe_name = ar.get<AR_pe>();
    ar_name = ar.get<AR_name>();
    ar_account = ar.get<AR_account>();
    ocs_centry_list_append(ar_granted_resources, ar.get<AR_resource_list>());
-   sge_dstring_sprintf_append(&dstr,
-                              sge_u64 "%c"
-                              SFN "%c"
-                              sge_u64 "%c"   /* report_time */
-                              sge_u64 "%c"   /* AR_submission_time */
-                              sge_u32"%c"   /* AR_id */
-                              "%s%c"               /* AR_name */
-                              "%s%c"               /* AR_account */
-                              sge_u64 "%c"   /* AR_start_time */
-                              sge_u64 "%c"   /* AR_end_time */
-                              "%s%c"               /* AR_pe */
-                              "%s\n",              /* granted resources */
-                              (uint64_t)sge_gmt64_to_time_t(report_time), REPORTING_DELIMITER,
-                              "ar_attr", REPORTING_DELIMITER,
-                              (uint64_t)sge_gmt64_to_time_t(report_time), REPORTING_DELIMITER,
-                              (uint64_t)sge_gmt64_to_time_t(ar.get<AR_submission_time>()), REPORTING_DELIMITER,
-                              ar.get<AR_id>(), REPORTING_DELIMITER,
-                              (ar_name != nullptr) ? ar_name : "", REPORTING_DELIMITER,
-                              (ar_account != nullptr) ? ar_account : "", REPORTING_DELIMITER,
-                              (uint64_t)sge_gmt64_to_time_t(ar.get<AR_start_time>()), REPORTING_DELIMITER,
-                              (uint64_t)sge_gmt64_to_time_t(ar.get<AR_end_time>()), REPORTING_DELIMITER,
-                              (pe_name != nullptr) ? pe_name : "", REPORTING_DELIMITER,
-                              ar_granted_resources.c_str());
+   ocs::uti::sprintf_append(record,
+                            sge_u64 "%c"
+                            SFN "%c"
+                            sge_u64 "%c"   /* report_time */
+                            sge_u64 "%c"   /* AR_submission_time */
+                            sge_u32"%c"   /* AR_id */
+                            "%s%c"               /* AR_name */
+                            "%s%c"               /* AR_account */
+                            sge_u64 "%c"   /* AR_start_time */
+                            sge_u64 "%c"   /* AR_end_time */
+                            "%s%c"               /* AR_pe */
+                            "%s\n",              /* granted resources */
+                            (uint64_t)sge_gmt64_to_time_t(report_time), REPORTING_DELIMITER,
+                            "ar_attr", REPORTING_DELIMITER,
+                            (uint64_t)sge_gmt64_to_time_t(report_time), REPORTING_DELIMITER,
+                            (uint64_t)sge_gmt64_to_time_t(ar.get<AR_submission_time>()), REPORTING_DELIMITER,
+                            ar.get<AR_id>(), REPORTING_DELIMITER,
+                            (ar_name != nullptr) ? ar_name : "", REPORTING_DELIMITER,
+                            (ar_account != nullptr) ? ar_account : "", REPORTING_DELIMITER,
+                            (uint64_t)sge_gmt64_to_time_t(ar.get<AR_start_time>()), REPORTING_DELIMITER,
+                            (uint64_t)sge_gmt64_to_time_t(ar.get<AR_end_time>()), REPORTING_DELIMITER,
+                            (pe_name != nullptr) ? pe_name : "", REPORTING_DELIMITER,
+                            ar_granted_resources.c_str());
 
    // @todo use create_record
    ocs::uti::ScopedMutex buffer_lock(typeid(*this).name(), &buffer_mutex);
-   buffer += sge_dstring_get_string(&dstr);
+   buffer += record;
    buffer_lock.unlock();
-
-   sge_dstring_free(&dstr);
 
    DRETURN(ret);
 }
@@ -1059,7 +1039,7 @@ ocs::ClassicReportingFileWriter::create_ar_attribute_record(ocs::tom::ListPtr<oc
  *
  * @return true  success false failure
  *
- * @note MT-NOTE: reporting_flush() is MT-safe
+ * @note MT-NOTE: create_ar_log_record() is MT-safe
  */
 bool
 ocs::ClassicReportingFileWriter::create_ar_log_record(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
@@ -1069,32 +1049,30 @@ ocs::ClassicReportingFileWriter::create_ar_log_record(ocs::tom::ListPtr<ocs::tom
    DENTER(TOP_LAYER);
 
    bool ret = true;
-   dstring dstr = DSTRING_INIT;
+   std::string record;
 
-   sge_dstring_sprintf_append(&dstr,
-                              sge_u64 "%c"
-                              SFN "%c"
-                              sge_u64 "%c"   /* report_time */
-                              sge_u64 "%c"   /* AR submission time */
-                              sge_u32"%c"   /* AR_id */
-                              "%s%c"               /* AR_state as string*/
-                              "%s%c"               /* event as string*/
-                              "%s\n",              /* message */
-                              (uint64_t)sge_gmt64_to_time_t(report_time), REPORTING_DELIMITER,
-                              "ar_log", REPORTING_DELIMITER,
-                              (uint64_t)sge_gmt64_to_time_t(report_time), REPORTING_DELIMITER,
-                              (uint64_t)sge_gmt64_to_time_t(ar.get<AR_submission_time>()), REPORTING_DELIMITER,
-                              ar.get<AR_id>(), REPORTING_DELIMITER,
-                              ocs_ar_state_letter(static_cast<ar_state_t>(ar.get<AR_state>())), REPORTING_DELIMITER,
-                              ar_get_string_from_event(event), REPORTING_DELIMITER,
-                              (ar_description != nullptr) ? ar_description : "");
+   ocs::uti::sprintf_append(record,
+                            sge_u64 "%c"
+                            SFN "%c"
+                            sge_u64 "%c"   /* report_time */
+                            sge_u64 "%c"   /* AR submission time */
+                            sge_u32"%c"   /* AR_id */
+                            "%s%c"               /* AR_state as string*/
+                            "%s%c"               /* event as string*/
+                            "%s\n",              /* message */
+                            (uint64_t)sge_gmt64_to_time_t(report_time), REPORTING_DELIMITER,
+                            "ar_log", REPORTING_DELIMITER,
+                            (uint64_t)sge_gmt64_to_time_t(report_time), REPORTING_DELIMITER,
+                            (uint64_t)sge_gmt64_to_time_t(ar.get<AR_submission_time>()), REPORTING_DELIMITER,
+                            ar.get<AR_id>(), REPORTING_DELIMITER,
+                            ocs_ar_state_letter(static_cast<ar_state_t>(ar.get<AR_state>())), REPORTING_DELIMITER,
+                            ar_get_string_from_event(event), REPORTING_DELIMITER,
+                            (ar_description != nullptr) ? ar_description : "");
 
    // @todo use create_record
    ocs::uti::ScopedMutex buffer_lock(typeid(*this).name(), &buffer_mutex);
-   buffer += sge_dstring_get_string(&dstr);
+   buffer += record;
    buffer_lock.unlock();
-
-   sge_dstring_free(&dstr);
 
    DRETURN(ret);
 }
@@ -1121,7 +1099,8 @@ bool ocs::ClassicReportingFileWriter::create_ar_acct_record(ocs::tom::ListPtr<oc
    DENTER(TOP_LAYER);
 
    bool ret = true;
-   dstring dstr = DSTRING_INIT;
+   // the records of all granted queues, built outside of the buffer lock
+   std::string records;
 
    for (ocs::tom::ConstElement<ocs::tom::JG> elem : ar.get<AR_granted_slots>()) {
       const char *queue_name = elem.get<JG_qname>();
@@ -1135,16 +1114,14 @@ bool ocs::ClassicReportingFileWriter::create_ar_acct_record(ocs::tom::ListPtr<oc
       }
 
       // a missing part is nullptr, as the text of the fresh dstrings was
-      create_single_ar_acct_record(&dstr, ar, cqueue_name.empty() ? nullptr : cqueue_name.c_str(),
+      create_single_ar_acct_record(records, ar, cqueue_name.empty() ? nullptr : cqueue_name.c_str(),
                                    host_or_hgroup.empty() ? nullptr : host_or_hgroup.c_str(), slots, report_time);
    }
 
    // @todo use create_record
    ocs::uti::ScopedMutex buffer_lock(typeid(*this).name(), &buffer_mutex);
-   buffer += sge_dstring_get_string(&dstr);
+   buffer += records;
    buffer_lock.unlock();
-
-   sge_dstring_free(&dstr);
 
    DRETURN(ret);
 }
@@ -1155,7 +1132,7 @@ bool ocs::ClassicReportingFileWriter::create_ar_acct_record(ocs::tom::ListPtr<oc
  * This record will be written for every qinstance whenever an
  * advance reservation terminates.
  *
- * @param dstr the record being built; the accounting line is appended to it
+ * @param records the records being built; the accounting line is appended to it
  * @param ar the ar object which has been created
  * @param cqueue_name cluster queue name
  * @param hostname hostname of the qinstance
@@ -1165,29 +1142,29 @@ bool ocs::ClassicReportingFileWriter::create_ar_acct_record(ocs::tom::ListPtr<oc
  * @note MT-NOTE: create_single_ar_acct_record() is MT-safe
  */
 void
-ocs::ClassicReportingFileWriter::create_single_ar_acct_record(dstring *dstr,
+ocs::ClassicReportingFileWriter::create_single_ar_acct_record(std::string &records,
                                                               const ocs::tom::ConstElement<ocs::tom::AR> ar,
                                                               const char *cqueue_name, const char *hostname,
                                                               uint32_t slots, uint64_t report_time) {
    DENTER(TOP_LAYER);
 
-   sge_dstring_sprintf_append(dstr,
-                              sge_u64 "%c"
-                              SFN "%c"
-                              sge_u64 "%c"   /* report_time */
-                              sge_u64 "%c"   /* AR_submission_time */
-                              sge_u32"%c"   /* AR_id */
-                              "%s%c"               /* cqueue */
-                              "%s%c"               /* execution hostname */
-                              sge_u32"\n",  /* number of slots */
-                              (uint64_t)sge_gmt64_to_time_t(report_time), REPORTING_DELIMITER,
-                              "ar_acct", REPORTING_DELIMITER,
-                              (uint64_t)sge_gmt64_to_time_t(report_time), REPORTING_DELIMITER,
-                              (uint64_t)sge_gmt64_to_time_t(ar.get<AR_submission_time>()), REPORTING_DELIMITER,
-                              ar.get<AR_id>(), REPORTING_DELIMITER,
-                              cqueue_name, REPORTING_DELIMITER,
-                              hostname, REPORTING_DELIMITER,
-                              slots);
+   ocs::uti::sprintf_append(records,
+                            sge_u64 "%c"
+                            SFN "%c"
+                            sge_u64 "%c"   /* report_time */
+                            sge_u64 "%c"   /* AR_submission_time */
+                            sge_u32"%c"   /* AR_id */
+                            "%s%c"               /* cqueue */
+                            "%s%c"               /* execution hostname */
+                            sge_u32"\n",  /* number of slots */
+                            (uint64_t)sge_gmt64_to_time_t(report_time), REPORTING_DELIMITER,
+                            "ar_acct", REPORTING_DELIMITER,
+                            (uint64_t)sge_gmt64_to_time_t(report_time), REPORTING_DELIMITER,
+                            (uint64_t)sge_gmt64_to_time_t(ar.get<AR_submission_time>()), REPORTING_DELIMITER,
+                            ar.get<AR_id>(), REPORTING_DELIMITER,
+                            cqueue_name, REPORTING_DELIMITER,
+                            hostname, REPORTING_DELIMITER,
+                            slots);
 
    DRETURN_VOID;
 }

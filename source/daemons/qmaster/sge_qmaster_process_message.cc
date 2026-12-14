@@ -39,10 +39,12 @@
 #include "sge_qmaster_process_message.h"
 
 #include <cstring>
+#include <string>
 #include <utility>
 #include <unistd.h>
 
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_lock.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -964,11 +966,11 @@ sge_c_job_ack(const char *host, const char *commproc, const uint32_t ack_tag,
 
          qinstance.set<QU_pending_signal>(0);
          te_delete_one_time_event(TYPE_SIGNAL_RESEND_EVENT, 0, 0, qinstance.get<QU_full_name>());
-         DSTRING_STATIC(dstr, MAX_STRING_SIZE);
-         const char *key = sge_dstring_sprintf(&dstr, "%s/%s", qinstance.get<QU_qname>(),
-                                               qinstance.get<QU_qhostname>().c_str());
+         // the spool key "<cqueue>/<host>"; the former fixed buffer of MAX_STRING_SIZE was no wanted bound
+         std::string key;
+         ocs::uti::sprintf_append(key, "%s/%s", qinstance.get<QU_qname>(), qinstance.get<QU_qhostname>().c_str());
          spool_write_object(&answer_list, spool_get_default_context(), qinstance,
-                            key, SGE_TYPE_QINSTANCE);
+                            key.c_str(), SGE_TYPE_QINSTANCE);
          answer_list_output(&answer_list);
          break;
       }

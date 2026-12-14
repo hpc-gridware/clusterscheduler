@@ -38,7 +38,6 @@
 #include "sgeobj/tom/ocs_tom_VA.h"
 #include "tom/ocs_Element.h"
 #include "spool/flatfile/sge_flatfile.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 
@@ -271,7 +270,7 @@ struct OcsQConfWriteState {
    size_t stored_objects = 0;                   ///< objects written or deleted, for the summary
    size_t left_objects = 0;                     ///< objects the store already held as asked
    ocs::tom::ListPtr<ocs::tom::ST> to_delete;   ///< leftovers a replace deletes, created with the first
-   dstring kept = DSTRING_INIT;                 ///< leftovers a replace keeps, for its message
+   std::string kept;                            ///< leftovers a replace keeps, for its message
    int num_kept = 0;                            ///< how many names @ref kept holds
 };
 
@@ -573,9 +572,11 @@ ocs_qconf_write_note_leftover(OcsQConfWriteState *state, const char *name, const
    DENTER(TOP_LAYER);
    if (retain) {
       if (state->num_kept > 0) {
-         sge_dstring_append(&state->kept, ", ");
+         state->kept += ", ";
       }
-      sge_dstring_append(&state->kept, name);
+      if (name != nullptr) {
+         state->kept += name;
+      }
       state->num_kept++;
       DRETURN_VOID;
    }
@@ -613,9 +614,8 @@ ocs_qconf_write_delete_leftovers(ocs::gdi::Packet *packet, ocs::gdi::Task *task,
 
    if (state->num_kept > 0 && desc.write.retain_msg != nullptr) {
       answer_list_add_sprintf(answer_list, STATUS_OK, ANSWER_QUALITY_INFO,
-                              desc.write.retain_msg, sge_dstring_get_string(&state->kept));
+                              desc.write.retain_msg, state->kept.c_str());
    }
-   sge_dstring_free(&state->kept);
 
    for (const auto name_elem : *state->to_delete) {
       const char *name = name_elem.get<ST_name>();
