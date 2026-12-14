@@ -268,7 +268,7 @@ sge_qexecve(const char *hostname, const char *queuename, const char *cwd,
    if (remote_task_list == nullptr) {
       remote_task_list = ocs::tom::ListPtr<ocs::tom::RT>::create("").release();
    }
-   ocs::tom::Element<ocs::tom::RT> rt = remote_tasks().emplace_back<RT_tid>("none");
+   ocs::tom::Element<ocs::tom::RT> rt = remote_tasks().emplace_back<RT_tid>(OCS_PE_TASK_ID_NONE);
    rt.set<RT_hostname>(ocs::tom::Host(hostname));
    rt.set<RT_state>(RT_STATE_WAIT4ACK);
 
@@ -276,7 +276,7 @@ sge_qexecve(const char *hostname, const char *queuename, const char *cwd,
 
    auto tid = (sge_tid_t) rt.get<RT_tid>();
 
-   if (strcmp(tid, "none") == 0) {
+   if (strcmp(tid, OCS_PE_TASK_ID_NONE) == 0) {
       tid = nullptr;
       snprintf(lasterror, sizeof(lasterror), MSG_GDI_EXECDONHOSTDIDNTACCEPTTASK_S, hostname);
    }
@@ -416,7 +416,7 @@ static int rcv_from_execd(int options, ocs::gdi::ClientServerBase::ClientServerB
 
       case ocs::gdi::ClientServerBase::TAG_JOB_EXECUTION:
          /* search task without taskid */
-         if (!(rt_rcv = remote_tasks().find_first<RT_tid>("none"))) {
+         if (!(rt_rcv = remote_tasks().find_first<RT_tid>(OCS_PE_TASK_ID_NONE))) {
             snprintf(lasterror, sizeof(lasterror), MSG_GDI_TASKNOTFOUNDNOIDGIVEN_S, tid.get());
             DRETURN(-1);
          }

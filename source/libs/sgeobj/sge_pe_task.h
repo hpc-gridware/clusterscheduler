@@ -56,6 +56,14 @@
  */
 #define PE_TASK_PAST_USAGE_CONTAINER "past_usage"
 
+/**
+ * @brief Task id that execd answers when it does not start a task submitted by qrsh -inherit (qexec)
+ *
+ * qexec also uses it as the placeholder id of a remote task that waits for the answer of execd.
+ * The value goes over the wire between execd and qexec; its spelling must not change.
+ */
+inline constexpr char OCS_PE_TASK_ID_NONE[] = "none";
+
 ocs::tom::Element<ocs::tom::PET> pe_task_sum_past_usage(ocs::tom::Element<ocs::tom::PET> container,
                                                         ocs::tom::ConstElement<ocs::tom::PET> pe_task);
 

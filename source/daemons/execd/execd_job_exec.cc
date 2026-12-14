@@ -837,7 +837,7 @@ Error:
    // by handle_task_start_failure(), it is removed when sge_qmaster acknowledges the report.
    /* send nack to sender of task */
    DPRINTF("sending nack\n");
-   ocs::tom::try_put_str(apb, "none");
+   ocs::tom::try_put_str(apb, OCS_PE_TASK_ID_NONE);
 
    DRETURN(-1);
 }
