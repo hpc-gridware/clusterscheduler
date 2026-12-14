@@ -345,7 +345,7 @@ ocs::MirrorDataStore::main([[maybe_unused]] void *arg) {
 
    component_set_thread_name(thread_name);
    component_set_thread_id(thread_id);
-   DPRINTF(SFN "(%d) started handling data store %ld\n", thread_name, thread_id, data_store_id);
+   DPRINTF(SFN "(%d) started handling data store %d\n", thread_name, thread_id, static_cast<int>(data_store_id));
 
    // initialize monitoring
    monitoring_t monitor;

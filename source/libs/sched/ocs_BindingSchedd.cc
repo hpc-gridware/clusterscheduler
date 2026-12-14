@@ -505,7 +505,8 @@ ocs::BindingSchedd::apply_strategy(sge_assignment_t *a, int slots, const ocs::to
       // find the requested binding using the sorted topology string
       auto ids = topo_in_use_sorted.find_n_packed_units(binding_amount, binding_unit, binding_start, binding_end);
       if (ids.size() < binding_amount) {
-         DPRINTF("find_binding: not enough units found for binding request (only %u/%u)\n", ids.size(), binding_amount);
+         DPRINTF("find_binding: not enough units found for binding request (only %zu/%u)\n", ids.size(),
+                 binding_amount);
          DRETURN(0); // host binding cannot be fulfilled
       }
       DPRINTF("find_binding: found units %s for slot %d on host %s\n", vector_to_string(ids).c_str(), slots, hostname);
@@ -558,7 +559,8 @@ ocs::BindingSchedd::apply_strategy(sge_assignment_t *a, int slots, const ocs::to
          // find the requested binding with the sorted topology string
          auto ids = topo_in_use_sorted.find_n_packed_units(binding_amount, binding_unit, binding_start, binding_end);
          if (ids.size() < binding_amount) {
-            DPRINTF("find_binding: not enough units found for binding request (only %u/%u)\n", ids.size(), binding_amount);
+            DPRINTF("find_binding: not enough units found for binding request (only %zu/%u)\n", ids.size(),
+                    binding_amount);
             break;
          }
          DPRINTF("find_binding: found units %s for slot %d on host %s\n", vector_to_string(ids).c_str(), max_slots, hostname);

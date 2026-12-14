@@ -107,7 +107,7 @@ static void *thread_function_1(void *anArg) {
    SGE_LOCK(LOCK_MASTER_CONF, LOCK_READ);
    sleep(3);
 
-   DPRINTF("Thread %u sleeping at %s\n", sge_locker_id(), ocs_ctime64(0).c_str());
+   DPRINTF("Thread %lu sleeping at %s\n", sge_locker_id(), ocs_ctime64(0).c_str());
    sleep(5);
 
    SGE_UNLOCK(LOCK_MASTER_CONF, LOCK_READ);
@@ -161,7 +161,7 @@ static void *thread_function_2(void *anArg) {
    SGE_LOCK(LOCK_GLOBAL, LOCK_READ);
    sleep(3);
 
-   DPRINTF("Thread %u sleeping\n", sge_locker_id());
+   DPRINTF("Thread %lu sleeping\n", sge_locker_id());
    sleep(5);
 
    SGE_UNLOCK(LOCK_GLOBAL, LOCK_READ);

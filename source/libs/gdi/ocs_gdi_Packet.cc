@@ -911,7 +911,7 @@ void ocs::gdi::Packet::debug_print() {
    DPRINTF("packet->host = " SFQ "\n", host);
    DPRINTF("packet->commproc = " SFQ "\n", commproc);
    DPRINTF("packet->version = " sge_u32 "\n", version);
-   DPRINTF("packet->tasks = %d\n", tasks.size());
+   DPRINTF("packet->tasks = %zu\n", tasks.size());
 
    for (auto *task : tasks) {
       task->debug_print();

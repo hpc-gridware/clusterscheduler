@@ -1302,7 +1302,7 @@ namespace ocs::uti {
          try {
             auto certificate_time = std::filesystem::last_write_time(cert_path);
             if (certificate_time > client_certificate_time) {
-               DPRINTF("certificate file %s has been updated");
+               DPRINTF("certificate file %s has been updated\n", cert_path.c_str());
                client_certificate_time = certificate_time;
                ret = true;
             }
@@ -1397,7 +1397,7 @@ namespace ocs::uti {
             // Renew when only 25% of the lifetime is left.
             renewal_time = sge_get_gmt64() + sge_gmt32_to_gmt64(sec_total - certificate_lifetime / 4);
             if (renewal_time <= now) {
-               DPRINTF("certificate_recreate will be done - more than 75% of the certificate lifetime have expired\n");
+               DPRINTF("certificate_recreate will be done - more than 75%% of the certificate lifetime have expired\n");
                ret = true;
             }
          }

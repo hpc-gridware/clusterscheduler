@@ -141,10 +141,12 @@ slotwise_x_on_subordinate(const ocs::tom::Element<ocs::tom::QU> qinstance_where_
 
          if (suspend) {
             state = ocs::uti::set_bits(state, JSUSPENDED_ON_SLOTWISE_SUBORDINATE);
-            DPRINTF("Setting status JSUSPENDED_ON_SLOTWISE_SUBORDINATE for job %lu.%lu\n", job_id, task_id);
+            DPRINTF("Setting status JSUSPENDED_ON_SLOTWISE_SUBORDINATE for job " sge_u32 "." sge_u32 "\n",
+                    job_id, task_id);
          } else {
             state = ocs::uti::clear_bits(state, JSUSPENDED_ON_SLOTWISE_SUBORDINATE);
-            DPRINTF("Clearing status JSUSPENDED_ON_SLOTWISE_SUBORDINATE for job %lu.%lu\n", job_id, task_id);
+            DPRINTF("Clearing status JSUSPENDED_ON_SLOTWISE_SUBORDINATE for job " sge_u32 "." sge_u32 "\n",
+                    job_id, task_id);
          }
          jatep.set<JAT_state>(state);
          sge_add_event(0, sgeE_JATASK_MOD, job_id, task_id, nullptr, nullptr,

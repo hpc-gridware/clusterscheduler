@@ -819,7 +819,7 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
    
    /* failed */
    jr.set<JR_failed>(failed);
-   DPRINTF("job report for job " SFN ": failed = %ld\n",
+   DPRINTF("job report for job " SFN ": failed = %d\n",
             id_string.c_str(), failed);
    /* err_str */
    if (!error.empty()) {
@@ -945,7 +945,7 @@ static int clean_up_job(const ocs::tom::Element<ocs::tom::JR> jr, int failed, co
    } /* switch */
    
    jr.set<JR_general_failure>(general_failure);
-   DPRINTF("job report for job " SFN ": general_failure = %ld\n",
+   DPRINTF("job report for job " SFN ": general_failure = " sge_u32 "\n",
            id_string.c_str(), general_failure);
 
    DRETURN(0);

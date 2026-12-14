@@ -177,6 +177,26 @@
       rmon_mprintf(__VA_ARGS__); \
    }
 
+/** @brief Write a printf style debug message on a given layer, if that layer has INFOPRINT enabled
+ *
+ * For code without #DENTER, which #DPRINTF needs for its layer, e.g. the communication library. The line
+ * names the calling function and the thread; a newline is appended unless the message ends in one. The
+ * arguments are evaluated only when the message is written, and while INFOPRINT is off for the layer the
+ * macro costs one inline check of the bitmask. A single statement, also usable as the body of an `if`
+ * without braces.
+ *
+ * Wrap a `%s` argument that may be a nullptr in ocs::uti::or_null(), pass a std::string as c_str().
+ *
+ * @param layer debug layer of the message, one of the `*_LAYER` constants
+ * @param ... the printf format, a literal, and its arguments
+ */
+#define DPRINTF_LAYER(layer, ...) \
+   do { \
+      if (rmon_condition((layer), INFOPRINT)) { \
+         rmon_mprintf_layer((layer), __func__, __VA_ARGS__); \
+      } \
+   } while (0)
+
 /** @brief True when tracing is enabled for this translation unit's layer
  */
 #define ISTRACE (rmon_condition(xaybzc, TRACE))
@@ -198,6 +218,12 @@
 #define DTRACE_ void()
 #define DPRINTF(...) void()
 #define DPRINTF_(...) void()
+#define DPRINTF_LAYER(layer, ...) \
+   do { \
+      if (false) { \
+         rmon_mprintf_layer((layer), __func__, __VA_ARGS__); \
+      } \
+   } while (0)
 #define DPRINTF_IS_ACTIVE 0
 #define TRACEON 0
 #define ISTRACE 0
@@ -220,7 +246,20 @@ void rmon_mtrace(const char *func, const char *file, int line, const char *threa
 
 void rmon_mexit(const char *func, const char *file, int line, const char *thread_name, int thread_id);
 
-void rmon_mprintf(const char *fmt, ...);
+[[gnu::format(printf, 1, 2)]] void rmon_mprintf(const char *fmt, ...);
+
+[[gnu::format(printf, 3, 4)]] void rmon_mprintf_layer(int layer, const char *func, const char *fmt, ...);
+
+/** @brief Receives the debug messages of #DPRINTF_LAYER instead of the trace output
+ *
+ * @param layer the layer of the message
+ * @param message the formatted message, without the function name and the thread prefix
+ */
+using rmon_message_hook_t = void (*)(int layer, const char *message);
+
+void rmon_set_message_hook(rmon_message_hook_t hook);
+
+void rmon_enable_layer(int layer, u_long debug_classes);
 
 /** @brief Thread local data used to label trace output */
 struct rmon_helper_t {

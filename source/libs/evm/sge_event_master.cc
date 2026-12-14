@@ -1880,7 +1880,7 @@ sge_event_master_process_send(const ocs::tom::Element<ocs::tom::EVR> request, mo
          for (const auto event_client : ocs::tom::List<ocs::tom::EV>(Event_Master_Control.clients)) {
             ec_id = event_client.get<EV_id>();
 
-            DPRINTF("Preparing event for client %ld\n", ec_id);
+            DPRINTF("Preparing event for client " sge_u32 "\n", ec_id);
 
             if (eventclient_subscribed(event_client, type, session)) {
                added = true;

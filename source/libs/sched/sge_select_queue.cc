@@ -832,7 +832,7 @@ sge_select_parallel_environment(sge_assignment_t *best, const ocs::tom::List<ocs
             if (tmp.start < best->start ||
                   (tmp.start == best->start && tmp.soft_violations < best->soft_violations)) {
                assignment_copy(best, &tmp, true);
-               DPRINTF("### better%s ### reservation in PE \"%s\" at " sge_u32 " with %d soft violations\n",
+               DPRINTF("### better%s ### reservation in PE \"%s\" at " sge_u64 " with %d soft violations\n",
                        best->ar_id == 0 ? "" : " AR", pe_name, best->start, best->soft_violations);
             }
 
@@ -3582,7 +3582,7 @@ sequential_tag_queues_suitable4job(sge_assignment_t *a) {
                   got_solution?tt_best:std::numeric_limits<uint64_t>::max())) != DISPATCH_OK) {
             best_queue_result = find_best_result(result, best_queue_result);
             if (!is_global) {
-               DPRINTF("no match due to GLOBAL RQS\n", eh_name);
+               DPRINTF("no match due to GLOBAL RQS for host %s\n", eh_name);
                continue;
             }
             break; /* hit a global limit */
@@ -4995,7 +4995,7 @@ parallel_tag_hosts_queues(sge_assignment_t *a, const ocs::tom::Element<ocs::tom:
                suited_as_master_host = true;
             }
 
-            DPRINTF("QUEUE %s TIME: %d + %d -> %d -> %d (%d soft violations)\n", qname,
+            DPRINTF("QUEUE %s TIME: %d + %d -> %d (%d soft violations)\n", qname,
                     accu_queue_slots,      qslots,      accu_queue_slots      + qslots,
                     (int)qep.get<QU_soft_violation>());
 

@@ -291,12 +291,15 @@ static bool is_pattern(const char c) {
    }
    return false;
 }
-/*-----------------------------------------------------------
- * Error
- *    print simple error message
- *-----------------------------------------------------------*/
+/**
+ * @brief Report a parse error of the expression once, into the answer list and the log
+ *
+ * @param token_p the parser state; marked as being in error, so that a second call reports nothing
+ * @param expected the token type that was expected
+ * @return -1, a negative value marks the error
+ */
 static int Error(s_token *token_p, int expected) {
-   DENTER(GUI_LAYER);
+   DENTER(BASIS_LAYER);
    if (token_p->tt!=T_ERROR){
       answer_list_add_sprintf(token_p->answer_list, STATUS_ESYNTAX,
                               ANSWER_QUALITY_ERROR, MSG_EVAL_EXPRESSION_PARSE_ERROR,

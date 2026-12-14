@@ -357,7 +357,7 @@ static void sge_qeti_init_refs(const ocs::tom::List<ocs::tom::QETI> cref_lp) {
    for (auto cr_ep : cref_lp) {
       auto rue_ep = sge_qeti_rue(cr_ep);
       auto utilization_diagram = rue_ep.get<RUE_utilized>();
-      DPRINTF("   QETI INIT: %s %p\n", rue_ep.get<RUE_name>(), utilization_diagram.raw());
+      DPRINTF("   QETI INIT: %s %p\n", rue_ep.get<RUE_name>(), static_cast<const void *>(utilization_diagram.raw()));
       /* back() correctly returns an empty handle (a nullptr reference)
          in case of an empty resource utilization diagram; the reference is to a mutable element */
       cr_ep.set<QETI_queue_end_next>(const_cast<ocs::tom::ElementData *>(utilization_diagram.back().raw()));
@@ -424,7 +424,7 @@ static void sge_qeti_switch_to_next(const char *layer, uint64_t time, const ocs:
       }
 
       DPRINTF("   QETI NEXT %s: %s set to %s (%p)\n", layer, rue_ep.get<RUE_name>(),
-              ocs_ctime64(ref ? ref.get<RDE_time>() : 0).c_str(), ref.raw());
+              ocs_ctime64(ref ? ref.get<RDE_time>() : 0).c_str(), static_cast<const void *>(ref.raw()));
       cr_ep.set<QETI_queue_end_next>(ref.raw());
    }
 

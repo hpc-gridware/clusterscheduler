@@ -106,10 +106,10 @@ ocs::gdi::Task::debug_print() {
    DENTER(TOP_LAYER);
    DPRINTF("command = " sge_u32 "\n", static_cast<uint32_t>(command));
    DPRINTF("target = " sge_u32 "\n", static_cast<uint32_t>(target));
-   DPRINTF("data_list = %p\n", data_list);
+   DPRINTF("data_list = %p\n", static_cast<void *>(data_list));
    ocs::tom::write_to(stderr, ocs::tom::ConstRawList(data_list));
-   DPRINTF("answer_list = %p\n", answer_list.get().raw());
-   DPRINTF("condition = %p\n", condition.get());
-   DPRINTF("enumeration = %p\n", enumeration.get());
+   DPRINTF("answer_list = %p\n", static_cast<void *>(answer_list.get().raw()));
+   DPRINTF("condition = %p\n", static_cast<void *>(condition.get()));
+   DPRINTF("enumeration = %p\n", static_cast<void *>(enumeration.get()));
    DRETURN_VOID;
 }

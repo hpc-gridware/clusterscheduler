@@ -1107,7 +1107,7 @@ sge_compare_configuration(const ocs::tom::ConstElement<ocs::tom::EH> aHost,
       const uint32_t conf_version = conf_entry.get<CONF_version>();
 
       if (master_version != conf_version) {
-         DPRINTF("%s: configuration for %s changed from version %ld to %ld\n", __func__, host_name, master_version,
+         DPRINTF("%s: configuration for %s changed from version %u to %u\n", __func__, host_name, master_version,
                  conf_version);
          DRETURN(1);
       }

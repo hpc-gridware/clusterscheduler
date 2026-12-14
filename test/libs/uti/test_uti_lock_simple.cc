@@ -84,7 +84,7 @@ static void *thread_function(void *anArg) {
    SGE_LOCK(LOCK_GLOBAL, LOCK_READ);
 
 #if 1
-   DPRINTF("Thread %u sleeping at %s\n", sge_locker_id(), ocs_ctime64(0).c_str());
+   DPRINTF("Thread %lu sleeping at %s\n", sge_locker_id(), ocs_ctime64(0).c_str());
 #endif
    sleep(5);
 

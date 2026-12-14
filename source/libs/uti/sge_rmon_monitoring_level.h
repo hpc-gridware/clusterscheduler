@@ -47,9 +47,10 @@ constexpr int N_LAYER = 8;
 #define TOP_LAYER        0 ///< general code, selected by `t`
 #define TOM_LAYER        1 ///< the list library of the typed object model, selected by `c`
 #define BASIS_LAYER      2 ///< low level helpers, selected by `b`
-#define GUI_LAYER        3 ///< the qmon GUI, selected by `g`
+#define COMMT_LAYER      3 ///< the transport part of the communication library (TCP framework, connection and
+                           ///< thread handling), selected by `n`; was the layer of the qmon GUI before CS-3534
 #define UNUSED0_LAYER    4 ///< unused; kept so the layer numbering stays stable
-#define COMMD_LAYER      5 ///< the communication library, selected by `h`
+#define COMMD_LAYER      5 ///< the API and message part of the communication library, selected by `h`
 #define GDI_LAYER        6 ///< the GDI request layer, selected by `a`
 #define PACK_LAYER       7 ///< the packing library, selected by `p`
 

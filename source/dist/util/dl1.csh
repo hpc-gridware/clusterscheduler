@@ -62,7 +62,8 @@ switch ($argv[1])
       breaksw
    case "5":
       set argv = (-); source $SGE_ROOT/util/dl2.csh
-      set argv = (t g a = t i); source $SGE_ROOT/util/dl2.csh
+      set argv = (t a = t i); source $SGE_ROOT/util/dl2.csh
+      set argv = (n h = i); source $SGE_ROOT/util/dl2.csh
       breaksw
    case "6":
       set argv = (-); source $SGE_ROOT/util/dl2.csh

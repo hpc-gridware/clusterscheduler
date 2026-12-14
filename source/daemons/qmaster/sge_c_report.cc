@@ -260,7 +260,7 @@ sge_c_report(ocs::gdi::Packet *packet, [[maybe_unused]] ocs::gdi::Task *task, ch
             break;
 
          default:
-            DPRINTF("received invalid report type %ld\n", rep_type);
+            DPRINTF("received invalid report type " sge_u32 "\n", rep_type);
       }
    } /* end for_each */
 

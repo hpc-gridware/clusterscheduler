@@ -88,7 +88,7 @@ ocs::tom::ListPtr<ocs::tom::SPP> ocs::ProcedureParameter::get_bundle() {
 
    // -fmt
    add_parameter_bundle(*bundle, OUTPUT_FORMAT, ulong_value_list(static_cast<uint32_t>(output_format_)));
-   DPRINTF("output_format: %d\n", output_format_);
+   DPRINTF("output_format: %d\n", static_cast<int>(output_format_));
 
    // environment
    add_parameter_bundle(*bundle, ENVIRONMENT, env_variable_list_->clone(""));
@@ -127,7 +127,7 @@ void ocs::ProcedureParameter::set_bundle(const ocs::tom::List<ocs::tom::SPP> bun
    const auto output_format_param = bundle.find_first<SPP_name>(OUTPUT_FORMAT);
    const auto output_format_value = value_list<ocs::tom::ULNG>(output_format_param).front();
    output_format_ = static_cast<OutputFormat>(output_format_value.get<ULNG_value>());
-   DPRINTF("output_format: %d\n", output_format_);
+   DPRINTF("output_format: %d\n", static_cast<int>(output_format_));
 
    // environment
    // the received bundle is taken over in part: the environment list is moved out of it, so its entry is

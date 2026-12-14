@@ -1196,7 +1196,7 @@ select_assign_debit(ocs::tom::ListPtr<ocs::tom::QU> &queue_list, ocs::tom::ListP
       if (result == DISPATCH_NEVER_CAT) {
          if (is_reserve) {
             DPRINTF("LOOKING FOR PARALLEL RESERVATION FOR JOB "
-                    sge_u32"." sge_u32 " REQUESTING PE \"%s\" DURATION " sge_u32 "\n",
+                    sge_u32"." sge_u32 " REQUESTING PE \"%s\" DURATION " sge_u64 "\n",
                     a.job_id, a.ja_task_id, pe_name, a.duration);
             is_computed_reservation = true;
             a.start = DISPATCH_TIME_QUEUE_END;

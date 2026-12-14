@@ -1189,12 +1189,12 @@ void component_do_log() {
    DPRINTF("THREAD ===\n");
    DPRINTF("   thread_name                      >%s<\n", tl->thread_name);
    DPRINTF("   thread_id                        >%d<\n", tl->thread_id);
-   DPRINTF("   qmaster_internal                 >%s<\n", tl->qmaster_internal);
+   DPRINTF("   qmaster_internal                 >%s<\n", tl->qmaster_internal ? "true" : "false");
    DPRINTF("COMPONENT ===\n");
    DPRINTF("   component_id                     >%d<\n", tl->component_id);
    DPRINTF("   component_name                   >%s<\n", tl->component_name);
-   DPRINTF("   daemonized                       >%s<\n", tl->daemonized);
-   DPRINTF("   exit_func                        >%p<\n", tl->exit_func);
+   DPRINTF("   daemonized                       >%s<\n", tl->daemonized ? "true" : "false");
+   DPRINTF("   exit_func                        >%p<\n", reinterpret_cast<void *>(tl->exit_func));
 
    // thread shared info
    ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
@@ -1208,7 +1208,7 @@ void component_do_log() {
    DPRINTF("   gid                              >%d<\n", user->gid);
    DPRINTF("   username                         >%s<\n", user->username);
    DPRINTF("   groupname                        >%s<\n", user->groupname);
-   DPRINTF("   supplementary_grp_initialized    >%0<\n", user->supplementary_grp_initialized);
+   DPRINTF("   supplementary_grp_initialized    >%s<\n", user->supplementary_grp_initialized ? "true" : "false");
    if (user->supplementary_grp_initialized) {
       for (int i = 0; i <= user->amount; i++) {
          DPRINTF("      grp_array               >%s< >%d<\n", user->grp_array[i].name, user->grp_array[i].id);

@@ -44,7 +44,7 @@
 #
 #	list of layers:
 #
-set layer_name = (t c b g s h a p)
+set layer_name = (t c b n s h a p)
 set layer_full = 255
 #
 #	list of classes:

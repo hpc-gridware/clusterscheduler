@@ -37,6 +37,7 @@
  */
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -76,6 +77,8 @@ static const char *empty = "    ";
 
 u_long rmon_mtype = RMON_NONE;
 static FILE *rmon_fp;
+/// receives the messages of DPRINTF_LAYER instead of the trace output, see rmon_set_message_hook()
+static std::atomic<rmon_message_hook_t> rmon_message_hook{nullptr};
 
 static void mwrite(char *message, const char *thread_name, int thread_id);
 
@@ -323,6 +326,88 @@ void rmon_mprintf(const char *fmt, ...) {
     va_end(args);
 }
 
+/**
+ * @brief Write a debug message of a given layer, the function behind DPRINTF_LAYER
+ *
+ * The caller has checked rmon_condition() for @p layer already. The message is formatted into a fixed buffer
+ * and handed to the hook of rmon_set_message_hook() if one is set; otherwise it is written with the name of
+ * @p func in front and labelled with the calling thread, followed by a newline unless it ends in one.
+ * Writing takes only the lock of the output stream, so it can be called while locks of the caller are held,
+ * as long as nothing called here waits for them.
+ *
+ * @param layer the layer of the message, one of the `*_LAYER` constants
+ * @param func name of the calling function
+ * @param fmt printf style format string, followed by its arguments
+ *
+ * @note MT-NOTE: rmon_mprintf_layer() is MT safe with exceptions, see the introduction
+ */
+void rmon_mprintf_layer(const int layer, const char *const func, const char *const fmt, ...) {
+   char text[RMON_BUF_SIZE];
+   va_list args;
+   va_start(args, fmt);
+   vsnprintf(text, sizeof(text), fmt, args);
+   va_end(args);
+
+   if (const rmon_message_hook_t hook = rmon_message_hook.load(std::memory_order_acquire); hook != nullptr) {
+      hook(layer, text);
+      return;
+   }
+
+   const size_t length = strlen(text);
+   const char *const newline = length > 0 && text[length - 1] == '\n' ? "" : "\n";
+   char msgbuf[RMON_BUF_SIZE];
+   // bounded precisions keep the line within the buffer
+   snprintf(msgbuf, sizeof(msgbuf), "%s%.200s: %.4800s%s", empty, func, text, newline);
+   const char *thread_name = component_get_thread_name();
+   mwrite(msgbuf, thread_name, thread_name != nullptr ? component_get_thread_id() : -1);
+}
+
+/**
+ * @brief Send the messages of DPRINTF_LAYER to a function instead of the trace output
+ *
+ * For a program whose trace output has to go elsewhere, e.g. the shepherd, and for module tests that check
+ * what was written. Only the messages of DPRINTF_LAYER are passed, and only those of layers that have
+ * INFOPRINT enabled.
+ *
+ * @param hook the function, called in the thread that writes the message and possibly while that thread holds
+ *             locks of the communication library, so it must not call into it; nullptr writes the trace output
+ *             again
+ *
+ * @note MT-NOTE: rmon_set_message_hook() is MT safe
+ */
+void rmon_set_message_hook(const rmon_message_hook_t hook) {
+   rmon_message_hook.store(hook, std::memory_order_release);
+}
+
+/**
+ * @brief Switch on debug classes for a layer and monitoring for the process
+ *
+ * For programs that turn on the debug output of a layer themselves, e.g. through `SGE_COMMLIB_DEBUG`. Without a
+ * preceding rmon_mopen() the output goes to stderr.
+ *
+ * @param layer the layer, one of the `*_LAYER` constants
+ * @param debug_classes the classes to add, e.g. #INFOPRINT
+ *
+ * @note MT-NOTE: rmon_enable_layer() is not MT safe, like rmon_mopen() it is meant for the start of a program
+ */
+void rmon_enable_layer(const int layer, const u_long debug_classes) {
+   if (layer < 0 || layer >= N_LAYER) {
+      return;
+   }
+   RMON_DEBUG_ON.ml[layer] |= debug_classes;
+   RMON_DEBUG_ON_STORAGE.ml[layer] |= debug_classes;
+   if (rmon_fp == nullptr) {
+      rmon_fp = stderr;
+   }
+   rmon_mtype = RMON_LOCAL;
+}
+
+/**
+ * @brief Format a monitoring message and write it, labelled with the thread name of the helper if one is set
+ *
+ * @param fmt printf style format string
+ * @param args the arguments of @p fmt
+ */
 static void rmon_mprintf_va(const char *fmt, va_list args) {
    char msgbuf[RMON_BUF_SIZE];
    const rmon_helper_t *helper = rmon_get_helper();

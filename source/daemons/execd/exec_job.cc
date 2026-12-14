@@ -2431,7 +2431,7 @@ static int ck_login_sh(char *shell) {
       }
 
       ret = strncmp(cp, shell, strlen(shell));
-      DPRINTF("strncmp(\"%s\", \"%s\", %d) = %d\n", cp, shell, strlen(shell), ret);
+      DPRINTF("strncmp(\"%s\", \"%s\", %zu) = %d\n", cp, shell, strlen(shell), ret);
       if (!ret) {
          DRETURN(1);
       }

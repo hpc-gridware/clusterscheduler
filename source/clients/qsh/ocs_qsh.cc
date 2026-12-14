@@ -2064,7 +2064,7 @@ int main(int argc, const char **argv) {
       } else {
         job_id = 0;
       }
-      DPRINTF("job id is: %ld\n", job_id);
+      DPRINTF("job id is: " sge_u32 "\n", job_id);
 
       status = 0;
 
@@ -2332,10 +2332,10 @@ int main(int argc, const char **argv) {
          const auto ja_task = jep.get<JB_ja_tasks>().front();
          if (ja_task) {
             job_status = ja_task.get<JAT_status>();
-            DPRINTF("Job Status is: %lx\n", job_status);
+            DPRINTF("Job Status is: %x\n", job_status);
          } else {
             job_status = JIDLE;
-            DPRINTF("Job Status is: %lx (unenrolled)\n", job_status);
+            DPRINTF("Job Status is: %x (unenrolled)\n", job_status);
          }
 
          switch(job_status) {

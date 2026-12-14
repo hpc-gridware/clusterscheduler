@@ -185,7 +185,8 @@ shadowd_is_old_master_enrolled(int sge_test_heartbeat, int sge_qmaster_port, cha
       DRETURN(is_up_and_running);
    }
 
-   DPRINTF("Try to send status information message to previous master host " SFQ " to port %ld\n", oldqmaster, sge_qmaster_port);
+   DPRINTF("Try to send status information message to previous master host " SFQ " to port %d\n", oldqmaster,
+           sge_qmaster_port);
    ret = cl_commlib_get_endpoint_status(handle, oldqmaster, to_cstr(QMASTER), 1, status);
    if (ret != CL_RETVAL_OK) {
       DPRINTF("cl_commlib_get_endpoint_status() returned " SFN4 "\n", cl_get_error_text(ret));

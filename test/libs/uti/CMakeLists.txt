@@ -245,7 +245,7 @@ target_link_libraries(test_uti_string_format_perf PRIVATE uti commlists ${SGE_LI
 # a measurement, not a test: no add_test(), run by module_test_performance
 add_executable(test_uti_rmon_perf test_uti_rmon_perf.cc)
 target_include_directories(test_uti_rmon_perf PRIVATE "./")
-target_link_libraries(test_uti_rmon_perf PRIVATE uti commlists ${SGE_LIBS})
+target_link_libraries(test_uti_rmon_perf PRIVATE comm commlists uti ${SGE_LIBS})
 
 add_executable(test_uti_time test_uti_time.cc)
 target_include_directories(test_uti_time PRIVATE "./")

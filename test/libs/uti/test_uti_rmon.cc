@@ -22,6 +22,7 @@
  * @brief Module test of the debug tracing (rmon): every layer switched on, and balanced entry and exit records
  */
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -33,6 +34,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "uti/ocs_or_null.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge_time.h"
@@ -269,15 +271,74 @@ balanced_child_main() {
    DRETURN(sum == 1 + 2 + 3 + 10 + 1 + 3 + 3 + 10 + 11 + 12 ? 0 : 1);
 }
 
+/// how often an argument of a DPRINTF_LAYER message was evaluated
+static int s_layer_evaluations = 0;
+
+/**
+ * @brief An argument of a DPRINTF_LAYER message that counts its evaluations
+ *
+ * @return the text "counted"
+ */
+static const char *
+counted_argument() {
+   ++s_layer_evaluations;
+   return "counted";
+}
+
+/// the messages the hook of layer_child_main() received, as "<layer>:<message>"
+static std::vector<std::string> s_hooked;
+
+/**
+ * @brief Hook of rmon_set_message_hook() for layer_child_main()
+ *
+ * @param layer the layer of the message
+ * @param message the formatted message
+ */
+static void
+layer_hook(const int layer, const char *const message) {
+   s_hooked.push_back(std::to_string(layer) + ":" + message);
+}
+
+/**
+ * @brief Write DPRINTF_LAYER messages on two layers, then through the hook, run in a child process (CS-3534)
+ *
+ * Exits with 0 only if the arguments were evaluated for the written messages alone and the hook got exactly
+ * the messages written while it was set.
+ *
+ * @return 0 when everything went as expected
+ */
+static int
+layer_child_main() {
+   DENTER_MAIN(TOP_LAYER, "test_uti_rmon_layer");
+   const char *no_text = nullptr;
+   DPRINTF_LAYER(COMMD_LAYER, "commd message %s %d", counted_argument(), 5);
+   DPRINTF_LAYER(COMMT_LAYER, "commt message %s", counted_argument());
+   DPRINTF_LAYER(COMMD_LAYER, "commd with newline\n");
+   DPRINTF_LAYER(COMMD_LAYER, "commd null %s", ocs::uti::or_null(no_text));
+   if (s_layer_evaluations != 1) {
+      DRETURN(1); // only the COMMD message is written, see the SGE_DEBUG_LEVEL of test_layer_messages()
+   }
+   rmon_enable_layer(COMMT_LAYER, INFOPRINT);
+   DPRINTF_LAYER(COMMT_LAYER, "commt enabled");
+   rmon_set_message_hook(layer_hook);
+   DPRINTF_LAYER(COMMT_LAYER, "hooked %d", 7);
+   DPRINTF_LAYER(PACK_LAYER, "not hooked, the layer is off");
+   rmon_set_message_hook(nullptr);
+   DPRINTF_LAYER(COMMD_LAYER, "after the hook");
+   const bool hooked_ok = s_hooked.size() == 1 && s_hooked[0] == std::to_string(COMMT_LAYER) + ":hooked 7";
+   DRETURN(hooked_ok ? 0 : 2);
+}
+
 /**
  * @brief Run balanced_child_main() in a child process and return the lines of its trace
  *
  * @param debug_level value for `SGE_DEBUG_LEVEL`, or nullptr to leave it unset
  * @param lines receives the lines of the trace output
+ * @param child the traced function the child runs, balanced_child_main() by default
  * @return true if the child exited with 0 and its trace file could be read
  */
 static bool
-run_balanced_child(const char *debug_level, std::vector<std::string> &lines) {
+run_balanced_child(const char *debug_level, std::vector<std::string> &lines, int (*child)() = balanced_child_main) {
    char path[] = "/tmp/test_uti_rmon_XXXXXX";
    const int fd = mkstemp(path);
    if (fd < 0) {
@@ -301,7 +362,7 @@ run_balanced_child(const char *debug_level, std::vector<std::string> &lines) {
       setenv("SGE_DEBUG_TARGET", path, 1);
       setenv("SGE_ND", "1", 1);
       unsetenv("SGE_DEBUG_THREAD_NAME_PATTERN");
-      _exit(balanced_child_main());
+      _exit(child());
    }
 
    int status = 0;
@@ -453,6 +514,30 @@ test_trace_off() {
 }
 
 /**
+ * @brief DPRINTF_LAYER writes on the layers that have INFOPRINT on, with the function name, and through a hook
+ *        (CS-3534)
+ */
+static void
+test_layer_messages() {
+   std::vector<std::string> lines;
+   CHECK(20, "the child with only INFOPRINT on the COMMD layer exits with 0",
+         run_balanced_child("0 0 0 0 0 2 0 0", lines, layer_child_main));
+   CHECK(21, "a message of a layer with INFOPRINT on is written with the calling function in front",
+         count_lines(lines, "layer_child_main: commd message counted 5") == 1);
+   CHECK(22, "a message of a layer with INFOPRINT off is not written and its arguments are not evaluated",
+         count_lines(lines, "commt message") == 0);
+   CHECK(23, "a message ending in a newline gets no second one, a nullptr through or_null() prints (null)",
+         count_lines(lines, "layer_child_main: commd with newline") == 1 &&
+         count_lines(lines, "layer_child_main: commd null (null)") == 1 &&
+         std::ranges::none_of(lines, [](const std::string &line) { return line.empty(); }));
+   CHECK(24, "rmon_enable_layer() switches on a layer at run time",
+         count_lines(lines, "layer_child_main: commt enabled") == 1);
+   CHECK(25, "a message that went to the hook is not written, after the hook is removed it is written again",
+         count_lines(lines, "hooked") == 0 && count_lines(lines, "not hooked") == 0 &&
+         count_lines(lines, "layer_child_main: after the hook") == 1);
+}
+
+/**
  * @brief Module-test entry point; runs the scenarios through the shared frame
  * @param argc argument count, see ocs_module_test.h for the frame's options
  * @param argv argument vector
@@ -478,5 +563,12 @@ int main(int argc, char *argv[]) {
        {"run the same child without SGE_DEBUG_LEVEL and with only INFOPRINT on"},
        "the trace file has no entries and no exits",
        {}, {13, 14, 15, 16}, test_trace_off},
+      {"RMON-04", "debug messages of a given layer (CS-3534)",
+       "DPRINTF_LAYER writes only for a layer with INFOPRINT on, names the function and can go to a hook",
+       {"run a child with INFOPRINT on for the COMMD layer, which writes on COMMD and COMMT",
+        "switch on COMMT with rmon_enable_layer(), then set and remove a message hook"},
+       "only the messages of switched on layers are written, once each and with one newline; a hooked message "
+       "goes only to the hook",
+       {}, {20, 21, 22, 23, 24, 25}, test_layer_messages},
    });
 }
