@@ -24,6 +24,8 @@ add_executable(test_tom_core_hash test_tom_core_hash.cc)
 target_include_directories(test_tom_core_hash PRIVATE "./")
 target_link_libraries(test_tom_core_hash PRIVATE tom uti commlists ${SGE_LIBS})
 add_test(NAME test_tom_core_hash COMMAND test_tom_core_hash)
+# the correctness checks alone, short enough for the default ctest run, unlike the full test with its benchmark
+add_test(NAME test_tom_core_hash_quick COMMAND test_tom_core_hash -quick)
 
 # CS-3469: string keys that refer to the values inside the elements, host keys, order of a non unique key
 add_executable(test_tom_core_hash_keys test_tom_core_hash_keys.cc)
@@ -159,7 +161,8 @@ add_test(NAME check_tom_api
 
 # test_tom_core_perf and test_tom_core_hash are correct but long-running, so they are
 # kept out of the default ctest run. Opt in by reconfiguring with
-# -DENABLE_LONG_TESTS=ON (same switch as the uti lock/deadlock tests).
+# -DENABLE_LONG_TESTS=ON (same switch as the uti lock/deadlock tests). test_tom_core_hash_quick
+# runs the correctness checks of test_tom_core_hash and stays enabled.
 if (NOT ENABLE_LONG_TESTS)
    set_tests_properties(test_tom_core_perf test_tom_core_hash PROPERTIES DISABLED TRUE)
 endif ()

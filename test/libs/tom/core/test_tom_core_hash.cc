@@ -153,8 +153,13 @@ struct BenchTimes {
    int objs_del_key,/**< how many elements the del_key pass removed */objs_del_str;/**< how many the del_str pass removed */
 };
 
-static void usage(const char *argv0) {
-   fprintf(stderr, "usage: %s [<num_objects> <num_names> <uh> <nuh>]\n", argv0);
+/**
+ * @brief Print how the test is called and exit with a failure
+ * @param argv0 the program name
+ */
+[[noreturn]] static void usage(const char *argv0) {
+   fprintf(stderr, "usage: %s [-quick | <num_objects> <num_names> <uh> <nuh>]\n", argv0);
+   fprintf(stderr, "-quick        = only the correctness checks on 1000 objects, no benchmark\n");
    fprintf(stderr, "<num_objects> = number of objects to be created\n");
    fprintf(stderr, "<num_names>   = number of entries in non unique hash\n");
    fprintf(stderr, "<uh>          = create unique hash\n");
@@ -514,11 +519,23 @@ static BenchTimes do_test(const bool unique_hash, const bool non_unique_hash,
    return bt;
 }
 
+/**
+ * @brief Run the correctness checks and the benchmark of the hash tables
+ *
+ * Without arguments the checks run on 1000 objects, then the benchmark at 10k, 100k and 1M objects. `-quick` runs
+ * the checks alone, so that the default ctest run catches a failed check without paying for the benchmark. With four
+ * arguments the checks and a single benchmark run use the given sizes and hash tables.
+ *
+ * @param argc the number of arguments
+ * @param argv nothing, `-quick`, or `<num_objects> <num_names> <uh> <nuh>`
+ * @return 0 if every check holds, 1 otherwise
+ */
 int main(int argc, char *argv[]) {
    DENTER_MAIN(TOP_LAYER, "test_tom_core_hash");
    int i;
+   const bool quick = argc == 2 && strcmp(argv[1], "-quick") == 0;
 
-   if (argc != 1 && argc < 5) {
+   if (argc != 1 && !quick && argc < 5) {
       usage(argv[0]);
    }
 
@@ -528,7 +545,18 @@ int main(int argc, char *argv[]) {
 #endif
    srand(time(0));
 
-   if (argc == 1) {
+   if (quick) {
+      // correctness checks only, as run by ctest
+      static const int num_names = 10;
+
+      for (i = 0; i < num_names; i++) {
+         names.push_back(random_string(10));
+      }
+
+      printf("\n--- correctness checks (1000 objects) ---\n");
+      check_correctness(1000, num_names);
+
+   } else if (argc == 1) {
       // multi-scale auto mode: correctness checks first, then benchmark at 10k/100k/1M
       static const int scales[3] = {10000, 100000, 1000000};
       static const int num_names = 10;
