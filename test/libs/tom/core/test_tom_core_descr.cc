@@ -60,7 +60,6 @@
 #include "tom/ocs_Raw.h"
 #include "tom/ocs_SelectCore.h"
 
-#include "uti/ocs_Alloc.h"
 #include "uti/sge_string.h"
 
 #include "ocs_module_test.h"
@@ -141,16 +140,14 @@ static const ocs::tom::FieldDescr RED_A_SWAPPED[] = {{TD_name, MT_STRING | MT_IS
 /**
  * @brief A plain heap copy of a descriptor, as a builder would produce it
  * @param dp the entries, terminated by MT_END
- * @return the copy, to be freed with ocs::uti::c_free()
+ * @return the copy including the MT_END entry; data() is the descriptor
  */
-static ocs::tom::FieldDescr *heap_copy(const ocs::tom::FieldDescr *dp) {
-   int n = 0;
+static std::vector<ocs::tom::FieldDescr> heap_copy(const ocs::tom::FieldDescr *dp) {
+   std::size_t n = 0;
    while (mt_get_type(dp[n].mt) != MT_END) {
       n++;
    }
-   auto *copy = ocs::uti::c_alloc_uninit<ocs::tom::FieldDescr>(n + 1);
-   memcpy(copy, dp, (n + 1) * sizeof(ocs::tom::FieldDescr));
-   return copy;
+   return {dp, dp + n + 1};
 }
 
 /**
@@ -184,14 +181,14 @@ static void test_static() {
 /** @brief DESCR-02: one descriptor per reduction */
 static void test_intern() {
    const size_t base = ocs::tom::descr_registry_size();
-   ocs::tom::FieldDescr *built1 = heap_copy(RED_A);
-   ocs::tom::FieldDescr *built2 = heap_copy(RED_A);
+   const auto built1 = heap_copy(RED_A);
+   const auto built2 = heap_copy(RED_A);
 
-   const ocs::tom::FieldDescr *a1 = ocs::tom::descr_intern(built1);
-   const ocs::tom::FieldDescr *a2 = ocs::tom::descr_intern(built2);
+   const ocs::tom::FieldDescr *a1 = ocs::tom::descr_intern(built1.data());
+   const ocs::tom::FieldDescr *a2 = ocs::tom::descr_intern(built2.data());
    const ocs::tom::FieldDescr *a3 = ocs::tom::descr_intern(a1);
    CHECK(4, "independently built equal reductions yield one counted descriptor",
-         a1 != nullptr && a1 == a2 && a2 == a3 && a1 != built1 && ocs::tom::descr_is_counted(a1) &&
+         a1 != nullptr && a1 == a2 && a2 == a3 && a1 != built1.data() && ocs::tom::descr_is_counted(a1) &&
          ocs::tom::descr_refs(a1) == 3 && ocs::tom::descr_registry_size() == base + 1);
    CHECK(5, "the shared descriptor has the entries of its source",
          a1[0].nm == TD_id && (a1[0].mt & ~MT_DESCR_INTERNED) == RED_A[0].mt && a1[1].nm == TD_name &&
@@ -210,8 +207,6 @@ static void test_intern() {
    ocs::tom::release_descr(a3);
    ocs::tom::release_descr(b);
    ocs::tom::release_descr(s);
-   ocs::uti::c_free(built1);
-   ocs::uti::c_free(built2);
 }
 
 /** @brief DESCR-03: reference counts and release, also concurrently */
@@ -415,9 +410,7 @@ static void test_full_static() {
    const size_t base = ocs::tom::descr_registry_size();
    ocs::tom::RawListPtr lp = make_list(4);
    auto free_ep = ocs::tom::RawElementPtr::create(TD_Type);
-   ocs::tom::FieldDescr *heap = heap_copy(TD_Type);
-   auto from_copy = ocs::tom::RawListPtr::create(heap, ocs::tom::Hashing::On, "from copy");
-   ocs::uti::c_free(heap);
+   auto from_copy = ocs::tom::RawListPtr::create(heap_copy(TD_Type).data(), ocs::tom::Hashing::On, "from copy");
    ocs::tom::RawListPtr copied = lp->clone();
    ocs::tom::RawListPtr unpacked = pack_unpack(lp.get());
    ocs::tom::RawElementPtr dechained = lp->take(lp->front());
@@ -600,16 +593,15 @@ static int unpack_type_ref(const uint32_t first_nm, const uint32_t count) {
 /** @brief DESCR-10: a full descriptor travels as a reference to its type */
 static void test_type_ref() {
    const size_t base = ocs::tom::descr_registry_size();
-   ocs::tom::FieldDescr *heap = heap_copy(TD_Type);
+   const auto heap = heap_copy(TD_Type);
    const ocs::tom::FieldDescr *reduced = ocs::tom::descr_reduce(TD_Type, {TD_id, TD_name});
    CHECK(32, "a full descriptor is packed as a type reference, a reduced one enters the table, a flag-filtered one "
          "goes field by field",
          first_word_of_packed(TD_Type, 0) == TOM_PACK_DESCR_TYPE_REF &&
-         first_word_of_packed(heap, 0) == TOM_PACK_DESCR_TYPE_REF &&
+         first_word_of_packed(heap.data(), 0) == TOM_PACK_DESCR_TYPE_REF &&
          first_word_of_packed(TD_Type, MT_SPOOL) == 4 &&
          first_word_of_packed(reduced, 0) == TOM_PACK_DESCR_TABLE_DEF);
    ocs::tom::release_descr(reduced);
-   ocs::uti::c_free(heap);
 
    ocs::tom::RawListPtr lp = make_list(3);
    ocs::tom::RawListPtr unpacked = pack_unpack(lp.get());
