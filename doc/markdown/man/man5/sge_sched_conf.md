@@ -234,12 +234,14 @@ optimistic job circulation time.
 
 ***PROFILE*** 
 
-If set equal to 1, the scheduler logs profiling information summarizing each scheduling run.
+If set to 1 or true, the scheduler logs profiling information summarizing each scheduling run. 0 or false, the
+default, turns it off. The values are case insensitive; any other value is rejected.
 
 ***MONITOR*** 
 
-If set equal to 1, the scheduler records information for each scheduling run allowing to reproduce job 
+If set to 1 or true, the scheduler records information for each scheduling run allowing to reproduce job 
 resources utilization in the file *\<xxqs_name_sxx_root>/\<cell>/common/schedule*.
+0 or false, the default, turns it off. The values are case insensitive; any other value is rejected.
 
 ***PE_RANGE_ALG***
 

@@ -1977,6 +1977,9 @@ void sconf_reset_new_config() {
  * The values of halflife_decay_list are parsed strictly since CS-3423: a value with text after the number or out
  * of range makes the whole setting invalid and it is ignored (`%lf` took "1x" as 1).
  *
+ * A `params` entry is recognized by its full key since CS-3541; a longer or shorter key is an unknown param (the
+ * first 7 characters were compared before).
+ *
  * @param answer_list error messages
  *
  * @return false for invalid scheduler configuration
@@ -2030,7 +2033,11 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
             int i = 0;
             bool added = false;
             for(i=0; params[i].name ;i++ ){
-               if (!strncasecmp(s, params[i].name, sizeof(params[i].name)-1)){
+               // the whole key must match, followed by '=' (keys with a value) or the end of the entry (CS-3541);
+               // s[key_len] is read only after the comparison has shown that s is at least key_len long
+               const size_t key_len = strlen(params[i].name);
+               if (strncasecmp(s, params[i].name, key_len) == 0 &&
+                   (s[key_len] == '\0' || (s[key_len] == '=' && params[i].setParam != nullptr))) {
                   if (params[i].setParam) {
                      ret &= params[i].setParam(c_params, answer_list, s);
                   }
@@ -2517,9 +2524,8 @@ static char policy_hierarchy_enum2char(policy_type_t value) {
 /**
  * @brief Parse the `PROFILE=` entry of the scheduler `params` attribute
  *
- * Accepts `1`/`TRUE` and `0`/`FALSE`, case insensitively, and records the
- * result as a `profile` entry in the parsed parameter list. Anything else is
- * rejected.
+ * Accepts `1`/`TRUE` and `0`/`FALSE`, case insensitively and in full (a prefix was enough before CS-3541), and
+ * records the result as a `profile` entry in the parsed parameter list. Anything else is rejected.
  *
  * @param[in,out] param_list the parsed parameters, extended by one entry
  * @param[out] answer_list receives the message naming the bad setting
@@ -2535,15 +2541,13 @@ static bool sconf_eval_set_profiling(const ocs::tom::List<ocs::tom::PARA> param_
    ocs::tom::ElementPtr<ocs::tom::PARA> elem;
    schedd_profiling = false;
 
-   if (!strncasecmp(param, "PROFILE=1", sizeof("PROFILE=1")-1) ||
-       !strncasecmp(param, "PROFILE=TRUE", sizeof("PROFILE=TRUE")-1) ) {
+   if (!strcasecmp(param, "PROFILE=1") || !strcasecmp(param, "PROFILE=TRUE")) {
       schedd_profiling = true;
       elem = ocs::tom::ElementPtr<ocs::tom::PARA>::create();
       elem->set<PARA_name>("profile");
       elem->set<PARA_value>("true");
    }
-   else if (!strncasecmp(param, "PROFILE=0", sizeof("PROFILE=0")-1) ||
-            !strncasecmp(param, "PROFILE=FALSE", sizeof("PROFILE=FALSE")-1) ) {
+   else if (!strcasecmp(param, "PROFILE=0") || !strcasecmp(param, "PROFILE=FALSE")) {
       elem = ocs::tom::ElementPtr<ocs::tom::PARA>::create();
       elem->set<PARA_name>("profile");
       elem->set<PARA_value>("false");
@@ -2564,7 +2568,8 @@ static bool sconf_eval_set_profiling(const ocs::tom::List<ocs::tom::PARA> param_
  * @brief Control SERF on/off via MONITOR param
  *
  * The MONITOR param allows schedule entry recording facility module
- * be switched on/off.
+ * be switched on/off. Accepts `1`/`TRUE` and `0`/`FALSE`, case insensitively and in full (a prefix was enough
+ * before CS-3541).
  *
  * @param param_list the parsed parameters (PARA), extended by one entry
  * @param[out] answer_list receives the message naming the bad setting
@@ -2584,15 +2589,13 @@ static bool sconf_eval_set_monitoring(const ocs::tom::List<ocs::tom::PARA> param
    const char mon_false[] = "MONITOR=FALSE", mon_zero[] = "MONITOR=0";
    bool do_monitoring = false;
 
-   if (!strncasecmp(param, mon_one, sizeof(mon_one)-1) ||
-       !strncasecmp(param, mon_true, sizeof(mon_true)-1) ) {
+   if (!strcasecmp(param, mon_one) || !strcasecmp(param, mon_true)) {
       do_monitoring = true;
       elem = ocs::tom::ElementPtr<ocs::tom::PARA>::create();
       elem->set<PARA_name>("monitor");
       elem->set<PARA_value>("true");
    }
-   else if (!strncasecmp(param, mon_zero, sizeof(mon_zero)-1) ||
-            !strncasecmp(param, mon_false, sizeof(mon_false)-1) ) {
+   else if (!strcasecmp(param, mon_zero) || !strcasecmp(param, mon_false)) {
       elem = ocs::tom::ElementPtr<ocs::tom::PARA>::create();
       elem->set<PARA_name>("monitor");
       elem->set<PARA_value>("false");
@@ -2614,10 +2617,10 @@ static bool sconf_eval_set_monitoring(const ocs::tom::List<ocs::tom::PARA> param
 /**
  * @brief Parses the `DURATION_OFFSET=...` entry of the scheduler `params`
  *
- * Caches the offset; an unparsable value sets the default.
+ * Caches the offset; an unparsable value sets the default and is reported (silently refused before CS-3541).
  *
  * @param param_list the parsed parameters (PARA); not extended by this entry
- * @param answer_list unused, the caller reports nothing for this entry
+ * @param[out] answer_list receives the message naming the bad setting
  * @param param the raw `DURATION_OFFSET=...` text
  *
  * @return true when the setting was understood
@@ -2625,16 +2628,16 @@ static bool sconf_eval_set_monitoring(const ocs::tom::List<ocs::tom::PARA> param
  * @note MT-NOTE: is not MT safe, the calling function needs to lock LOCK_SCHED_CONF(write)
  */
 static bool sconf_eval_set_duration_offset([[maybe_unused]] const ocs::tom::List<ocs::tom::PARA> param_list,
-                                           [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
-                                           const char *param) {
+                                           ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *param) {
    DENTER(TOP_LAYER);
 
    uint32_t uval;
-   char *s;
+   const char *const s = strchr(param, '=');
 
-   if (!(s=strchr((char *)param, '=')) ||
-       !extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME, ++s, 0, true)) {
+   if (s == nullptr || !extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME, s + 1, 0, true)) {
       pos.s_duration_offset = DEFAULT_DURATION_OFFSET;
+      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_INVALID_PARAM_SETTING_S, param);
+      answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
       DRETURN(false);
    }
    pos.s_duration_offset = uval;
@@ -2645,8 +2648,11 @@ static bool sconf_eval_set_duration_offset([[maybe_unused]] const ocs::tom::List
 /**
  * @brief Parses the `PE_RANGE_ALG=...` entry of the scheduler `params`
  *
+ * Accepts `auto`, `least`, `bin` and `highest`, case insensitively and in full (a prefix was enough before
+ * CS-3541); anything else is reported.
+ *
  * @param param_list the parsed parameters (PARA); not extended by this entry
- * @param answer_list unused, the caller reports nothing for this entry
+ * @param[out] answer_list receives the message naming the bad setting
  * @param param the raw `PE_RANGE_ALG=...` text
  *
  * @return true, if successful
@@ -2654,32 +2660,33 @@ static bool sconf_eval_set_duration_offset([[maybe_unused]] const ocs::tom::List
  * @note MT-NOTE: sconf_eval_set_pe_range_alg() is not MT safe, caller needs LOCK_SCHED_CONF(write)
  */
 static bool sconf_eval_set_pe_range_alg([[maybe_unused]] const ocs::tom::List<ocs::tom::PARA> param_list,
-                                        [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
-                                        const char *param) {
+                                        ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *param) {
    DENTER(TOP_LAYER);
 
-   char *s;
+   const char *s = strchr(param, '=');
 
-   if ((s=strchr((char *)param, '=')) != nullptr) {
+   if (s != nullptr) {
       s++;
-      if (strncasecmp(s, "auto", sizeof("auto")-1)  == 0) {
+      if (strcasecmp(s, "auto") == 0) {
           pe_algorithm = SCHEDD_PE_AUTO;
+          DRETURN(true);
       }
-      else if (strncasecmp(s, "least", sizeof("least")-1)  == 0) {
+      if (strcasecmp(s, "least") == 0) {
           pe_algorithm = SCHEDD_PE_LOW_FIRST;
+          DRETURN(true);
       }
-      else if (strncasecmp(s, "bin", sizeof("bin")-1)  == 0) {
+      if (strcasecmp(s, "bin") == 0) {
           pe_algorithm = SCHEDD_PE_BINARY;
+          DRETURN(true);
       }
-      else if (strncasecmp(s, "highest", sizeof("highest")-1)  == 0) {
+      if (strcasecmp(s, "highest") == 0) {
           pe_algorithm = SCHEDD_PE_HIGH_FIRST;
+          DRETURN(true);
       }
-      else {
-            DRETURN(false);
-      }
-      DRETURN(true);
    }
 
+   snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_INVALID_PARAM_SETTING_S, param);
+   answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
    DRETURN(false);
 }
 

@@ -251,6 +251,36 @@ static conf_settings_t params_settings[] = {
     true,  "params: multiple known keywords are accepted"},
    {"UNKNOWN_PARAM=1",
     false, "params: unknown keyword is rejected"},
+   {"profile=true, Monitor=0",
+    true,  "params: keywords are matched case insensitively (CS-3541)"},
+   {"pe_range_alg=bin, duration_offset=0:1:0",
+    true,  "params: long keywords in lower case are accepted (CS-3541)"},
+   {"NONE",
+    true,  "params: \"NONE\" sentinel in upper case is accepted"},
+   {"NONE=1",
+    false, "params: \"NONE\" with a value is rejected (CS-3541)"},
+   {"DURATIO=5",
+    false, "params: a truncated keyword is rejected (CS-3541)"},
+   {"DURATION_OFFSETX=5",
+    false, "params: an extended keyword is rejected (CS-3541)"},
+   {"PE_RANGE_ALGORITHM=bin",
+    false, "params: an extended long keyword is rejected (CS-3541)"},
+   {"DURATION_OFSET=5",
+    false, "params: a misspelled keyword is rejected (CS-3541)"},
+   {"PROFILE=TRUE, MONITOR=false, pe_range_alg=HIGHEST",
+    true,  "params: every accepted value spelling in any case is accepted (CS-3541)"},
+   {"PROFILE=10",
+    false, "params: PROFILE=10 is rejected, not taken for 1 (CS-3541)"},
+   {"PROFILE=TRUEX",
+    false, "params: PROFILE=TRUEX is rejected, not taken for TRUE (CS-3541)"},
+   {"MONITOR=falsey",
+    false, "params: MONITOR=falsey is rejected, not taken for FALSE (CS-3541)"},
+   {"PE_RANGE_ALG=binary",
+    false, "params: PE_RANGE_ALG=binary is rejected, not taken for bin (CS-3541)"},
+   {"PE_RANGE_ALG=autox",
+    false, "params: PE_RANGE_ALG=autox is rejected, not taken for auto (CS-3541)"},
+   {"DURATION_OFFSET=5x",
+    false, "params: DURATION_OFFSET with trailing text is rejected"},
    {nullptr, false, nullptr}
 };
 
@@ -300,6 +330,31 @@ static void check_unset_attribute(int *id, const int attribute, const char *expe
    auto schedd_list = ocs::tom::ListPtr<ocs::tom::SC>::create("schedd_conf");
    const auto schedd_conf = schedd_list->push_back(sconf_create_default());
    schedd_conf.set(attribute, static_cast<const char *>(nullptr));
+   ocs::tom::ListPtr<ocs::tom::AN> answer_list;
+   const bool result = sconf_validate_config(&answer_list, *schedd_list);
+   const bool ok = !result && answers_contain(answer_list, expected);
+   if (!ok) {
+      print_answers(answer_list);
+   }
+   CHECK(*id, desc, ok);
+   (*id)++;
+}
+
+/**
+ * @brief Validate a default configuration with the given `params` and check that it is refused with a message
+ *
+ * Distinguishes an entry refused as unknown key from one refused for its value: before CS-3541 an extended key
+ * such as `PROFILEX=1` was taken for `PROFILE` and refused only because of its value.
+ *
+ * @param id the number of the check; advanced by one
+ * @param value the `params` value to validate
+ * @param expected the text the message must contain
+ * @param desc the check's label
+ */
+static void check_params_refused(int *id, const char *value, const char *expected, const char *desc) {
+   auto schedd_list = ocs::tom::ListPtr<ocs::tom::SC>::create("schedd_conf");
+   const auto schedd_conf = schedd_list->push_back(sconf_create_default());
+   schedd_conf.set(SC_params, value);
    ocs::tom::ListPtr<ocs::tom::AN> answer_list;
    const bool result = sconf_validate_config(&answer_list, *schedd_list);
    const bool ok = !result && answers_contain(answer_list, expected);
@@ -405,6 +460,16 @@ int main(int /*argc*/, char * /*argv*/[]) {
    check_unset_attribute(&id, SC_default_duration, "attribute \"default_duration\" is not defined",
                          "default_duration: an unset value is reported as not defined");
    check_long_usage_weight_list(&id);
+   check_params_refused(&id, "PROFILEX=1", "found unknown param: \"PROFILEX=1\"",
+                        "params: an extended keyword is reported as unknown param (CS-3541)");
+   check_params_refused(&id, "PROFILE=yes", "Invalid scheduler param setting: \"PROFILE=yes\"",
+                        "params: a known keyword with a bad value is reported as invalid setting");
+   check_params_refused(&id, "DURATION_OFFSET=abc", "Invalid scheduler param setting: \"DURATION_OFFSET=abc\"",
+                        "params: a bad DURATION_OFFSET is reported, not refused silently (CS-3541)");
+   check_params_refused(&id, "DURATION_OFFSET", "Invalid scheduler param setting: \"DURATION_OFFSET\"",
+                        "params: DURATION_OFFSET without a value is reported (CS-3541)");
+   check_params_refused(&id, "PE_RANGE_ALG=binary", "Invalid scheduler param setting: \"PE_RANGE_ALG=binary\"",
+                        "params: a bad PE_RANGE_ALG is reported, not refused silently (CS-3541)");
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    DRETURN(s_fail == 0 ? 0 : 1);
