@@ -611,7 +611,7 @@ static int sge_ls_start(const char *qualified_hostname, const char *binary_path,
    }
 
    /* add / remove load sensors */
-   if ((scriptfiles != nullptr) && (strcasecmp(scriptfiles, "NONE") != 0)) {
+   if ((scriptfiles != nullptr) && (strcasecmp(scriptfiles, NONE_STR) != 0)) {
        if (strlen(scriptfiles) > MAX_STRING_SIZE - 1) {
           DRETURN(LS_NOT_STARTED);
        }

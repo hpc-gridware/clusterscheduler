@@ -60,10 +60,19 @@ ocs::RequestLimits::get_instance() {
    return *instance;
 }
 
+/**
+ * @brief Parse the request limits of the configuration
+ *
+ * This build supports no request limits, so only the unset value `NONE` (in any case) is accepted.
+ *
+ * @param request_limits the configured rules, or `NONE`
+ * @param answer_list receives the error when request limits are configured
+ * @return true for `NONE`, false otherwise
+ */
 bool
 ocs::RequestLimits::parse(const std::string &request_limits, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    DENTER(TOP_LAYER);
-   if (strcasecmp(request_limits.c_str(), "none") != 0) {
+   if (strcasecmp(request_limits.c_str(), NONE_STR) != 0) {
       answer_list_add_sprintf(answer_list, STATUS_ELIMIT, ANSWER_QUALITY_ERROR, MSG_REQLIMIT_NOTSUPPORTED);
       answer_list_add_sprintf(answer_list, STATUS_ELIMIT, ANSWER_QUALITY_ERROR, MSG_CONTACT_HPC_GRIDWARE);
       DRETURN(false);

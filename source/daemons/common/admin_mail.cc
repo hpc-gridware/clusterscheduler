@@ -188,7 +188,7 @@ void job_related_adminmail(const uint32_t progid, const ocs::tom::ConstElement<o
    if (!administrator_mail) {
       DRETURN_VOID;
    }
-   if (!strcasecmp(administrator_mail->c_str(), "none")) {
+   if (!strcasecmp(administrator_mail->c_str(), NONE_STR)) {
       DRETURN_VOID;
    }
 

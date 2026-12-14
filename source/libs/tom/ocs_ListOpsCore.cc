@@ -26,6 +26,7 @@
 #include <string>
 
 #include "uti/ocs_Tokenizer.h"
+#include "uti/sge.h"
 #include "uti/sge_string.h"
 
 #include "tom/detail/ocs_ListP.h"
@@ -106,9 +107,9 @@ namespace ocs::tom {
       const int type = pos >= 0 ? mt_get_type(descr[pos].mt) : static_cast<int>(MT_END);
       const ocs::tom::ElementData *none = nullptr;
       if (type == MT_STRING) {
-         none = lookup_first_str_nocase(lp, nm, "none");
+         none = lookup_first_str_nocase(lp, nm, NONE_STR);
       } else if (type == MT_HOST) {
-         none = find_name(lp, nm, MT_HOST, "none");
+         none = find_name(lp, nm, MT_HOST, NONE_STR);
       }
       if (none == nullptr) {
          return;

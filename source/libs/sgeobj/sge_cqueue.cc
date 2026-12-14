@@ -553,16 +553,16 @@ bool cqueue_set_template_attributes(const ocs::tom::Element<ocs::tom::CQ> this_e
        */
       ocs_cqueue_set_default_attr<CQ_tmpdir, ASTR_href, ASTR_value>(this_elem, "/tmp");
       ocs_cqueue_set_default_attr<CQ_shell, ASTR_href, ASTR_value>(this_elem, "/bin/sh");
-      ocs_cqueue_set_default_attr<CQ_calendar, ASTR_href, ASTR_value>(this_elem, "NONE");
+      ocs_cqueue_set_default_attr<CQ_calendar, ASTR_href, ASTR_value>(this_elem, NONE_STR);
       ocs_cqueue_set_default_attr<CQ_priority, ASTR_href, ASTR_value>(this_elem, "0");
       ocs_cqueue_set_default_attr<CQ_processors, ASTR_href, ASTR_value>(this_elem, "UNDEFINED");
-      ocs_cqueue_set_default_attr<CQ_prolog, ASTR_href, ASTR_value>(this_elem, "NONE");
-      ocs_cqueue_set_default_attr<CQ_epilog, ASTR_href, ASTR_value>(this_elem, "NONE");
+      ocs_cqueue_set_default_attr<CQ_prolog, ASTR_href, ASTR_value>(this_elem, NONE_STR);
+      ocs_cqueue_set_default_attr<CQ_epilog, ASTR_href, ASTR_value>(this_elem, NONE_STR);
       ocs_cqueue_set_default_attr<CQ_shell_start_mode, ASTR_href, ASTR_value>(this_elem, "unix_behavior");
-      ocs_cqueue_set_default_attr<CQ_starter_method, ASTR_href, ASTR_value>(this_elem, "NONE");
-      ocs_cqueue_set_default_attr<CQ_suspend_method, ASTR_href, ASTR_value>(this_elem, "NONE");
-      ocs_cqueue_set_default_attr<CQ_resume_method, ASTR_href, ASTR_value>(this_elem, "NONE");
-      ocs_cqueue_set_default_attr<CQ_terminate_method, ASTR_href, ASTR_value>(this_elem, "NONE");
+      ocs_cqueue_set_default_attr<CQ_starter_method, ASTR_href, ASTR_value>(this_elem, NONE_STR);
+      ocs_cqueue_set_default_attr<CQ_suspend_method, ASTR_href, ASTR_value>(this_elem, NONE_STR);
+      ocs_cqueue_set_default_attr<CQ_resume_method, ASTR_href, ASTR_value>(this_elem, NONE_STR);
+      ocs_cqueue_set_default_attr<CQ_terminate_method, ASTR_href, ASTR_value>(this_elem, NONE_STR);
       ocs_cqueue_set_default_attr<CQ_initial_state, ASTR_href, ASTR_value>(this_elem, "default");
 
       /*

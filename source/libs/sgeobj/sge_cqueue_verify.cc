@@ -107,7 +107,7 @@ bool cqueue_verify_calendar(const ocs::tom::ConstElement<ocs::tom::CQ> cqueue,
    if (cqueue && attr_elem) {
       const char *name = attr_elem.get<ASTR_value>();
 
-      if (name != nullptr && strcasecmp("none", name)) {
+      if (name != nullptr && strcasecmp(NONE_STR, name)) {
          const auto calendar = master_calendar_list.find_first<CAL_name>(name);
          if (!calendar) {
             snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_CQUEUE_UNKNOWNCALENDAR_S, name);
@@ -625,7 +625,7 @@ bool cqueue_verify_time_value(const ocs::tom::ConstElement<ocs::tom::CQ> cqueue,
    if (cqueue && attr_elem) {
       const char *time_string = attr_elem.get<ATIME_value>();
 
-      if (time_string == nullptr || !strcasecmp(time_string, "none")) {
+      if (time_string == nullptr || !strcasecmp(time_string, NONE_STR)) {
          answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
                          MSG_NONE_NOT_ALLOWED_S, "time values");
          ret = false;

@@ -1104,7 +1104,7 @@ disabled_year_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *s, const c
 
    ocs::tom::ListPtr<ocs::tom::CA> cal;
 
-   if (!s || !strcasecmp(s, "none")) {
+   if (!s || !strcasecmp(s, NONE_STR)) {
       DRETURN(std::move(cal));
    }
 
@@ -1677,7 +1677,7 @@ disabled_week_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *s, const c
 
    ocs::tom::ListPtr<ocs::tom::CA> cal;
 
-   if (!s || !strcasecmp(s, "none")) {
+   if (!s || !strcasecmp(s, NONE_STR)) {
       DRETURN(std::move(cal));
    }
 

@@ -285,7 +285,7 @@ std::string &ocs_userset_list_append(std::string &out, const ocs::tom::ConstList
       printed = true;
    }
    if (!printed) {
-      out.append("NONE");
+      out.append(NONE_STR);
    }
    DRETURN(out);
 }

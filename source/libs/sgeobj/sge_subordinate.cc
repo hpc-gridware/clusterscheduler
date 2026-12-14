@@ -169,7 +169,7 @@ std::string &ocs_so_list_append(std::string &out, const ocs::tom::ConstList<ocs:
       }
    }
    if (!printed) {
-      out.append("NONE");
+      out.append(NONE_STR);
    }
    DRETURN(out);
 }

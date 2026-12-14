@@ -492,7 +492,7 @@ namespace {
       } else {
          tmp_list = ocs::tom::ListPtr<ocs::tom::SO>::from_string<SO_name>(string, ", \t");
          if (tmp_list) {
-            if (!strcasecmp("NONE", tmp_list->front().get<SO_name>())) {
+            if (!strcasecmp(NONE_STR, tmp_list->front().get<SO_name>())) {
                tmp_list.reset();
             } else {
                /*

@@ -759,7 +759,7 @@ sge_add_auto_user(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const char *us
    uep_uu->set<UU_fshare>(mconf_get_auto_user_fshare());
 
    const std::optional<std::string> auto_user_default_project = mconf_get_auto_user_default_project();
-   if (!auto_user_default_project || strcasecmp(auto_user_default_project->c_str(), "none") == 0) {
+   if (!auto_user_default_project || strcasecmp(auto_user_default_project->c_str(), NONE_STR) == 0) {
       uep_uu->set<UU_default_project>(nullptr);
    } else {
       uep_uu->set<UU_default_project>(auto_user_default_project->c_str());

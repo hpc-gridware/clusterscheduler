@@ -231,13 +231,13 @@ int ocs_parse_string_list(char **pstrlist, const char *listname, const ocs::tom:
          } break;
 
          case ocs::tom::FieldType::String:
-            if (strcasecmp("NONE", *pstrlist) != 0) {
+            if (strcasecmp(NONE_STR, *pstrlist) != 0) {
                ep.set<const char *>(*rule, *pstrlist);
             }
             break;
 
          case ocs::tom::FieldType::Host:
-            if (strcasecmp("NONE", *pstrlist) != 0) {
+            if (strcasecmp(NONE_STR, *pstrlist) != 0) {
                ep.set(*rule, ocs::tom::Host(*pstrlist));
             }
             break;
@@ -297,7 +297,7 @@ int *interpretation_rule
    if (pstr.empty()) {
       DRETURN(-2);
    }
-   if (!strcasecmp("NONE", pstr[0]) || !strcasecmp("UNDEFINED", pstr[0])) {
+   if (!strcasecmp(NONE_STR, pstr[0]) || !strcasecmp("UNDEFINED", pstr[0])) {
       *lpp = nullptr;
       DRETURN(0);
    }
@@ -453,7 +453,7 @@ int uni_print_list(ocs::OutputBuffer &out, const ocs::tom::ConstRawList lp, cons
    }
 
    if (!lp) {
-      out.append("NONE");
+      out.append(NONE_STR);
 
       if (pdelis[2] && *pdelis[2]) {
          out.append(pdelis[2]);
@@ -509,14 +509,14 @@ int uni_print_list(ocs::OutputBuffer &out, const ocs::tom::ConstRawList lp, cons
             case ocs::tom::FieldType::String:
                cp = ep.get<const char *>(*rule);
                if (!cp) {
-                  cp = (flags & FLG_NO_VALUE_AS_EMPTY) ? "" : "NONE";
+                  cp = (flags & FLG_NO_VALUE_AS_EMPTY) ? "" : NONE_STR;
                }
                break;
 
             case ocs::tom::FieldType::Host:
                cp = ep.get<ocs::tom::Host>(*rule).c_str();
                if (!cp) {
-                  cp = (flags & FLG_NO_VALUE_AS_EMPTY) ? "" : "NONE";
+                  cp = (flags & FLG_NO_VALUE_AS_EMPTY) ? "" : NONE_STR;
                }
                break;
 

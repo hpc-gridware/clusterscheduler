@@ -250,7 +250,7 @@ int ckpt_validate(const ocs::tom::ConstElement<ocs::tom::CK> this_elem, ocs::tom
 
    /* -------- CK_signal */
    if ((s=this_elem.get<CK_signal>()) &&
-         strcasecmp(s, "none") &&
+         strcasecmp(s, NONE_STR) &&
          sge_sys_str2signal(s)==SIGUNKNOWN) {
       ERROR(MSG_CKPT_XISNOTASIGNALSTRING_S , s);
       answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);

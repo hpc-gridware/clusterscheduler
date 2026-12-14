@@ -51,6 +51,7 @@
 #include "sgeobj/sge_job.h"
 
 #include "uti/ocs_Tokenizer.h"
+#include "uti/sge.h"
 #include "uti/sge_string.h"
 #include "uti/sge_stdio.h"
 #include "uti/ocs_Alloc.h"
@@ -775,7 +776,7 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
    if (!is_interactive && !is_qlogin && !is_qlogin_starter &&
        is_the_job &&
        (starter_method = get_conf_val("starter_method")) &&
-       strcasecmp(starter_method, "none")) {
+       strcasecmp(starter_method, NONE_STR)) {
 
       // expand the special variables, e.g. $sge_root, an error is reported via config_errfunc
       replace_params(starter_method, &starter_method_path, prolog_epilog_variables);

@@ -579,7 +579,7 @@ bool ocs_jsv_url_parse(const char *jsv_url, ocs::tom::ListPtr<ocs::tom::AN> *ans
                                     ANSWER_QUALITY_ERROR, MSG_JSV_USER_S);
             success = false;
          } else {
-            if ((sge_is_file(p) && sge_is_executable(p)) || strcasecmp("none", p) == 0) {
+            if ((sge_is_file(p) && sge_is_executable(p)) || strcasecmp(NONE_STR, p) == 0) {
                if (u != nullptr) {
                   struct passwd pw_struct;
                   const int size = get_pw_buffer_size();
@@ -674,7 +674,7 @@ bool jsv_list_add(const char *name, const char *context, ocs::tom::ListPtr<ocs::
    DENTER(TOP_LAYER);
 
    bool ret = true;
-   if (strcasecmp("none", jsv_url) != 0) {
+   if (strcasecmp(NONE_STR, jsv_url) != 0) {
       std::optional<std::string> type;
       std::optional<std::string> user;
       std::string path;
@@ -755,7 +755,7 @@ jsv_is_enabled(const char *context) {
    // the configuration has a lock of its own (LOCK_MASTER_CONF), the global lock is not needed for it
    const std::optional<std::string> jsv_url = mconf_get_jsv_url();
    const char *url = ocs_conf_c_str(jsv_url);
-   bool ret = url != nullptr && strcasecmp(url, "none") != 0;
+   bool ret = url != nullptr && strcasecmp(url, NONE_STR) != 0;
 
    ocs::uti::ScopedMutex jsv_lock("jsv_list", &jsv_mutex);
    // reached by every job submission; in qmaster the caller holds LOCK_GLOBAL for writing as well
@@ -884,7 +884,7 @@ bool jsv_list_update(const char *name, const char *context,
                 * depending on that either change the jsv settings and trigger a restart
                 * or trigger termination of jsv process and remove the jsv element
                 */
-               if (strcasecmp(jsv_url, "none") != 0) {
+               if (strcasecmp(jsv_url, NONE_STR) != 0) {
                   if (not_parsed) {
                      const bool in_client = strcmp(context, JSV_CONTEXT_CLIENT) == 0;
                      not_parsed = false;
@@ -948,7 +948,7 @@ bool jsv_list_update(const char *name, const char *context,
       /*
        * create a new JSV element if no one exists
        */
-      if (ret && !already_exists && jsv_url != nullptr && strcasecmp(jsv_url, "none") != 0) {
+      if (ret && !already_exists && jsv_url != nullptr && strcasecmp(jsv_url, NONE_STR) != 0) {
          ret = jsv_list_add(name, context, answer_list, jsv_url);
       }
    }

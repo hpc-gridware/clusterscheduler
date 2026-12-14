@@ -202,7 +202,7 @@ sge_set_admin_username(const char *const user, std::string &err_str) {
    }
 
    int ret = 0;
-   if (!strcasecmp(user, "none")) {
+   if (!strcasecmp(user, NONE_STR)) {
       set_admin_user("root", getuid(), getgid());
    } else {
       std::vector<char> buffer(get_pw_buffer_size());

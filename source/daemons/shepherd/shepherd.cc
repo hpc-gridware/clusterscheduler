@@ -65,6 +65,7 @@
 #  include <grp.h>
 #endif
 
+#include "uti/sge.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/ocs_Bits.h"
 #include "uti/sge_stdlib.h"
@@ -436,7 +437,7 @@ static int do_prolog(int timeout, int ckpt_type, bool is_interactive) {
 
    /* start prolog */
    prolog = get_conf_val("prolog");
-   if (strcasecmp("none", prolog)) {
+   if (strcasecmp(NONE_STR, prolog)) {
       int i, n_exit_status = count_exit_status();
 
       replace_params(prolog, &command, prolog_epilog_variables);
@@ -494,7 +495,7 @@ static int do_epilog(int timeout, int ckpt_type, bool is_interactive_job) {
    shepherd_state = SSTATE_BEFORE_EPILOG;
 
    epilog = get_conf_val("epilog");
-   if (strcasecmp("none", epilog)) {
+   if (strcasecmp(NONE_STR, epilog)) {
       int i, n_exit_status = count_exit_status();
 
       /* start epilog */
@@ -551,7 +552,7 @@ static int do_pe_start(int timeout, int ckpt_type, pid_t *pe_pid, bool is_intera
 
    /* start pe_start */
    pe_start = get_conf_val("pe_start");
-   if (strcasecmp("none", pe_start)) {
+   if (strcasecmp(NONE_STR, pe_start)) {
       int i, n_exit_status = count_exit_status();
 
       shepherd_trace("%s", pe_start);
@@ -618,7 +619,7 @@ static int do_pe_stop(int timeout, int ckpt_type, pid_t *pe_pid, bool is_interac
    int exit_status;
 
    pe_stop = get_conf_val("pe_stop");
-   if (strcasecmp("none", pe_stop)) {
+   if (strcasecmp(NONE_STR, pe_stop)) {
       int i, n_exit_status = count_exit_status();
 
       shepherd_state = SSTATE_BEFORE_PESTOP;
@@ -952,7 +953,7 @@ int main(int argc, char **argv) {
 #endif
 
    pe = get_conf_val("pe");
-   if (!strcasecmp(pe, "none")) {
+   if (!strcasecmp(pe, NONE_STR)) {
       pe = nullptr;
    }
 
@@ -980,7 +981,7 @@ int main(int argc, char **argv) {
          shepherd_state = SSTATE_BEFORE_JOB;
          /* start job script */
          script_file = get_conf_val("script_file");
-         if (strcasecmp("none", script_file)) {
+         if (strcasecmp(NONE_STR, script_file)) {
             if (pending_sig(SIGKILL)) {
                shepherd_trace("got SIGKILL before job start");
                exit_status = 0; /* no error */
@@ -2203,10 +2204,10 @@ static int check_ckpttype() {
          ckpt_type |= CKPT_REST_KERNEL;
 
       /* special hack to avoid restart from restart command if resart = "none" */
-      if ((ckpt_type & CKPT_REST_KERNEL) && !strcasecmp(ckpt_rest_command, "none"))
+      if ((ckpt_type & CKPT_REST_KERNEL) && !strcasecmp(ckpt_rest_command, NONE_STR))
          ckpt_type &= ~CKPT_REST_KERNEL;
 
-      if (strcasecmp(ckpt_signal_str, "none")) {
+      if (strcasecmp(ckpt_signal_str, NONE_STR)) {
          ckpt_signal = sge_sys_str2signal(ckpt_signal_str);
          if (ckpt_signal == -1)
             ckpt_type = -1;
@@ -2218,7 +2219,7 @@ static int check_ckpttype() {
       if (restarted > 1)
          ckpt_type |= CKPT_REST;
 
-      if (!strcasecmp(ckpt_signal_str, "none"))
+      if (!strcasecmp(ckpt_signal_str, NONE_STR))
          ckpt_type = -1;
       else {
          ckpt_signal = sge_sys_str2signal(ckpt_signal_str);
@@ -2231,7 +2232,7 @@ static int check_ckpttype() {
 
       if (restarted > 1)
          ckpt_type |= CKPT_REST;
-      if (strcasecmp(ckpt_signal_str, "none")) {
+      if (strcasecmp(ckpt_signal_str, NONE_STR)) {
          ckpt_signal = sge_sys_str2signal(ckpt_signal_str);
          if (ckpt_signal == -1)
             ckpt_type = -1;
@@ -3009,21 +3010,21 @@ static void set_ckpt_params(int ckpt_type, std::string &ckpt_command, std::strin
 
    if (ckpt_type & CKPT_KERNEL) {
       cmd = get_conf_val("ckpt_command");
-      if (strcasecmp("none", cmd)) {
+      if (strcasecmp(NONE_STR, cmd)) {
          shepherd_trace("%s", cmd);
          replace_params(cmd, &ckpt_command, ckpt_variables);
          shepherd_trace("%s", ckpt_command.c_str());
       }
 
       cmd = get_conf_val("ckpt_migr_command");
-      if (strcasecmp("none", cmd)) {
+      if (strcasecmp(NONE_STR, cmd)) {
          shepherd_trace("%s", cmd);
          replace_params(cmd, &migr_command, ckpt_variables);
          shepherd_trace("%s", migr_command.c_str());
       }
 
       cmd = get_conf_val("ckpt_clean_command");
-      if (strcasecmp("none", cmd)) {
+      if (strcasecmp(NONE_STR, cmd)) {
          shepherd_trace("%s", cmd);
          replace_params(cmd, &clean_command, ckpt_variables);
          shepherd_trace("%s", clean_command.c_str());
@@ -3065,7 +3066,7 @@ static void set_ckpt_restart_command(const char *childname, int ckpt_type, std::
    /* Only set rest_command for "job" */
    if ((!strcmp(childname, "job")) && (ckpt_type & CKPT_REST_KERNEL)) {
       cmd = get_conf_val("ckpt_rest_command");
-      if (strcasecmp("none", cmd)) {
+      if (strcasecmp(NONE_STR, cmd)) {
          shepherd_trace("%s", cmd);
          replace_params(cmd, &rest_command, ckpt_variables);
          shepherd_trace("%s", rest_command.c_str());
@@ -3212,12 +3213,19 @@ static int start_async_command(const char *descr, char *cmd) {
 }
 
 /*-------------------------------------------------------------------------*/
+/**
+ * @brief Run the clean command of a checkpointing job and wait for it
+ *
+ * Nothing is started when the command is unset (nullptr, empty or `NONE` in any case).
+ *
+ * @param cmd the clean command
+ */
 static void start_clean_command(char *cmd) {
    int pid, npid, status;
 
    shepherd_trace("starting ckpt clean command");
 
-   if (!cmd || *cmd == '\0' || !strcasecmp(cmd, "none")) {
+   if (!cmd || *cmd == '\0' || !strcasecmp(cmd, NONE_STR)) {
       shepherd_trace("no checkpointing clean command to start");
       return;
    }

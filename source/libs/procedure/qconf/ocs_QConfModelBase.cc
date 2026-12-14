@@ -740,7 +740,7 @@ cqueue_json_type_complex_overrides(const ocs::tom::Element<ocs::tom::CQ> cqueue,
 static const char *
 sobjl_value_or_none(std::string &value, const bool written) {
    if (!written) {
-      value = "NONE";
+      value = NONE_STR;
    }
    return value.c_str();
 }
@@ -995,7 +995,7 @@ ocs::QConfModelBase::collect_cqueue_matches(ocs::tom::ListPtr<ocs::tom::AN> *ans
             // a list without entries gives the empty text, which used to reach fnmatch() as nullptr
             ocs_href_list_append(value, hostref_list);
          } else {
-            value = "NONE";
+            value = NONE_STR;
          }
          if (handle_cqueue && fnmatch(val, value.c_str(), 0) == 0) {
             filtered_names_.emplace_back(cqueue_name);

@@ -58,6 +58,7 @@
 #include "uti/config_file.h"
 #include "uti/sge_io.h"
 #include "uti/sge_stdlib.h"
+#include "uti/sge.h"
 #include "uti/sge_string.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_time.h"
@@ -293,7 +294,7 @@ static std::optional<std::string> setEnvironment(const char *jobdir, std::option
 
    if (!wrapper) {
       const char *starter_method = get_conf_val("starter_method");
-      if (starter_method != nullptr && strcasecmp(starter_method, "none") != 0) {
+      if (starter_method != nullptr && strcasecmp(starter_method, NONE_STR) != 0) {
          char buffer[128];
          wrapper = starter_method;
          snprintf(buffer, 128, "%s=%s", "SGE_STARTER_SHELL_PATH", ""); sge_putenv(buffer);

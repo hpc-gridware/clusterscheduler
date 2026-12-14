@@ -928,7 +928,7 @@ std::string &ocs_centry_list_append(std::string &out, const ocs::tom::ConstList<
       printed = true;
    }
    if (!printed) {
-      out.append("NONE");
+      out.append(NONE_STR);
    }
    DRETURN(out);
 }
@@ -1346,7 +1346,7 @@ bool centry_elem_validate(const ocs::tom::ConstElement<ocs::tom::CE> centry,
             case ocs::CEntry::Type::STR:
             case ocs::CEntry::Type::RESTR:
             case ocs::CEntry::Type::CSTR:
-               if (strcasecmp(temp, "NONE") != 0) {
+               if (strcasecmp(temp, NONE_STR) != 0) {
                   answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
                                           MSG_INVALID_CENTRY_DEFAULT_S, attrname);
                   ret = false;
@@ -1718,7 +1718,7 @@ bool validate_load_formula(const char *load_formula, ocs::tom::ListPtr<ocs::tom:
    bool ret = true;
 
    /* Check for keyword 'none' */
-   if (!strcasecmp(load_formula, "none")) {
+   if (!strcasecmp(load_formula, NONE_STR)) {
       snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_NONE_NOT_ALLOWED_S, name);
       answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX,
                       ANSWER_QUALITY_ERROR);

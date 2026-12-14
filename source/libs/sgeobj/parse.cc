@@ -628,7 +628,7 @@ bool sge_parse_bitfield_str(const char *str, const char *const *set_specifier,
    static const char delim[] = ", \t\v\n\f\r";
    *value = 0;
 
-   if (none_allowed && !strcasecmp(str, "none")) {
+   if (none_allowed && !strcasecmp(str, NONE_STR)) {
       DRETURN(true);
    }
 

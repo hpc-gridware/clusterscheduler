@@ -2763,7 +2763,7 @@ jsv_is_modify_rejected(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::
       const std::optional<std::string> jsv_allowed_mod = mconf_get_jsv_allowed_mod();
       const std::optional<std::string> jsv_url = mconf_get_jsv_url();
 
-      if (jsv_url && strcasecmp(jsv_url->c_str(), "none") != 0) {
+      if (jsv_url && strcasecmp(jsv_url->c_str(), NONE_STR) != 0) {
 
          // Check now if there are allowed modifications.
          if (jsv_allowed_mod && strcasecmp(jsv_allowed_mod->c_str(), NONE_STR) != 0) {

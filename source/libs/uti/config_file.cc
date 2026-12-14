@@ -379,7 +379,7 @@ char *search_nonone_conf_val(const char *name) {
    char *s;
 
    s = search_conf_val(name);
-   if (s != nullptr && strcasecmp("none", s) == 0) {
+   if (s != nullptr && strcasecmp(NONE_STR, s) == 0) {
       return nullptr;
    } else {
       return s;

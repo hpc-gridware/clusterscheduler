@@ -55,6 +55,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "uti/sge.h"
 #include "uti/sge_dstring.h"
 
 #include "tom/ocs_Types.h"
@@ -90,7 +91,7 @@ namespace ocs {
  */
 template <auto F>
 inline void ocs_null_out_none(const ocs::tom::Element<typename ocs::tom::FieldTraits<F>::Type> ep) {
-   if (const char *value = ep.template get<F>(); value != nullptr && strcasecmp(value, "none") == 0) {
+   if (const char *value = ep.template get<F>(); value != nullptr && strcasecmp(value, NONE_STR) == 0) {
       ep.template set<F>(nullptr);
    }
 }

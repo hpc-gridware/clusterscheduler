@@ -1296,7 +1296,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       pe = jatep.get<JAT_pe_object>();
       if (pe != nullptr && pe.get<PE_control_slaves>()) {
          const std::optional<std::string> rsh_command = mconf_get_rsh_command();
-         if (rsh_command && sge_strnullcasecmp(rsh_command->c_str(), "none") != 0) {
+         if (rsh_command && sge_strnullcasecmp(rsh_command->c_str(), NONE_STR) != 0) {
             var_list_set_string(environmentList, "SGE_RSH_COMMAND", rsh_command->c_str());
          } else {
             // @todo CS-1262 there is no utilbin/arch/rsh any more
@@ -1703,10 +1703,10 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       const std::optional<std::string> epilog = mconf_get_epilog();
 
       fprintf(fp, "prolog=%s\n",
-              ((cp = master_q.get<QU_prolog>()) && strcasecmp(cp, "none")) ?
+              ((cp = master_q.get<QU_prolog>()) && strcasecmp(cp, NONE_STR)) ?
               cp : ocs_conf_c_str(prolog));
       fprintf(fp, "epilog=%s\n",
-              ((cp = master_q.get<QU_epilog>()) && strcasecmp(cp, "none")) ?
+              ((cp = master_q.get<QU_epilog>()) && strcasecmp(cp, NONE_STR)) ?
               cp : ocs_conf_c_str(epilog));
    } else {
       fprintf(fp, "prolog=%s\n", "none");
@@ -2083,7 +2083,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
                const std::optional<std::string> rsh_daemon_conf = mconf_get_rsh_daemon();
                const char *rsh_daemon = ocs_conf_c_str(rsh_daemon_conf);
                strcat(daemon, "rshd");
-               if (strcasecmp(rsh_daemon, "none") == 0) {
+               if (strcasecmp(rsh_daemon, NONE_STR) == 0) {
                   strcat(daemon, " -l");
                   fprintf(fp, "rsh_daemon=%s\n", daemon);
                   write_osjob_id = 0; /* will be done by our rshd */
@@ -2106,7 +2106,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
                   const std::optional<std::string> rlogin_daemon_conf = mconf_get_rlogin_daemon();
                   const char *rlogin_daemon = ocs_conf_c_str(rlogin_daemon_conf);
                   strcat(daemon, "rlogind");
-                  if (strcasecmp(rlogin_daemon, "none") == 0) {
+                  if (strcasecmp(rlogin_daemon, NONE_STR) == 0) {
                      strcat(daemon, " -l");
                      fprintf(fp, "rlogin_daemon=%s\n", daemon);
                      write_osjob_id = 0; /* will be done by our rlogind */
@@ -2201,7 +2201,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 
    shepherd_cmd = mconf_get_shepherd_cmd();
    if (shepherd_cmd && !shepherd_cmd->empty() &&
-       strcasecmp(shepherd_cmd->c_str(), "none")) {
+       strcasecmp(shepherd_cmd->c_str(), NONE_STR)) {
       if (SGE_STAT(shepherd_cmd->c_str(), &buf)) {
          err_str = ocs_sprintf(MSG_EXECD_NOSHEPHERDWRAP_SS, shepherd_cmd->c_str(), ocs_strerror(errno));
          DRETURN(-2);

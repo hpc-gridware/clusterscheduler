@@ -533,8 +533,8 @@ ocs::tom::ElementPtr<ocs::tom::PE> pe_create_template(const char *pe_name) {
    }
 
    pep->set<PE_allocation_rule>("$pe_slots");
-   pep->set<PE_start_proc_args>("NONE");
-   pep->set<PE_stop_proc_args>("NONE");
+   pep->set<PE_start_proc_args>(NONE_STR);
+   pep->set<PE_stop_proc_args>(NONE_STR);
 
    /* PE_control_slaves initialized implicitly to false */
    pep->set<PE_job_is_first_task>(true);

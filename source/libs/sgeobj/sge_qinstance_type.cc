@@ -104,7 +104,7 @@ ocs_qtype_append(std::string &out, const uint32_t qtype) {
       bitmask <<= 1;
    }
    if (!qtype_defined) {
-      out.append("NONE");
+      out.append(NONE_STR);
    }
    return out;
 }
@@ -136,7 +136,7 @@ ocs_qinstance_qtype_append(std::string &out, const uint32_t qtype) {
       bitmask <<= 1;
    }
    if (!qtype_defined) {
-      out.append("NONE");
+      out.append(NONE_STR);
    }
    return out;
 }

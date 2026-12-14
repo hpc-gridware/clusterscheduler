@@ -86,7 +86,7 @@ ocs_str_list_append(std::string &out, const ocs::tom::ConstList<ocs::tom::ST> th
       printed = true;
    }
    if (!printed) {
-      out.append("NONE");
+      out.append(NONE_STR);
    }
    DRETURN(out);
 }

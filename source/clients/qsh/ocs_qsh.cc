@@ -948,7 +948,7 @@ get_client_name(const int is_rsh, const int is_rlogin, const int inherit_job) {
     * If no command is configured, or none is configured as command,
     * use a default: The rsh/rlogin distributed with SGE or telnet.
     */
-   if (client_name == nullptr || sge_strnullcasecmp(client_name, "none") == 0) {
+   if (client_name == nullptr || sge_strnullcasecmp(client_name, NONE_STR) == 0) {
       if (is_rsh || is_rlogin) {
          // @todo 1262 there is no utilbin/arch/rsh any more
          ocs::uti::sprintf_append(result, "%s/utilbin/%s/%s", sge_root, sge_get_arch(), session_type);

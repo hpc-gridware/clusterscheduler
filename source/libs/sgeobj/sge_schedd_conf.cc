@@ -363,7 +363,7 @@ const parameters_t params[] = {
    {"MONITOR",         sconf_eval_set_monitoring},
    {"DURATION_OFFSET", sconf_eval_set_duration_offset},
    {"PE_RANGE_ALG",    sconf_eval_set_pe_range_alg},
-   {"NONE",            nullptr},
+   {NONE_STR,          nullptr},
    {nullptr,           nullptr}
 };
 
@@ -2157,7 +2157,7 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    /* --- SC_halflife_decay_list_str */
    {
       s = get_halflife_decay_list_str();
-      if (s && (strcasecmp(s, "none") != 0)) {
+      if (s && (strcasecmp(s, NONE_STR) != 0)) {
          ocs::tom::ListPtr<ocs::tom::UA> halflife_decay_list;
          double value;
          std::string name;
@@ -2331,7 +2331,7 @@ static int policy_hierarchy_verify_value(const char *value) {
    int ret = 0;
 
    if (value != nullptr) {
-      if (strcmp(value, "") && strcasecmp(value, "NONE")) {
+      if (strcmp(value, "") && strcasecmp(value, NONE_STR)) {
          int is_contained[POLICY_VALUES];
          int i;
 
@@ -2428,7 +2428,7 @@ void sconf_ph_fill_array(policy_hierarchy_t array[]) {
       array[i].policy = INVALID_POLICY;
    }
    if (policy_hierarchy_string != nullptr && strcmp(policy_hierarchy_string, "") &&
-       strcasecmp(policy_hierarchy_string, "NONE")) {
+       strcasecmp(policy_hierarchy_string, NONE_STR)) {
 
       for (i = 0; i < (int)strlen(policy_hierarchy_string); i++) {
          char c = policy_hierarchy_string[i];

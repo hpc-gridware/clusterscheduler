@@ -342,7 +342,7 @@ ocs_attr_list_ops<A>::append(std::string &out, const ocs::tom::ConstList<A> this
       out.append(host_string);
    }
    if (!found_default && !found_group && !found_host) {
-      out.append("NONE");
+      out.append(NONE_STR);
    }
    DRETURN(out);
 }

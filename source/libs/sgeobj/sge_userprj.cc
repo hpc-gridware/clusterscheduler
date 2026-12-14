@@ -79,7 +79,7 @@ std::string &ocs_prj_list_append(std::string &out, const ocs::tom::ConstList<ocs
       printed = true;
    }
    if (!printed) {
-      out.append("NONE");
+      out.append(NONE_STR);
    }
    DRETURN(out);
 }

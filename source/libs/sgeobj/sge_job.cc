@@ -876,7 +876,7 @@ const char *job_get_shell_start_mode(const ocs::tom::ConstElement<ocs::tom::QU> 
                                      const char *conf_shell_start_mode) {
    DENTER(TOP_LAYER);
    if (const char *queue_start_mode = queue.get<QU_shell_start_mode>();
-       queue_start_mode && strcasecmp(queue_start_mode, "none") != 0) {
+       queue_start_mode && strcasecmp(queue_start_mode, NONE_STR) != 0) {
       DRETURN(queue_start_mode);
    }
    DRETURN(conf_shell_start_mode);
