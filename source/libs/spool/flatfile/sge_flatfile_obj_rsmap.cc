@@ -22,8 +22,6 @@
 #include <cctype>
 #include <cstring>
 #include <string>
-#include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -41,15 +39,6 @@
 #include "msg_spoollib_flatfile.h"
 
 #include "sge_flatfile_obj_rsmap.h"
-
-/**
- * @brief The ids of the resource map being read, each mapped to the RESL element that holds it (CS-3486)
- *
- * The keys view the RESL_value strings of the elements, which stay in place while the list is built. The index
- * makes the duplicate search of store_resl() O(1); searching the list took a range of n ids O(n^2) string
- * comparisons.
- */
-using ocs_resl_index_t = std::unordered_map<std::string_view, lListElem *>;
 
 
 /**
@@ -81,7 +70,7 @@ properties_equal(const lList *a, const lList *b) {
 }
 
 /**
- * Add an RSMAP id to a CE element, optionally attaching per-instance
+ * @brief Add an RSMAP id to a CE element, optionally attaching per-instance
  * properties.
  *
  * Duplicate-id semantics (see CS-1338): the same id may appear multiple
@@ -97,11 +86,13 @@ properties_equal(const lList *a, const lList *b) {
  * the properties list is also freed. `*properties` is always nulled out
  * before return so the caller cannot double-free.
  *
- * An id stored before is found in `index` instead of by searching the list (CS-3486); the list itself, its
- * order and the amounts are the same as with the search.
+ * An id stored before is found through the CULL hash on RESL_value (CULL_HASH, not unique), which makes the
+ * duplicate search O(1); searching the list took a range of n ids O(n^2) string comparisons (CS-3486). For an id
+ * held more than once the hash returns the element inserted first, which is the first in list order, as the
+ * list is only appended to. A list without a hash table, e.g. one unpacked from a peer whose descriptor lacks
+ * the flag, is searched linearly with the same result.
  *
  * @param centry      CE_Type element whose CE_resource_map_list is being built
- * @param index       the ids of CE_resource_map_list of `centry`; a new id is added to it
  * @param id          the RSMAP id to add
  * @param properties  in/out list of CE_Type property elements to attach to
  *                    the RESL; may be nullptr, and *properties may be
@@ -112,22 +103,15 @@ properties_equal(const lList *a, const lList *b) {
  *                    duplicate-id characteristic conflict
  */
 static bool
-store_resl(lListElem *centry, ocs_resl_index_t &index, const char *id, lList **properties, lList **alpp,
-           const char *rsmap_name) {
+store_resl(lListElem *centry, const char *id, lList **properties, lList **alpp, const char *rsmap_name) {
    lList *incoming = (properties != nullptr) ? *properties : nullptr;
 
-   lListElem *resl = nullptr;
-   if (const auto found = index.find(std::string_view{id}); found != index.end()) {
-      resl = found->second;
-   } else {
+   lListElem *resl = lGetSubStrRW(centry, RESL_value, id, CE_resource_map_list);
+   if (resl == nullptr) {
       resl = lAddSubStr(centry, RESL_value, id, CE_resource_map_list, RESL_Type);
       if (resl == nullptr) {
          if (properties != nullptr) lFreeList(properties);
          return true;  // allocation failure is not this function's error to report
-      }
-      // the key views the string of the element, not the caller's buffer
-      if (const char *const stored = lGetString(resl, RESL_value); stored != nullptr) {
-         index.try_emplace(std::string_view{stored}, resl);
       }
       lAddUlong(resl, RESL_amount, 1);
       if (incoming != nullptr) {
@@ -313,22 +297,13 @@ read_CE_stringval_host(lListElem *ep, int nm, const char *buf, lList **alpp) {
          // CS-3480: every instance costs memory in the exec host, so the instances listed are bounded like the
          // implicit ids of the short form, by the upper bound of MAX_RSMAP_IDS. The amount has to match the number
          // of instances and a range is expanded only within the amount, so this bounds the ids stored; the time is
-         // linear in them, as store_resl() looks an id up in a hash index (CS-3486).
+         // linear in them, as store_resl() looks an id up through the CULL hash on RESL_value (CS-3486).
          if (constexpr u_long32 max_ids = LIMIT_MAX_RSMAP_IDS; amount > max_ids) {
             answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_RSMAP_TOOMANYIDS_SSUU,
                                     rsmap_name != nullptr ? rsmap_name : "", buf, amount, max_ids);
             lSetList(ep, CE_resource_map_list, nullptr);
             sge_free_saved_vars(context);
             DRETURN(0);
-         }
-         // CS-3486: the ids stored so far, for the duplicate search of store_resl(); a list the complex entry holds
-         // already is indexed as well, its first element of an id is the one the search of the list found
-         ocs_resl_index_t index;
-         lListElem *resl_ep;
-         for_each_rw(resl_ep, lGetListRW(ep, CE_resource_map_list)) {
-            if (const char *const value = lGetString(resl_ep, RESL_value); value != nullptr) {
-               index.try_emplace(std::string_view{value}, resl_ep);
-            }
          }
          // 64 bit (CS-3478): a range up to 4294967295 alone holds more ids than a u_long32 counts
          uint64_t num_ids = 0;
@@ -353,7 +328,7 @@ read_CE_stringval_host(lListElem *ep, int nm, const char *buf, lList **alpp) {
                if (num_ids + range_ids <= amount) {
                   for (u_long32 id = range_start;; id += range_step) {
                      std::string id_str{std::to_string(id)};
-                     if (!store_resl(ep, index, id_str.c_str(), nullptr, alpp, rsmap_name)) {
+                     if (!store_resl(ep, id_str.c_str(), nullptr, alpp, rsmap_name)) {
                         stored = false;
                         break;
                      }
@@ -402,7 +377,7 @@ read_CE_stringval_host(lListElem *ep, int nm, const char *buf, lList **alpp) {
                   // and not two. A bare "0" expands to itself and is unaffected.
                   id_str = std::to_string(range_start);
                }
-               if (!store_resl(ep, index, id_str.c_str(), &properties, alpp, rsmap_name)) {
+               if (!store_resl(ep, id_str.c_str(), &properties, alpp, rsmap_name)) {
                   ret = 0;
                   break;
                }

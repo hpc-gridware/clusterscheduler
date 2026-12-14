@@ -19,6 +19,8 @@
 				}],
 			"type":	"lStringT",
 			"flags":	[{
+					"name":	"HASH"
+				}, {
 					"name":	"SPOOL"
 				}]
 		}, {

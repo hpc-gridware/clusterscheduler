@@ -79,7 +79,7 @@ enum {
 };
 
 LISTDEF(RESL_Type)
-   SGE_STRING(RESL_value, CULL_SPOOL)
+   SGE_STRING(RESL_value, CULL_HASH | CULL_SPOOL)
    SGE_ULONG(RESL_id_instance, CULL_SPOOL)
    SGE_ULONG(RESL_pe_task_id, CULL_SPOOL)
    SGE_ULONG(RESL_amount, CULL_SPOOL)
