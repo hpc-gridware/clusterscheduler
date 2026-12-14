@@ -222,6 +222,9 @@ int do_signal_queue(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, sge_pack_buf
  * again, which is what makes a delete eventually take effect on a job that is
  * ignoring it.
  *
+ * The pe tasks of the job get the signal as well, except for SGE_MIGRATE when the checkpointing
+ * environment of the job migrates it on suspend, and when the job is already suspended.
+ *
  * The signal cannot be delivered directly, because the shepherd is in
  * between, so it is mapped for the shepherd:
  *
@@ -265,13 +268,13 @@ int sge_execd_deliver_signal(const uint32_t sig, const ocs::tom::ConstElement<oc
       DRETURN(0);
    }
 
-   /* Simply apply signal to all subtasks of the job
-      except in case of SGE_MIGRATE when there is a
-      ckpt env with "migrate on suspend" configured */
+   // Apply the signal to all pe tasks of the job, except for SGE_MIGRATE when the checkpointing
+   // environment migrates the job on suspend ("x" in "when"): then the master task migrates the job.
+   // The test is the one that turns a suspend into SGE_MIGRATE in signal_job() and do_signal_queue().
    queue_already_suspended = ocs::uti::has_all(jatep.get<JAT_state>(), JSUSPENDED);
-   if (!(sig == SGE_MIGRATE
-         && (jep.get<JB_checkpoint_attr>()|CHECKPOINT_SUSPEND))
-         && !queue_already_suspended) {
+   const bool master_migrates = sig == SGE_MIGRATE
+                                && ocs::uti::has_all(jep.get<JB_checkpoint_attr>(), CHECKPOINT_SUSPEND);
+   if (!master_migrates && !queue_already_suspended) {
       /* signal each pe task */
       for (const auto petep : jatep.get<JAT_task_list>()) {
          if (sge_kill((int)petep.get<PET_pid>(), sig,
