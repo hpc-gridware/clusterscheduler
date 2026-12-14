@@ -129,7 +129,7 @@ role_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
    // ---- RL_perm_list: validate syntax before applying
    if (ep.has<RL_perm_list>()) {
       const char *perm_str = ep.get<RL_perm_list>();
-      if (perm_str != nullptr && strcmp(perm_str, "NONE") != 0) {
+      if (perm_str != nullptr && strcasecmp(perm_str, NONE_STR) != 0) {
          if (ocs::Role::PermRuleList rules; !ocs::Role::parse_perm_list(perm_str, rules, alpp)) {
             // answer list already filled by parse_perm_list()
             DRETURN(STATUS_EUNKNOWN);

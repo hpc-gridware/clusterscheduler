@@ -115,7 +115,7 @@ ocs::Role::check_integrity(const ocs::tom::ConstList<ocs::tom::RL> role_list,
  * Parse and structurally validate a perm_list string.
  * Splits the comma-separated rule set into individual PermRule objects.
  * Each rule must have exactly six colon-separated non-empty fields.
- * The keyword "NONE" is accepted as an empty rule set.
+ * The keyword "NONE" (in any case) is accepted as an empty rule set.
  * Semantic validation of individual field values (operation types, object
  * types, etc.) is deferred to the rule engine.
  * @param perm_list_str  The raw perm_list string from the role object.
@@ -130,8 +130,8 @@ ocs::Role::parse_perm_list(const char *perm_list_str, PermRuleList &rules,
 
    rules.clear();
 
-   // "NONE" means an empty rule set — always valid
-   if (perm_list_str == nullptr || strcmp(perm_list_str, "NONE") == 0) {
+   // "NONE" in any case means an empty rule set — always valid
+   if (perm_list_str == nullptr || strcasecmp(perm_list_str, NONE_STR) == 0) {
       DRETURN(true);
    }
 
@@ -536,7 +536,7 @@ static void collect_recursive(const char *role_name, const ocs::tom::ConstList<o
 
    // append this role's own rules first
    const char *perm_str = role.get<RL_perm_list>();
-   if (perm_str != nullptr && strcmp(perm_str, "NONE") != 0) {
+   if (perm_str != nullptr && strcasecmp(perm_str, NONE_STR) != 0) {
       ocs::tom::ListPtr<ocs::tom::AN> dummy_al;
       ocs::Role::PermRuleList own_rules;
       ocs::Role::parse_perm_list(perm_str, own_rules, &dummy_al);
@@ -571,7 +571,7 @@ ocs::Role::create_template() {
 
    role->set<RL_name>("template");
    role->set<RL_enabled>(true);
-   role->set<RL_perm_list>("NONE");
+   role->set<RL_perm_list>(NONE_STR);
 
    DRETURN(role);
 }

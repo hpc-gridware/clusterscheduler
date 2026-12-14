@@ -122,14 +122,17 @@ static ocs::tom::ElementPtr<ocs::tom::RL> make_role(const char *name, bool enabl
 }
 
 // ---------------------------------------------------------------------------
-// parse_perm_list  [T01–T06]
+// parse_perm_list  [T01–T06, T35]
 //
 // parse_perm_list() converts a raw perm_list string into a vector of
 // PermRule structs. Rules are comma-separated; each rule has exactly six
-// colon-separated non-empty fields. "NONE" and nullptr are accepted as the
-// empty rule set.
+// colon-separated non-empty fields. "NONE" in any case and nullptr are
+// accepted as the empty rule set.
 // ---------------------------------------------------------------------------
 
+/**
+ * @brief Scenarios of parse_perm_list()
+ */
 static void test_parse_perm_list() {
    printf("\n--- parse_perm_list ---\n");
    ocs::tom::ListPtr<ocs::tom::AN> al;
@@ -142,6 +145,14 @@ static void test_parse_perm_list() {
    // T02: nullptr input is treated the same as NONE
    CHECK(2, "nullptr yields empty rules", ocs::Role::parse_perm_list(nullptr, rules, &al) && rules.empty());
    al.reset();
+
+   // T35: the sentinel is accepted in any case, like every other unset value in the configuration
+   for (const char *none : {"none", "None", "nOnE"}) {
+      rules.clear();
+      const bool res = ocs::Role::parse_perm_list(none, rules, &al);
+      CHECK(35, none, res && rules.empty() && al == nullptr);
+      al.reset();
+   }
 
    // T03: a well-formed single rule with all six fields is parsed correctly
    rules.clear();
