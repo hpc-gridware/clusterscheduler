@@ -48,9 +48,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
+#include <string_view>
 
 #include "uti/ocs_parse_number.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_io.h"
 #include "uti/sge_language.h"
 #include "uti/sge_rmon_macros.h"
@@ -77,24 +78,33 @@ typedef struct sge_infotext_opt {
 
 
 static void  sge_infotext_welcome();
-static void  sge_infotext_raw(char *format_string);
+static void  sge_infotext_raw(const char *format_string);
 static void  sge_infotext_usage();
 static int   sge_infotext_get_nr_of_substrings(const char* buffer, const char* substring);
 #if defined(SOLARISAMD64) || __GNUC__ >= 3 || defined(NETBSD)
-static char *sge_infotext_string_replace(dstring* buf, const char *arg, const char *what, const char *with, int only_first );
+static const std::string &sge_infotext_string_replace(std::string &buf, const char *arg, const char *what,
+                                                      const char *with, int only_first);
 #endif
-static char* sge_infotext_string_input_parsing(dstring* buf,char* string);
-static char* sge_infotext_string_output_parsing(dstring* buf,char* string);
-static void  sge_infotext_print_line(dstring* dash_buf, sge_infotext_options* options, dstring* line);
-static void  sge_infotext_format_output(dstring* dash_buf, sge_infotext_options* options, char* text);
-static char* sge_infotext_get_next_word(dstring* buf,char* text);
-static const char* sge_infotext_build_dash(dstring* dash_buf, sge_infotext_options* options);
-static char* sge_infotext_build_test_msgstr(dstring* buffer, const char* text);
-static char* sge_infotext_make_line_break(dstring* buffer, const char* text);
-static int   sge_infotext_all_spaces(char* text);
+static bool  sge_infotext_string_input_parsing(std::string &buf, const char *string);
+static const std::string &sge_infotext_string_output_parsing(std::string &buf, const char *string);
+static void  sge_infotext_print_line(const sge_infotext_options *options, const std::string &line);
+static void  sge_infotext_format_output(const std::string &dash_buf, sge_infotext_options *options, const char *text);
+static const std::string &sge_infotext_get_next_word(std::string &buf, const char *text);
+static void  sge_infotext_build_dash(std::string &dash_buf, const sge_infotext_options *options);
+static const std::string &sge_infotext_build_test_msgstr(std::string &buffer, const char *text);
+static const std::string &sge_infotext_make_line_break(std::string &buffer, const char *text);
+static int   sge_infotext_all_spaces(const char *text);
 int main(int argc, char *argv[]);
 
-static int   sge_infotext_all_spaces(char* text) {
+/**
+ * @brief Check whether a text holds anything but blanks
+ *
+ * The name is misleading: the result is 1 when the text is NOT all blanks.
+ *
+ * @param text the text; nullptr counts as all blanks
+ * @return 1 when @p text holds a character other than a blank, 0 otherwise
+ */
+static int   sge_infotext_all_spaces(const char *text) {
    size_t i;
    int back = 0;
    if (text != nullptr) {
@@ -109,18 +119,23 @@ static int   sge_infotext_all_spaces(char* text) {
 }
 
 
-static char* sge_infotext_make_line_break(dstring* buffer, const char* text) {
+/**
+ * @brief Quote a text as a po file string, broken into lines
+ *
+ * A line is broken after a literal "\n" (backslash and n) and at a blank after 80 characters; every line is
+ * enclosed in double quotes.
+ *
+ * @param buffer receives the quoted text; it is replaced
+ * @param text the text to quote
+ * @return @p buffer
+ */
+static const std::string &sge_infotext_make_line_break(std::string &buffer, const char *text) {
    DENTER(TOP_LAYER);
 
    size_t h;
    int line;
-   char hbuf[3];
 
-   strcpy(hbuf,"a");
-
-   sge_dstring_copy_string(buffer,"");
-
-   sge_dstring_append(buffer,"\"");
+   buffer.assign("\"");
 
    DPRINTF("text = <%s>\n", text);
 
@@ -130,38 +145,43 @@ static char* sge_infotext_make_line_break(dstring* buffer, const char* text) {
       if (h>=2) {
          if ( text [h-2] == '\\' && text[h-1] == 'n'  ) {
              line = 0;
-             sge_dstring_append(buffer,"\"\n\"");
+             buffer.append("\"\n\"");
          }
       }
 
       if ((line > 80 && text[h] == ' ') ) {
          line = 0;
-         sge_dstring_append(buffer,"\"\n\"");
+         buffer.append("\"\n\"");
       }
 
-      hbuf[0] = text[h];
-      sge_dstring_append(buffer, hbuf);
-      DPRINTF("<%s>\n", (char*) sge_dstring_get_string(buffer));
-      DPRINTF("text[%d] = %c\n", h, text[h]);
+      buffer.push_back(text[h]);
+      DPRINTF("<%s>\n", buffer.c_str());
+      DPRINTF("text[%zu] = %c\n", h, text[h]);
       line++;
    }
-   sge_dstring_append(buffer,"\"");
+   buffer.push_back('"');
    
-   DRETURN((char*) sge_dstring_get_string(buffer));
+   DRETURN(buffer);
 
 }
 
 
-static char* sge_infotext_build_test_msgstr(dstring* buffer, const char* text) {
+/**
+ * @brief Build the msgstr of a po file entry for test purposes
+ *
+ * Every character but '%', '\\' and a blank, and not following a '%' or a '\\', is followed by a dot, so a
+ * test translation is visibly different from the original and still a valid format.
+ *
+ * @param buffer receives the test text; it is replaced
+ * @param text the original text
+ * @return @p buffer
+ */
+static const std::string &sge_infotext_build_test_msgstr(std::string &buffer, const char *text) {
    size_t h;
-   char app_text[2];
 
-   app_text[1] = 0;   
-
-   sge_dstring_copy_string(buffer,"");
+   buffer.clear();
    for (h=0; h < strlen(text) ; h++) {
-      app_text[0] = text[h];
-      sge_dstring_append(buffer,app_text);
+      buffer.push_back(text[h]);
       if (text[h] != '%'  &&
           text[h] != '\\' ) {
           if (h>0) {
@@ -174,85 +194,76 @@ static char* sge_infotext_build_test_msgstr(dstring* buffer, const char* text) {
 
           }
           if (text[h] != ' ') {
-             sge_dstring_append(buffer,".");
+             buffer.push_back('.');
           }
       }
    }
-   return (char*) sge_dstring_get_string(buffer);
+   return buffer;
 }
 
-static const char* sge_infotext_build_dash(dstring* dash_buf, sge_infotext_options* options) {
-   int i;
- 
-   sge_dstring_copy_string(dash_buf,"");
-   for(i=0;i<options->S;i++) {
-      sge_dstring_append(dash_buf," ");
-   }
+/**
+ * @brief Build the indentation printed in front of the first line: blanks and the localized dash sign
+ *
+ * @param dash_buf receives the indentation; it is replaced
+ * @param options the output options; the number of blanks and the dash sign are used
+ */
+static void sge_infotext_build_dash(std::string &dash_buf, const sge_infotext_options *options) {
+   dash_buf.assign(options->S > 0 ? static_cast<size_t>(options->S) : 0, ' ');
    if (strlen(options->D) > 0) {
-      sge_dstring_append(dash_buf,_SGE_GETTEXT__(options->D));
-      sge_dstring_append(dash_buf," ");
+      dash_buf.append(_SGE_GETTEXT__(options->D));
+      dash_buf.push_back(' ');
    }
-   return sge_dstring_get_string(dash_buf);
 }
 
 
 
-static char* sge_infotext_get_next_word(dstring* buf, char* text) {
-   char* p1;
-   char* buffer;
-   int not_last,nr_spaces;
-   size_t b, i, start;
+/**
+ * @brief Get the next word of a text, the way the output formatter splits it
+ *
+ * More than one leading blank gives a word of one blank less than there are (all of them if the text is
+ * nothing but blanks). Otherwise one leading blank is skipped, and the word ends before the next blank that
+ * is followed by more than blanks, or after a new line.
+ *
+ * @param buf receives the word; it is replaced and must not hold @p text
+ * @param text the text to take the word from
+ * @return @p buf; empty at the end of @p text
+ */
+static const std::string &sge_infotext_get_next_word(std::string &buf, const char *text) {
+   std::string_view p1{text};
 
-   sge_dstring_copy_string(buf,text);
-   buffer = (char*)sge_dstring_get_string(buf);
-   p1 = buffer;
-   nr_spaces = 0;
-   for (start=0;start<strlen(buffer);start++) {
-      if ( buffer[start] == ' ' ) {
-         nr_spaces++;
-         continue; 
-      } else {
-         break;
-      }
+   size_t nr_spaces = p1.find_first_not_of(' ');
+   if (nr_spaces == std::string_view::npos) {
+      nr_spaces = p1.size();
    }
    if (nr_spaces > 1) {
-      size_t stop;
-      stop = strlen(p1);
-      for (i=0;i<stop;i++) {
-          if( p1[i] != ' ') {
-             p1[i-1] = 0;
-             break;
-          }
-      } 
-      return p1;
-   } 
+      if (nr_spaces == p1.size()) {
+         // nothing but blanks: the whole text
+         buf.assign(p1);
+      } else {
+         buf.assign(nr_spaces - 1, ' ');
+      }
+      return buf;
+   }
 
    if (nr_spaces == 1) {
-      p1++;
+      p1.remove_prefix(1);
    }
 
-   
-
-   for (i=0;i<strlen(p1);i++) {
-      if( p1[i] == ' ') {
-         not_last = 0;
-         for(b=i;b<strlen(p1);b++) {
-            if (p1[b] != ' ') {
-               not_last = 1;
-               break;
-            }
-         }
-         if (not_last == 1) {
-            p1[i] = 0;
+   for (size_t i = 0; i < p1.size(); i++) {
+      if (p1[i] == ' ') {
+         // a blank ends the word unless only blanks follow
+         if (p1.find_first_not_of(' ', i) != std::string_view::npos) {
+            p1 = p1.substr(0, i);
          }
          break;
       }
-      if( p1[i] == '\n') {
-         p1[i+1] = 0;
+      if (p1[i] == '\n') {
+         p1 = p1.substr(0, i + 1);
          break;
       }
    }
-   return p1;
+   buf.assign(p1);
+   return buf;
 }
 
 /**
@@ -261,24 +272,18 @@ static char* sge_infotext_get_next_word(dstring* buf, char* text) {
  * The maximum column comes from `SGE_INFOTEXT_MAX_COLUMN`, 79 if it is not set or no number (strict since
  * CS-3438).
  *
- * @param dash_buf the dashes printed in front of a continued line
+ * @param dash_buf the indentation of the first line; continued lines are indented by as many blanks
  * @param options the output options; the new-line option is used and reset
  * @param text the text to print
  */
-static void  sge_infotext_format_output(dstring* dash_buf,sge_infotext_options* options, char* text) {
+static void  sge_infotext_format_output(const std::string &dash_buf, sge_infotext_options *options, const char *text) {
    DENTER(TOP_LAYER);
 
-   char* column_var = nullptr;
    size_t max_column = 79;
-   char* tp = nullptr;
-   size_t i;
    int nr_word = 0;
-   dstring dash = DSTRING_INIT;
-   dstring tmp_buf = DSTRING_INIT;
-   dstring line = DSTRING_INIT;
-   dstring line2 = DSTRING_INIT;
+   std::string tmp_buf;
    
-   int new_line_opt = options->n;
+   const int new_line_opt = options->n;
 
    bool done;
 
@@ -286,37 +291,28 @@ static void  sge_infotext_format_output(dstring* dash_buf,sge_infotext_options* 
    DPRINTF("format 1\n");
    options->n = 0;
 
-   column_var = getenv("SGE_INFOTEXT_MAX_COLUMN");
+   const char *column_var = getenv("SGE_INFOTEXT_MAX_COLUMN");
    // strict (CS-3438): a value that is no number keeps the default width, atoi() made it 0
    if (column_var != nullptr && !ocs::uti::parse_number(column_var, max_column)) {
       DPRINTF("SGE_INFOTEXT_MAX_COLUMN \"%s\" is no number, the default is used\n", column_var);
    }
 
-   tp = text;
-   DPRINTF("do strcpy");
-   if (sge_dstring_get_string(dash_buf) == nullptr) {
-      DPRINTF("dash_buf is null");
-   }
-   sge_dstring_copy_dstring(&line,dash_buf);
-   DPRINTF("strcpy done");
-   sge_dstring_copy_string(&dash,"");
-   DPRINTF("copy done");
-   for (i=0;i< sge_dstring_strlen(&line);i++) {
-      sge_dstring_append(&dash," ");
-   }
+   const char *tp = text;
+   std::string line{dash_buf};
+   const std::string dash(line.size(), ' ');
    nr_word = 0;
    DPRINTF("while\n");
 
    done = false;
    while (!done) {
-      char* next_word = nullptr;
       int new_line_buffer;
 
-      next_word = sge_infotext_get_next_word(&tmp_buf, tp);
-      if (strlen(next_word) == 0 ) {
+      // next_word refers to tmp_buf, which the next call of sge_infotext_get_next_word() overwrites
+      const std::string *next_word = &sge_infotext_get_next_word(tmp_buf, tp);
+      if (next_word->empty()) {
          if (nr_word != 0) {
             options->n = new_line_opt;
-            sge_infotext_print_line(dash_buf,options,&line); 
+            sge_infotext_print_line(options, line);
          }
          nr_word = 0;
          done = true;
@@ -325,43 +321,33 @@ static void  sge_infotext_format_output(dstring* dash_buf,sge_infotext_options* 
 
       
       if(nr_word != 0 ) {
-         if (sge_infotext_all_spaces(next_word) != 0 ) {
-            sge_dstring_append(&line," ");
+         if (sge_infotext_all_spaces(next_word->c_str()) != 0 ) {
+            line.push_back(' ');
          }
       }
       
-      sge_dstring_append(&line,next_word);
+      line.append(*next_word);
       nr_word++;
-      tp = (char*)strstr(tp,next_word);
-      for(i=0;i<strlen(next_word);i++) {
-         tp++;
-      }
+      // the word is a part of tp, so it is found
+      tp = strstr(tp, next_word->c_str()) + next_word->size();
       
 
-      if(sge_dstring_strlen(&line) > max_column || strstr(sge_dstring_get_string(&line),"\n") != nullptr ) {
+      if (line.size() > max_column || line.find('\n') != std::string::npos) {
 #if 0
 /*      
          uncomment this code if a word break should be done
          ==================================================
 */
-         int z;
-         int l;
-         sge_dstring_copy_dstring(&line2,&line);
-         line_buf  = (char*) sge_dstring_get_string(&line);
-         line2_buf = (char*) sge_dstring_get_string(&line2);
-         l=0;
-         for(z=0;z <= sge_dstring_strlen(&line);z++) {
-            line2_buf[l++] = line_buf[z];
-            if (l >= max_column ) {
-               line2_buf[l]=0;
-               sge_infotext_print_line(dash_buf,options,&line2);
-               sge_dstring_copy_dstring(&line2, &dash);
-               l=sge_dstring_strlen(&dash);
+         std::string line2;
+         for(size_t z=0;z < line.size();z++) {
+            line2.push_back(line[z]);
+            if (line2.size() >= max_column ) {
+               sge_infotext_print_line(options,line2);
+               line2 = dash;
             } 
          }
-         if (l>0) {
-            line2_buf[l]=0;
-            sge_infotext_print_line(dash_buf,options,&line2);
+         if (!line2.empty()) {
+            sge_infotext_print_line(options,line2);
          }
 #endif
 
@@ -369,73 +355,64 @@ static void  sge_infotext_format_output(dstring* dash_buf,sge_infotext_options* 
          /*  this will do no word break */ 
          /*  ========================== */
          new_line_buffer = options->n;
-         next_word = sge_infotext_get_next_word(&tmp_buf,tp);
-         if (strlen(next_word) == 0) { 
+         next_word = &sge_infotext_get_next_word(tmp_buf, tp);
+         if (next_word->empty()) {
              options->n = 0;
          } else {
              options->n = 1;
          }
-         sge_infotext_print_line(dash_buf,options,&line); 
+         sge_infotext_print_line(options, line);
          options->n = new_line_buffer;
 #endif
 
          nr_word = 0;
-         sge_dstring_copy_dstring(&line,&dash);
+         line = dash;
       } else {
-         next_word = sge_infotext_get_next_word(&tmp_buf,tp);
-         if (strlen(next_word) == 0) {
+         next_word = &sge_infotext_get_next_word(tmp_buf, tp);
+         if (next_word->empty()) {
             options->n = new_line_opt;
-            sge_infotext_print_line(dash_buf,options,&line); 
+            sge_infotext_print_line(options, line);
             nr_word = 0;
             done = true;
             break;
          }
-         if (sge_dstring_strlen(&line) + strlen(next_word) + 1 > max_column &&
+         if (line.size() + next_word->size() + 1 > max_column &&
             nr_word != 0) {
-            sge_infotext_print_line(dash_buf,options,&line);
+            sge_infotext_print_line(options, line);
             nr_word = 0;
-            sge_dstring_copy_dstring(&line,&dash);  
+            line = dash;
          }      
       }
    }
 
-   DPRINTF("free strings\n");
    options->n = new_line_opt;
-   sge_dstring_free(&dash);
-   sge_dstring_free(&tmp_buf);
-   sge_dstring_free(&line);
-   sge_dstring_free(&line2);
    /* Ugly, but needed for remote invocation with -wait or -ask options */
    fflush((options->e == 1) ? stderr : stdout); 
    DRETURN_VOID;
 }
 
 
-static void  sge_infotext_print_line(dstring* dash_buf, sge_infotext_options* options, dstring* line_arg) {
+/**
+ * @brief Print one output line, followed by a new line and an underline as the options ask for
+ *
+ * Nothing is printed when `SGE_NOMSG` is set, unless the log option is given, and when the log option is
+ * given but `SGE_NOMSG` is not set.
+ *
+ * @param options the output options: stderr, no new line, underline and log
+ * @param line the line to print
+ */
+static void  sge_infotext_print_line(const sge_infotext_options *options, const std::string &line) {
    size_t i;
    FILE* output;
    size_t line_length;
    size_t lc;
-   char* line_buf;
-   dstring line = DSTRING_INIT;
-   dstring dash = DSTRING_INIT;
-   dstring line_buf_buffer = DSTRING_INIT;
-
-   sge_dstring_copy_dstring(&line,dash_buf);
-   sge_dstring_copy_string(&dash,"\n");
-   for(i=0;i< sge_dstring_strlen(&line);i++) {
-      sge_dstring_append(&dash," ");
-   }
-   sge_dstring_copy_dstring(&line, line_arg);
-
 
    line_length = 0;
    lc = 0;
-   line_buf = (char*)sge_dstring_get_string(&line);
    
-   for(i=0;i<sge_dstring_strlen(&line);i++) {
+   for(i=0;i<line.size();i++) {
       lc++;
-      if (line_buf[i] == '\n') {
+      if (line[i] == '\n') {
          lc=0;
       }
       if(line_length < lc) {
@@ -444,7 +421,7 @@ static void  sge_infotext_print_line(dstring* dash_buf, sge_infotext_options* op
    }
 
 
-/*   line_length = sge_dstring_wcstrlen(&line); */
+/*   line_length = number of wide characters of line; */
 
    /* output */
    output=stdout;  
@@ -453,7 +430,7 @@ static void  sge_infotext_print_line(dstring* dash_buf, sge_infotext_options* op
    }
 
    if ((getenv("SGE_NOMSG") != nullptr && options->log == 1) || (getenv("SGE_NOMSG") == nullptr && options->log == 0)) {
-      fprintf(output,"%s",sge_dstring_get_string(&line));
+      fprintf(output,"%s",line.c_str());
       if (options->n != 1 && line_length > 0 ) {
          fprintf(output,"\n");
       }
@@ -470,47 +447,51 @@ static void  sge_infotext_print_line(dstring* dash_buf, sge_infotext_options* op
          }
       }
    }
-   sge_dstring_free(&line);  
-   sge_dstring_free(&dash);
-   sge_dstring_free(&line_buf_buffer);
 }
 
 
-static char* sge_infotext_string_input_parsing(dstring* string_buffer,char* string) {
-    char* h1 = nullptr;
-    char* h2 = nullptr;
-    char buf[10];
+/**
+ * @brief Turn the escape sequences "\n", "\"", "\r" and "\t" of a command line argument into their characters
+ *
+ * The last character of @p string is dropped when it directly follows such an escape sequence; this is
+ * how it has always been.
+ *
+ * @param string_buffer receives the parsed text; it is replaced, and left untouched for a nullptr @p string
+ * @param string the text to parse
+ * @return false if @p string is nullptr, true otherwise
+ */
+static bool sge_infotext_string_input_parsing(std::string &string_buffer, const char *string) {
+    const char* h1 = nullptr;
+    const char* h2 = nullptr;
     int special_sign = 0;
 
     if (string == nullptr) {
-       return nullptr;
+       return false;
     }
+    string_buffer.clear();
     if (strlen(string) == 0) {
-       sge_dstring_copy_string(string_buffer,"");
-       return (char*)sge_dstring_get_string(string_buffer);
+       return true;
     }
 
     h1 = string;
     h2 = h1;
     h2++;
-    strcpy(buf,"a");
-    sge_dstring_copy_string(string_buffer,"");
     while (*h1 != 0 && *h2 != 0) {
         special_sign = 0;
         if (*h1 == '\\' && *h2 == 'n') {
-           sge_dstring_append(string_buffer, "\n");
+           string_buffer.push_back('\n');
            special_sign = 1;
         } 
         if (*h1 == '\\' && *h2 == '\"') {
-           sge_dstring_append(string_buffer, "\"");
+           string_buffer.push_back('\"');
            special_sign = 1;
         } 
         if (*h1 == '\\' && *h2 == 'r') {
-           sge_dstring_append(string_buffer, "\r");
+           string_buffer.push_back('\r');
            special_sign = 1;
         } 
         if (*h1 == '\\' && *h2 == 't') {
-           sge_dstring_append(string_buffer, "\t");
+           string_buffer.push_back('\t');
            special_sign = 1;
         } 
         if (special_sign == 1) {
@@ -523,89 +504,81 @@ static char* sge_infotext_string_input_parsing(dstring* string_buffer,char* stri
            h2++;
            continue;
         }
-        buf[0] = *h1;
-        sge_dstring_append(string_buffer, buf);
+        string_buffer.push_back(*h1);
         h1++;
         h2++;
     }
-    if (special_sign != 1) {
-       buf[0] = *h1;
-       sge_dstring_append(string_buffer, buf);
+    if (special_sign != 1 && *h1 != 0) {
+       string_buffer.push_back(*h1);
     }
-    return (char*)sge_dstring_get_string(string_buffer);
+    return true;
 }
 
-static char* sge_infotext_string_output_parsing(dstring* string_buffer,char* string) {
-    char* h1 = nullptr;
-    char buf[10];
-
-
-
-    sge_dstring_copy_string(string_buffer,"");
-    strcpy(buf,"a");
-    h1 = string;
-    while (*h1 != 0) {
+/**
+ * @brief Escape a text for a po file string: a new line becomes "\n", a double quote "\""
+ *
+ * @param string_buffer receives the escaped text; it is replaced and must not hold @p string
+ * @param string the text to escape
+ * @return @p string_buffer
+ */
+static const std::string &sge_infotext_string_output_parsing(std::string &string_buffer, const char *string) {
+    string_buffer.clear();
+    for (const char *h1 = string; *h1 != 0; h1++) {
 /*       if (*h1 == '\\') {
-          sge_dstring_append(string_buffer, "\\\\");
-          h1++;
+          string_buffer.append("\\\\");
           continue;
        } 
 */
        if (*h1 == '\n') {
-          sge_dstring_append(string_buffer, "\\n");
-          h1++;
+          string_buffer.append("\\n");
           continue;
        } 
        if (*h1 == '\"') {
-          sge_dstring_append(string_buffer, "\\\"");
-          h1++;
+          string_buffer.append("\\\"");
           continue;
        } 
-       buf[0] = *h1;
-       sge_dstring_append(string_buffer, buf);
-       h1++; 
+       string_buffer.push_back(*h1);
     }
 
-    return (char*)sge_dstring_get_string(string_buffer);
+    return string_buffer;
 }
 
 
 #if defined(SOLARISAMD64) || __GNUC__ >= 3 || defined(NETBSD)
-static char *sge_infotext_string_replace(dstring* tmp_buf, const char *arg, const char *what, const char *with, int only_first) {
-   size_t i;
-   char *p1;
-   const char *p2;
+/**
+ * @brief Replace the first or every occurrence of a text in a string
+ *
+ * @param tmp_buf receives the result; it is replaced and must not hold @p arg
+ * @param arg the string to replace in
+ * @param what the text to replace; must not be empty
+ * @param with the replacement
+ * @param only_first 1 replaces the first occurrence only, any other value every occurrence
+ * @return @p tmp_buf
+ */
+static const std::string &sge_infotext_string_replace(std::string &tmp_buf, const char *arg, const char *what,
+                                                      const char *with, int only_first) {
+   const std::string_view source{arg};
+   const size_t what_length = strlen(what);
 
-   dstring arg_copy = DSTRING_INIT;
-
-   p2 = sge_dstring_copy_string(&arg_copy, arg);
-
-   p1 = strstr((char *)p2, what);
-   if (p1 == nullptr) {
-      sge_dstring_copy_string(tmp_buf,arg);
-      sge_dstring_free(&arg_copy);
-      return (char*) sge_dstring_get_string(tmp_buf);
+   size_t pos = source.find(what);
+   if (pos == std::string_view::npos) {
+      tmp_buf.assign(source);
+      return tmp_buf;
    }
-   sge_dstring_copy_string(tmp_buf,"");
-   while (p1 != nullptr) {
-      *p1 = 0;
-      sge_dstring_append(tmp_buf,p2);
-      sge_dstring_append(tmp_buf,with);
-      p2 = p1;
-      for(i=0;i<strlen(what);i++) {
-         p2++;
-      }
+   tmp_buf.clear();
+   size_t start = 0;
+   while (pos != std::string_view::npos) {
+      tmp_buf.append(source.substr(start, pos - start));
+      tmp_buf.append(with);
+      start = pos + what_length;
       if (only_first == 1) {
-         sge_dstring_append(tmp_buf,p2);
-         sge_dstring_free(&arg_copy);
-         return (char *)sge_dstring_get_string(tmp_buf);
+         break;
       } 
 
-      p1 = strstr((char *)p2, what);
+      pos = source.find(what, start);
    }
-   sge_dstring_append(tmp_buf,p2);
-   sge_dstring_free(&arg_copy);
-   return (char *)sge_dstring_get_string(tmp_buf);
+   tmp_buf.append(source.substr(start));
+   return tmp_buf;
 }
 #endif
 
@@ -642,13 +615,18 @@ static void sge_infotext_welcome() {
 
 }
 
-static void sge_infotext_raw(char *format_string) {
-   const char* buffer = nullptr;
-   dstring tmp_buf = DSTRING_INIT;
+/**
+ * @brief Print the localized form of a format string, without inserting arguments (`-raw`)
+ *
+ * @param format_string the format string, with escape sequences as for sge_infotext_string_input_parsing();
+ *                      nullptr prints nothing
+ */
+static void sge_infotext_raw(const char *format_string) {
+   std::string tmp_buf;
 
-   buffer = _SGE_GETTEXT__((char*)_(sge_infotext_string_input_parsing(&tmp_buf,format_string)));
-   printf("%s",buffer);
-   sge_dstring_free(&tmp_buf);
+   if (sge_infotext_string_input_parsing(tmp_buf, format_string)) {
+      printf("%s", _SGE_GETTEXT__(_(tmp_buf.c_str())));
+   }
 }
 
 
@@ -720,12 +698,11 @@ int main(int argc, char *argv[]) {
    int string_arguments = 0;
    int first_arg = 0;
    int real_args = 0;
-   char* help_str = nullptr;
    sge_infotext_options options;
-   dstring buffer = DSTRING_INIT;
-   dstring buffer2 = DSTRING_INIT;
-   dstring sge_infotext_dash_buffer = DSTRING_INIT;
-   dstring tmp_buf = DSTRING_INIT;
+   std::string buffer;
+   std::string buffer2;
+   std::string sge_infotext_dash_buffer;
+   std::string tmp_buf;
 
 #ifdef __SGE_COMPILE_WITH_GETTEXT__  
    sge_init_language_func((gettext_func_type)        gettext,
@@ -926,12 +903,12 @@ int main(int argc, char *argv[]) {
 
    DPRINTF("pass 1\n");
    /* first pass - get number of %s arguments */
-   sge_dstring_copy_string(&buffer,"");
+   buffer.clear();
    max_args = argc - arg_start;
    for(i=arg_start; i < (arg_start + max_args) ; i++) {
-      char* arg = argv[i];
-      sge_dstring_append(&buffer, arg);
-      string_arguments = sge_infotext_get_nr_of_substrings((char*)sge_dstring_get_string(&buffer),"%s");
+      const char* arg = argv[i];
+      buffer.append(arg);
+      string_arguments = sge_infotext_get_nr_of_substrings(buffer.c_str(),"%s");
    }
 
    if (args_ok != 1) {
@@ -943,16 +920,19 @@ int main(int argc, char *argv[]) {
    DPRINTF("pass 2\n");
 
    /* second pass - get format string */
-   sge_dstring_copy_string(&buffer,"");
+   buffer.clear();
 
-   for(i=arg_start; sge_infotext_get_nr_of_substrings((char*)sge_dstring_get_string(&buffer),"%s") < string_arguments ; i++) {
-      char* arg = argv[i];
+   for(i=arg_start; sge_infotext_get_nr_of_substrings(buffer.c_str(),"%s") < string_arguments ; i++) {
+      const char* arg = argv[i];
       if (i > arg_start) {
          if (arg[0] != ' ') {
-            sge_dstring_append(&buffer," ");
+            buffer.push_back(' ');
          }
       }
-      sge_dstring_append(&buffer, sge_infotext_string_input_parsing(&tmp_buf,arg));
+      // a nullptr argument appends nothing
+      if (sge_infotext_string_input_parsing(tmp_buf, arg)) {
+         buffer.append(tmp_buf);
+      }
    }
    first_arg = i;
    real_args = 0;
@@ -968,18 +948,12 @@ int main(int argc, char *argv[]) {
 
    /* if we have to much args add the rest to the string buffer */
    while(real_args > string_arguments) {
-      char* arg = argv[first_arg];
-      char* hcp = nullptr;
+      const char* arg = argv[first_arg];
 
-      hcp = (char*)sge_dstring_get_string(&buffer);
-      if (strcmp(hcp,"") != 0 ) {
-         if (arg[0] != ' ') {
-            /* Andre */
-/*             sge_dstring_append(&buffer," "); */
-            sge_dstring_append(&buffer,"");
-         }
+      // no blank is put between the arguments here (it once was)
+      if (sge_infotext_string_input_parsing(tmp_buf, arg)) {
+         buffer.append(tmp_buf);
       }
-      sge_dstring_append(&buffer,sge_infotext_string_input_parsing(&tmp_buf, arg));
       first_arg++;
       real_args--;
    }
@@ -987,99 +961,89 @@ int main(int argc, char *argv[]) {
    DPRINTF("pass 3\n");
    /* 3rd pass - localize format string */
    if (do_message == 1) {
-      dstring help_buf = DSTRING_INIT;
-      dstring help_buf2 = DSTRING_INIT;
+      std::string help_buf;
+      std::string help_buf2;
 
       if (strlen(options.D) > 0) {
          DPRINTF("strlen(options.D) > 0\n");
          printf("#\n# This is a (dash) sign, used for enumerations\n");
-         printf("msgid \"\"\n%s\n", sge_infotext_make_line_break(&help_buf2,options.D));
+         printf("msgid \"\"\n%s\n", sge_infotext_make_line_break(help_buf2, options.D).c_str());
          if (do_message_space == 0) {
             DPRINTF("do_message_space == 0\n");
             printf("msgstr \"\"\n\n");
          } else {
             DPRINTF("do_message_space == 1\n");
-            sge_infotext_build_test_msgstr(&help_buf, options.D);
+            sge_infotext_build_test_msgstr(help_buf, options.D);
             printf("msgstr %s\n\n",
-                   sge_infotext_make_line_break(&help_buf2,
-                                               (char*)sge_dstring_get_string(&help_buf)));  
+                   sge_infotext_make_line_break(help_buf2, help_buf.c_str()).c_str());  
          }
       }
 
       if (strlen(options.yes) > 0) {
         DPRINTF("strlen(options.yes) > 0\n");
          printf("# This is used as shortcut for yes\n");
-         printf("msgid \"\"\n%s\n", sge_infotext_make_line_break(&help_buf2,options.yes));
+         printf("msgid \"\"\n%s\n", sge_infotext_make_line_break(help_buf2, options.yes).c_str());
          if(do_message_space == 0) {
             DPRINTF("do_message_space == 0\n");
             printf("msgstr \"\"\n\n");
          } else {
             DPRINTF("do_message_space == 1\n");
-            sge_infotext_build_test_msgstr(&help_buf, options.yes);
+            sge_infotext_build_test_msgstr(help_buf, options.yes);
             printf("msgstr %s\n\n",
-                   sge_infotext_make_line_break(&help_buf2,
-                                               (char*)sge_dstring_get_string(&help_buf)));
+                   sge_infotext_make_line_break(help_buf2, help_buf.c_str()).c_str());
          }
       }
       if (strlen(options.no) > 0) {
          DPRINTF("strlen(options.no) > 0\n");
          printf("# This is used as shortcut for no\n");
-         printf("msgid \"\"\n%s\n", sge_infotext_make_line_break(&help_buf2,options.no));
+         printf("msgid \"\"\n%s\n", sge_infotext_make_line_break(help_buf2, options.no).c_str());
          if(do_message_space == 0) {
             DPRINTF("do_message_space == 0\n");
             printf("msgstr \"\"\n\n");
          } else {
             DPRINTF("do_message_space == 1\n");
-            sge_infotext_build_test_msgstr(&help_buf, options.no);
+            sge_infotext_build_test_msgstr(help_buf, options.no);
             printf("msgstr %s\n\n",
-                   sge_infotext_make_line_break(&help_buf2,
-                                               (char*)sge_dstring_get_string(&help_buf)));
+                   sge_infotext_make_line_break(help_buf2, help_buf.c_str()).c_str());
          }
       }
       if (strlen(options.def) > 0) {
          DPRINTF("strlen(options.def) > 0\n");
          printf("# This is shortcut default value\n");
-         printf("msgid \"\"\n%s\n", sge_infotext_make_line_break(&help_buf2,options.def));
+         printf("msgid \"\"\n%s\n", sge_infotext_make_line_break(help_buf2, options.def).c_str());
          if(do_message_space == 0) {
             DPRINTF("do_message_space == 0\n");
             printf("msgstr \"\"\n\n");
          } else {
             DPRINTF("do_message_space == 1\n");
-            sge_infotext_build_test_msgstr(&help_buf, options.def);
+            sge_infotext_build_test_msgstr(help_buf, options.def);
             printf("msgstr %s\n\n",
-               sge_infotext_make_line_break(&help_buf2,
-                  (char*)sge_dstring_get_string(&help_buf)));
+               sge_infotext_make_line_break(help_buf2, help_buf.c_str()).c_str());
          }
       }
 
       DPRINTF("Here we are\n");
 
       printf("msgid \"\"\n%s\n", 
-         sge_infotext_make_line_break(&help_buf2, 
-            sge_infotext_string_output_parsing(&tmp_buf,
-               (char*)sge_dstring_get_string(&buffer))));
+         sge_infotext_make_line_break(help_buf2,
+            sge_infotext_string_output_parsing(tmp_buf, buffer.c_str()).c_str()).c_str());
       if(do_message_space == 0) { 
          printf("msgstr \"\"\n");
       } else {
-         sge_infotext_build_test_msgstr(&help_buf,
-            sge_infotext_string_output_parsing(&tmp_buf,
-               (char*)sge_dstring_get_string(&buffer)));
+         sge_infotext_build_test_msgstr(help_buf,
+            sge_infotext_string_output_parsing(tmp_buf, buffer.c_str()).c_str());
          printf("msgstr %s\n\n", 
-            sge_infotext_make_line_break(&help_buf2,
-               (char*)sge_dstring_get_string(&help_buf)));
+            sge_infotext_make_line_break(help_buf2, help_buf.c_str()).c_str());
       }
       printf("\n");
-      sge_dstring_free(&sge_infotext_dash_buffer);
-      sge_dstring_free(&tmp_buf);
-      sge_dstring_free(&help_buf);
-      sge_dstring_free(&help_buf2);
 
       exit(0);
    }
-   help_str = (char*) sge_dstring_get_string(&buffer);
-   sge_dstring_copy_string(&buffer2, (char*)_SGE_GETTEXT__(help_str));
-   DPRINTF("format string is: \"%s\"\n",help_str);
-   DPRINTF("l10n string is: \"%s\"\n", (char*) sge_dstring_get_string(&buffer2));
+   if (const char *l10n = _SGE_GETTEXT__(buffer.c_str()); l10n != nullptr) {
+      buffer2.assign(l10n);
+   }
+   DPRINTF("format string is: \"%s\"\n", buffer.c_str());
+   DPRINTF("l10n string is: \"%s\"\n", buffer2.c_str());
    /* format output */
 /*   printf("options: %d %d %d \"%s\" %d \"%s\" \"%s\" \"%s\"\n", options.e, options.n, options.u, options.D, options.S, options.yes , options.no ,options.def);
 */
@@ -1091,18 +1055,18 @@ int main(int argc, char *argv[]) {
 #if defined(SOLARISAMD64) || __GNUC__ >= 3 || defined(NETBSD)
       for(i=0;i<real_args;i++) {
 /*      printf("argument[%d]: \"%s\"\n",i,argv[first_arg +i]); */
-         sge_dstring_copy_string(&buffer, sge_infotext_string_replace(&tmp_buf, (char*)sge_dstring_get_string(&buffer2),"%s",argv[first_arg +i],1));
-         sge_dstring_copy_dstring(&buffer2,&buffer); 
+         buffer = sge_infotext_string_replace(tmp_buf, buffer2.c_str(), "%s", argv[first_arg + i], 1);
+         buffer2 = buffer;
       }  
 #else
-      /* JG: TODO: replace vsprintf by the corresponding dstring functions */
+      // passes argv as a va_list, which only works with some compilers; bounded since CS-3463
       char tbuf1[MAX_STRING_SIZE*4];
-      vsprintf(tbuf1, (char*) sge_dstring_get_string(&buffer2), &argv[first_arg] );
-      sge_dstring_copy_string(&buffer,tbuf1);
+      vsnprintf(tbuf1, sizeof(tbuf1), buffer2.c_str(), &argv[first_arg] );
+      buffer.assign(tbuf1);
 
    /*      for(i=0;i<real_args;i++) { 
-            sge_dstring_copy_string(&buffer, sge_infotext_string_replace(&tmp_buf, (char*)sge_dstring_get_string(&buffer2),"%s",argv[first_arg +i],1));
-            sge_dstring_copy_dstring(&buffer2,&buffer); 
+            buffer = sge_infotext_string_replace(tmp_buf, buffer2.c_str(), "%s", argv[first_arg + i], 1);
+            buffer2 = buffer;
          }  
    */
    /*      for(i=0;i<real_args;i++) { 
@@ -1111,20 +1075,16 @@ int main(int argc, char *argv[]) {
    */
 #endif
       } else {
-         sge_dstring_copy_dstring(&buffer,&buffer2);
+         buffer = buffer2;
       }
    }
 
    /* output */
    DPRINTF("build_dash\n");
-   sge_dstring_append(&sge_infotext_dash_buffer,"");
-   sge_infotext_build_dash(&sge_infotext_dash_buffer,&options);
-   if (sge_dstring_get_string(&sge_infotext_dash_buffer) == nullptr) {
-      DPRINTF("sge_infotext_dash_buffer is nullptr");
-   }
+   sge_infotext_build_dash(sge_infotext_dash_buffer, &options);
    DPRINTF("output\n");
    if (do_ask != 1) {
-      sge_infotext_format_output(&sge_infotext_dash_buffer,&options,(char*)sge_dstring_get_string(&buffer));
+      sge_infotext_format_output(sge_infotext_dash_buffer, &options, buffer.c_str());
    }
 
    ret_val = 0;
@@ -1134,7 +1094,7 @@ int main(int argc, char *argv[]) {
       int done = 0;
       while (done == 0) {
          if (do_wait != 1) {
-            sge_infotext_format_output(&sge_infotext_dash_buffer,&options,(char*)sge_dstring_get_string(&buffer));
+            sge_infotext_format_output(sge_infotext_dash_buffer, &options, buffer.c_str());
          }
          if (do_auto == 0) {
             if (!ocs_read_raw_line(stdin, input_buffer)) {
@@ -1180,10 +1140,5 @@ int main(int argc, char *argv[]) {
       printf("\n");
    }
 
-   DPRINTF("free strings\n");
-   sge_dstring_free(&sge_infotext_dash_buffer);
-   sge_dstring_free(&tmp_buf);
-   sge_dstring_free(&buffer);
-   sge_dstring_free(&buffer2);
    DRETURN(ret_val);
 }

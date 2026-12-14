@@ -46,6 +46,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_dstring.h"
 #include "uti/sge_string.h"
 #include "uti/sge_stdlib.h"
@@ -99,17 +100,18 @@ void opt_list_append_opts_from_default_files(const uint32_t prog_number, const c
    }
 
    /* the sge root defaults file */
-   dstring req_file = DSTRING_INIT;
-   get_root_file_path(&req_file, cell_root, SGE_COMMON_DEF_REQ_FILE);
+   std::string req_file;
+   get_root_file_path(req_file, cell_root, SGE_COMMON_DEF_REQ_FILE);
    std::vector<std::string> def_files;
    def_files.reserve(3);
-   def_files.emplace_back(sge_dstring_get_string(&req_file));
+   def_files.emplace_back(req_file);
 
    /*
     * the defaults file in the user's home directory
     */
-   get_user_home_file_path(&req_file, SGE_HOME_DEF_REQ_FILE, user, answer_list);
-   def_files.emplace_back(sge_dstring_get_string(&req_file));
+   // on failure req_file is empty, as before
+   get_user_home_file_path(req_file, SGE_HOME_DEF_REQ_FILE, user, answer_list);
+   def_files.emplace_back(req_file);
 
    /*
     * the defaults file in the current working directory, if it can be determined
@@ -123,8 +125,6 @@ void opt_list_append_opts_from_default_files(const uint32_t prog_number, const c
     */
    append_opts_from_default_files(prog_number, cmdline, answer_list, envp, def_files); /* MT-NOTE !!!! */
 
-   sge_dstring_free(&req_file);
-
    DRETURN_VOID;
 }
 
@@ -135,8 +135,9 @@ void opt_list_append_opts_from_default_files(const uint32_t prog_number, const c
  * This function returns the path to the file in the user's home
  * directory
  *
- * @param absolut_filename receives the computed absolute file name
- * @param filename file name
+ * @param absolut_filename receives the computed absolute file name; it is replaced, cleared on failure and
+ *        left untouched for a nullptr @p filename
+ * @param filename file name; nullptr fails
  * @param user user name
  * @param answer_list receives warnings; none of these stops the parse:
  *                    `STATUS_ENOSUCHUSER` (no passwd entry for the user),
@@ -145,27 +146,57 @@ void opt_list_append_opts_from_default_files(const uint32_t prog_number, const c
  *                    `STATUS_EUNKNOWN` (from #parse_script_file, which may
  *                    return others as well)
  *
- * @return true or false
+ * @return true when @p absolut_filename holds the path, false otherwise
+ *
+ * @note MT-NOTE: get_user_home_file_path() is MT safe
+ */
+bool get_user_home_file_path(std::string &absolut_filename, const char *filename, const char *user,
+                             ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+   DENTER(TOP_LAYER);
+
+   if (filename == nullptr) {
+      DRETURN(false);
+   }
+
+   absolut_filename.clear();
+
+   if (get_user_home(absolut_filename, user, answer_list)) {
+      absolut_filename.push_back('/');
+      absolut_filename.append(filename);
+      DRETURN(true);
+   }
+
+   DRETURN(false);
+}
+
+/**
+ * @brief Get the absolute path of a file in the user's home directory into a dstring
+ *
+ * Bridge for the callers in libs/procedure that still pass a dstring; see the std::string form.
+ *
+ * @param absolut_filename receives the absolute file name; it is cleared on failure; nullptr fails
+ * @param filename file name; nullptr fails
+ * @param user user name
+ * @param answer_list receives warnings, as for the std::string form
+ *
+ * @return true when @p absolut_filename holds the path, false otherwise
  *
  * @note MT-NOTE: get_user_home_file_path() is MT safe
  */
 bool get_user_home_file_path(dstring *absolut_filename, const char *filename, const char *user,
                              ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
-   DENTER(TOP_LAYER);
-
    if (absolut_filename == nullptr || filename == nullptr) {
-      DRETURN(false);
+      return false;
    }
 
-   sge_dstring_clear(absolut_filename);
-
-   if (get_user_home(absolut_filename, user, answer_list)) {
-      sge_dstring_append(absolut_filename, "/");
-      sge_dstring_append(absolut_filename, filename);
-      DRETURN(true);
+   std::string path;
+   const bool ret = get_user_home_file_path(path, filename, user, answer_list);
+   if (ret) {
+      sge_dstring_copy_string(absolut_filename, path.c_str());
+   } else {
+      sge_dstring_clear(absolut_filename);
    }
-
-   DRETURN(false);
+   return ret;
 }
 
 /**
@@ -583,20 +614,40 @@ void opt_list_verify_scope(const ocs::tom::ConstList<ocs::tom::SPA> opts, ocs::t
 /**
  * @brief Creates absolute filename for file in SGE_ROOT
  *
- * Sets the absolut filename of a file in SGE_ROOT in the given dstring
+ * Sets the absolut filename of a file in SGE_ROOT in the given string
  *
- * @param absolut_filename created absolut filename
- * @param cell_root sge root patch
+ * @param absolut_filename receives the absolute filename; it is replaced
+ * @param cell_root sge root path
  * @param filename file name
  *
- * @return pointer to filename in absolut_filename
+ * @return the text of @p absolut_filename, valid until it is changed
+ *
+ * @note MT-NOTE: get_root_file_path() is MT safe
+ */
+const char *get_root_file_path(std::string &absolut_filename, const char *cell_root, const char *filename) {
+   DENTER(TOP_LAYER);
+   absolut_filename.clear();
+   ocs::uti::sprintf_append(absolut_filename, "%s/%s", cell_root, filename);
+   DRETURN(absolut_filename.c_str());
+}
+
+/**
+ * @brief Creates the absolute filename of a file in SGE_ROOT in a dstring
+ *
+ * Bridge for the callers in libs/procedure that still pass a dstring; see the std::string form.
+ *
+ * @param absolut_filename receives the absolute filename; it is replaced
+ * @param cell_root sge root path
+ * @param filename file name
+ *
+ * @return pointer to the filename in @p absolut_filename, nullptr if @p absolut_filename is nullptr
  *
  * @note MT-NOTE: get_root_file_path() is MT safe
  */
 const char *get_root_file_path(dstring *absolut_filename, const char *cell_root, const char *filename) {
-   DENTER(TOP_LAYER);
-   sge_dstring_sprintf(absolut_filename, "%s/%s", cell_root, filename);
-   DRETURN(sge_dstring_get_string(absolut_filename));
+   std::string path;
+   get_root_file_path(path, cell_root, filename);
+   return sge_dstring_copy_string(absolut_filename, path.c_str());
 }
 
 /**
@@ -604,7 +655,7 @@ const char *get_root_file_path(dstring *absolut_filename, const char *cell_root,
  *
  * Sets the absolut filename of a file in the users home directory
  *
- * @param home_dir created absolut filename
+ * @param home_dir receives the home directory; it is replaced on success and left untouched on error
  * @param user user
  * @param answer_list answer list
  *
@@ -612,18 +663,14 @@ const char *get_root_file_path(dstring *absolut_filename, const char *cell_root,
  *
  * @note MT-NOTE: get_user_home() is MT safe
  */
-bool get_user_home(dstring *home_dir, const char *user, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+bool get_user_home(std::string &home_dir, const char *user, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    DENTER(TOP_LAYER);
-
-   if (home_dir == nullptr) {
-      DRETURN(false);
-   }
 
    // A test run may point the per user defaults at a directory of its own, so that
    // clusters sharing one operating system user do not share one set of files.
    const char *override_dir = sge_get_user_home_override();
    if (override_dir != nullptr) {
-      sge_dstring_copy_string(home_dir, override_dir);
+      home_dir.assign(override_dir);
       DRETURN(true);
    }
 
@@ -640,6 +687,6 @@ bool get_user_home(dstring *home_dir, const char *user, ocs::tom::ListPtr<ocs::t
       DRETURN(false);
    }
 
-   sge_dstring_copy_string(home_dir, pwd->pw_dir);
+   home_dir.assign(pwd->pw_dir);
    DRETURN(true);
 }

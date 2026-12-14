@@ -45,10 +45,12 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
+#include <string>
 
 #include <unistd.h>
 
 #include "uti/ocs_Topo.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_arch.h"
 #include "uti/sge_language.h"
 #include "uti/sge_os.h"
@@ -78,7 +80,7 @@ void test_hwloc();
 #endif 
 
 #if defined(OCS_HWLOC)
-void fill_socket_core_topology(dstring* msocket, dstring* mcore, dstring* mthread, dstring* mtopology);
+void fill_socket_core_topology(std::string &msocket, std::string &mcore, std::string &mthread, std::string &mtopology);
 #endif
 
 void usage() {
@@ -89,6 +91,12 @@ void usage() {
    exit(1);
 }
 
+/** @brief loadcheck: print the load values of this host, or its core binding topology with `-cb`
+ *
+ * @param argc the number of arguments
+ * @param argv the arguments
+ * @return 0 after the load values were printed, 1 after `-cb` or when the memory values could not be read
+ */
 int main(int argc, char *argv[]) {
    DENTER_MAIN(TOP_LAYER, "loadcheck");
 
@@ -100,10 +108,10 @@ int main(int argc, char *argv[]) {
    tst.method("rhabarberkuchen");
 
 #if defined(OCS_HWLOC)
-   dstring msocket   = DSTRING_INIT;
-   dstring mcore     = DSTRING_INIT;
-   dstring mthread   = DSTRING_INIT;
-   dstring mtopology = DSTRING_INIT;
+   std::string msocket;
+   std::string mcore;
+   std::string mthread;
+   std::string mtopology;
 #endif
 
 #ifdef SGE_LOADMEM
@@ -168,18 +176,18 @@ int main(int argc, char *argv[]) {
 
 #if defined(OCS_HWLOC)
    const auto format_str = "%-15s %s\n";
-   fill_socket_core_topology(&msocket, &mcore, &mthread, &mtopology);
+   fill_socket_core_topology(msocket, mcore, mthread, mtopology);
    if ((pos && !strcmp(LOAD_ATTR_SOCKETS, argv[pos])) || !pos) {
-      printf(format_str, LOAD_ATTR_SOCKETS, sge_dstring_get_string(&msocket));
+      printf(format_str, LOAD_ATTR_SOCKETS, msocket.c_str());
    }
    if ((pos && !strcmp(LOAD_ATTR_CORES, argv[pos])) || !pos) {
-      printf(format_str, LOAD_ATTR_CORES, sge_dstring_get_string(&mcore));
+      printf(format_str, LOAD_ATTR_CORES, mcore.c_str());
    }
    if ((pos && !strcmp(LOAD_ATTR_THREADS, argv[pos])) || !pos) {
-      printf(format_str, LOAD_ATTR_THREADS, sge_dstring_get_string(&mthread));
+      printf(format_str, LOAD_ATTR_THREADS, mthread.c_str());
    }
    if ((pos && !strcmp(LOAD_ATTR_TOPOLOGY, argv[pos])) || !pos) {
-      printf(format_str, LOAD_ATTR_TOPOLOGY, sge_dstring_get_string(&mtopology));
+      printf(format_str, LOAD_ATTR_TOPOLOGY, mtopology.c_str());
    }   
 #else 
    if ((pos && !strcmp("m_socket", argv[pos])) || !pos) {
@@ -219,12 +227,6 @@ int main(int argc, char *argv[]) {
    memset(&mem_info, 0, sizeof(sge_mem_info_t));
    if (sge_loadmem(&mem_info)) {
       fprintf(stderr, "%s\n", MSG_SYSTEM_RETMEMORYINDICESFAILED);
-#if defined(OCS_HWLOC)
-      sge_dstring_free(&mcore);
-      sge_dstring_free(&msocket);
-      sge_dstring_free(&mthread);
-      sge_dstring_free(&mtopology);
-#endif
       DRETURN(1);
    }
 
@@ -262,12 +264,6 @@ int main(int argc, char *argv[]) {
       );
    }
 
-#if defined(OCS_HWLOC)
-   sge_dstring_free(&mcore);
-   sge_dstring_free(&msocket);
-   sge_dstring_free(&mthread);
-   sge_dstring_free(&mtopology);
-#endif
 	return 0;
 }
 
@@ -363,25 +359,27 @@ void test_hwloc() {
 #if defined(OCS_HWLOC)
 /** @brief Gets the values regarding processor topology.
  *
+ * Every out parameter is replaced.
+ *
  * @param[out] msocket the amount of sockets the host have
  * @param[out] mcore the amount of cores the host have
  * @param[out] mthread the amount of hardware threads the host have
  * @param[out] mtopology the topology the host have
  */
-void fill_socket_core_topology(dstring* msocket, dstring* mcore, dstring* mthread, dstring* mtopology) {
-   int ms = get_execd_amount_of_sockets();
-   sge_dstring_sprintf(msocket, "%d", ms);
+void fill_socket_core_topology(std::string &msocket, std::string &mcore, std::string &mthread, std::string &mtopology) {
+   msocket.clear();
+   ocs::uti::append_number(msocket, get_execd_amount_of_sockets());
 
-   int mc = get_execd_amount_of_cores();
-   sge_dstring_sprintf(mcore, "%d", mc);
+   mcore.clear();
+   ocs::uti::append_number(mcore, get_execd_amount_of_cores());
 
-   int mt = get_execd_amount_of_threads();
-   sge_dstring_sprintf(mthread, "%d", mt);
+   mthread.clear();
+   ocs::uti::append_number(mthread, get_execd_amount_of_threads());
 
    std::string topology;
    ocs::Topo::get_new_topology(topology, true);
-   ocs::TopologyString topology_string(topology);
-   sge_dstring_append(mtopology, topology_string.to_product_topology_string().c_str());
+   const ocs::TopologyString topology_string(topology);
+   mtopology = topology_string.to_product_topology_string();
 }
 
 #endif

@@ -46,23 +46,25 @@
 #include <sys/types.h>
 #include <sys/time.h>
 
-#include "uti/sge_dstring.h"
+#include <string>
 
-/*
- * Implements a binary which prints all paramaters it gets as arguments
- * without interpreting "\<character>" character sequences like \n
+/**
+ * @brief Print all parameters without interpreting "\<character>" sequences like \n
  *
  * This command can be used a a replacement for the bourne shell buildin
  * command echo and also /bin/echo
  *
  * new line character will be appended as last character
+ *
+ * @param argc the number of arguments
+ * @param argv the arguments
+ * @return 0; `-h` exits with 0 as well
  */
 int main(int argc, char *argv[]) {
    int i = 1;
    int first = 1;
    int mode = 0;
-   dstring output_buffer = DSTRING_INIT;
-   const char *output = nullptr;
+   std::string output_buffer;
    
    if (argc >= 2 && strcmp(argv[1], "-e") == 0) {
       /* skip this argument and change the mode */
@@ -143,10 +145,11 @@ int main(int argc, char *argv[]) {
                         out = first;
                   }
                   j++;
-                  sge_dstring_append_char(&output_buffer, out);
-               } else {
-                  sge_dstring_append_char(&output_buffer, first);
-               } 
+                  output_buffer.push_back(out);
+               } else if (first != '\0') {
+                  // the loop also reads the terminating NUL, which must not become part of the output
+                  output_buffer.push_back(first);
+               }
             }
             i++;
          }
@@ -154,11 +157,8 @@ int main(int argc, char *argv[]) {
       first = 0;
    }
    if (mode == 0) {
-      sge_dstring_append_char(&output_buffer, '\n');
+      output_buffer.push_back('\n');
    }
-   output = sge_dstring_get_string(&output_buffer);
-   if (output != nullptr) {
-      printf("%s", output);
-   }
+   printf("%s", output_buffer.c_str());
    return 0;
 }

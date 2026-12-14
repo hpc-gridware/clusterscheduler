@@ -38,6 +38,7 @@
 
 #include <cstdarg>
 #include <cstdlib>
+#include <string>
 
 #include "uti/ocs_TerminationManager.h"
 #include "uti/sge_log.h"
@@ -97,22 +98,21 @@ int main(int argc, const char **argv) {
    ** stage 1 of commandline parsing
    */
    {
-      dstring file = DSTRING_INIT;
+      std::string file;
       const char *user = component_get_username();
       const char *cell_root = bootstrap_get_cell_root();
 
       /* arguments from SGE_ROOT/common/sge_ar_request file */
-      get_root_file_path(&file, cell_root, SGE_COMMON_DEF_AR_REQ_FILE);
-      if ((alp = parse_script_file(QRSUB, sge_dstring_get_string(&file), "", pcmdline, environ,
+      get_root_file_path(file, cell_root, SGE_COMMON_DEF_AR_REQ_FILE);
+      if ((alp = parse_script_file(QRSUB, file.c_str(), "", pcmdline, environ,
          FLG_HIGHER_PRIOR | FLG_IGN_NO_FILE)) == nullptr) {
          /* arguments from $HOME/.sge_ar_request file */
-         if (get_user_home_file_path(&file, SGE_HOME_DEF_AR_REQ_FILE, user, &alp)) {
+         if (get_user_home_file_path(file, SGE_HOME_DEF_AR_REQ_FILE, user, &alp)) {
             alp.reset();
-            alp = parse_script_file(QRSUB, sge_dstring_get_string(&file), "", pcmdline, environ,
+            alp = parse_script_file(QRSUB, file.c_str(), "", pcmdline, environ,
             FLG_HIGHER_PRIOR | FLG_IGN_NO_FILE);
          }
       }
-      sge_dstring_free(&file);
 
       if (alp) {
          answer_list_output(&alp);

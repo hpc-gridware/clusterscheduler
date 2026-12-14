@@ -179,7 +179,7 @@ qrsh_trace (const char *format, ...) {
       // the time stamp goes into a fixed buffer like before, qrsh_starter runs in the job environment
       char time_buf[64];
       ocs_ctime64_to(time_buf, sizeof(time_buf), 0);
-      // without a format the old dstring stayed nullptr, which glibc printed as "(null)"
+      // without a format the former text buffer stayed nullptr, which glibc printed as "(null)"
       fprintf(f, "%s [" uid_t_fmt ":" pid_t_fmt "]: %s\n", time_buf, geteuid(), getpid(),
               format != nullptr ? text.c_str() : "(null)");
       fclose(f);

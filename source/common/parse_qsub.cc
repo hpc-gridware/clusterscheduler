@@ -47,7 +47,6 @@
 
 #include "uti/config_file.h"
 #include "uti/ocs_Tokenizer.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_rmon_macros.h"
@@ -1608,8 +1607,6 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_cmdline(const uint32_t prog_number, co
 
       /*----------------------------------------------------------------------------*/
       if (!strcmp("-pe", *sp)) {
-         dstring d_arg = DSTRING_INIT;
-
          if (pcmdline->find_first<SPA_switch_val>(*sp)) {
             answer_list_add_sprintf(&answer, STATUS_EEXIST, ANSWER_QUALITY_WARNING,
                     MSG_PARSE_XOPTIONALREADYSETOVERWRITINGSETING_S, *sp );
@@ -1620,7 +1617,6 @@ DTRACE;
          if (!*sp) {
              answer_list_add_sprintf(&answer, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR,
                     SFNMAX, MSG_PARSE_PEOPTIONMUSTHAVEPENAMEARGUMENT );
-             sge_dstring_free(&d_arg);
              DRETURN(answer);
          }
 
@@ -1629,7 +1625,6 @@ DTRACE;
          if (!*sp) {
              answer_list_add(&answer, MSG_PARSE_PEOPTIONMUSTHAVERANGEAS2NDARGUMENT, 
                              STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
-             sge_dstring_free(&d_arg);
              DRETURN(answer);
          }
 
@@ -1637,19 +1632,16 @@ DTRACE;
          range_list_parse_from_string(pe_range, &answer, *sp, false, false, INF_ALLOWED);
 
          if (!pe_range) {
-            sge_dstring_free(&d_arg);
             DRETURN(answer);
          }
-         sge_dstring_append(&d_arg, *(sp-1));
-         sge_dstring_append(&d_arg, " ");
-         sge_dstring_append(&d_arg, *sp);
-         ep_opt = sge_add_arg(pcmdline, pe_OPT, MT_STRING, *(sp - 2), sge_dstring_get_string(&d_arg));
+         std::string d_arg{*(sp - 1)};
+         d_arg.push_back(' ');
+         d_arg.append(*sp);
+         ep_opt = sge_add_arg(pcmdline, pe_OPT, MT_STRING, *(sp - 2), d_arg.c_str());
          ep_opt.set<SPA_argval_lStringT>(*(sp - 1));
          ep_opt.set<SPA_argval_lListT>(std::move(pe_range));
 
          sp++;
-
-         sge_dstring_free(&d_arg);
 
          continue;
       }

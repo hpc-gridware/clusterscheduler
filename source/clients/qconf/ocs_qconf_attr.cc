@@ -239,7 +239,7 @@ qconf_modify_attribute(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const qconf_op &op
       if (!strcmp(info_entry->object_name, SGE_OBJ_RQS) && !strcmp(name, "limit")) {
          delim.append(" to ");
       } else if (info_entry->instr->name_value_delimiter != '\0') {
-         // a NUL delimiter adds nothing, as sge_dstring_append_char() did
+         // a NUL delimiter adds nothing, as before
          delim.push_back(info_entry->instr->name_value_delimiter);
       }
       std::string write_attr_tmp_file_error;

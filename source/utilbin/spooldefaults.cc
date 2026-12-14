@@ -39,9 +39,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 #include "uti/ocs_TerminationManager.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_unistd.h"
@@ -350,19 +350,21 @@ static int spool_object_list(const char *directory, const spooling_field *fields
    int ret = EXIT_SUCCESS;
    ocs::tom::ListPtr<ocs::tom::AN> answer_list;
    const char *name;
-   dstring file = DSTRING_INIT;
+   std::string file;
 
    // the directory entries (ST), freed when leaving the function
    const auto direntries = ocs_get_dirents(directory);
    for (const auto direntry : *direntries) {
       name = direntry.get<ST_name>();
       if (name[0] != '.') {
-         sge_dstring_sprintf(&file, "%s/%s", directory, name);
+         file.assign(directory);
+         file.push_back('/');
+         file.append(name);
          // the object, of the type given at run time; freed at the end of the step, also on the break
          const ocs::tom::RawElementPtr ep(spool_flatfile_read_object(&answer_list, descr, nullptr,
                                                                      fields, nullptr, true, instr,
                                                                      SP_FORM_ASCII, nullptr,
-                                                                     sge_dstring_get_string(&file)));
+                                                                     file.c_str()));
 
          if (ep && !spool_write_object(&answer_list, spool_get_default_context(), ep.get().raw(),
                                  name, obj_type)) {
@@ -373,7 +375,6 @@ static int spool_object_list(const char *directory, const spooling_field *fields
          }
       }
    }
-   sge_dstring_free(&file);
 
    answer_list.reset();
 

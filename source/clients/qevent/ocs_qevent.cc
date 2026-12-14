@@ -54,6 +54,7 @@
 #include <sys/wait.h>
 
 #include "uti/ocs_TerminationManager.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_rmon_macros.h"
@@ -409,6 +410,16 @@ static void qevent_show_usage() {
 }
 
 
+/**
+ * @brief Parse the qevent command line into an option struct
+ *
+ * A parse error is appended to option_struct->error_message (some errors replace its content); the caller
+ * passes it empty, and it stays empty when the command line was fine.
+ *
+ * @param argc the number of arguments (unused, @p argv ends with a nullptr)
+ * @param argv the arguments, the program name first
+ * @param option_struct receives the options and the parse errors
+ */
 static void qevent_parse_command_line([[maybe_unused]] int argc, char **argv, qevent_options *option_struct) {
    DENTER(TOP_LAYER);
 
@@ -439,9 +450,10 @@ static void qevent_parse_command_line([[maybe_unused]] int argc, char **argv, qe
       if (!strcmp("-trigger", *argv)) {
          int ok = 0;
          if (option_struct->trigger_option_count >= MAX_TRIGGER_SCRIPTS ) {
-            sge_dstring_sprintf(option_struct->error_message,
-                                "option \"-trigger\": only %d trigger arguments supported\n",
-                                MAX_TRIGGER_SCRIPTS);
+            option_struct->error_message.clear();
+            ocs::uti::sprintf_append(option_struct->error_message,
+                                     "option \"-trigger\": only %d trigger arguments supported\n",
+                                     MAX_TRIGGER_SCRIPTS);
             break;
          }
 
@@ -458,11 +470,11 @@ static void qevent_parse_command_line([[maybe_unused]] int argc, char **argv, qe
             }
 
             if (!ok) {
-               sge_dstring_append(option_struct->error_message,"option \"-trigger\": undefined EVENT type\n");
+               option_struct->error_message.append("option \"-trigger\": undefined EVENT type\n");
                break;
             }
          } else {
-            sge_dstring_append(option_struct->error_message,"option \"-trigger\": found no EVENT argument\n");
+            option_struct->error_message.append("option \"-trigger\": found no EVENT argument\n");
             break;
          }
          ++argv;
@@ -471,17 +483,19 @@ static void qevent_parse_command_line([[maybe_unused]] int argc, char **argv, qe
 
             /* check for SCRIPT file */
             if (!sge_is_file(*argv)) {
-               sge_dstring_sprintf(option_struct->error_message,
-                                   "option \"-trigger\": SCRIPT file %s not found\n",
-                                   (*argv));
+               option_struct->error_message.clear();
+               ocs::uti::sprintf_append(option_struct->error_message,
+                                        "option \"-trigger\": SCRIPT file %s not found\n",
+                                        (*argv));
                break;
             }
 
             /* is file executable ? */
             if (!sge_is_executable(*argv)) {
-               sge_dstring_sprintf(option_struct->error_message,
-                                   "option \"-trigger\": SCRIPT file %s not executable\n",
-                                   (*argv));
+               option_struct->error_message.clear();
+               ocs::uti::sprintf_append(option_struct->error_message,
+                                        "option \"-trigger\": SCRIPT file %s not executable\n",
+                                        (*argv));
                break;
 
             }
@@ -489,7 +503,7 @@ static void qevent_parse_command_line([[maybe_unused]] int argc, char **argv, qe
             (option_struct->trigger_option_scripts)[option_struct->trigger_option_count] = *argv;
             (option_struct->trigger_option_count)++;
          } else {
-            sge_dstring_append(option_struct->error_message,"option \"-trigger\": found no SCRIPT argument\n");
+            option_struct->error_message.append("option \"-trigger\": found no SCRIPT argument\n");
             break;
          }
          continue;
@@ -498,13 +512,13 @@ static void qevent_parse_command_line([[maybe_unused]] int argc, char **argv, qe
 
       /* unknown option */
       if ( *argv[0] == '-' ) {
-         sge_dstring_append(option_struct->error_message,"unknown option: ");
-         sge_dstring_append(option_struct->error_message,*argv);
-         sge_dstring_append(option_struct->error_message,"\n");
+         option_struct->error_message.append("unknown option: ");
+         option_struct->error_message.append(*argv);
+         option_struct->error_message.append("\n");
       } else {
-         sge_dstring_append(option_struct->error_message,"unknown argument: ");
-         sge_dstring_append(option_struct->error_message,*argv);
-         sge_dstring_append(option_struct->error_message,"\n");
+         option_struct->error_message.append("unknown argument: ");
+         option_struct->error_message.append(*argv);
+         option_struct->error_message.append("\n");
       }
    }
    DRETURN_VOID;
@@ -521,7 +535,6 @@ static void qevent_parse_command_line([[maybe_unused]] int argc, char **argv, qe
 int main(int argc, char *argv[]) {
    DENTER_MAIN(TOP_LAYER, "qevent");
    qevent_options enabled_options;
-   dstring errors = DSTRING_INIT;
    int i, gdi_setup;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    sge_evc_class_t *evc = nullptr;
@@ -532,7 +545,6 @@ int main(int argc, char *argv[]) {
    qevent_dump_pid_file();
 
    /* parse command line */
-   enabled_options.error_message = &errors;
    qevent_set_option_struct(&enabled_options);
    qevent_parse_command_line(argc, argv, &enabled_options);
 
@@ -542,15 +554,13 @@ int main(int argc, char *argv[]) {
    /* check if help option is set */
    if (enabled_options.help_option) {
       qevent_show_usage();
-      sge_dstring_free(enabled_options.error_message);
       sge_exit(0);
    }
 
    /* are there command line parsing errors ? */
-   if (sge_dstring_get_string(enabled_options.error_message)) {
-      ERROR("%s", sge_dstring_get_string(enabled_options.error_message) );
+   if (!enabled_options.error_message.empty()) {
+      ERROR("%s", enabled_options.error_message.c_str());
       qevent_show_usage();
-      sge_dstring_free(enabled_options.error_message);
       sge_exit(1);
    }
 
@@ -562,12 +572,10 @@ int main(int argc, char *argv[]) {
    gdi_setup = ocs::gdi::ClientBase::setup_and_enroll(QEVENT, MAIN_THREAD, &alp);
    if (gdi_setup != ocs::gdi::ErrorValue::AE_OK) {
       answer_list_output(&alp);
-      sge_dstring_free(enabled_options.error_message);
       sge_exit(1);
    }
    if (false == sge_gdi2_evc_setup(&evc, EV_ID_ANY, &alp, nullptr)) {
       answer_list_output(&alp);
-      sge_dstring_free(enabled_options.error_message);
       sge_exit(1);
    }
 
@@ -577,7 +585,6 @@ int main(int argc, char *argv[]) {
    if (enabled_options.testsuite_option) {
       /* only for testsuite */
       qevent_testsuite_mode(evc);
-      sge_dstring_free(enabled_options.error_message);
       sge_exit(0);
    }
 
@@ -585,14 +592,12 @@ int main(int argc, char *argv[]) {
    if (enabled_options.subscribe_option) {
       /* only for testsuite */
       qevent_subscribe_mode(evc);
-      sge_dstring_free(enabled_options.error_message);
       sge_exit(0);
    }
 
    /* check for monitor-all option */
    if (enabled_options.monitor_all_option) {
       qevent_monitor_all_mode(evc);
-      sge_dstring_free(enabled_options.error_message);
       sge_exit(0);
    }
 
@@ -660,7 +665,6 @@ int main(int argc, char *argv[]) {
 
       ocs_qevent_mirror_shutdown(evc);
 
-      sge_dstring_free(enabled_options.error_message);
       sge_exit(0);
       return 0;
    }
@@ -668,7 +672,6 @@ int main(int argc, char *argv[]) {
 
    ERROR("no option selected\n" );
    qevent_show_usage();
-   sge_dstring_free(enabled_options.error_message);
    sge_exit(1);
    return 1;
 }

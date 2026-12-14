@@ -38,6 +38,9 @@
  */
 
 #include <cinttypes>
+#include <string>
+
+#include "uti/sge_dstring.h"
 
 #include "tom/ocs_Types.h"
 #include "tom/ocs_List.h"
@@ -101,9 +104,16 @@ bool opt_list_is_X_true(ocs::tom::ConstList<ocs::tom::SPA> opts, const char *opt
 
 void opt_list_verify_scope(ocs::tom::ConstList<ocs::tom::SPA> opts, ocs::tom::ListPtr<ocs::tom::AN> *alpp);
 
+bool get_user_home_file_path(std::string &absolut_filename, const char *filename, const char *user,
+                             ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
+
+const char *get_root_file_path(std::string &absolut_filename, const char *cell_root, const char *filename);
+
+bool get_user_home(std::string &home_dir, const char *user, ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
+
+// Bridges for the callers in libs/procedure (qstat, qhost, qquota, qrstat), which still pass a dstring;
+// they go away once those callers use the std::string forms above.
 bool get_user_home_file_path(dstring *absolut_filename, const char *filename, const char *user,
                              ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
 
 const char *get_root_file_path(dstring *absolut_filename, const char *cell_root, const char *filename);
-
-bool get_user_home(dstring *home_dir, const char *user, ocs::tom::ListPtr<ocs::tom::AN> *answer_list);

@@ -1391,7 +1391,8 @@ int main(int argc, char *argv[]) {
          sleep(interval);
       }
    } else {
-      dstring line_buffer = DSTRING_INIT;
+      // collects the payload up to the next newline, a partial line is kept for the next message
+      std::string line_buffer;
 
       qping_parse_environment();
 
@@ -1504,11 +1505,14 @@ int main(int argc, char *argv[]) {
          } else {
             size_t i;
             for (i=0; i < message->message_length; i++) {
-               sge_dstring_append_char(&line_buffer, message->payload.data()[i]);
-               if (message->payload.data()[i] == '\n') {
-                  qping_print_line(sge_dstring_get_string(&line_buffer), option_nonewline, dump_tag,
-                                   sender->comp_name.c_str());
-                  sge_dstring_free(&line_buffer);
+               const char c = message->payload.data()[i];
+               // NUL bytes are dropped, as the former line buffer did
+               if (c != '\0') {
+                  line_buffer.push_back(c);
+               }
+               if (c == '\n') {
+                  qping_print_line(line_buffer.c_str(), option_nonewline, dump_tag, sender->comp_name.c_str());
+                  line_buffer.clear();
                }
             }
             fflush(stdout);
@@ -1516,7 +1520,6 @@ int main(int argc, char *argv[]) {
             cl_com_free_endpoint(&sender);
          }
       }
-      sge_dstring_free(&line_buffer);
    }
    retval = cl_commlib_shutdown_handle(handle,false);
    if (retval != CL_RETVAL_OK) {

@@ -37,7 +37,7 @@
  * @brief Interface of the qevent event client
  */
 
-#include "uti/sge_dstring.h"
+#include <string>
 
 #define MAX_TRIGGER_SCRIPTS (10)   ///< how many `-trigger` scripts one invocation may register
 #define QEVENT_JB_END 1        ///< trigger event: a job ended
@@ -52,5 +52,5 @@ typedef struct qevent_options {
   int          trigger_option_count;  ///< how many entries of the two arrays below are in use
   int          trigger_option_events[MAX_TRIGGER_SCRIPTS];      ///< the event each script fires on
   const char*  trigger_option_scripts[MAX_TRIGGER_SCRIPTS];     ///< the script to run for it
-  dstring      *error_message;        ///< receives the reason when parsing failed
+  std::string  error_message;        ///< receives the reason when parsing failed; empty when it did not
 } qevent_options;
