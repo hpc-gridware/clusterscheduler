@@ -1452,14 +1452,16 @@ ocs_qmaster_object_key([[maybe_unused]] const ocs::tom::ConstElement<typename E:
 /**
  * @brief Append an entry to a list of entries separated by "; "
  * @param[in,out] text the list
- * @param entry the entry
+ * @param entry the entry; nullptr appends an empty entry (CS-3543), appending it was undefined behaviour
  */
 static void
 ocs_qmaster_append_entry(std::string &text, const char *entry) {
    if (!text.empty()) {
       text += "; ";
    }
-   text += entry;
+   if (entry != nullptr) {
+      text += entry;
+   }
 }
 
 /**
