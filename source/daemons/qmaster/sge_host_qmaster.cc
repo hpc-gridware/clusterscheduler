@@ -1580,7 +1580,8 @@ notify(const ocs::tom::Element<ocs::tom::EH> lel, ocs::gdi::Packet *packet, ocs:
             if (gdil != nullptr) {
                if (sge_hostcmp(gdil.front().get<JG_qhostname>(), hostname) == 0) {
                   /*   send mail to users if requested                  */
-                  if (ocs::uti::has_all(mail_options, MAIL_AT_ABORT) && !(jatep.get<JAT_state>() & JDELETED)) {
+                  if (ocs::uti::has_all(mail_options, MAIL_AT_ABORT) &&
+                      !ocs::uti::has_all(jatep.get<JAT_state>(), JDELETED)) {
                      uint32_t jep_JB_job_number;
                      const char *jep_JB_job_name;
 

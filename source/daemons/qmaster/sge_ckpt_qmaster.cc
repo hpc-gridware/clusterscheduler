@@ -39,6 +39,7 @@
 #include <cstring>
 #include <cctype>
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_rmon_macros.h"
@@ -144,9 +145,9 @@ ckpt_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
 
       if ((sub_command & ocs::gdi::SubCommand::APPEND) == ocs::gdi::SubCommand::APPEND ||
           (sub_command & ocs::gdi::SubCommand::CHANGE) == ocs::gdi::SubCommand::CHANGE) {
-         new_flags |= flags;
+         new_flags = ocs::uti::set_bits(new_flags, flags);
       } else if ((sub_command & ocs::gdi::SubCommand::REMOVE) == ocs::gdi::SubCommand::REMOVE) {
-         new_flags &= (~flags);
+         new_flags = ocs::uti::clear_bits(new_flags, flags);
       } else {
          new_flags = flags;
       }
@@ -348,17 +349,17 @@ get_checkpoint_when(int bitmask) {
 
    int i = 0;
    static char when[32];
-   if (is_checkpoint_when_valid(bitmask) && !(bitmask & NO_CHECKPOINT)) {
-      if (bitmask & CHECKPOINT_SUSPEND) {
+   if (is_checkpoint_when_valid(bitmask) && !ocs::uti::has_all(bitmask, NO_CHECKPOINT)) {
+      if (ocs::uti::has_all(bitmask, CHECKPOINT_SUSPEND)) {
          when[i++] = CHECKPOINT_SUSPEND_SYM;
       }
-      if (bitmask & CHECKPOINT_AT_SHUTDOWN) {
+      if (ocs::uti::has_all(bitmask, CHECKPOINT_AT_SHUTDOWN)) {
          when[i++] = CHECKPOINT_AT_SHUTDOWN_SYM;
       }
-      if (bitmask & CHECKPOINT_AT_MINIMUM_INTERVAL) {
+      if (ocs::uti::has_all(bitmask, CHECKPOINT_AT_MINIMUM_INTERVAL)) {
          when[i++] = CHECKPOINT_AT_MINIMUM_INTERVAL_SYM;
       }
-      if (bitmask & CHECKPOINT_AT_AUTO_RES) {
+      if (ocs::uti::has_all(bitmask, CHECKPOINT_AT_AUTO_RES)) {
          when[i++] = CHECKPOINT_AT_AUTO_RES_SYM;
       }
    } else {

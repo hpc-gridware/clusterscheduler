@@ -38,6 +38,7 @@
 #include <cstring>
 #include <string>
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -170,7 +171,7 @@ sge_job_exit(const ocs::tom::Element<ocs::tom::JR> jr, const ocs::tom::Element<o
     *    --> job was deleted
     *    --> a failed batch job that explicitely shall not enter error state
     */
-   if (((jatep.get<JAT_state>() & JDELETED) == JDELETED) || (failed && !jep.get<JB_exec_file>()) ||
+   if (ocs::uti::has_all(jatep.get<JAT_state>(), JDELETED) || (failed && !jep.get<JB_exec_file>()) ||
        (failed && general_failure == GFSTATE_JOB && JOB_TYPE_IS_NO_ERROR(jep.get<JB_type>()))) {
       ocs::ReportingFileWriter::create_acct_records(nullptr, jr, jep, jatep, false);
       /* JG: TODO: we need more information in the log message */
@@ -183,7 +184,7 @@ sge_job_exit(const ocs::tom::Element<ocs::tom::JR> jr, const ocs::tom::Element<o
        * the AR's reserved queues only drops once sge_clear_granted_resources()
        * inside sge_commit_job() has released this job's bookings. */
       uint32_t job_ar_id = jep.get<JB_ar>();
-      bool job_was_deleted = (jatep.get<JAT_state>() & JDELETED) == JDELETED;
+      bool job_was_deleted = ocs::uti::has_all(jatep.get<JAT_state>(), JDELETED);
 
       sge_commit_job(jep, jatep, jr, COMMIT_ST_FINISHED_FAILED_EE, COMMIT_DEFAULT | COMMIT_NEVER_RAN, monitor, gdi_session);
 
@@ -251,7 +252,7 @@ sge_job_exit(const ocs::tom::Element<ocs::tom::JR> jr, const ocs::tom::Element<o
        * case 4: job being rescheduled because rerun specified or ckpt job
        */
    else if (((failed == ESSTATE_NO_EXITSTATUS) || failed == ESSTATE_DIED_THRU_SIGNAL) &&
-            ((jep.get<JB_restart>() == 1 || (jep.get<JB_checkpoint_attr>() & ~NO_CHECKPOINT)) ||
+            ((jep.get<JB_restart>() == 1 || ocs::uti::clear_bits(jep.get<JB_checkpoint_attr>(), NO_CHECKPOINT) != 0) ||
              (!jep.get<JB_restart>() && (queueep && queueep.get<QU_rerun>())))) {
       jatep.set<JAT_job_restarted>(MAX(jatep.get<JAT_job_restarted>(), jr.get<JR_ckpt_arena>()));
       jatep.set<JAT_osjobid>(jr.get<JR_osjobid>());

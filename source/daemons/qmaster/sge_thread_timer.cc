@@ -76,6 +76,7 @@
 
 #include "comm/cl_commlib.h"
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_thread_ctrl.h"
 
@@ -291,8 +292,8 @@ sge_sharetree_tick_handler(te_event_t /* anEvent */, monitoring_t *monitor) {
             for (const auto ja_task : job.get<JB_ja_tasks>()) {
                const u_long status = ja_task.get<JAT_status>();
                const u_long state = ja_task.get<JAT_state>();
-               const bool active = (status & (JRUNNING | JMIGRATING | JTRANSFERING))
-                                && !(state & (JSUSPENDED | JSUSPENDED_ON_THRESHOLD));
+               const bool active = ocs::uti::has_any(status, JRUNNING | JMIGRATING | JTRANSFERING)
+                                && !ocs::uti::has_any(state, JSUSPENDED | JSUSPENDED_ON_THRESHOLD);
                if (!active) {
                   continue;
                }

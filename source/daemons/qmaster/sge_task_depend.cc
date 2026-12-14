@@ -38,6 +38,7 @@
 
 #include <cstdio>
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "sgeobj/ocs_DataStore.h"
@@ -252,9 +253,9 @@ sge_task_depend_update(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::List
    /* alter the hold state based on dependence info */
    hold_state = job_get_hold_state(jep, task_id);
    if (Depend) {
-      new_state = hold_state | MINUS_H_TGT_JA_AD;
+      new_state = ocs::uti::set_bits(hold_state, MINUS_H_TGT_JA_AD);
    } else {
-      new_state = hold_state & ~MINUS_H_TGT_JA_AD;
+      new_state = ocs::uti::clear_bits(hold_state, MINUS_H_TGT_JA_AD);
    }
 
    /* update the hold state, possibly moving the task between n_h_ids and
@@ -380,7 +381,7 @@ sge_task_depend_flush(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
             range_get_all_ids(range, &rmin, &rmax, &rstep);
             for (; rmin <= rmax; rmin += rstep) {
                hold_state = job_get_hold_state(jep, rmin);
-               hold_state &= ~MINUS_H_TGT_JA_AD;
+               hold_state = ocs::uti::clear_bits(hold_state, MINUS_H_TGT_JA_AD);
                job_set_hold_state(jep, alpp, rmin, hold_state);
             }
          }
@@ -394,8 +395,8 @@ sge_task_depend_flush(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
       for (const auto ja_task : jep.get<JB_ja_tasks>()) {
          uint32_t task_id = ja_task.get<JAT_task_number>();
          uint32_t hold_state = job_get_hold_state(jep, task_id);
-         if ((hold_state & MINUS_H_TGT_JA_AD) != 0) {
-            hold_state &= ~MINUS_H_TGT_JA_AD;
+         if (ocs::uti::has_all(hold_state, MINUS_H_TGT_JA_AD)) {
+            hold_state = ocs::uti::clear_bits(hold_state, MINUS_H_TGT_JA_AD);
             job_set_hold_state(jep, alpp, task_id, hold_state);
             sge_add_jatask_event(sgeE_JATASK_MOD, jep, ja_task, gdi_session);
          }

@@ -708,9 +708,9 @@ sge_propagate_queue_suspension(const ocs::tom::Element<ocs::tom::JB> jep, std::s
       }
 
       if (is_suspended)
-         jstate |= JSUSPENDED_ON_SUBORDINATE;
+         jstate = ocs::uti::set_bits(jstate, JSUSPENDED_ON_SUBORDINATE);
       else
-         jstate &= ~JSUSPENDED_ON_SUBORDINATE;
+         jstate = ocs::uti::clear_bits(jstate, JSUSPENDED_ON_SUBORDINATE);
       jatep.set<JAT_state>(jstate);
    }
 
@@ -731,7 +731,7 @@ clear_deferred_starts(const ocs::tom::Element<ocs::tom::JB> jep) {
 
    for (const auto jatep : jep.get<JB_ja_tasks>()) {
       uint32_t state = jatep.get<JAT_state>();
-      if (state & JDEFERRED_REQ) {
+      if (ocs::uti::has_all(state, JDEFERRED_REQ)) {
          state = ocs::uti::clear_bits(state, JDEFERRED_REQ);
          jatep.set<JAT_state>(state);
       }

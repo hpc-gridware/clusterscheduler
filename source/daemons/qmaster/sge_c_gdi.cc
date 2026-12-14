@@ -46,6 +46,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_Exception.h"
 #include "uti/ocs_string_format.h"
 #include "uti/ocs_TerminationManager.h"
@@ -332,7 +333,7 @@ ocs_gdi_task_locks_held() {
    OcsGdiTaskLocks held;
    for (int i = 0; i < NUM_OF_LOCK_TYPES; ++i) {
       if (ocs_lock_is_held(static_cast<sge_locktype_t>(i))) {
-         held.rw_mask |= (1U << i);
+         held.rw_mask = ocs::uti::set_bits(held.rw_mask, 1U << i);
       }
    }
    held.mutexes = ocs::uti::mutexes_held();

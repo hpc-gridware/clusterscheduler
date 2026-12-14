@@ -1099,8 +1099,8 @@ sge_commit_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_jatep,
 
    ocs::tom::Element<ocs::tom::EH> global_host_ep;
    uint32_t jobid, jataskid;
-   int spool_job = !(commit_flags & COMMIT_NO_SPOOLING);
-   int no_events = (commit_flags & COMMIT_NO_EVENTS);
+   int spool_job = !ocs::uti::has_all(commit_flags, COMMIT_NO_SPOOLING);
+   int no_events = ocs::uti::has_all(commit_flags, COMMIT_NO_EVENTS);
    uint64_t now = sge_get_gmt64();
    const char *session;
    ocs::tom::ListPtr<ocs::tom::AN> answer_list;
@@ -1330,9 +1330,9 @@ sge_commit_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_jatep,
          state = jatep.get<JAT_state>();
          state &= JDEFERRED_REQ;
          if (mode == COMMIT_ST_RESCHEDULED || mode == COMMIT_ST_USER_RESCHEDULED) {
-            state |= JQUEUED | JWAITING;
+            state = ocs::uti::set_bits(state, JQUEUED | JWAITING);
          } else {
-            state |= JQUEUED | JWAITING | JERROR;
+            state = ocs::uti::set_bits(state, JQUEUED | JWAITING | JERROR);
          }
          jatep.set<JAT_state>(state);
 
@@ -1609,7 +1609,7 @@ sge_job_finish_event(const ocs::tom::ConstElement<ocs::tom::JB> jep, const ocs::
 
       jr.swap<JR_usage, JAT_usage_list>(jatep);
 
-      if (commit_flags & COMMIT_NEVER_RAN) {
+      if (ocs::uti::has_all(commit_flags, COMMIT_NEVER_RAN)) {
          jr.set<JR_wait_status>(SGE_NEVERRAN_BIT);
       }
    }

@@ -29,6 +29,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "uti/ocs_Bits.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_log.h"
 #include "uti/sge_component.h"
@@ -689,9 +690,9 @@ namespace {
          const std::string_view token = rest.substr(0, comma);
 
          if (token == "masked") {
-            mask |= ocs::ProcedureParameter::REDUCTION_MASKED;
+            mask = ocs::uti::set_bits(mask, ocs::ProcedureParameter::REDUCTION_MASKED);
          } else if (token == "hidden") {
-            mask |= ocs::ProcedureParameter::REDUCTION_HIDDEN;
+            mask = ocs::uti::set_bits(mask, ocs::ProcedureParameter::REDUCTION_HIDDEN);
          } else if (!token.empty()) {
             DPRINTF("ignoring unknown " SFN " token " SFQ "\n",
                     ocs::ProcedureParameter::FORCE_REDUCTION_VARIABLE,

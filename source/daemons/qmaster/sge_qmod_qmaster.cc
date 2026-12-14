@@ -190,7 +190,7 @@ sge_gdi_qmod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monit
       // On success an answer of STATUS_OK is added with text "RECONNECT_OK <token> <exec_host> <suspend_remote>",
       // which the qrsh -reconnect client parses to obtain the rendezvous parameters and the job's
       // -suspend_remote value.
-      if ((id_action & ~JOB_DO_ACTION) == QI_DO_RECONNECT) {
+      if (ocs::uti::clear_bits(id_action, JOB_DO_ACTION) == QI_DO_RECONNECT) {
          const char *spec = dep.get<ID_str>();
          char spec_copy[1024];
          snprintf(spec_copy, sizeof(spec_copy), "%s", spec != nullptr ? spec : "");
@@ -256,7 +256,7 @@ sge_gdi_qmod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monit
          continue;
       }
 
-      if ((id_action & JOB_DO_ACTION) == 0) {
+      if (!ocs::uti::has_all(id_action, JOB_DO_ACTION)) {
          ocs::tom::ListPtr<ocs::tom::QR> qref_list;
          ocs::tom::ListPtr<ocs::tom::QR> tmp_list;
 
@@ -267,7 +267,7 @@ sge_gdi_qmod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monit
                            master_hgroup_list,
                            true, true);
          if (found_something) {
-            id_action = (id_action & (~QUEUE_DO_ACTION));
+            id_action = ocs::uti::clear_bits(id_action, QUEUE_DO_ACTION);
 
             for (const auto qref : tmp_list.get()) {
                const char *full_name = nullptr;
@@ -294,9 +294,9 @@ sge_gdi_qmod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monit
       if (!found) {
          bool is_jobName_suport = false;
          u_long action = dep.get<ID_action>();
-         if ((action & JOB_DO_ACTION) > 0 &&
-             (action & QUEUE_DO_ACTION) == 0) {
-            action = (action & (~JOB_DO_ACTION));
+         if (ocs::uti::has_all(action, JOB_DO_ACTION) &&
+             !ocs::uti::has_all(action, QUEUE_DO_ACTION)) {
+            action = ocs::uti::clear_bits(action, JOB_DO_ACTION);
             is_jobName_suport = true;
          }
 
@@ -463,7 +463,7 @@ sge_gdi_qmod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monit
       if (!found) {
          u_long action = dep.get<ID_action>();
 /*
-         if ((action & JOB_DO_ACTION)) {
+         if (ocs::uti::has_all(action, JOB_DO_ACTION)) {
             action = action - JOB_DO_ACTION;
          }
 */
@@ -473,11 +473,11 @@ sge_gdi_qmod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monit
          ** otherwise 'invalid queue' will be printed, because these actions
          ** are not suitable for jobs.
          */
-         if ((action & QUEUE_DO_ACTION) == 0 && (
-                 (action & JOB_DO_ACTION) != 0 ||
-                 (action & QI_DO_SUSPEND) != 0 ||
-                 (action & QI_DO_UNSUSPEND) != 0 ||
-                 (action & QI_DO_CLEAN) != 0)) {
+         if (!ocs::uti::has_all(action, QUEUE_DO_ACTION) && (
+                 ocs::uti::has_all(action, JOB_DO_ACTION) ||
+                 ocs::uti::has_all(action, QI_DO_SUSPEND) ||
+                 ocs::uti::has_all(action, QI_DO_UNSUSPEND) ||
+                 ocs::uti::has_all(action, QI_DO_CLEAN))) {
             ERROR(MSG_QUEUE_INVALIDQORJOB_S, dep.get<ID_str>());
          } else {
             ERROR(MSG_QUEUE_INVALIDQ_S, dep.get<ID_str>());
@@ -702,7 +702,7 @@ sge_change_job_state(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::
 
       case QI_DO_CLEARERROR:
          if (ocs::uti::has_all(jatep.get<JAT_state>(), JERROR)) {
-            jatep.set<JAT_state>(jatep.get<JAT_state>() & ~JERROR);
+            jatep.set<JAT_state>(ocs::uti::clear_bits(jatep.get<JAT_state>(), JERROR));
             ja_task_message_trash_all_of_type_X(jatep, 1);
 
             sge_event_spool(answer, 0, sgeE_JATASK_MOD,
@@ -871,7 +871,7 @@ qmod_job_suspend(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
    jataskid = jatep.get<JAT_task_number>();
 
    /* determine whether we actually migrate upon suspend */
-   if (jep.get<JB_checkpoint_attr>() & CHECKPOINT_SUSPEND)
+   if (ocs::uti::has_all(jep.get<JB_checkpoint_attr>(), CHECKPOINT_SUSPEND))
       migrate_on_suspend = true;
 
    if (ocs::uti::has_all(jatep.get<JAT_state>(), JSUSPENDED)) {
@@ -1258,9 +1258,9 @@ sge_propagate_queue_suspension(const char *qnm, const int how) {
             DPRINTF("found " sge_u32"." sge_u32"\n", jep.get<JB_job_number>(), jatep.get<JAT_task_number>());
             jstate = jatep.get<JAT_state>();
             if (how == SGE_SIGSTOP)
-               jstate |= JSUSPENDED_ON_SUBORDINATE;
+               jstate = ocs::uti::set_bits(jstate, JSUSPENDED_ON_SUBORDINATE);
             else
-               jstate &= ~JSUSPENDED_ON_SUBORDINATE;
+               jstate = ocs::uti::clear_bits(jstate, JSUSPENDED_ON_SUBORDINATE);
             jatep.set<JAT_state>(jstate);
          }
       }

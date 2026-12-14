@@ -1087,7 +1087,7 @@ void job_ja_task_send_abort_mail(const ocs::tom::ConstElement<ocs::tom::JB> job,
    job_id = job.get<JB_job_number>();
    const auto users = job.get<JB_mail_list>();
    send_abort_mail = ocs::uti::has_all(job.get<JB_mail_options>(), MAIL_AT_ABORT)
-                     && !(ja_task.get<JAT_state>() & JDELETED);
+                     && !ocs::uti::has_all(ja_task.get<JAT_state>(), JDELETED);
 
    if (send_abort_mail) {
       std::string subject;
@@ -1443,9 +1443,9 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
          DRETURN(lret);
       }
 
-      if (!(trigger & VERIFY_EVENT)) {
+      if (!ocs::uti::has_all(trigger, VERIFY_EVENT)) {
          // @todo CS-1156: Why not also for PRIO_EVENT, RECHAIN_JID_HOLD and RECHAIN_JA_AD_HOLD
-         if (trigger & MOD_EVENT) {
+         if (ocs::uti::has_all(trigger, MOD_EVENT)) {
             new_job.set<JB_version>(new_job.get<JB_version>() + 1);
          }
 
@@ -1464,7 +1464,7 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
          // if the job changed then check if also the category changed. The category string is built before the
          // job is written, because building it sorts the queue and resource request lists of the job
          bool category_changed = false;
-         if ((trigger & (PRIO_EVENT | MOD_EVENT)) > 0) {
+         if (ocs::uti::has_any(trigger, PRIO_EVENT | MOD_EVENT)) {
             std::string category_str;
             ocs::Category::build_string(category_str, new_job, ocs::DataStore::master_list<SGE_TYPE_USERSET>(),
                                         ocs::DataStore::master_list<SGE_TYPE_PROJECT>(),
@@ -1495,7 +1495,7 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
 
          // CS-3363: the resources move to the changed request only once it is written, so that a rejected
          // modification leaves the debits of the running tasks untouched; a verification (-w v) changes nothing
-         if (trigger & REDEBIT_JOB) {
+         if (ocs::uti::has_all(trigger, REDEBIT_JOB)) {
             INFO("re-debiting job " sge_u32 " after modifying resource requests with -when now", jobid);
             job_redebit(jobep, new_job, &tmp_alp, packet->gdi_session);
          }
@@ -1507,7 +1507,7 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
             ocs::CategoryQmaster::attach_job(new_job, ocs::DataStore::master_list<SGE_TYPE_USERSET>(),
                                              ocs::DataStore::master_list<SGE_TYPE_PROJECT>(),
                                              ocs::DataStore::master_list<SGE_TYPE_RQS>(), true, packet->gdi_session);
-            trigger |= MOD_EVENT;
+            trigger = ocs::uti::set_bits(trigger, MOD_EVENT);
          }
 
          /* all elems in tmp_alp need to be appended to alpp */
@@ -1516,13 +1516,13 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
          }
          (*alpp)->splice(std::move(tmp_alp));
 
-         if (trigger & MOD_EVENT) {
+         if (ocs::uti::has_all(trigger, MOD_EVENT)) {
             sge_add_job_event(sgeE_JOB_MOD, new_job, ocs::tom::Element<ocs::tom::JAT>(), packet->gdi_session);
             for (const auto jatep : new_job.get<JB_ja_tasks>()) {
                sge_add_jatask_event(sgeE_JATASK_MOD, new_job, jatep, packet->gdi_session);
             }
          }
-         if (trigger & PRIO_EVENT) {
+         if (ocs::uti::has_all(trigger, PRIO_EVENT)) {
             sge_add_job_event(sgeE_JOB_MOD, new_job, ocs::tom::Element<ocs::tom::JAT>(), packet->gdi_session);
          }
 
@@ -1530,11 +1530,11 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
             this has to be done using the old
             jid_predecessor_list */
 
-         if (trigger & RECHAIN_JID_HOLD) {
+         if (ocs::uti::has_all(trigger, RECHAIN_JID_HOLD)) {
             job_suc_pre_remove(jobep, true, packet->gdi_session);
          }
 
-         if (trigger & RECHAIN_JA_AD_HOLD) {
+         if (ocs::uti::has_all(trigger, RECHAIN_JA_AD_HOLD)) {
             job_suc_pre_ad_remove(jobep, true, packet->gdi_session);
          }
 
@@ -1551,10 +1551,10 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
             }
          }
          /* no need to spool these mods */
-         if (trigger & RECHAIN_JID_HOLD) {
+         if (ocs::uti::has_all(trigger, RECHAIN_JID_HOLD)) {
             job_suc_pre(new_job, true, packet->gdi_session);
          }
-         if (trigger & RECHAIN_JA_AD_HOLD) {
+         if (ocs::uti::has_all(trigger, RECHAIN_JA_AD_HOLD)) {
             job_suc_pre_ad(new_job, true, packet->gdi_session);
          }
 
@@ -1916,7 +1916,7 @@ mod_task_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs:
    /* --- JAT_hold */
    if (tep.has<JAT_hold>()) {
       uint32_t op_code_and_hold = tep.get<JAT_hold>();
-      uint32_t op_code = op_code_and_hold & ~MINUS_H_TGT_ALL;
+      uint32_t op_code = ocs::uti::clear_bits(op_code_and_hold, MINUS_H_TGT_ALL);
       uint32_t target = op_code_and_hold & MINUS_H_TGT_ALL;
       int is_sub_op_code = (op_code == MINUS_H_CMD_SUB);
       uint32_t old_hold = job_get_hold_state(job, jataskid);
@@ -1942,9 +1942,9 @@ mod_task_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs:
       }
 
       if (new_hold != old_hold) {
-         if ((target & MINUS_H_TGT_SYSTEM) == MINUS_H_TGT_SYSTEM) {
+         if (ocs::uti::has_all(target, MINUS_H_TGT_SYSTEM)) {
             if (!manop_is_manager(packet)) {
-               uint32_t new_mask = op_code_and_hold & ~MINUS_H_TGT_SYSTEM;
+               uint32_t new_mask = ocs::uti::clear_bits(op_code_and_hold, MINUS_H_TGT_SYSTEM);
                tep.set<JAT_hold>(new_mask);
                ERROR(MSG_SGETEXT_MUST_BE_MGR_TO_SS, packet->user,
                      is_sub_op_code ? MSG_JOB_RMHOLDMNG : MSG_JOB_SETHOLDMNG);
@@ -1953,9 +1953,9 @@ mod_task_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs:
             }
          }
 
-         if ((target & MINUS_H_TGT_OPERATOR) == MINUS_H_TGT_OPERATOR) {
+         if (ocs::uti::has_all(target, MINUS_H_TGT_OPERATOR)) {
             if (!manop_is_operator(packet)) {
-               uint32_t new_mask = op_code_and_hold & ~MINUS_H_TGT_OPERATOR;
+               uint32_t new_mask = ocs::uti::clear_bits(op_code_and_hold, MINUS_H_TGT_OPERATOR);
                tep.set<JAT_hold>(new_mask);
 
                ERROR(MSG_SGETEXT_MUST_BE_OPR_TO_SS, packet->user,
@@ -1966,10 +1966,10 @@ mod_task_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs:
          }
 
 
-         if ((target & MINUS_H_TGT_USER) == MINUS_H_TGT_USER) {
+         if (ocs::uti::has_all(target, MINUS_H_TGT_USER)) {
             if (strcmp(packet->user, job.get<JB_owner>()) &&
                 !manop_is_operator(packet)) {
-               uint32_t new_mask = op_code_and_hold & ~MINUS_H_TGT_USER;
+               uint32_t new_mask = ocs::uti::clear_bits(op_code_and_hold, MINUS_H_TGT_USER);
                tep.set<JAT_hold>(new_mask);
                ERROR(MSG_SGETEXT_MUST_BE_JOB_OWN_TO_SUS, packet->user, jobid,
                      is_sub_op_code ? MSG_JOB_RMHOLDUSER : MSG_JOB_SETHOLDUSER);
@@ -3799,14 +3799,14 @@ int verify_suitable_queues(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom
                 */
                if (verify_mode == POKE_VERIFY) {
                   uint32_t qi_state = qinstance.get<QU_state>();
-                  if ((qi_state & QI_CAL_SUSPENDED) ||
-                      (qi_state & QI_CAL_DISABLED) ||
-                      (qi_state & QI_SUSPENDED) ||
-                      (qi_state & QI_SUSPENDED_ON_SUBORDINATE) ||
-                      (qi_state & QI_ERROR) ||
-                      (qi_state & QI_UNKNOWN) ||
-                      (qi_state & QI_DISABLED) ||
-                      (qi_state & QI_AMBIGUOUS)
+                  if (ocs::uti::has_all(qi_state, QI_CAL_SUSPENDED) ||
+                      ocs::uti::has_all(qi_state, QI_CAL_DISABLED) ||
+                      ocs::uti::has_all(qi_state, QI_SUSPENDED) ||
+                      ocs::uti::has_all(qi_state, QI_SUSPENDED_ON_SUBORDINATE) ||
+                      ocs::uti::has_all(qi_state, QI_ERROR) ||
+                      ocs::uti::has_all(qi_state, QI_UNKNOWN) ||
+                      ocs::uti::has_all(qi_state, QI_DISABLED) ||
+                      ocs::uti::has_all(qi_state, QI_AMBIGUOUS)
                           ) {
                      schedd_mes_add(a.monitor_alpp, a.monitor_next_run, a.job_id,
                                     SCHEDD_INFO_QUEUENOTAVAIL_, qinstance.get<QU_full_name>());
@@ -4377,9 +4377,9 @@ static int sge_delete_all_tasks_of_job(const ocs::gdi::Packet *packet, ocs::tom:
                 * if task is already in status deleted and was signaled
                 * only recently and deletion is not forced, do nothing
                 */
-               if ((tmp_task.get<JAT_status>() & JFINISHED) ||
-                   (simulate_execds && tmp_task.get<JAT_state>() & JDELETED) ||
-                   (tmp_task.get<JAT_state>() & JDELETED &&
+               if (ocs::uti::has_all(tmp_task.get<JAT_status>(), JFINISHED) ||
+                   (simulate_execds && ocs::uti::has_all(tmp_task.get<JAT_state>(), JDELETED)) ||
+                   (ocs::uti::has_all(tmp_task.get<JAT_state>(), JDELETED) &&
                     tmp_task.get<JAT_pending_signal_delivery_time>() > sge_get_gmt64() &&
                     !forced)) {
                   INFO(MSG_JOB_ALREADYDELETED_U, job_number);

@@ -45,6 +45,7 @@
 
 #include "sge.h"
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_string_format.h"
 #include "uti/sge_bootstrap_env.h"
 #include "uti/sge_log.h"
@@ -867,11 +868,11 @@ sge_job_verify_adjust(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
       }
 
       if (!ckpt_err) {
-         if ((ckpt_attr & NO_CHECKPOINT) && (ckpt_attr & ~NO_CHECKPOINT)) {
+         if (ocs::uti::has_all(ckpt_attr, NO_CHECKPOINT) && ocs::uti::clear_bits(ckpt_attr, NO_CHECKPOINT) != 0) {
             ckpt_err = 2;
-         } else if (ckpt_name && (ckpt_attr & NO_CHECKPOINT)) {
+         } else if (ckpt_name && ocs::uti::has_all(ckpt_attr, NO_CHECKPOINT)) {
             ckpt_err = 3;
-         } else if ((!ckpt_name && (ckpt_attr & ~NO_CHECKPOINT))) {
+         } else if (!ckpt_name && ocs::uti::clear_bits(ckpt_attr, NO_CHECKPOINT) != 0) {
             ckpt_err = 4;
          } else if (!ckpt_name && ckpt_inter) {
             ckpt_err = 5;

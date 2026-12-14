@@ -19,7 +19,8 @@
 /*___INFO__MARK_END_NEW__*/
 
 /** @file
- * @brief Module test of the flag functions of uti/ocs_Bits.h: has_all(), set_bits() and clear_bits() (CS-3525)
+ * @brief Module test of the flag functions of uti/ocs_Bits.h: has_all(), has_any(), set_bits() and clear_bits()
+ *        (CS-3525, CS-3545)
  *
  * The functions are constexpr, so most expectations are checked at compile time as well; the runtime checks
  * use values the compiler cannot know, so that the code that runs in the daemons is exercised too.
@@ -42,6 +43,18 @@ namespace {
    static_assert(ocs::uti::set_bits(uint32_t{0}, flag_a) == 0x80U);
    static_assert(ocs::uti::clear_bits(uint32_t{0x180}, flag_b) == 0x80U);
    static_assert(ocs::uti::clear_bits(UINT64_MAX, uint32_t{1}) == UINT64_MAX - 1);
+   static_assert(ocs::uti::has_any(uint32_t{0x080}, flag_a | flag_b));
+   static_assert(!ocs::uti::has_any(uint32_t{0x200}, flag_a | flag_b));
+   static_assert(!ocs::uti::has_any(UINT32_MAX, 0));
+
+   /// an unscoped enumeration of flags like the job hold targets MINUS_H_TGT_*
+   enum test_flags { TF_ONE = 0x1, TF_TWO = 0x2, TF_BOTH = 0x3 };
+   /// a scoped enumeration, which the functions do not accept
+   enum class test_scoped : uint32_t { ONE = 1 };
+
+   static_assert(ocs::uti::has_all(uint32_t{0x3}, TF_BOTH));
+   static_assert(ocs::uti::has_any(TF_BOTH, TF_TWO));
+   static_assert(ocs::uti::set_bits(uint32_t{0}, TF_TWO) == 0x2U);
 
    // set_bits() and clear_bits() refuse a mask that is wider than the bit value, it could lose bits
    template <typename Bits, typename Mask>
@@ -53,6 +66,12 @@ namespace {
    static_assert(!settable<uint32_t, uint64_t>);
    static_assert(!clearable<uint32_t, uint64_t>);
    static_assert(!settable<double, int>);
+   static_assert(settable<uint32_t, test_flags>);
+   static_assert(!settable<uint32_t, test_scoped>);
+   template <typename Bits, typename Mask>
+   concept testable = requires(Bits b, Mask m) { ocs::uti::has_any(b, m); };
+   static_assert(testable<uint32_t, test_flags>);
+   static_assert(!testable<uint32_t, test_scoped>);
 
    /**
     * @brief Hide a value from the optimiser, so that a check runs on a runtime value
@@ -151,6 +170,38 @@ test_mixed_types() {
 }
 
 /**
+ * @brief has_any() tells whether at least one bit of the mask is set, for 32 and 64 bit values and mixed types
+ */
+static void
+test_has_any() {
+   const auto u32 = opaque<uint32_t>(0x00010180);
+   CHECK(40, "uint32_t: a single set bit is found", ocs::uti::has_any(u32, opaque<uint32_t>(0x80)));
+   CHECK(41, "uint32_t: one set bit of several is enough", ocs::uti::has_any(u32, opaque<uint32_t>(0x501)));
+   CHECK(42, "uint32_t: no common bit gives false", !ocs::uti::has_any(u32, opaque<uint32_t>(0x600)));
+   CHECK(43, "the empty mask is never matched", !ocs::uti::has_any(opaque<uint32_t>(UINT32_MAX), opaque(0)));
+   CHECK(44, "uint64_t: a set bit above 32 is found",
+         ocs::uti::has_any(opaque<uint64_t>(1ULL << 40), opaque<uint64_t>((1ULL << 40) | 1)));
+   CHECK(45, "uint64_t value, int mask with all bits finds the low bits",
+         ocs::uti::has_any(opaque<uint64_t>(0x1ULL), opaque(-1)));
+   CHECK(46, "has_any equals has_all for a single bit mask",
+         ocs::uti::has_any(u32, opaque(flag_b)) == ocs::uti::has_all(u32, opaque(flag_b)) &&
+            ocs::uti::has_any(u32, opaque(0x200)) == ocs::uti::has_all(u32, opaque(0x200)));
+}
+
+/**
+ * @brief The functions accept unscoped enumerations as value and as mask, like the built-in operators
+ */
+static void
+test_unscoped_enum() {
+   CHECK(50, "has_all with an enum mask", ocs::uti::has_all(opaque<uint32_t>(0x7), TF_BOTH));
+   CHECK(51, "has_all detects a missing bit of an enum mask", !ocs::uti::has_all(opaque<uint32_t>(0x1), TF_BOTH));
+   CHECK(52, "has_any with an enum value and an int mask", ocs::uti::has_any(opaque(TF_BOTH), opaque(0x2)));
+   CHECK(53, "set_bits with an enum mask", ocs::uti::set_bits(opaque<uint32_t>(0x4), TF_ONE) == 0x5U);
+   CHECK(54, "clear_bits with an enum mask keeps the high bits",
+         ocs::uti::clear_bits(opaque<uint64_t>(0xffffffff00000003ULL), TF_TWO) == 0xffffffff00000001ULL);
+}
+
+/**
  * @brief Module-test entry point of the flag functions
  * @param argc argument count, see ocs_module_test.h for the frame's options
  * @param argv argument vector
@@ -178,5 +229,15 @@ int main(int argc, char *argv[]) {
        {"uint32_t/int, int/uint32_t, uint64_t/int and uint64_t/uint32_t combinations"},
        "the results equal the built-in operators, clearing never touches bits above the mask's width",
        {}, {30, 31, 32, 33, 34, 35, 36, 37, 38}, test_mixed_types},
+      {"BITS-05", "has_any() (CS-3545)",
+       "has_any() is true exactly when the value and the mask have a set bit in common",
+       {"test single and several bits of a uint32_t, bits above 32 of a uint64_t, the empty mask"},
+       "one common bit gives true, no common bit and the empty mask give false",
+       {}, {40, 41, 42, 43, 44, 45, 46}, test_has_any},
+      {"BITS-06", "unscoped enumerations (CS-3545)",
+       "an unscoped enumeration stands for its underlying type, as value and as mask",
+       {"test, set and clear with enum masks and an enum value"},
+       "the results equal the built-in operators",
+       {}, {50, 51, 52, 53, 54}, test_unscoped_enum},
    });
 }

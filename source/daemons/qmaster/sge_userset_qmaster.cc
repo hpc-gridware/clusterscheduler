@@ -38,6 +38,7 @@
 #include <cstring>
 #include <string>
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -230,7 +231,7 @@ sge_verify_department_entries(const ocs::tom::ConstList<ocs::tom::US> userset_li
       }
    }
 
-   if (!(new_userset.get<US_type>() & US_DEPT)) {
+   if (!ocs::uti::has_all(new_userset.get<US_type>(), US_DEPT)) {
       DRETURN(STATUS_OK);
    }
 
@@ -255,7 +256,7 @@ dept_is_valid_defaultdepartment(const ocs::tom::ConstElement<ocs::tom::US> dept,
    int ret = 1;
    if (dept) {
       /* test 'type' */
-      if (!(dept.get<US_type>() & US_DEPT)) {
+      if (!ocs::uti::has_all(dept.get<US_type>(), US_DEPT)) {
          ERROR(SFNMAX, MSG_QMASTER_DEPTFORDEFDEPARTMENT);
          answer_list_add(answer_list, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
          ret = 0;
@@ -286,7 +287,7 @@ acl_is_valid_acl(const ocs::tom::ConstElement<ocs::tom::US> acl, ocs::tom::ListP
 
    int ret = 1;
    if (acl) {
-      if (!(acl.get<US_type>() & US_DEPT)) {
+      if (!ocs::uti::has_all(acl.get<US_type>(), US_DEPT)) {
          if (acl.get<US_fshare>() > 0) {
             ERROR(SFNMAX, MSG_QMASTER_ACLNOSHARE);
             answer_list_add(answer_list, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
@@ -325,7 +326,7 @@ job_is_valid_department(const ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom
 
    // Does the department exist?
    const auto dept = userset_list.find_first<US_name>(dept_name);
-   if (!dept || !(dept.get<US_type>() & US_DEPT)) {
+   if (!dept || !ocs::uti::has_all(dept.get<US_type>(), US_DEPT)) {
       if (alpp) {
          ERROR(MSG_JOB_DEPTNOEXIST_S, dept_name);
          answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
@@ -724,7 +725,7 @@ int userset_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPt
       /* NOTE: these rejections must not use STATUS_EEXIST: sge_client_del_user()
        * (qconf -du) maps STATUS_EEXIST to "access list does not exist" and drops
        * our message. STATUS_ESEMANTIC makes the client print the text below. */
-      if ((new_us.get<US_type>() & US_ACL) == 0) {
+      if (!ocs::uti::has_all(new_us.get<US_type>(), US_ACL)) {
          ERROR(MSG_USERSET_RESERVED_MUSTBEACL_S, userset_name);
          answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
          goto ERROR;

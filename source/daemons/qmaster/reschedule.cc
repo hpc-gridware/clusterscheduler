@@ -510,7 +510,7 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
             if (!flags) {
                flags = sge_parse_checkpoint_attr(ckpt_ep.get<CK_when>());
             }
-            if (!(flags & CHECKPOINT_AT_AUTO_RES)) {
+            if (!ocs::uti::has_all(flags, CHECKPOINT_AT_AUTO_RES)) {
                INFO(MSG_RU_CKPTNOTVALID_SSS, mail_ids, ckpt_ep.get<CK_name>(), mail_type);
                answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
                continue;
@@ -526,7 +526,7 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
        * Jobs which were registered for deletion will
        * not be automatically rescheduled (exception: forced flag)
        */
-      if (!force && (this_jatep.get<JAT_state>() & JDELETED)) {
+      if (!force && ocs::uti::has_all(this_jatep.get<JAT_state>(), JDELETED)) {
          INFO(MSG_RU_INDELETEDSTATE_SS, mail_type, mail_ids);
          answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
          continue;
@@ -811,7 +811,7 @@ reschedule_clear_deferred_start(const ocs::tom::Element<ocs::tom::JB> jep, const
    DENTER(TOP_LAYER);
 
    uint32_t state = jatep.get<JAT_state>();
-   if (state & JDEFERRED_REQ) {
+   if (ocs::uti::has_all(state, JDEFERRED_REQ)) {
       uint32_t job_number = jep.get<JB_job_number>();
       uint32_t task_number = jatep.get<JAT_task_number>();
 
