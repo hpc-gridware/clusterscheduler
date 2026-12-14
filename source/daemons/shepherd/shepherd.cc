@@ -2204,23 +2204,23 @@ static int check_ckpttype() {
       ckpt_type = CKPT | CKPT_KERNEL;
 
       if (!strcasecmp(ckpt_interface, "hibernator"))
-         ckpt_type |= CKPT_HIBER;
+         ckpt_type = ocs::uti::set_bits(ckpt_type, CKPT_HIBER);
       else if (!strcasecmp(ckpt_interface, "cpr"))
-         ckpt_type |= CKPT_CPR;
+         ckpt_type = ocs::uti::set_bits(ckpt_type, CKPT_CPR);
       else if (!strcasecmp(ckpt_interface, "cray-ckpt"))
-         ckpt_type |= CKPT_CRAY;
+         ckpt_type = ocs::uti::set_bits(ckpt_type, CKPT_CRAY);
       else if (!strcasecmp(ckpt_interface, "application-level"))
-         ckpt_type |= CKPT_APPLICATION;
+         ckpt_type = ocs::uti::set_bits(ckpt_type, CKPT_APPLICATION);
 
       if (restarted > 1)
-         ckpt_type |= CKPT_REST;
+         ckpt_type = ocs::uti::set_bits(ckpt_type, CKPT_REST);
 
-      if ((restarted > 1) && !(ckpt_type & CKPT_APPLICATION))
-         ckpt_type |= CKPT_REST_KERNEL;
+      if ((restarted > 1) && !ocs::uti::has_all(ckpt_type, CKPT_APPLICATION))
+         ckpt_type = ocs::uti::set_bits(ckpt_type, CKPT_REST_KERNEL);
 
       /* special hack to avoid restart from restart command if resart = "none" */
-      if ((ckpt_type & CKPT_REST_KERNEL) && !strcasecmp(ckpt_rest_command, NONE_STR))
-         ckpt_type &= ~CKPT_REST_KERNEL;
+      if (ocs::uti::has_all(ckpt_type, CKPT_REST_KERNEL) && !strcasecmp(ckpt_rest_command, NONE_STR))
+         ckpt_type = ocs::uti::clear_bits(ckpt_type, CKPT_REST_KERNEL);
 
       if (strcasecmp(ckpt_signal_str, NONE_STR)) {
          ckpt_signal = sge_sys_str2signal(ckpt_signal_str);
@@ -2232,7 +2232,7 @@ static int check_ckpttype() {
       ckpt_type = CKPT | CKPT_TRANS;
 
       if (restarted > 1)
-         ckpt_type |= CKPT_REST;
+         ckpt_type = ocs::uti::set_bits(ckpt_type, CKPT_REST);
 
       if (!strcasecmp(ckpt_signal_str, NONE_STR))
          ckpt_type = -1;
@@ -2246,7 +2246,7 @@ static int check_ckpttype() {
       ckpt_type = CKPT | CKPT_USER;
 
       if (restarted > 1)
-         ckpt_type |= CKPT_REST;
+         ckpt_type = ocs::uti::set_bits(ckpt_type, CKPT_REST);
       if (strcasecmp(ckpt_signal_str, NONE_STR)) {
          ckpt_signal = sge_sys_str2signal(ckpt_signal_str);
          if (ckpt_signal == -1)
@@ -2336,7 +2336,7 @@ static void handle_signals_and_methods(
 
             /* userdefined ckpt has always ckpt_interval = 0 */
             if (p_ckpt_info->interval) {
-               if (p_ckpt_info->type & CKPT_KERNEL) {
+               if (ocs::uti::has_all(p_ckpt_info->type, CKPT_KERNEL)) {
                   shepherd_trace("initiate regular kernel level checkpoint");
                   *ckpt_cmd_pid = start_async_command("ckpt", ckpt_command.data());
                   *rest_ckpt_interval = 0;
@@ -2346,13 +2346,13 @@ static void handle_signals_and_methods(
                   }
                   else
                      *inCkpt = 1;
-               } else if (p_ckpt_info->type & CKPT_TRANS) {
+               } else if (ocs::uti::has_all(p_ckpt_info->type, CKPT_TRANS)) {
                   shepherd_trace("send checkpointing signal to transparent "
                                  "checkpointing job");
                   sge_switch2start_user();
                   kill(-pid, ckpt_signal);
                   sge_switch2admin_user();
-               } else if (p_ckpt_info->type & CKPT_USER) {
+               } else if (ocs::uti::has_all(p_ckpt_info->type, CKPT_USER)) {
                   shepherd_trace("send checkpointing signal to userdefined "
                                  "checkpointing job");
                   sge_switch2start_user();
@@ -3023,7 +3023,7 @@ static void set_ckpt_params(int ckpt_type, std::string &ckpt_command, std::strin
    migr_command = "none";
    clean_command = "none";
 
-   if (ckpt_type & CKPT_KERNEL) {
+   if (ocs::uti::has_all(ckpt_type, CKPT_KERNEL)) {
       cmd = get_conf_val("ckpt_command");
       if (strcasecmp(NONE_STR, cmd)) {
          shepherd_trace("%s", cmd);
@@ -3049,7 +3049,7 @@ static void set_ckpt_params(int ckpt_type, std::string &ckpt_command, std::strin
    /* Don't perform regular checkpoint for userdefined checkpointing */
    if (ckpt_type) {
 #if 0
-      if (ckpt_type & CKPT_USER)
+      if (ocs::uti::has_all(ckpt_type, CKPT_USER))
          *ckpt_interval = 0;
       else
 #endif
@@ -3079,7 +3079,7 @@ static void set_ckpt_restart_command(const char *childname, int ckpt_type, std::
    add_config_entry("job_pid", get_conf_val("ckpt_pid"));
 
    /* Only set rest_command for "job" */
-   if ((!strcmp(childname, "job")) && (ckpt_type & CKPT_REST_KERNEL)) {
+   if ((!strcmp(childname, "job")) && ocs::uti::has_all(ckpt_type, CKPT_REST_KERNEL)) {
       cmd = get_conf_val("ckpt_rest_command");
       if (strcasecmp(NONE_STR, cmd)) {
          shepherd_trace("%s", cmd);
@@ -3106,13 +3106,13 @@ static void handle_job_pid(int ckpt_type, int pid, int *ckpt_pid) {
    /* Set job_pid to real pid or to saved pid for Hibernator restart
     * for Hibernator restart a part of the job is already done
     */
-   if (ckpt_type & CKPT_REST_KERNEL) {
+   if (ocs::uti::has_all(ckpt_type, CKPT_REST_KERNEL)) {
       snprintf(pidbuf, sizeof(pidbuf), "%s", get_conf_val("ckpt_pid"));
       *ckpt_pid = get_conf_number<int>("ckpt_pid");
    } else {
       snprintf(pidbuf, sizeof(pidbuf), "%d", pid);
       add_config_entry("job_pid", pidbuf);
-      if (ckpt_type & CKPT_KERNEL)
+      if (ocs::uti::has_all(ckpt_type, CKPT_KERNEL))
          *ckpt_pid = pid;
       else
          *ckpt_pid = 0;

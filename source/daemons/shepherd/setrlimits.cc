@@ -68,6 +68,7 @@
 #include "setrlimits.h"
 #include "err_trace.h"
 #include "setjoblimit.h"
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_Systemd.h"
 #include "uti/sge_parse_num_par.h"
 #include "uti/config_file.h"
@@ -643,7 +644,7 @@ static void pushlimit(int resource, struct RLIMIT_STRUCT_TAG *rlp,
    }
 
    /* Process limit */
-   if ((resource_type & RES_PROC)) {
+   if (ocs::uti::has_all(resource_type, RES_PROC)) {
       /* hard limit must be greater or equal to soft limit */
       if (rlp->rlim_max < rlp->rlim_cur)
          rlp->rlim_cur = rlp->rlim_max;
@@ -679,7 +680,7 @@ static void pushlimit(int resource, struct RLIMIT_STRUCT_TAG *rlp,
    }
 
    /* Job limit */
-   if (get_rlimits_os_job_id() && (resource_type & RES_JOB)) {
+   if (get_rlimits_os_job_id() && ocs::uti::has_all(resource_type, RES_JOB)) {
       /* hard limit must be greater or equal to soft limit */
       if (rlp->rlim_max < rlp->rlim_cur)
          rlp->rlim_cur = rlp->rlim_max;
