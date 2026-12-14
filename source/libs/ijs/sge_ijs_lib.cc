@@ -57,7 +57,7 @@ int continue_handler (COMM_HANDLE *comm_handle, char *hostname) {
  * @param b_is_rsh true for `qrsh`, false for `qsh`
  * @param b_suspend_remote true when the remote side is to be suspended too
  * @param pid pid of the local client
- * @param dbuf buffer for a message to the user
+ * @param dbuf the terminal input read in this round, up to its first NUL byte
  *
  * @return 1 to forward the input, 0 to swallow it
  *
@@ -65,7 +65,8 @@ int continue_handler (COMM_HANDLE *comm_handle, char *hostname) {
  *       exists so that a build can hold input back while a suspend is in
  *       progress.
  */
-int suspend_handler (COMM_HANDLE *comm_handle, char *hostname, int b_is_rsh, int b_suspend_remote, unsigned int pid, dstring *dbuf) {
+int suspend_handler (COMM_HANDLE *comm_handle, char *hostname, int b_is_rsh, int b_suspend_remote, unsigned int pid,
+                     const std::string &dbuf) {
   DENTER(TOP_LAYER);
   DRETURN(1);
 }

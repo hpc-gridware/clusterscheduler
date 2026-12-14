@@ -1045,8 +1045,8 @@ static void set_command_to_env(ocs::tom::ListPtr<ocs::tom::VA> &envlp,
    DENTER(TOP_LAYER);
 
    std::string buffer;
-   // QRSH_COMMAND is set only once something was written, even an empty argument: var_list_set_string() skips
-   // the nullptr the untouched dstring used to give
+   // QRSH_COMMAND is set only once something was written, even an empty argument; with no argument at all the
+   // variable stays unset, as it always did
    bool has_command = false;
 
    if (opts_qrsh) {
@@ -1257,12 +1257,12 @@ static int do_qrsh_reconnect(const char *job_id_str,
    set_builtin_ijs_signals_and_handlers();
 
    COMM_HANDLE *comm_handle = nullptr;
-   DSTRING_STATIC(err_msg, MAX_STRING_SIZE);
+   std::string err_msg;
    int rc = start_ijs_server(communication_framework, qualified_hostname, username,
-                             *port_range_list, &comm_handle, &err_msg);
+                             *port_range_list, &comm_handle, err_msg);
    if (rc != 0 || comm_handle == nullptr) {
       ERROR("qrsh -reconnect: failed to start IJS commlib server: %s",
-            sge_dstring_get_string(&err_msg));
+            err_msg.c_str());
       DRETURN(1);
    }
    int my_port = comm_handle->service_port;
@@ -1337,7 +1337,7 @@ static int do_qrsh_reconnect(const char *job_id_str,
 
    if (!ok) {
       ERROR("qrsh -reconnect: no RECONNECT_OK response from qmaster");
-      stop_ijs_server(&comm_handle, &err_msg);
+      stop_ijs_server(&comm_handle, err_msg);
       DRETURN(1);
    }
 
@@ -1350,29 +1350,29 @@ static int do_qrsh_reconnect(const char *job_id_str,
    // CS-3407: run_ijs_server() expects a connected shepherd, as in the normal start. Its stdin thread ends when
    // it finds no connection after its first one-second wait, and the resumed session would get no input.
    std::optional<std::string> shepherd_host;
-   rc = comm_wait_for_connection(comm_handle, COMM_CLIENT, QSH_SOCKET_FINAL_TIMEOUT, shepherd_host, &err_msg);
+   rc = comm_wait_for_connection(comm_handle, COMM_CLIENT, QSH_SOCKET_FINAL_TIMEOUT, shepherd_host, err_msg);
    if (rc != COMM_RETVAL_OK) {
-      ERROR(MSG_QSH_GOTNOCONNECTIONWITHINSECONDS_IS, QSH_SOCKET_FINAL_TIMEOUT, sge_dstring_get_string(&err_msg));
+      ERROR(MSG_QSH_GOTNOCONNECTIONWITHINSECONDS_IS, QSH_SOCKET_FINAL_TIMEOUT, err_msg.c_str());
       set_expected_reconnect_token(nullptr);
-      stop_ijs_server(&comm_handle, &err_msg);
+      stop_ijs_server(&comm_handle, err_msg);
       DRETURN(1);
    }
 
    int exit_status = 0;
-   sge_dstring_sprintf(&err_msg, "<null>");
+   err_msg = "<null>";
    // is_qlogin=1, is_rsh=0 → behaves like qlogin (PTY mode) for terminal setup; the
    // shepherd already chose pty/no-pty for the original session and we just resume it.
    // the job's -suspend_remote value wins over the client's default (CS-2194)
    rc = run_ijs_server(comm_handle, exec_host, /*nostdin=*/0, /*noshell=*/0,
                        /*is_rsh=*/0, /*is_qlogin=*/1,
                        ocs::Ternary::Unset, static_cast<ocs::Ternary>(job_suspend_remote),
-                       &exit_status, &err_msg, /*forward_x11=*/false,
+                       &exit_status, err_msg, /*forward_x11=*/false,
                        mconf_get_ijs_escape_char());
    if (rc != 0) {
-      ERROR("qrsh -reconnect: run_ijs_server failed: %s", sge_dstring_get_string(&err_msg));
+      ERROR("qrsh -reconnect: run_ijs_server failed: %s", err_msg.c_str());
    }
    set_expected_reconnect_token(nullptr);
-   stop_ijs_server(&comm_handle, &err_msg);
+   stop_ijs_server(&comm_handle, err_msg);
 
    DRETURN(rc != 0 ? rc : exit_status);
 }
@@ -1419,7 +1419,7 @@ int main(int argc, const char **argv) {
    const char *host = nullptr;
    std::string inherit_host; // owns the host of qrsh -inherit, which host points to until it is replaced
    std::optional<std::string> ijs_host; // owns the host a builtin IJS client connected from, host points to it
-   char name[MAX_JOB_NAME + 1];
+   std::string name; // the job name of qrsh/qlogin, at most MAX_JOB_NAME - 1 characters as before
    std::optional<std::string> client_name_owner; // owns what client_name points to
    const char *client_name = nullptr;
    QloginContext qlogin_context; // owns what host points to after get_client_server_context()
@@ -1633,7 +1633,7 @@ int main(int argc, const char **argv) {
          }
       }
 
-      strcpy(name, "QRSH");
+      name = "QRSH";
       host = nullptr;
 
       /* the command line options are full SPA elements, as sge_add_arg() creates them; the list is created
@@ -1654,7 +1654,8 @@ int main(int argc, const char **argv) {
             const auto moved = opts_qrsh->push_back(opts_cmdline->extract(ep));
 
             if (const auto new_name = ocs_jobname(moved.get<SPA_argval_lStringT>())) {
-               sge_strlcpy(name, new_name->c_str(), MAX_JOB_NAME);
+               // the limit stays explicit: sge_strlcpy(name, …, MAX_JOB_NAME) kept MAX_JOB_NAME - 1 characters
+               name.assign(*new_name, 0, MAX_JOB_NAME - 1);
             }
 
             while ((ep = opts_cmdline->find_first<SPA_switch_val>("jobarg"))) {
@@ -1744,7 +1745,7 @@ int main(int argc, const char **argv) {
    }
 
    if (!existing_job) {
-      set_job_info(*job, name, is_qlogin, is_rsh, is_rlogin);
+      set_job_info(*job, name.c_str(), is_qlogin, is_rsh, is_rlogin);
    }
 
    if (is_qlogin) {
@@ -1859,19 +1860,19 @@ int main(int argc, const char **argv) {
       static_cast<void>(job->exchange<JB_env_list>(std::move(envlp)));
    } else {
       int     ret = 0;
-      dstring err_msg = DSTRING_INIT;
+      std::string err_msg;
 
       /* before starting a commlib server, we must set signal masks and handlers */
       set_builtin_ijs_signals_and_handlers();
 
       /* then start the commlib server */
       ret = start_ijs_server(communication_framework, qualified_hostname, username, *port_range_list,
-                             &comm_handle, &err_msg);
+                             &comm_handle, err_msg);
       if (ret != 0) {
          if (ret == 1) {
-            ERROR(MSG_QSH_CREATINGCOMMLIBSERVER_S, sge_dstring_get_string(&err_msg));
+            ERROR(MSG_QSH_CREATINGCOMMLIBSERVER_S, err_msg.c_str());
          } else if (ret == 2) {
-            ERROR(MSG_QSH_SETTINGCONNECTIONPARAMS_S, sge_dstring_get_string(&err_msg));
+            ERROR(MSG_QSH_SETTINGCONNECTIONPARAMS_S, err_msg.c_str());
          }
          sge_exit(1);
       }
@@ -1963,20 +1964,19 @@ int main(int argc, const char **argv) {
             sock);
       } else { /* g_new_interactive_job_support is true */
          int     ret;
-         dstring err_msg = DSTRING_INIT;
+         std::string err_msg;
 
          /*
           * Wait for the client (=shepherd) to connect to us
           */
          DPRINTF("waiting for connection\n");
          ret = comm_wait_for_connection(comm_handle, COMM_CLIENT,
-                                        QSH_SOCKET_FINAL_TIMEOUT, ijs_host, &err_msg);
+                                        QSH_SOCKET_FINAL_TIMEOUT, ijs_host, err_msg);
          if (ijs_host) {
             host = ijs_host->c_str();
          }
          if (ret != COMM_RETVAL_OK) {
-            ERROR(MSG_QSH_GOTNOCONNECTIONWITHINSECONDS_IS, QSH_SOCKET_FINAL_TIMEOUT, sge_dstring_get_string(&err_msg));
-            sge_dstring_free(&err_msg);
+            ERROR(MSG_QSH_GOTNOCONNECTIONWITHINSECONDS_IS, QSH_SOCKET_FINAL_TIMEOUT, err_msg.c_str());
             return 1;
          }
 
@@ -1985,15 +1985,14 @@ int main(int argc, const char **argv) {
          }
 
          DPRINTF("starting IJS server\n");
-         sge_dstring_sprintf(&err_msg, "<null>");
+         err_msg = "<null>";
          ret = run_ijs_server(comm_handle, host, nostdin, noshell, is_rsh, is_qlogin,
-                              pty_option, suspend_remote_option, &exit_status, &err_msg, forward_x11, ijs_escape_char);
+                              pty_option, suspend_remote_option, &exit_status, err_msg, forward_x11, ijs_escape_char);
          if (ret != 0) {
-            ERROR(MSG_QSH_ERRORRUNNINGIJSSERVER_S, sge_dstring_get_string(&err_msg));
+            ERROR(MSG_QSH_ERRORRUNNINGIJSSERVER_S, err_msg.c_str());
          }
-         stop_ijs_server(&comm_handle, &err_msg);
-         DPRINTF("stop_ijs_server returned error: %s\n", sge_dstring_get_string(&err_msg));
-         sge_dstring_free(&err_msg);
+         stop_ijs_server(&comm_handle, err_msg);
+         DPRINTF("stop_ijs_server returned error: %s\n", err_msg.c_str());
          if (ret != 0) {
             return 1;
          }
@@ -2013,8 +2012,6 @@ int main(int argc, const char **argv) {
 #endif
    } else {
       int polling_interval;
-      dstring id_dstring = DSTRING_INIT;
-
       srand(getpid());
 
       /* initialize first polling interval, batch jobs have longer polling interval */
@@ -2146,7 +2143,7 @@ int main(int argc, const char **argv) {
                   host = qlogin_context.host.c_str();
                   VERBOSE_LOG((stderr, "\n"));
                   VERBOSE_LOG((stderr, MSG_QSH_INTERACTIVEJOBHASBEENSCHEDULED_S,
-                               job_get_id_string(job_id, 0, nullptr, &id_dstring)));
+                               ocs_job_id_string(job_id, 0, nullptr).c_str()));
                   VERBOSE_LOG((stderr, "\n"));
                   VERBOSE_LOG((stderr, MSG_QSH_ESTABLISHINGREMOTESESSIONTO_SS,
                      client_name, host));
@@ -2186,7 +2183,7 @@ int main(int argc, const char **argv) {
                }
             } else { /* if (g_new_interactive_job_support is true) */
                int     ret;
-               dstring err_msg = DSTRING_INIT;
+               std::string err_msg;
 
                if (comm_handle == nullptr) {
                   /* If we get here we already had a connection that was closed
@@ -2201,8 +2198,8 @@ int main(int argc, const char **argv) {
                 * Wait for the client to connect to us
                 */
                DPRINTF("waiting for connection\n");
-               sge_dstring_sprintf(&err_msg, "<null>");
-               ret = comm_wait_for_connection(comm_handle, COMM_CLIENT, random_poll, ijs_host, &err_msg);
+               err_msg = "<null>";
+               ret = comm_wait_for_connection(comm_handle, COMM_CLIENT, random_poll, ijs_host, err_msg);
                if (ijs_host) {
                   host = ijs_host->c_str();
                }
@@ -2213,7 +2210,7 @@ int main(int argc, const char **argv) {
                      /* Loop again */
                   } else {
                      /* comm_wait_for_connection() returned an error */
-                     ERROR(MSG_QSH_ERRORWHILEWAITINGFORBUILTINIJSCONNECTION_S, sge_dstring_get_string(&err_msg));
+                     ERROR(MSG_QSH_ERRORWHILEWAITINGFORBUILTINIJSCONNECTION_S, err_msg.c_str());
 
                      DPRINTF("got error while waiting for connection\n");
                      cl_com_ignore_timeouts(false);
@@ -2231,13 +2228,12 @@ int main(int argc, const char **argv) {
 
                      do_exit = 1;
                      exit_status = 1;
-                     sge_dstring_free(&err_msg);
                      break;
                   }
                } else { /* if (ret == COMM_RETVAL_OK) */
                   VERBOSE_LOG((stderr, "\n"));
                   VERBOSE_LOG((stderr, MSG_QSH_INTERACTIVEJOBHASBEENSCHEDULED_S,
-                               job_get_id_string(job_id, 0, nullptr, &id_dstring)));
+                               ocs_job_id_string(job_id, 0, nullptr).c_str()));
                   VERBOSE_LOG((stderr, "\n"));
                   VERBOSE_LOG((stderr, MSG_QSH_ESTABLISHINGREMOTESESSIONTO_SS,
                      client_name, host));
@@ -2250,15 +2246,15 @@ int main(int argc, const char **argv) {
                   }
 
                   /* run_ijs_server() loops until the client has disconnected */
-                  sge_dstring_sprintf(&err_msg, "<null>");
+                  err_msg = "<null>";
                   ret = run_ijs_server(comm_handle, host, nostdin, noshell, is_rsh, is_qlogin,
-                                       pty_option, suspend_remote_option, &exit_status, &err_msg, forward_x11,
+                                       pty_option, suspend_remote_option, &exit_status, err_msg, forward_x11,
                                        ijs_escape_char);
                   if (ret != 0) {
-                     ERROR(MSG_QSH_ERRORRUNNINGIJSSERVER_S, sge_dstring_get_string(&err_msg));
+                     ERROR(MSG_QSH_ERRORRUNNINGIJSSERVER_S, err_msg.c_str());
                   }
-                  stop_ijs_server(&comm_handle, &err_msg);
-                  DPRINTF("stop_ijs_server returned: %s\n", sge_dstring_get_string(&err_msg));
+                  stop_ijs_server(&comm_handle, err_msg);
+                  DPRINTF("stop_ijs_server returned: %s\n", err_msg.c_str());
 
                   if (ret == 0) {
                      // we are done
@@ -2267,10 +2263,8 @@ int main(int argc, const char **argv) {
                      /* run_ijs_server() didn't return 0, some unexpected error
                       * occurred -> do the while loop again. */
                   }
-                  sge_dstring_free(&err_msg);
                   continue;
                }
-               sge_dstring_free(&err_msg);
             }
          } else {
             /* wait for qsh job to be scheduled */
@@ -2345,7 +2339,7 @@ int main(int argc, const char **argv) {
                if (!b_already_logged_job_was_scheduled) {
                   VERBOSE_LOG((stderr, "\n"));
                   VERBOSE_LOG((stderr, MSG_QSH_INTERACTIVEJOBHASBEENSCHEDULED_S,
-                               job_get_id_string(job_id, 0, nullptr, &id_dstring)));
+                               ocs_job_id_string(job_id, 0, nullptr).c_str()));
                   VERBOSE_LOG((stderr, "\n"));
                   b_already_logged_job_was_scheduled = true;
                }
@@ -2389,16 +2383,14 @@ int main(int argc, const char **argv) {
          }
       } /* end of while (1) polling */
       if (g_new_interactive_job_support && comm_handle != nullptr) {
-         dstring err_msg = DSTRING_INIT;
+         std::string err_msg;
 
-         if (force_ijs_server_shutdown(&comm_handle, COMM_CLIENT, &err_msg) != 0) {
-            ERROR("%s", sge_dstring_get_string(&err_msg));
+         if (force_ijs_server_shutdown(&comm_handle, COMM_CLIENT, err_msg) != 0) {
+            ERROR("%s", err_msg.c_str());
          }
-         sge_dstring_free(&err_msg);
       }
 
       lp_jobs.reset();
-      sge_dstring_free(&id_dstring);
    }
 
    client_name = nullptr;

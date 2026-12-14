@@ -52,8 +52,6 @@
 #include <optional>
 #include <string>
 
-#include "uti/sge_dstring.h"
-
 #include "comm/cl_data_types.h"
 #include "comm/cl_commlib.h"
 
@@ -197,48 +195,32 @@ ocs_ijs_x11_get_channel(const recv_message_t *recv_mess, int *conn_id, std::uint
    return ocs_ijs_x11_get_channel(recv_mess->data, data_len, conn_id, generation, payload_len);
 }
 
-int comm_init_lib(dstring *err_msg);
-int comm_cleanup_lib(dstring *err_msg);
+int comm_init_lib(std::string &err_msg);
+int comm_cleanup_lib(std::string &err_msg);
 
-int comm_open_connection(bool                 b_server,
-                         cl_framework_t communication_framework,
-                         const char           *this_component,
-                         int                  port,
-                         const char           *other_component,
-                         const char *hostname,
-                         const char           *user_name,
-                         COMM_HANDLE          **handle,
-                         dstring              *err_msg);
+int comm_open_connection(bool b_server, cl_framework_t communication_framework, const char *this_component, int port,
+                         const char *other_component, const char *hostname, const char *user_name,
+                         COMM_HANDLE **handle, std::string &err_msg);
 
-int comm_get_application_error(dstring *err_msg);
+int comm_get_application_error(std::string &err_msg);
 void comm_set_suppress_bind_errors(bool suppress);
 void comm_reset_application_error();
-int comm_shutdown_connection(COMM_HANDLE *handle,
-                             const char *component_name,
-                             char *hostname,
-                             dstring *err_msg);
+int comm_shutdown_connection(COMM_HANDLE *handle, const char *component_name, char *hostname, std::string &err_msg);
 
+int comm_set_connection_param(COMM_HANDLE *handle, int param, int value, std::string &err_msg);
+int comm_ignore_timeouts(bool b_ignore, std::string &err_msg);
 
-int comm_set_connection_param(COMM_HANDLE *handle, int param, int value,
-                              dstring *err_msg);
-int comm_ignore_timeouts(bool b_ignore, dstring *err_msg);
+int comm_wait_for_connection(COMM_HANDLE *handle, const char *component, int wait_secs,
+                             std::optional<std::string> &host, std::string &err_msg);
+int comm_get_connection_count(const COMM_HANDLE *handle);
 
-int comm_wait_for_connection(COMM_HANDLE *handle, const char *component,
-                             int wait_secs, std::optional<std::string> &host, dstring *err_msg);
-int comm_get_connection_count(const COMM_HANDLE *handle, dstring *err_msg);
+unsigned long comm_write_message(COMM_HANDLE *handle, const char *unresolved_hostname, const char *component_name,
+                                 unsigned long component_id, unsigned char *buffer, unsigned long size,
+                                 unsigned char type, std::string &err_msg);
 
-unsigned long comm_write_message(COMM_HANDLE *handle,
-                  const char *unresolved_hostname,
-                  const char *component_name,
-                  unsigned long component_id,
-                  unsigned char *buffer,
-                  unsigned long size,
-                  unsigned char type,
-                  dstring *err_msg);
+int comm_wait_for_all_messages_sent(COMM_HANDLE *handle, std::string &err_msg);
 
-int comm_wait_for_all_messages_sent(COMM_HANDLE *handle, dstring *err_msg);
+int comm_recv_message(COMM_HANDLE *handle, recv_message_t *recv_mess, std::string &err_msg);
 
-int comm_recv_message(COMM_HANDLE *handle, recv_message_t *recv_mess, dstring *err_msg);
-
-int comm_free_message(recv_message_t *recv_mess, dstring *err_msg);
-int check_client_alive(COMM_HANDLE *handle, const char *component_name, char *hostname, dstring *err_msg);
+int comm_free_message(recv_message_t *recv_mess, std::string &err_msg);
+int check_client_alive(COMM_HANDLE *handle, const char *component_name, char *hostname, std::string &err_msg);

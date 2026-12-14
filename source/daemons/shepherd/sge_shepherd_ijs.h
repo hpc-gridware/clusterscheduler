@@ -37,6 +37,8 @@
  * @brief The interactive job loop: relaying a job's terminal traffic to its client
  */
 
+#include <string>
+
 #include "comm/cl_data_types.h"
 
 #include "shepherd.h"
@@ -45,7 +47,7 @@ int
 parent_loop(int job_pid, const char *childname, int timeout,
             ckpt_info_t *p_ckpt_info, ijs_fds_t *p_ijs_fds,
             const char *job_owner, const char *remote_host, int remote_port, cl_framework_t communication_framework,
-            int *exit_status, struct rusage *rusage, dstring *err_msg);
+            int *exit_status, struct rusage *rusage, std::string &err_msg);
  
 int
 close_parent_loop(int exit_status);

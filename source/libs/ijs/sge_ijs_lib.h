@@ -24,5 +24,8 @@
  * or a future build can change the behaviour without touching the client.
  */
 
+#include <string>
+
 int continue_handler (COMM_HANDLE *comm_handle, char *hostname);
-int suspend_handler (COMM_HANDLE *comm_handle, char *hostname, int b_is_rsh, int b_suspend_remote, unsigned int pid, dstring *dbuf);
+int suspend_handler (COMM_HANDLE *comm_handle, char *hostname, int b_is_rsh, int b_suspend_remote, unsigned int pid,
+                     const std::string &dbuf);

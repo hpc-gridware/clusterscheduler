@@ -39,6 +39,8 @@
  * @brief Interface of the client half of interactive job support
  */
 
+#include <string>
+
 #include "tom/ocs_Types.h"
 #include "tom/ocs_List.h"
 #include "sgeobj/tom/ocs_tom_RN.h"
@@ -54,19 +56,19 @@ void* commlib_to_tty(void *t_conf);
 int start_ijs_server(cl_framework_t communication_framework,
                      const char *hostname, const char *username,
                      ocs::tom::ConstList<ocs::tom::RN> port_range,
-                     COMM_HANDLE **phandle, dstring *p_err_msg);
+                     COMM_HANDLE **phandle, std::string &err_msg);
 
 int run_ijs_server(COMM_HANDLE *phandle, const char *remote_host,
    int nostdin, int noshell, int is_rsh, int is_qlogin,
    ocs::Ternary force_pty, ocs::Ternary suspend_remote, int *p_exit_status,
-   dstring *p_err_msg, bool forward_x11 = false, char escape_char = '~');
+   std::string &err_msg, bool forward_x11 = false, char escape_char = '~');
 
-int stop_ijs_server(COMM_HANDLE **phandle, dstring *p_err_msg);
+int stop_ijs_server(COMM_HANDLE **phandle, std::string &err_msg);
 
 void set_expected_reconnect_token(const char *token);
 
 bool ijs_was_escape_disconnect();
 
 int force_ijs_server_shutdown(COMM_HANDLE **phandle,
-   const char *this_component, dstring *err_msg);
+   const char *this_component, std::string &err_msg);
 

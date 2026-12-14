@@ -59,6 +59,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 #include "uti/sge_time.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge.h"
 
@@ -318,7 +319,7 @@ void comm_reset_application_error() {
  * @retval COMM_ENDPOINT_NOT_UNIQUE another client is already using this endpoint
  * @retval COMM_ACCESS_DENIED the other side refused the connection
  */
-int comm_get_application_error(dstring *err_msg) {
+int comm_get_application_error(std::string &err_msg) {
    DENTER(TOP_LAYER);
 
    int ret = COMM_RETVAL_OK;
@@ -326,13 +327,13 @@ int comm_get_application_error(dstring *err_msg) {
    ocs::uti::ScopedMutex guard("ijs_general_communication_error_mutex", &ijs_general_communication_error_mutex);
 
    if (ijs_communication_error.com_endpoint_not_unique) {
-      sge_dstring_sprintf(err_msg, "%s", MSG_CL_RETVAL_ENDPOINT_NOT_UNIQUE);
-      DPRINTF("%s", sge_dstring_get_string(err_msg));
+      err_msg = MSG_CL_RETVAL_ENDPOINT_NOT_UNIQUE;
+      DPRINTF("%s", err_msg.c_str());
       ret = COMM_ENDPOINT_NOT_UNIQUE;
    }
    if (ijs_communication_error.com_access_denied) {
-      sge_dstring_sprintf(err_msg, "%s", MSG_CL_RETVAL_ACCESS_DENIED);
-      DPRINTF("%s", sge_dstring_get_string(err_msg));
+      err_msg = MSG_CL_RETVAL_ACCESS_DENIED;
+      DPRINTF("%s", err_msg.c_str());
       ret = COMM_ACCESS_DENIED;
    }
    guard.unlock();
@@ -354,7 +355,7 @@ int comm_get_application_error(dstring *err_msg) {
  *
  * @see #comm_cleanup_lib
  */
-int comm_init_lib(dstring *err_msg) {
+int comm_init_lib(std::string &err_msg) {
    DENTER(TOP_LAYER);
 
    int ret, ret_val = COMM_RETVAL_OK;
@@ -363,16 +364,16 @@ int comm_init_lib(dstring *err_msg) {
    // The other communication end is qrsh that uses the singlethreaded commlib.
    ret = cl_com_setup_commlib(CL_RW_THREAD);
    if (ret != CL_RETVAL_OK) {
-      sge_dstring_sprintf(err_msg, cl_get_error_text(ret));
-      DPRINTF("comm_init_lib(): cl_com_setup_commlib() failed: %s (%d)\n", sge_dstring_get_string(err_msg), ret);
+      err_msg = cl_get_error_text(ret);
+      DPRINTF("comm_init_lib(): cl_com_setup_commlib() failed: %s (%d)\n", err_msg.c_str(), ret);
       ret_val = COMM_CANT_SETUP_COMMLIB;
    } else {
       /* set the alias file */
       const std::string alias_path = sge_get_alias_path();
       ret = cl_com_set_alias_file(alias_path.c_str());
       if (ret != CL_RETVAL_OK) {
-         sge_dstring_sprintf(err_msg, cl_get_error_text(ret));
-         DPRINTF("comm_init_lib(): cl_com_set_alias_file() failed: %s (%d)\n", sge_dstring_get_string(err_msg), ret);
+         err_msg = cl_get_error_text(ret);
+         DPRINTF("comm_init_lib(): cl_com_set_alias_file() failed: %s (%d)\n", err_msg.c_str(), ret);
          ret_val = COMM_CANT_SETUP_COMMLIB;
       }
 
@@ -393,8 +394,8 @@ int comm_init_lib(dstring *err_msg) {
 
          ret = cl_com_set_resolve_method(resolve_method, default_domain);
          if (ret != CL_RETVAL_OK) {
-            sge_dstring_sprintf(err_msg, cl_get_error_text(ret));
-            DPRINTF("comm_init_lib(): cl_com_set_resolve_method() failed: %s (%d)\n", sge_dstring_get_string(err_msg), ret);
+            err_msg = cl_get_error_text(ret);
+            DPRINTF("comm_init_lib(): cl_com_set_resolve_method() failed: %s (%d)\n", err_msg.c_str(), ret);
             ret_val = COMM_CANT_SETUP_COMMLIB;
          }
       }
@@ -408,7 +409,7 @@ int comm_init_lib(dstring *err_msg) {
  *
  * Cleans up the communication library. Call it when done using the library.
  *
- * @param err_msg Pointer to a dstring that receives a static error string. If no error happens it get's set to "no error happened".
+ * @param err_msg receives the error reason in case of error; left as it is otherwise
  *
  * @return COMM_RETVAL_OK: Communication library was successfully cleaned up. COMM_CANT_CLEANUP_COMMLIB: Error cleaning up the communication library, err_msg contains the error reason.
  *
@@ -416,15 +417,17 @@ int comm_init_lib(dstring *err_msg) {
  *
  * @see #comm_init_lib
  */
-int comm_cleanup_lib(dstring *err_msg) {
+int comm_cleanup_lib(std::string &err_msg) {
    DENTER(TOP_LAYER);
 
    int ret, ret_val = COMM_RETVAL_OK;
 
    ret = cl_com_cleanup_commlib();
    if (ret != CL_RETVAL_OK) {
-      sge_dstring_sprintf(err_msg, "comm_cleanup_lib(): cl_com_cleanup_commlib() failed: %d: %s", ret, cl_get_error_text(ret));
-      DPRINTF(SFNMAX "\n", sge_dstring_get_string(err_msg));
+      err_msg.clear();
+      ocs::uti::sprintf_append(err_msg, "comm_cleanup_lib(): cl_com_cleanup_commlib() failed: %d: %s", ret,
+                               cl_get_error_text(ret));
+      DPRINTF(SFNMAX "\n", err_msg.c_str());
       ret_val = COMM_CANT_CLEANUP_COMMLIB;
    }
 
@@ -445,7 +448,7 @@ int comm_cleanup_lib(dstring *err_msg) {
  * @param user_name For secured connections: Name of the user whose certificates are to be used. Ignored for unsecured connections.
  * @param[in,out] handle in: the address of a `COMM_HANDLE` pointer, which must
  *                be `nullptr`; out: the handle of the connection
- * @param[in,out] err_msg in: an empty dstring; out: the error reason
+ * @param[out] err_msg receives the error reason in case of error; left as it is otherwise
  *
  * @retval COMM_RETVAL_OK the connection was successfully opened
  * @retval COMM_INVALID_PARAMETER `*handle` was not `nullptr`
@@ -464,7 +467,7 @@ int comm_open_connection(bool b_server,
                          const char *hostname,
                          const char *user_name,
                          COMM_HANDLE **handle,
-                         dstring *err_msg) {
+                         std::string &err_msg) {
    DENTER(TOP_LAYER);
 
    int              ret;
@@ -475,8 +478,8 @@ int comm_open_connection(bool b_server,
 
    /* Check validity of parameters */
    if (*handle != nullptr) {
-      sge_dstring_sprintf(err_msg, "Invalid parameter: *handle is not nullptr");
-      DPRINTF("%s\n", sge_dstring_get_string(err_msg));
+      err_msg = "Invalid parameter: *handle is not nullptr";
+      DPRINTF("%s\n", err_msg.c_str());
       DRETURN(COMM_INVALID_PARAMETER);
    }
 
@@ -485,13 +488,14 @@ int comm_open_connection(bool b_server,
       std::string client_cert_path;
       std::string server_cert_path;
       std::string server_key_path;
-      DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
+      std::string openssl_error;
 
       ret_val = COMM_RETVAL_OK;
 
       if (!ocs::uti::OpenSSL::is_openssl_available()) {
-         if (!ocs::uti::OpenSSL::initialize(&dstr_error)) {
-            sge_dstring_sprintf(err_msg, "initializing OpenSSL failed: %s\n", sge_dstring_get_string(&dstr_error));
+         if (!ocs::uti::OpenSSL::initialize(openssl_error)) {
+            err_msg.clear();
+            ocs::uti::sprintf_append(err_msg, "initializing OpenSSL failed: %s\n", openssl_error.c_str());
             ret_val = COMM_CANT_SETUP_SSL;
          }
       }
@@ -522,23 +526,27 @@ int comm_open_connection(bool b_server,
                                           server_cert_path.c_str(),
                                           server_key_path.c_str());
          if (cl_ret != CL_RETVAL_OK) {
-            sge_dstring_sprintf(err_msg, "comm_open_connection(): cl_com_create_ssl_setup() failed: %s\n", cl_get_error_text(cl_ret));
-            DPRINTF(SFNMAX "\n", sge_dstring_get_string(err_msg));
+            err_msg.clear();
+            ocs::uti::sprintf_append(err_msg, "comm_open_connection(): cl_com_create_ssl_setup() failed: %s\n",
+                                     cl_get_error_text(cl_ret));
+            DPRINTF(SFNMAX "\n", err_msg.c_str());
             ret_val = COMM_CANT_SETUP_SSL;
          }
       }
       if (ret_val == COMM_RETVAL_OK) {
          int cl_ret = cl_com_specify_ssl_configuration(sec_ssl_setup_config);
          if (cl_ret != CL_RETVAL_OK) {
-            sge_dstring_sprintf(err_msg, "comm_open_connection(): cl_com_specify_ssl_configuration() failed: %s\n", cl_get_error_text(cl_ret));
-            DPRINTF(SFNMAX "\n", sge_dstring_get_string(err_msg));
+            err_msg.clear();
+            ocs::uti::sprintf_append(err_msg, "comm_open_connection(): cl_com_specify_ssl_configuration() failed: %s\n",
+                                     cl_get_error_text(cl_ret));
+            DPRINTF(SFNMAX "\n", err_msg.c_str());
             ret_val = COMM_CANT_SETUP_SSL;
          }
       }
       cl_com_free_ssl_setup(&sec_ssl_setup_config);
 #else
-      sge_dstring_sprintf(err_msg, "comm_open_connection(): No SSL/TLS support compiled into this binary!");
-      DPRINTF(SFNMAX "\n", sge_dstring_get_string(err_msg));
+      err_msg = "comm_open_connection(): No SSL/TLS support compiled into this binary!";
+      DPRINTF(SFNMAX "\n", err_msg.c_str());
       ret_val = COMM_NO_SECURITY_COMPILED_IN;
 #endif
    }
@@ -552,8 +560,10 @@ int comm_open_connection(bool b_server,
       // @todo should we have an error func for server (qrsh) and client (shepherd, doing shepherd_trace)?
       ret = cl_com_set_error_func(ijs_general_communication_error);
       if (ret != CL_RETVAL_OK) {
-         sge_dstring_sprintf(err_msg, "comm_open_connection(): cl_com_set_error_func() failed: %s", cl_get_error_text(ret));
-         DPRINTF(SFNMAX "\n", sge_dstring_get_string(err_msg));
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg, "comm_open_connection(): cl_com_set_error_func() failed: %s",
+                                  cl_get_error_text(ret));
+         DPRINTF(SFNMAX "\n", err_msg.c_str());
          ret_val = COMM_CANT_SETUP_COMMLIB;
       } else {
          DPRINTF("trying to create commlib handle for %s\n", b_server ? "server" : "client");
@@ -572,8 +582,10 @@ int comm_open_connection(bool b_server,
          }
 
          if (*handle == nullptr) {
-            sge_dstring_sprintf(err_msg, "comm_open_connection(): cl_com_create_handle() failed: %s", cl_get_error_text(commlib_error));
-            DPRINTF(SFNMAX "\n", sge_dstring_get_string(err_msg));
+            err_msg.clear();
+            ocs::uti::sprintf_append(err_msg, "comm_open_connection(): cl_com_create_handle() failed: %s",
+                                     cl_get_error_text(commlib_error));
+            DPRINTF(SFNMAX "\n", err_msg.c_str());
             ret_val = COMM_CANT_CREATE_HANDLE;
          } else {
             /* Set connection timeout to 'infinite' */
@@ -590,8 +602,10 @@ int comm_open_connection(bool b_server,
    if (!b_server) {
       ret = cl_commlib_open_connection(*handle, hostname, (char*)other_component, 1);
       if (ret != CL_RETVAL_OK) {
-         sge_dstring_sprintf(err_msg, "comm_open_connection(): cl_commlib_open_connection() failed %d: %s", ret, cl_get_error_text(ret));
-         DPRINTF(SFNMAX "\n", sge_dstring_get_string(err_msg));
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg, "comm_open_connection(): cl_commlib_open_connection() failed %d: %s", ret,
+                                  cl_get_error_text(ret));
+         DPRINTF(SFNMAX "\n", err_msg.c_str());
          ret_val = COMM_CANT_OPEN_CONNECTION;
       }
    }
@@ -622,7 +636,7 @@ int comm_open_connection(bool b_server,
  * @see #comm_open_connection
  */
 int comm_shutdown_connection(COMM_HANDLE *handle, const char *component_name,
-                             char *remote_host, dstring *err_msg) {
+                             char *remote_host, std::string &err_msg) {
    DENTER(TOP_LAYER);
 
    int ret;
@@ -639,8 +653,10 @@ int comm_shutdown_connection(COMM_HANDLE *handle, const char *component_name,
    // connection to it any more, as after a lost IJS connection.
    if (ret != CL_RETVAL_OK && ret != CL_RETVAL_UNKNOWN_ENDPOINT && ret != CL_RETVAL_CONNECTION_NOT_FOUND) {
       /* shutting down the endpoint returned commlib error */
-      sge_dstring_sprintf(err_msg, "comm_shutdown_connection(): cl_commlib_close_connection() failed: %s", cl_get_error_text(ret));
-      DPRINTF(SFNMAX "\n", sge_dstring_get_string(err_msg));
+      err_msg.clear();
+      ocs::uti::sprintf_append(err_msg, "comm_shutdown_connection(): cl_commlib_close_connection() failed: %s",
+                               cl_get_error_text(ret));
+      DPRINTF(SFNMAX "\n", err_msg.c_str());
       ret_val = COMM_CANT_CLOSE_CONNECTION;
       // Do not wait for the close response of this handle's connections. Only this handle is shortened:
       // cl_com_ignore_timeouts() would switch every timeout of the process off for good, and other handles,
@@ -652,8 +668,10 @@ int comm_shutdown_connection(COMM_HANDLE *handle, const char *component_name,
    } else {
       ret = cl_commlib_shutdown_handle(handle, false);
       if (ret != CL_RETVAL_OK) {
-         sge_dstring_sprintf(err_msg, "comm_shutdown_connection(): cl_commlib_shutdown_handle() failed: %s", cl_get_error_text(ret));
-         DPRINTF(SFNMAX "\n", sge_dstring_get_string(err_msg));
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg, "comm_shutdown_connection(): cl_commlib_shutdown_handle() failed: %s",
+                                  cl_get_error_text(ret));
+         DPRINTF(SFNMAX "\n", err_msg.c_str());
          ret_val = COMM_CANT_SHUTDOWN_HANDLE;
       }
    }
@@ -677,7 +695,7 @@ int comm_shutdown_connection(COMM_HANDLE *handle, const char *component_name,
  * @note MT-NOTE: comm_set_connection_param() is not MT safe
  */
 int comm_set_connection_param(COMM_HANDLE *handle, int param, int value,
-                              dstring *err_msg) {
+                              std::string &err_msg) {
    DENTER(TOP_LAYER);
 
    int ret;
@@ -685,8 +703,10 @@ int comm_set_connection_param(COMM_HANDLE *handle, int param, int value,
 
    ret = cl_commlib_set_connection_param(handle, param, value);
    if (ret != CL_RETVAL_OK) {
-         sge_dstring_sprintf(err_msg, "comm_set_connection_param(): can't set connection param %d=%d: %s", cl_get_error_text(ret));
-         DPRINTF(SFNMAX "\n", sge_dstring_get_string(err_msg));
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg, "comm_set_connection_param(): can't set connection param %d=%d: %s",
+                                  param, value, cl_get_error_text(ret));
+         DPRINTF(SFNMAX "\n", err_msg.c_str());
          ret_val = COMM_CANT_SET_CONNECTION_PARAM;
    }
    DRETURN(ret_val);
@@ -705,7 +725,7 @@ int comm_set_connection_param(COMM_HANDLE *handle, int param, int value,
  *
  * @note MT-NOTE: comm_ignore_timeouts() is not MT safe
  */
-int comm_ignore_timeouts(bool b_ignore, dstring *err_msg) {
+int comm_ignore_timeouts(bool b_ignore, std::string &err_msg) {
    DENTER(TOP_LAYER);
 
    int ret     = CL_RETVAL_OK;
@@ -713,8 +733,10 @@ int comm_ignore_timeouts(bool b_ignore, dstring *err_msg) {
 
    cl_com_ignore_timeouts(b_ignore);
    if (ret != CL_RETVAL_OK) {
-      sge_dstring_sprintf(err_msg, "comm_ignore_timeouts(): cl_com_ignore_timeouts() failed: %s", cl_get_error_text(ret));
-      DPRINTF("cl_com_ignore_timeouts() failed: %s (%d)\n", sge_dstring_get_string(err_msg), ret);
+      err_msg.clear();
+      ocs::uti::sprintf_append(err_msg, "comm_ignore_timeouts(): cl_com_ignore_timeouts() failed: %s",
+                               cl_get_error_text(ret));
+      DPRINTF("cl_com_ignore_timeouts() failed: %s (%d)\n", err_msg.c_str(), ret);
       ret_val = COMM_CANT_SET_IGNORE_TIMEOUTS;
    }
    DRETURN(ret_val);
@@ -742,7 +764,7 @@ int comm_wait_for_connection(COMM_HANDLE *handle,
                              const char *component,
                              int wait_secs,
                              std::optional<std::string> &host,
-                             dstring *err_msg) {
+                             std::string &err_msg) {
    DENTER(TOP_LAYER);
 
    if (handle == nullptr) {
@@ -764,8 +786,8 @@ int comm_wait_for_connection(COMM_HANDLE *handle,
                                   0, true, endpoints);
       if (cl_ret != CL_RETVAL_OK) {
          // Fetching the endpoint list failed.
-         sge_dstring_sprintf(err_msg, cl_get_error_text(cl_ret));
-         DPRINTF("cl_commlib_search_endpoint() failed: %s (%d)\n", sge_dstring_get_string(err_msg), cl_ret);
+         err_msg = cl_get_error_text(cl_ret);
+         DPRINTF("cl_commlib_search_endpoint() failed: %s (%d)\n", err_msg.c_str(), cl_ret);
          ret_val = COMM_CANT_SEARCH_ENDPOINT;
       } else {
          DPRINTF("cl_commlib_search_endpoint succeeded, %zu connections\n", endpoints.size());
@@ -792,7 +814,7 @@ int comm_wait_for_connection(COMM_HANDLE *handle,
       }
       // Allow pressing CTRL-C while waiting for a client connection.
       if (received_signal == SIGINT) {
-         sge_dstring_sprintf(err_msg, "interrupted by SIGINT");
+         err_msg = "interrupted by SIGINT";
          ret_val = COMM_SELECT_INTERRUPT;
       }
 
@@ -802,8 +824,8 @@ int comm_wait_for_connection(COMM_HANDLE *handle,
    if (ret_val == COMM_RETVAL_OK) {
       if (now >= timeout) {
          // No client connected within the given wait_time.
-         sge_dstring_sprintf(err_msg, "Timeout occurred while waiting for connection");
-         DPRINTF(SFNMAX "\n", sge_dstring_get_string(err_msg));
+         err_msg = "Timeout occurred while waiting for connection";
+         DPRINTF(SFNMAX "\n", err_msg.c_str());
          ret_val = COMM_GOT_TIMEOUT;
       }
    }
@@ -831,13 +853,12 @@ int comm_wait_for_connection(COMM_HANDLE *handle,
  * Retrieves the current number of connections.
  *
  * @param handle Handle of the connection.
- * @param err_msg not used: counting cannot fail since the connection list is an ocs::comm::ConnectionList (CS-3262)
  *
  * @return Number of connections, a snapshot that may be stale by the time it is used
  *
  * @note MT-NOTE: comm_get_connection_count() is MT safe
  */
-int comm_get_connection_count(const COMM_HANDLE *handle, [[maybe_unused]] dstring *err_msg) {
+int comm_get_connection_count(const COMM_HANDLE *handle) {
    DENTER(TOP_LAYER);
    const int ret_val = static_cast<int>(handle->connection_list->size());
    DRETURN(ret_val);
@@ -868,7 +889,7 @@ unsigned long comm_write_message(COMM_HANDLE *handle,
                                  unsigned char *buffer,
                                  unsigned long size,
                                  unsigned char type,
-                                 dstring *err_msg) {
+                                 std::string &err_msg) {
    DENTER(TOP_LAYER);
 
    int           ret;
@@ -910,8 +931,10 @@ unsigned long comm_write_message(COMM_HANDLE *handle,
    if (ret == CL_RETVAL_OK) {
       nwritten = size;
    } else {
-      sge_dstring_sprintf(err_msg, "comm_write_message(): cl_commlib_send_message() failed: %s", cl_get_error_text(ret));
-      DPRINTF(SFNMAX "\n", sge_dstring_get_string(err_msg));
+      err_msg.clear();
+      ocs::uti::sprintf_append(err_msg, "comm_write_message(): cl_commlib_send_message() failed: %s",
+                               cl_get_error_text(ret));
+      DPRINTF(SFNMAX "\n", err_msg.c_str());
    }
 
    DRETURN(nwritten);
@@ -930,7 +953,7 @@ unsigned long comm_write_message(COMM_HANDLE *handle,
  *
  * @note MT-NOTE: comm_flush_write_messages() is not MT safe
  */
-int comm_wait_for_all_messages_sent(COMM_HANDLE *handle, dstring *err_msg) {
+int comm_wait_for_all_messages_sent(COMM_HANDLE *handle, std::string &err_msg) {
    DENTER(TOP_LAYER);
    int retries = 0;
 
@@ -946,8 +969,10 @@ int comm_wait_for_all_messages_sent(COMM_HANDLE *handle, dstring *err_msg) {
           trigger_ret != CL_RETVAL_SELECT_TIMEOUT &&
           trigger_ret != CL_RETVAL_SELECT_INTERRUPT &&
           trigger_ret != CL_RETVAL_THREADS_ENABLED) {
-         sge_dstring_sprintf(err_msg, "comm_flush_write_messages(): cl_commlib_trigger() failed: %s", cl_get_error_text(trigger_ret));
-         sge_dstring_sprintf_append(err_msg, " - after %d retries", retries);
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg, "comm_flush_write_messages(): cl_commlib_trigger() failed: %s",
+                                  cl_get_error_text(trigger_ret));
+         ocs::uti::sprintf_append(err_msg, " - after %d retries", retries);
          return trigger_ret;
       }
 
@@ -982,7 +1007,7 @@ int comm_wait_for_all_messages_sent(COMM_HANDLE *handle, dstring *err_msg) {
  *         COMM_CANT_SEARCH_ENDPOINT, or another COMM_* error code on failure.
  * @note MT-NOTE: not MT-safe.
  */
-int comm_recv_message(COMM_HANDLE *handle, recv_message_t *recv_mess, dstring *err_msg) {
+int comm_recv_message(COMM_HANDLE *handle, recv_message_t *recv_mess, std::string &err_msg) {
    DENTER(TOP_LAYER);
 
    int  ret_val = COMM_RETVAL_OK;
@@ -993,11 +1018,11 @@ int comm_recv_message(COMM_HANDLE *handle, recv_message_t *recv_mess, dstring *e
    /* check validity of parameters */
    if (handle == nullptr || recv_mess == nullptr) {
       if (handle == nullptr) {
-         sge_dstring_sprintf(err_msg, "Invalid parameter: handle == nullptr");
+         err_msg = "Invalid parameter: handle == nullptr";
       } else {
-         sge_dstring_sprintf(err_msg, "Invalid parameter: recv_mess == nullptr");
+         err_msg = "Invalid parameter: recv_mess == nullptr";
       }
-      DPRINTF("%s\n", sge_dstring_get_string(err_msg));
+      DPRINTF("%s\n", err_msg.c_str());
       DRETURN(COMM_INVALID_PARAMETER);
    }
 
@@ -1012,27 +1037,27 @@ int comm_recv_message(COMM_HANDLE *handle, recv_message_t *recv_mess, dstring *e
    if (ret != CL_RETVAL_OK) {
       switch (ret) {
          case CL_RETVAL_NO_SELECT_DESCRIPTORS:
-            sge_dstring_sprintf(err_msg, cl_get_error_text(ret));
-            DPRINTF("cl_commlib_receive_message() failed: %s (%d)\n", sge_dstring_get_string(err_msg), ret);
+            err_msg = cl_get_error_text(ret);
+            DPRINTF("cl_commlib_receive_message() failed: %s (%d)\n", err_msg.c_str(), ret);
             ret_val = COMM_NO_SELECT_DESCRIPTORS;
          break;
          case CL_RETVAL_CONNECTION_NOT_FOUND:
-            sge_dstring_sprintf(err_msg, cl_get_error_text(ret));
-            DPRINTF("cl_commlib_receive_message() failed: %s (%d)\n", sge_dstring_get_string(err_msg), ret);
+            err_msg = cl_get_error_text(ret);
+            DPRINTF("cl_commlib_receive_message() failed: %s (%d)\n", err_msg.c_str(), ret);
             ret_val = COMM_CONNECTION_NOT_FOUND;
          break;
          case CL_RETVAL_SYNC_RECEIVE_TIMEOUT:
-            sge_dstring_sprintf(err_msg, cl_get_error_text(ret));
-            DPRINTF("cl_commlib_receive_message() failed: %s (%d)\n", sge_dstring_get_string(err_msg), ret);
+            err_msg = cl_get_error_text(ret);
+            DPRINTF("cl_commlib_receive_message() failed: %s (%d)\n", err_msg.c_str(), ret);
             ret_val = COMM_SYNC_RECEIVE_TIMEOUT;
          break;
          case CL_RETVAL_NO_MESSAGE:
-            sge_dstring_sprintf(err_msg, cl_get_error_text(ret));
-            DPRINTF("cl_commlib_receive_message() failed: %s (%d)\n", sge_dstring_get_string(err_msg), ret);
+            err_msg = cl_get_error_text(ret);
+            DPRINTF("cl_commlib_receive_message() failed: %s (%d)\n", err_msg.c_str(), ret);
             ret_val = COMM_NO_MESSAGE_AVAILABLE;
          break;
          default:
-            sge_dstring_sprintf(err_msg, "can't receive message");
+            err_msg = "can't receive message";
             DPRINTF("cl_commlib_receive_message() couldn't receive a message\n");
             ret_val = COMM_CANT_RECEIVE_MESSAGE;
       }
@@ -1124,7 +1149,7 @@ int comm_recv_message(COMM_HANDLE *handle, recv_message_t *recv_mess, dstring *e
  *
  * @see #comm_recv_message
  */
-int comm_free_message(recv_message_t *recv_mess, dstring *err_msg) {
+int comm_free_message(recv_message_t *recv_mess, std::string &err_msg) {
    DENTER(TOP_LAYER);
 
    int ret;
@@ -1133,8 +1158,10 @@ int comm_free_message(recv_message_t *recv_mess, dstring *err_msg) {
    if (recv_mess != nullptr && recv_mess->cl_message != nullptr) {
       ret = cl_com_free_message(&(recv_mess->cl_message));
       if (ret != CL_RETVAL_OK) {
-         sge_dstring_sprintf(err_msg, "comm_free_message(): cl_com_free_message() failed: %s", cl_get_error_text(ret));
-         DPRINTF(SFNMAX "\n", sge_dstring_get_string(err_msg));
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg, "comm_free_message(): cl_com_free_message() failed: %s",
+                                  cl_get_error_text(ret));
+         DPRINTF(SFNMAX "\n", err_msg.c_str());
          ret_val = COMM_CANT_FREE_MESSAGE;
       }
    }
@@ -1159,7 +1186,7 @@ int comm_free_message(recv_message_t *recv_mess, dstring *err_msg) {
 int check_client_alive(COMM_HANDLE *handle,
                        const char *component_name,
                        char *hostname,
-                       dstring *err_msg) {
+                       std::string &err_msg) {
    DENTER(TOP_LAYER);
 
    int           ret;
@@ -1174,8 +1201,10 @@ int check_client_alive(COMM_HANDLE *handle,
    ret = cl_commlib_get_endpoint_status(handle, hostname,
                                         (char*)component_name, 1, status);
    if (ret != CL_RETVAL_OK) {
-      sge_dstring_sprintf(err_msg, "check_client_alive(): cl_commlib_get_endpoint_status() failed: %s", cl_get_error_text(ret));
-      DPRINTF(SFNMAX "\n", sge_dstring_get_string(err_msg));
+      err_msg.clear();
+      ocs::uti::sprintf_append(err_msg, "check_client_alive(): cl_commlib_get_endpoint_status() failed: %s",
+                               cl_get_error_text(ret));
+      DPRINTF(SFNMAX "\n", err_msg.c_str());
       ret_val = COMM_CANT_GET_CLIENT_STATUS;
    }
 

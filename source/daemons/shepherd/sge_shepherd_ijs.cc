@@ -74,7 +74,6 @@
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_string_format.h"
 #include "uti/ocs_Alloc.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_pty.h"
 #include "uti/sge_io.h"
 #include "uti/sge_uidgid.h"
@@ -206,7 +205,7 @@ static int trace_buf(const char *buffer, int length, const char *format, ...) {
    if (length > 0) {
       snprintf(tmpbuf, std::min(99,length), "%s", buffer);
    } else {
-      strcpy(tmpbuf, "");
+      tmpbuf[0] = '\0';
    }
 
    va_start(ap, format);
@@ -262,22 +261,22 @@ static int append_to_buf(int fd, char *pbuf, int *buf_bytes) {
  */
 static int send_buf(char *pbuf, unsigned long buf_bytes, int message_type) {
    int ret = 0;
-   DSTRING_STATIC(err_msg, MAX_STRING_SIZE);
+   std::string err_msg;
    unsigned long nwritten;
 
    {
       ocs::uti::ScopedMutex comm_guard("comm_mutex", &g_comm_mutex);
       nwritten = comm_write_message(g_comm_handle, g_hostname, COMM_SERVER, 1, (unsigned char *)pbuf, buf_bytes,
-                                    message_type, &err_msg);
+                                    message_type, err_msg);
    }
    if (nwritten != buf_bytes) {
       shepherd_trace("couldn't write all data: %s",
-                     sge_dstring_get_string(&err_msg));
+                     err_msg.c_str());
       ret = 1;
    } else {
 #ifdef EXTENSIVE_TRACING
       shepherd_trace("successfully wrote all data: %s",
-                     sge_dstring_get_string(&err_msg));
+                     err_msg.c_str());
 #endif
    }
 
@@ -297,7 +296,7 @@ static int send_buf(char *pbuf, unsigned long buf_bytes, int message_type) {
  * @note MT-NOTE: send_to_client() is MT safe
  */
 static unsigned long
-send_to_client(unsigned char *data, unsigned long size, int message_type, dstring *err_msg) {
+send_to_client(unsigned char *data, unsigned long size, int message_type, std::string &err_msg) {
    ocs::uti::ScopedMutex comm_guard("comm_mutex", &g_comm_mutex);
    return comm_write_message(g_comm_handle, g_hostname, COMM_SERVER, 1, data, size, message_type, err_msg);
 }
@@ -328,7 +327,7 @@ messages_in_send_queue() {
  * @note MT-NOTE: wait_for_send_queue_drained() is MT safe
  */
 static int
-wait_for_send_queue_drained(dstring *err_msg) {
+wait_for_send_queue_drained(std::string &err_msg) {
    int retries = 0;
 
    while (true) {
@@ -340,8 +339,10 @@ wait_for_send_queue_drained(dstring *err_msg) {
       const int trigger_ret = cl_commlib_trigger(g_comm_handle, 1);
       if (trigger_ret != CL_RETVAL_OK && trigger_ret != CL_RETVAL_SELECT_TIMEOUT &&
           trigger_ret != CL_RETVAL_SELECT_INTERRUPT && trigger_ret != CL_RETVAL_THREADS_ENABLED) {
-         sge_dstring_sprintf(err_msg, "wait_for_send_queue_drained(): cl_commlib_trigger() failed: %s - after %d retries",
-                             cl_get_error_text(trigger_ret), retries);
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg,
+                                  "wait_for_send_queue_drained(): cl_commlib_trigger() failed: %s - after %d retries",
+                                  cl_get_error_text(trigger_ret), retries);
          return trigger_ret;
       }
       retries++;
@@ -1026,14 +1027,14 @@ static void *pty_to_commlib(void *t_conf) {
    fd_set               write_fds;
    struct timeval       timeout;
    // The working buffers (BUFSIZE = 64k) are static: the main thread cancels this thread in
-   // thread_testcancel() below, a heap buffer would never be freed then. There is only one
-   // pty_to_commlib thread per shepherd.
+   // thread_testcancel() below, a malloc()ed buffer would never be freed then (std::string locals like err_msg are
+   // freed by the forced unwinding of the cancellation). There is only one pty_to_commlib thread per shepherd.
    static char          stdout_buf[BUFSIZE];
    static char          stderr_buf[BUFSIZE];
    int                  stdout_bytes = 0;
    int                  stderr_bytes = 0;
    bool                 b_select_timeout = false;
-   DSTRING_STATIC(err_msg, MAX_STRING_SIZE);
+   std::string err_msg;
 
    /* Report to thread lib that this thread starts up now */
    thread_func_startup(t_conf);
@@ -1241,8 +1242,8 @@ static void *pty_to_commlib(void *t_conf) {
                   // Tell client about the new connection so it can connect to the real X server
                   char open_msg[X11_CHANNEL_HEADER_SIZE];
                   ocs_ijs_x11_put_channel(open_msg, conn_id, generation);
-                  DSTRING_STATIC(x11_err, MAX_STRING_SIZE);
-                  send_to_client((unsigned char *)open_msg, X11_CHANNEL_HEADER_SIZE, X11_OPEN_MSG, &x11_err);
+                  std::string x11_err;
+                  send_to_client((unsigned char *)open_msg, X11_CHANNEL_HEADER_SIZE, X11_OPEN_MSG, x11_err);
                   shepherd_trace("pty_to_commlib: X11 connection accepted, conn_id %d generation %d fd %d", conn_id,
                                  generation, new_fd);
                } else {
@@ -1294,8 +1295,8 @@ static void *pty_to_commlib(void *t_conf) {
                   } else {
                      shepherd_trace("pty_to_commlib: X11 client conn %d closed by job", xi);
                      ocs_ijs_x11_put_channel(x11_buf, xi, generation);
-                     DSTRING_STATIC(x11_err, MAX_STRING_SIZE);
-                     send_to_client((unsigned char *)x11_buf, X11_CHANNEL_HEADER_SIZE, X11_CLOSE_MSG, &x11_err);
+                     std::string x11_err;
+                     send_to_client((unsigned char *)x11_buf, X11_CHANNEL_HEADER_SIZE, X11_CLOSE_MSG, x11_err);
                   }
                } else {
                   // CS-3404: data still buffered after the client closed its side is dropped, the client no longer
@@ -1309,10 +1310,10 @@ static void *pty_to_commlib(void *t_conf) {
                   }
                   if (!closing) {
                      ocs_ijs_x11_put_channel(x11_buf, xi, generation);
-                     DSTRING_STATIC(x11_err, MAX_STRING_SIZE);
+                     std::string x11_err;
                      send_to_client((unsigned char *)x11_buf,
                                     static_cast<unsigned long>(nread) + X11_CHANNEL_HEADER_SIZE, X11_DATA_MSG,
-                                    &x11_err);
+                                    x11_err);
                   }
                }
             }
@@ -1364,11 +1365,11 @@ static void *pty_to_commlib(void *t_conf) {
             shepherd_trace("pty_to_commlib: send_buf() failed -> exiting");
             do_exit = 1;
          }
-         int flush_ret = wait_for_send_queue_drained(&err_msg);
+         int flush_ret = wait_for_send_queue_drained(err_msg);
          if (flush_ret > 0) {
             // comm_flush_write_messages reported an error - log to trace file
             shepherd_trace("pty_to_commlib: comm_flush_write_messages() returned error %d: %s",
-                           flush_ret, sge_dstring_get_string(&err_msg));
+                           flush_ret, err_msg.c_str());
 
          } else if (flush_ret < 0) {
 #ifdef EXTENSIVE_TRACING
@@ -1477,7 +1478,7 @@ static bool attempt_reconnect_grace_period() {
 
    const char *reconnect_info_path = "reconnect.info";
    const time_t deadline = time(nullptr) + g_ijs_reconnect_timeout;
-   DSTRING_STATIC(err_msg, MAX_STRING_SIZE);
+   std::string err_msg;
 
    while (time(nullptr) < deadline) {
       sleep(1);
@@ -1504,21 +1505,21 @@ static bool attempt_reconnect_grace_period() {
       COMM_HANDLE *new_handle = nullptr;
       int orc = comm_open_connection(false, g_ijs_framework, COMM_CLIENT, client_port,
                                      COMM_SERVER, client_host, g_job_owner,
-                                     &new_handle, &err_msg);
+                                     &new_handle, err_msg);
       if (orc != COMM_RETVAL_OK) {
          shepherd_trace("commlib_to_pty: reconnect comm_open_connection failed: %s",
-                        sge_dstring_get_string(&err_msg));
+                        err_msg.c_str());
          unlink(reconnect_info_path);
          continue;
       }
 
       int wrc = (int)comm_write_message(new_handle, client_host, COMM_SERVER, 1,
                                         (unsigned char *)token, strlen(token) + 1,
-                                        RECONNECT_REQUEST_MSG, &err_msg);
+                                        RECONNECT_REQUEST_MSG, err_msg);
       if (wrc <= 0) {
          shepherd_trace("commlib_to_pty: reconnect comm_write_message failed: %s",
-                        sge_dstring_get_string(&err_msg));
-         comm_shutdown_connection(new_handle, COMM_SERVER, client_host, &err_msg);
+                        err_msg.c_str());
+         comm_shutdown_connection(new_handle, COMM_SERVER, client_host, err_msg);
          unlink(reconnect_info_path);
          continue;
       }
@@ -1529,7 +1530,7 @@ static bool attempt_reconnect_grace_period() {
       recv_message_t reply{};
       reply.cl_message = nullptr;
       reply.data       = nullptr;
-      int rrc = comm_recv_message(new_handle, &reply, &err_msg);
+      int rrc = comm_recv_message(new_handle, &reply, err_msg);
 
       bool accepted = (rrc == COMM_RETVAL_OK && reply.type == RECONNECT_ACCEPT_MSG);
       const int reply_type = (rrc == COMM_RETVAL_OK) ? (int)reply.type : -1;
@@ -1564,12 +1565,12 @@ static bool attempt_reconnect_grace_period() {
             got_new_ws = true;
          }
       }
-      comm_free_message(&reply, &err_msg);
+      comm_free_message(&reply, err_msg);
 
       if (!accepted) {
          shepherd_trace("commlib_to_pty: handshake failed (rc=%d, msg_type=%d); closing new handle",
                         rrc, reply_type);
-         comm_shutdown_connection(new_handle, COMM_SERVER, client_host, &err_msg);
+         comm_shutdown_connection(new_handle, COMM_SERVER, client_host, err_msg);
          unlink(reconnect_info_path);
          continue;
       }
@@ -1589,8 +1590,8 @@ static bool attempt_reconnect_grace_period() {
          g_comm_handle = new_handle;
          g_hostname = strdup(client_host);
       }
-      DSTRING_STATIC(old_err, MAX_STRING_SIZE);
-      comm_shutdown_connection(old_handle, COMM_SERVER, old_hostname, &old_err);
+      std::string old_err;
+      comm_shutdown_connection(old_handle, COMM_SERVER, old_hostname, old_err);
       retire_x11_channels();
       ocs::uti::c_free(old_hostname);
       cl_com_set_synchron_receive_timeout(g_comm_handle, 1);
@@ -1647,7 +1648,7 @@ static void *commlib_to_pty(void *t_conf) {
    int                  ret;
    int                  do_exit = 0;
    int                  fd_write = -1;
-   DSTRING_STATIC(err_msg, MAX_STRING_SIZE);
+   std::string err_msg;
 
    /* report to thread lib that thread starts up now */
    thread_func_startup(t_conf);
@@ -1675,7 +1676,7 @@ static void *commlib_to_pty(void *t_conf) {
       // We wait synchronously (blocking) for a message from commlib, timeout is 1s.
       recv_mess.cl_message = nullptr;
       recv_mess.data       = nullptr;
-      sge_dstring_clear(&err_msg);
+      err_msg.clear();
 
       /*
        * Check if the thread was canceled. Exit the thread if it was.
@@ -1689,18 +1690,18 @@ static void *commlib_to_pty(void *t_conf) {
                      g_comm_handle->synchron_receive_timeout);
 #endif
 
-      ret = comm_recv_message(g_comm_handle, &recv_mess, &err_msg);
+      ret = comm_recv_message(g_comm_handle, &recv_mess, err_msg);
 
 #ifdef EXTENSIVE_TRACING
       shepherd_trace("commlib_to_pty: comm_recv_message() returned %d, err_msg: %s",
-                     ret, sge_dstring_get_string(&err_msg));
+                     ret, err_msg.c_str());
 #endif
 
       // The main thread cancels this thread only after an event was raised, so this check ends
       // the thread as well; it is needed where thread_testcancel() doesn't work (Darwin).
       if (g_raised_event > 0) {
          // a message received together with the event is not processed any more, but freed
-         comm_free_message(&recv_mess, &err_msg);
+         comm_free_message(&recv_mess, err_msg);
          do_exit = 1;
          continue;
       }
@@ -1720,7 +1721,7 @@ static void *commlib_to_pty(void *t_conf) {
                break;
             case COMM_CONNECTION_NOT_FOUND:
                if (b_was_connected == 0) {
-                  shepherd_trace("commlib_to_pty: our server is not running -> exiting. Error: %s", sge_dstring_get_string(&err_msg));
+                  shepherd_trace("commlib_to_pty: our server is not running -> exiting. Error: %s", err_msg.c_str());
                   /*
                    * On some architectures (e.g. Darwin), the child doesn't recognize
                    * when the pipe gets closed, so we have to send the information
@@ -1736,7 +1737,7 @@ static void *commlib_to_pty(void *t_conf) {
                   }
                } else {
                   shepherd_trace("commlib_to_pty: was connected and still have "
-                                 "selectors, but lost connection -> exiting. Error: %s", sge_dstring_get_string(&err_msg));
+                                 "selectors, but lost connection -> exiting. Error: %s", err_msg.c_str());
                }
                do_exit = 1;
                break;
@@ -1749,21 +1750,21 @@ static void *commlib_to_pty(void *t_conf) {
                shepherd_trace("commlib_to_pty: can't trigger communication, likely the "
                               "communication was shut down by other thread -> exiting");
                shepherd_trace("commlib_to_pty: err_msg: %s",
-                              sge_dstring_get_string(&err_msg));
+                              err_msg.c_str());
                do_exit = 1;
                break;
             case COMM_CANT_RECEIVE_MESSAGE:
                if (check_client_alive(g_comm_handle,
                                       COMM_SERVER,
                                       g_hostname,
-                                      &err_msg) != COMM_RETVAL_OK) {
+                                      err_msg) != COMM_RETVAL_OK) {
                   shepherd_trace("commlib_to_pty: not connected any more -> exiting.");
                   do_exit = 1;
                } else {
 #ifdef EXTENSIVE_TRACING
                   shepherd_trace("commlib_to_pty: can't receive message, reason: %s "
                                  "-> trying again",
-                                 sge_dstring_get_string(&err_msg));
+                                 err_msg.c_str());
 #endif
                }
                b_was_connected = 1;
@@ -2017,7 +2018,7 @@ static void *commlib_to_pty(void *t_conf) {
                shepherd_trace("commlib_to_pty: received KEEPALIVE, sending ACK");
                unsigned char ack_buf[1] = {0};
                comm_write_message(g_comm_handle, g_hostname, COMM_SERVER, 1,
-                                  ack_buf, 1, KEEPALIVE_ACK_MSG, &err_msg);
+                                  ack_buf, 1, KEEPALIVE_ACK_MSG, err_msg);
                b_was_connected = 1;
                break;
             }
@@ -2026,7 +2027,7 @@ static void *commlib_to_pty(void *t_conf) {
                break;
          }
       }
-      comm_free_message(&recv_mess, &err_msg);
+      comm_free_message(&recv_mess, err_msg);
    }
    /*
     * When we get here, the inner receive loop exited.  Either the client disconnected
@@ -2098,13 +2099,13 @@ static void close_ijs_fds(ijs_fds_t *fds) {
  * @param communication_framework which commlib framework to use
  * @param[out] exit_status receives the job's exit status
  * @param[out] rusage receives what the kernel accounted for the job
- * @param[out] err_msg receives the reason on failure
+ * @param[out] err_msg receives the reason on failure, its content is replaced; empty on success
  * @return 0 on success
  */
 int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_ckpt_info,
                 ijs_fds_t *p_ijs_fds, const char *job_owner, const char *remote_host,
                 int remote_port, cl_framework_t communication_framework, int *exit_status, struct rusage *rusage,
-                dstring *err_msg) {
+                std::string &err_msg) {
    int               ret;
    THREAD_LIB_HANDLE *thread_lib_handle     = nullptr;
    THREAD_HANDLE     *thread_pty_to_commlib = nullptr;
@@ -2165,10 +2166,7 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
       }
    }
 
-   /*
-    * Initialize err_msg, so it's never nullptr.
-    */
-   sge_dstring_sprintf(err_msg, "");
+   err_msg.clear();
 
 
 #ifdef EXTENSIVE_TRACING
@@ -2209,7 +2207,7 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
                               &g_comm_handle, err_msg);
    if (ret != COMM_RETVAL_OK) {
       shepherd_trace("parent: can't open commlib stream, err_msg = %s",
-                     sge_dstring_get_string(err_msg));
+                     err_msg.c_str());
       return 1;
    } else {
       shepherd_trace("parent: successfully opened connection to qrsh/qlogin client on host %s", g_hostname);
@@ -2226,7 +2224,7 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
    if (ret == 0) {
       /* No bytes written - error */
       shepherd_trace("parent: can't send REGISTER_CTRL_MSG, comm_write_message() "
-                     "returned: %s", sge_dstring_get_string(err_msg));
+                     "returned: %s", err_msg.c_str());
    /* Don't exit here, the error handling is done in the commlib_to_tty-thread */
    /* Most likely, the qrsh client is not running, so it's not the shepherds fault,
     * we shouldn't return 1 (which leads to a shepherd_exit which sets the whole
@@ -2371,7 +2369,7 @@ shepherd_trace("+++++ timestamp: %d.%03d ++++", (int)ts.time, (int)ts.millitm);
    cl_thread_cleanup(&g_thread_main);
 
    /* The communication will be freed in close_parent_loop() */
-   sge_dstring_free(err_msg);
+   err_msg.clear();
    shepherd_trace("parent: leaving main loop. From here on, only the main thread is running.");
    return 0;
 }
@@ -2387,7 +2385,7 @@ shepherd_trace("+++++ timestamp: %d.%03d ++++", (int)ts.time, (int)ts.millitm);
 int close_parent_loop(int exit_status) {
    int     ret = 0;
    char    sz_exit_status[21];
-   DSTRING_STATIC(err_msg, MAX_STRING_SIZE);
+   std::string err_msg;
 
    // Remove our ~/.Xauthority record here as well, not only in pty_to_commlib.
    // That thread exists in pty mode; a qrsh -X session runs without it and used to
@@ -2405,11 +2403,11 @@ int close_parent_loop(int exit_status) {
                   g_hostname != nullptr ? g_hostname : "<null>");
    ret = (int)comm_write_message(g_comm_handle, g_hostname,
       COMM_SERVER, 1, (unsigned char*)sz_exit_status, strlen(sz_exit_status),
-      UNREGISTER_CTRL_MSG, &err_msg);
+      UNREGISTER_CTRL_MSG, err_msg);
 
    if (ret != (int)strlen(sz_exit_status)) {
       shepherd_trace("comm_write_message returned: %s",
-                             sge_dstring_get_string(&err_msg));
+                             err_msg.c_str());
       shepherd_trace("close_parent_loop: comm_write_message() returned %d "
                              "instead of %zu!!!", ret, strlen(sz_exit_status));
    }
@@ -2424,7 +2422,7 @@ int close_parent_loop(int exit_status) {
       shepherd_trace("waiting for UNREGISTER_RESPONSE_CTRL_MSG");
       while (count < RESPONSE_MSG_TIMEOUT) {
          memset(&recv_mess, 0, sizeof(recv_message_t));
-         ret = comm_recv_message(g_comm_handle, &recv_mess, &err_msg);
+         ret = comm_recv_message(g_comm_handle, &recv_mess, err_msg);
          count++;
          bool done = true;
          if (recv_mess.type == UNREGISTER_RESPONSE_CTRL_MSG) {
@@ -2441,7 +2439,7 @@ int close_parent_loop(int exit_status) {
             shepherd_trace("No connection or problem while waiting for message: %d", ret);
          }
          // free the message in every case, also another message received instead of the response
-         comm_free_message(&recv_mess, &err_msg);
+         comm_free_message(&recv_mess, err_msg);
          if (done) {
             break;
          }
@@ -2454,12 +2452,12 @@ int close_parent_loop(int exit_status) {
     * the next timeout
     */
    shepherd_trace("parent: cl_com_ignore_timeouts");
-   comm_ignore_timeouts(true, &err_msg);
+   comm_ignore_timeouts(true, err_msg);
 
    /*
     * Do cleanup
     */
-   ret = comm_cleanup_lib(&err_msg);
+   ret = comm_cleanup_lib(err_msg);
    if (ret != COMM_RETVAL_OK) {
       shepherd_trace("parent: error in comm_cleanup_lib(): %d", ret);
    }

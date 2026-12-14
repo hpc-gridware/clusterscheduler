@@ -68,6 +68,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_Alloc.h"
 #include "uti/ocs_strerror.h"
+#include "uti/ocs_string_format.h"
 
 #include "sge_ijs_comm.h"
 #include "sge_ijs_threads.h"
@@ -392,7 +393,7 @@ static void client_check_window_change(COMM_HANDLE *handle) {
 
    struct winsize ws;
    char           buf[200];
-   dstring        err_msg = DSTRING_INIT;
+   std::string    err_msg;
 
    if (received_window_change_signal) {
       /*
@@ -412,16 +413,16 @@ static void client_check_window_change(COMM_HANDLE *handle) {
 
          snprintf(buf, sizeof(buf), "WS %d %d %d %d", ws.ws_row, ws.ws_col, ws.ws_xpixel, ws.ws_ypixel);
          comm_write_message(handle, g_hostname, COMM_CLIENT, 1, (unsigned char*)buf, strlen(buf),
-                            WINDOW_SIZE_CTRL_MSG, &err_msg);
+                            WINDOW_SIZE_CTRL_MSG, err_msg);
       } else {
          DPRINTF("client_check_windows_change: no usable winsize from ioctl (row=%d col=%d); "
                  "sending dummy WINDOW_SIZE_CTRL_MSG to fullfill protocol.\n",
                  ws.ws_row, ws.ws_col);
          snprintf(buf, sizeof(buf), "WS 60 80 480 640");
-         comm_write_message(handle, g_hostname, COMM_CLIENT, 1, (unsigned char*)buf, strlen(buf), WINDOW_SIZE_CTRL_MSG, &err_msg);
+         comm_write_message(handle, g_hostname, COMM_CLIENT, 1, (unsigned char*)buf, strlen(buf),
+                            WINDOW_SIZE_CTRL_MSG, err_msg);
       }
    }
-   sge_dstring_free(&err_msg);
    DRETURN_VOID;
 }
 
@@ -670,17 +671,17 @@ static int tty_escape_process(unsigned char *buf, int len, unsigned char escape_
  * receives SIGCONT regardless of how it was stopped — SIGCONT to a running
  * process is a no-op, so sending it unconditionally is safe.
  *
- * @param p_err_msg  dstring for commlib error output.
+ * @param err_msg    receives the commlib error text, if any.
  * @return           true if raw mode was re-entered successfully on resume;
  *                   false if the I/O loop should exit.
  */
-static bool tty_suspend_client(dstring *p_err_msg) {
+static bool tty_suspend_client(std::string &err_msg) {
    DENTER(TOP_LAYER);
    // optionally request explicit SIGSTOP on the remote job via shepherd
    if (g_suspend_remote) {
       comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
-                         (unsigned char *)" ", 1, SUSPEND_CTRL_MSG, p_err_msg);
-      comm_wait_for_all_messages_sent(g_comm_handle, p_err_msg);
+                         (unsigned char *)" ", 1, SUSPEND_CTRL_MSG, err_msg);
+      comm_wait_for_all_messages_sent(g_comm_handle, err_msg);
    }
    terminal_leave_raw_mode();
    // Temporarily reset SIGTSTP to SIG_DFL so raise() actually stops the process.
@@ -695,8 +696,8 @@ static bool tty_suspend_client(dstring *p_err_msg) {
    sigaction(SIGTSTP, &old_tstp, nullptr);
    // always send UNSUSPEND_CTRL_MSG to resume the remote job
    comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
-                      (unsigned char *)" ", 1, UNSUSPEND_CTRL_MSG, p_err_msg);
-   comm_wait_for_all_messages_sent(g_comm_handle, p_err_msg);
+                      (unsigned char *)" ", 1, UNSUSPEND_CTRL_MSG, err_msg);
+   comm_wait_for_all_messages_sent(g_comm_handle, err_msg);
    if (terminal_enter_raw_mode() != 0) {
       DPRINTF("tty_suspend_client: couldn't re-enter raw mode after resume\n");
       DRETURN(false);
@@ -776,7 +777,9 @@ void *tty_to_commlib(void *t_conf) {
 
    char pbuf[BUFSIZE];
    // @todo err_msg is passed into / filled into in several functions, but it is never output anywhere
-   DSTRING_STATIC(err_msg, MAX_STRING_SIZE);
+   std::string err_msg;
+   // the terminal input of one round for suspend_handler(); kept across rounds so its capacity is reused
+   std::string dbuf;
 
    thread_func_startup(t_conf);
 
@@ -860,7 +863,7 @@ void *tty_to_commlib(void *t_conf) {
       // Ctrl+Z from the keyboard is detected as 0x1a in the data stream (see below).
       if (received_signal == SIGTSTP) {
          received_signal = 0;
-         if (!tty_suspend_client(&err_msg)) {
+         if (!tty_suspend_client(err_msg)) {
             do_exit = true;
             continue;
          }
@@ -896,7 +899,7 @@ void *tty_to_commlib(void *t_conf) {
          if (now - last_data_time >= g_keepalive_interval) {
             unsigned char kbuf[1] = {0};
             comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
-                               kbuf, 1, KEEPALIVE_MSG, &err_msg);
+                               kbuf, 1, KEEPALIVE_MSG, err_msg);
             // no comm_wait_for_all_messages_sent — do not block the probe loop
             last_data_time = now;
             if (++g_keepalive_missed > g_keepalive_count) {
@@ -915,7 +918,7 @@ void *tty_to_commlib(void *t_conf) {
       }
 
       if (ret > 0) {
-         dstring dbuf = DSTRING_INIT;
+         dbuf.clear();
 
          if (g_nostdin == 1) {
             /* We should never get here if STDIN is closed */
@@ -924,8 +927,11 @@ void *tty_to_commlib(void *t_conf) {
          if (FD_ISSET(STDIN_FILENO, &read_fds)) {
             DPRINTF("tty_to_commlib: trying to read() from stdin\n");
             int nread = read(STDIN_FILENO, pbuf, BUFSIZE - 1);
-            pbuf[nread] = '\0';
-            sge_dstring_append(&dbuf, pbuf);
+            // read() returns -1 on an error, terminating at pbuf[nread] then wrote in front of the buffer
+            if (nread >= 0) {
+               pbuf[nread] = '\0';
+               dbuf.append(pbuf);
+            }
             DPRINTF("tty_to_commlib: nread = %d\n", nread);
 
             if (nread < 0 && (errno == EINTR || errno == EAGAIN)) {
@@ -964,16 +970,16 @@ void *tty_to_commlib(void *t_conf) {
                   sge_writenbytes(STDOUT_FILENO, help_msg, strlen(help_msg));
                } else if (nforward > 0) {
                   DPRINTF("tty_to_commlib: writing to commlib: %d bytes\n", nforward);
-                  if (suspend_handler(g_comm_handle, g_hostname, g_is_rsh, g_suspend_remote, g_pid, &dbuf) == 1) {
-                     if (comm_write_message(g_comm_handle, g_hostname,
-                                            COMM_CLIENT, 1, (unsigned char *) pbuf,
-                                            static_cast<unsigned long>(nforward), STDIN_DATA_MSG, &err_msg) != static_cast<unsigned long>(nforward)) {
+                  if (suspend_handler(g_comm_handle, g_hostname, g_is_rsh, g_suspend_remote, g_pid, dbuf) == 1) {
+                     if (comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1, (unsigned char *)pbuf,
+                                            static_cast<unsigned long>(nforward), STDIN_DATA_MSG, err_msg) !=
+                         static_cast<unsigned long>(nforward)) {
                         DPRINTF("tty_to_commlib: couldn't write all data\n");
                      } else {
                         DPRINTF("tty_to_commlib: data successfully written\n");
                      }
                   }
-                  comm_wait_for_all_messages_sent(g_comm_handle, &err_msg);
+                  comm_wait_for_all_messages_sent(g_comm_handle, err_msg);
                   // Data flowing means the connection is alive; reset keepalive state.
                   last_data_time = time(nullptr);
                   g_keepalive_missed = 0;
@@ -981,7 +987,7 @@ void *tty_to_commlib(void *t_conf) {
                   // delivers SIGTSTP to the remote job. Now also suspend the client so the
                   // user gets their local shell back. On fg, UNSUSPEND_CTRL_MSG resumes the job.
                   if (memchr(pbuf, '\x1a', static_cast<size_t>(nforward)) != nullptr) {
-                     if (!tty_suspend_client(&err_msg)) {
+                     if (!tty_suspend_client(err_msg)) {
                         do_exit = true;
                      }
                   }
@@ -1048,7 +1054,7 @@ void *tty_to_commlib(void *t_conf) {
                         ocs_ijs_x11_put_channel(x11_buf, xi, generation);
                         comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
                                            (unsigned char *)x11_buf, X11_CHANNEL_HEADER_SIZE, X11_CLOSE_MSG,
-                                           &err_msg);
+                                           err_msg);
                      }
                   } else {
                      // CS-3404: data still buffered after the shepherd closed its side is dropped, the shepherd
@@ -1069,20 +1075,18 @@ void *tty_to_commlib(void *t_conf) {
                      comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
                                         (unsigned char *)x11_buf,
                                         static_cast<unsigned long>(nread) + X11_CHANNEL_HEADER_SIZE,
-                                        X11_DATA_MSG, &err_msg);
+                                        X11_DATA_MSG, err_msg);
                   }
                }
             }
          }
-
-         sge_dstring_free(&dbuf);
       } else {
          /*
           * We got either a select timeout or a select error. In both cases,
           * it's a good chance to check if our client is still alive.
           */
          DPRINTF("tty_to_commlib: Checking if client is still alive\n");
-         if (comm_get_connection_count(g_comm_handle, &err_msg) == 0) {
+         if (comm_get_connection_count(g_comm_handle) == 0) {
             DPRINTF("tty_to_commlib: Client is not alive! -> exiting.\n");
             do_exit = true;
          } else {
@@ -1103,7 +1107,7 @@ void *tty_to_commlib(void *t_conf) {
    // the connection loss instead of via shell-EOF — invisible to the user).
    if (!g_escape_disconnect) {
       if (comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1, (unsigned char *) " ",
-                         1, STDIN_CLOSE_MSG, &err_msg) != 1) {
+                         1, STDIN_CLOSE_MSG, err_msg) != 1) {
          DPRINTF("tty_to_commlib: couldn't write STDIN_CLOSE_MSG\n");
       } else {
          DPRINTF("tty_to_commlib: STDIN_CLOSE_MSG successfully written\n");
@@ -1140,7 +1144,7 @@ void *commlib_to_tty(void *t_conf) {
    DENTER(TOP_LAYER);
 
    recv_message_t       recv_mess;
-   dstring              err_msg = DSTRING_INIT;
+   std::string          err_msg;
    int                  ret = 0, do_exit = 0;
 
    thread_func_startup(t_conf);
@@ -1154,12 +1158,12 @@ void *commlib_to_tty(void *t_conf) {
       recv_mess.data = nullptr;
 
       DPRINTF("commlib_to_tty: recv_message()\n");
-      ret = comm_recv_message(g_comm_handle, &recv_mess, &err_msg);
+      ret = comm_recv_message(g_comm_handle, &recv_mess, err_msg);
       if (ret != COMM_RETVAL_OK) {
          /* check if we are still connected to anybody. */
          /* if not - exit. */
-         DPRINTF("commlib_to_tty: error receiving message: %s\n", sge_dstring_get_string(&err_msg));
-         if (comm_get_connection_count(g_comm_handle, &err_msg) == 0) {
+         DPRINTF("commlib_to_tty: error receiving message: %s\n", err_msg.c_str());
+         if (comm_get_connection_count(g_comm_handle) == 0) {
             DPRINTF("commlib_to_tty: no endpoint found\n");
             do_exit = 1;
             continue;
@@ -1183,7 +1187,7 @@ void *commlib_to_tty(void *t_conf) {
          /* If we receive one of these signals, we must terminate */
          DPRINTF("commlib_to_tty: shutting down because of signal %d\n", static_cast<int>(received_signal));
          // a message received together with the signal is not processed any more, but freed
-         comm_free_message(&recv_mess, &err_msg);
+         comm_free_message(&recv_mess, err_msg);
          do_exit = 1;
          continue;
       }
@@ -1247,7 +1251,7 @@ void *commlib_to_tty(void *t_conf) {
                   DPRINTF("commlib_to_tty: sending X11_AUTH_MSG\n");
                   comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
                                      (unsigned char *)g_x11_cookie_hex, strlen(g_x11_cookie_hex) + 1,
-                                     X11_AUTH_MSG, &err_msg);
+                                     X11_AUTH_MSG, err_msg);
                }
                // CS-1759: When our local stdin is not a tty (e.g. file redirect or pipe),
                // the slave PTY's default ECHO would loop the shepherd's forwarded input back
@@ -1258,15 +1262,15 @@ void *commlib_to_tty(void *t_conf) {
                if (!isatty(STDIN_FILENO)) {
                   DPRINTF("commlib_to_tty: stdin not a tty — sending NOECHO_CTRL_MSG\n");
                   comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
-                                     (unsigned char *)" ", 1, NOECHO_CTRL_MSG, &err_msg);
+                                     (unsigned char *)" ", 1, NOECHO_CTRL_MSG, err_msg);
                }
                /* Send the settings in response */
                snprintf(buf, sizeof(buf), "noshell = %d", g_noshell);
                ret = (int)comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
-                  (unsigned char*)buf, strlen(buf)+1, SETTINGS_CTRL_MSG, &err_msg);
+                  (unsigned char*)buf, strlen(buf)+1, SETTINGS_CTRL_MSG, err_msg);
                DPRINTF("commlib_to_tty: sent SETTINGS_CTRL_MSG, ret = %d\n", ret);
                // Wait for the messages to really have left commlib.
-               comm_wait_for_all_messages_sent(g_comm_handle, &err_msg);
+               comm_wait_for_all_messages_sent(g_comm_handle, err_msg);
                // Now we can wake up the tty_to_commlib thread, and it can start reading from stdin.
                g_client_connected = true;
                wakeup_tty_to_commlib_thread("commlib_to_tty");
@@ -1293,7 +1297,7 @@ void *commlib_to_tty(void *t_conf) {
                   char close_buf[X11_CHANNEL_HEADER_SIZE];
                   ocs_ijs_x11_put_channel(close_buf, conn_id, generation);
                   comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
-                                     (unsigned char *)close_buf, X11_CHANNEL_HEADER_SIZE, X11_CLOSE_MSG, &err_msg);
+                                     (unsigned char *)close_buf, X11_CHANNEL_HEADER_SIZE, X11_CLOSE_MSG, err_msg);
                   break;
                }
                {
@@ -1384,7 +1388,7 @@ void *commlib_to_tty(void *t_conf) {
                   DPRINTF("commlib_to_tty: RECONNECT_REQUEST_MSG outside reconnect mode -> reject\n");
                   comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
                                      (unsigned char *) " ", 1,
-                                     RECONNECT_REJECT_MSG, &err_msg);
+                                     RECONNECT_REJECT_MSG, err_msg);
                   do_exit = 1;
                   continue;
                }
@@ -1392,7 +1396,7 @@ void *commlib_to_tty(void *t_conf) {
                   DPRINTF("commlib_to_tty: RECONNECT token mismatch -> reject\n");
                   comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
                                      (unsigned char *) " ", 1,
-                                     RECONNECT_REJECT_MSG, &err_msg);
+                                     RECONNECT_REJECT_MSG, err_msg);
                   do_exit = 1;
                   continue;
                }
@@ -1420,8 +1424,8 @@ void *commlib_to_tty(void *t_conf) {
                }
                comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
                                   (unsigned char *) accept_buf, accept_len,
-                                  RECONNECT_ACCEPT_MSG, &err_msg);
-               comm_wait_for_all_messages_sent(g_comm_handle, &err_msg);
+                                  RECONNECT_ACCEPT_MSG, err_msg);
+               comm_wait_for_all_messages_sent(g_comm_handle, err_msg);
                // Take over the session.  Unlike REGISTER_CTRL_MSG we do NOT send
                // X11_AUTH_MSG (X11 forwarding already set up at job start) or
                // SETTINGS_CTRL_MSG (shell already running with its noshell setting).
@@ -1456,20 +1460,19 @@ void *commlib_to_tty(void *t_conf) {
                   DPRINTF("commlib_to_tty: exit status \"%s\" is no number\n", buf);
                }
                comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
-                  (unsigned char*)" ", 1, UNREGISTER_RESPONSE_CTRL_MSG, &err_msg);
+                  (unsigned char*)" ", 1, UNREGISTER_RESPONSE_CTRL_MSG, err_msg);
 
                DPRINTF("commlib_to_tty: received exit_status from shepherd: %d\n", g_exit_status);
-               comm_wait_for_all_messages_sent(g_comm_handle, &err_msg);
+               comm_wait_for_all_messages_sent(g_comm_handle, err_msg);
                do_exit = 1;
                break;
          }
       }
-      comm_free_message(&recv_mess, &err_msg);
+      comm_free_message(&recv_mess, err_msg);
    }
 
    thread_func_cleanup(t_conf);
    DPRINTF("commlib_to_tty: exiting commlib_to_tty thread!\n");
-   sge_dstring_free(&err_msg);
    DRETURN(nullptr);
 }
 
@@ -1499,7 +1502,7 @@ void *commlib_to_tty(void *t_conf) {
  * @param[out] p_exit_status Exit status of the remote command (128+signal if
  *                           killed by a signal); 255 when the session ended on
  *                           a keepalive timeout, 0 after a `~.` disconnect (CS-3237).
- * @param[out] p_err_msg     Error description on failure.
+ * @param[out] err_msg       Error description on failure.
  * @return 0 on success; non-zero error code otherwise:
  *         1 invalid parameter, 2 commlib not set up,
  *         3 terminal mode error, 4 tty_to_commlib thread error,
@@ -1509,7 +1512,7 @@ void *commlib_to_tty(void *t_conf) {
  */
 int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, int noshell,
                    int is_rsh, int is_qlogin, const ocs::Ternary force_pty,
-                   const ocs::Ternary suspend_remote, int *p_exit_status, dstring *p_err_msg,
+                   const ocs::Ternary suspend_remote, int *p_exit_status, std::string &err_msg,
                    bool forward_x11, char escape_char) {
    DENTER(TOP_LAYER);
 
@@ -1518,7 +1521,7 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
    THREAD_HANDLE     *pthread_commlib_to_tty = nullptr;
    THREAD_LIB_HANDLE *thread_lib_handle = nullptr;
 
-   if (handle == nullptr || p_err_msg == nullptr || p_exit_status == nullptr || remote_host == nullptr) {
+   if (handle == nullptr || p_exit_status == nullptr || remote_host == nullptr) {
       return 1;
    }
    g_comm_handle = handle;
@@ -1590,7 +1593,8 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
        */
       ret = terminal_enter_raw_mode();
       if (ret != 0) {
-         sge_dstring_sprintf(p_err_msg, "can't set terminal to raw mode: %s (%d)",
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg, "can't set terminal to raw mode: %s (%d)",
             ocs_strerror(ret), ret);
          return 3;
       } else {
@@ -1624,7 +1628,8 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
    ret = create_thread(thread_lib_handle, &pthread_tty_to_commlib,
       "tty_to_commlib thread", 1, tty_to_commlib);
    if (ret != CL_RETVAL_OK) {
-      sge_dstring_sprintf(p_err_msg, "can't create tty_to_commlib thread: %s",
+      err_msg.clear();
+      ocs::uti::sprintf_append(err_msg, "can't create tty_to_commlib thread: %s",
          cl_get_error_text(ret));
       ret_val = 4;
       goto cleanup;
@@ -1634,7 +1639,8 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
    ret = create_thread(thread_lib_handle, &pthread_commlib_to_tty,
       "commlib_to_tty thread", 1, commlib_to_tty);
    if (ret != CL_RETVAL_OK) {
-      sge_dstring_sprintf(p_err_msg, "can't create commlib_to_tty thread: %s",
+      err_msg.clear();
+      ocs::uti::sprintf_append(err_msg, "can't create commlib_to_tty thread: %s",
          cl_get_error_text(ret));
       ret_val = 5;
       goto cleanup;
@@ -1671,7 +1677,8 @@ cleanup:
    ret = terminal_leave_raw_mode();
    DPRINTF("terminal_leave_raw_mode() returned %s (%d)\n", ocs_strerror(ret), ret);
    if (ret != 0) {
-      sge_dstring_sprintf(p_err_msg, "error resetting terminal mode: %s (%d)", ocs_strerror(ret), ret);
+      err_msg.clear();
+      ocs::uti::sprintf_append(err_msg, "error resetting terminal mode: %s (%d)", ocs_strerror(ret), ret);
       ret_val = 7;
    }
 
@@ -1759,7 +1766,7 @@ bool ijs_was_escape_disconnect() {
  *                                 an empty handle/empty list for an OS-assigned
  *                                 ephemeral port.  Supports N-M and N-M:S (step) syntax.
  * @param[out] phandle             Receives the initialized COMM server handle.
- * @param[out] p_err_msg           Error description on failure.
+ * @param[out] err_msg             Error description on failure.
  * @return 0 on success;
  *         1 if no connection could be opened (no port available in range);
  *         2 if connection parameters could not be set.
@@ -1767,7 +1774,7 @@ bool ijs_was_escape_disconnect() {
  */
 int start_ijs_server(cl_framework_t communication_framework, const char *hostname,
                      const char *username, const ocs::tom::ConstList<ocs::tom::RN> port_range,
-                     COMM_HANDLE **phandle, dstring *p_err_msg) {
+                     COMM_HANDLE **phandle, std::string &err_msg) {
    DENTER(TOP_LAYER);
 
    int  ret;
@@ -1779,7 +1786,7 @@ int start_ijs_server(cl_framework_t communication_framework, const char *hostnam
    if (!use_range) {
       // OS-assigned port
       ret = comm_open_connection(true, communication_framework, COMM_SERVER, 0, COMM_CLIENT,
-                                 hostname, username, phandle, p_err_msg);
+                                 hostname, username, phandle, err_msg);
       if (ret != 0 || *phandle == nullptr) {
          ret_val = 1;
       }
@@ -1801,7 +1808,7 @@ int start_ijs_server(cl_framework_t communication_framework, const char *hostnam
             *phandle = nullptr;
             ret = comm_open_connection(true, communication_framework, COMM_SERVER,
                                        static_cast<int>(candidate), COMM_CLIENT,
-                                       hostname, username, phandle, p_err_msg);
+                                       hostname, username, phandle, err_msg);
             if (ret == 0 && *phandle != nullptr) {
                found = true;
             }
@@ -1812,13 +1819,13 @@ int start_ijs_server(cl_framework_t communication_framework, const char *hostnam
          // a busy port was retried away; drop the transient bind-failure state
          comm_reset_application_error();
       } else {
-         sge_dstring_sprintf(p_err_msg, "no free port found in configured port_range");
+         err_msg = "no free port found in configured port_range";
          ret_val = 1;
       }
    }
 
    if (ret_val == 0) {
-      ret = comm_set_connection_param(*phandle, HEARD_FROM_TIMEOUT, 0, p_err_msg);
+      ret = comm_set_connection_param(*phandle, HEARD_FROM_TIMEOUT, 0, err_msg);
       if (ret != 0) {
          ret_val = 2;
       }
@@ -1835,15 +1842,15 @@ int start_ijs_server(cl_framework_t communication_framework, const char *hostnam
  * Over this connectin the stdin/stdout/stderr input/output is transferred.
  *
  * @param phandle Pointer to the COMM server handle. Gets set to nullptr in this function.
- * @param p_err_msg Contains the error reason in case of error.
+ * @param err_msg Contains the error reason in case of error.
  *
- * @return 0: OK 1: Invalid Parameter: phandle = nullptr 2: General error shutting down the COMM server, see p_err_msg for details
+ * @return 0: OK 1: Invalid Parameter: phandle = nullptr 2: General error shutting down the COMM server, see err_msg for details
  *
  * @note MT-NOTE: stop_ijs_server() is not MT safe
  *
  * @see #start_ijs_server, #run_ijs_server, #force_ijs_server_shutdown
  */
-int stop_ijs_server(COMM_HANDLE **phandle, dstring *p_err_msg) {
+int stop_ijs_server(COMM_HANDLE **phandle, std::string &err_msg) {
    DENTER(TOP_LAYER);
 
    int ret = 0;
@@ -1856,7 +1863,8 @@ int stop_ijs_server(COMM_HANDLE **phandle, dstring *p_err_msg) {
       DPRINTF("shut down the connection from our side\n");
       ret = cl_commlib_shutdown_handle(*phandle, false);
       if (ret != CL_RETVAL_OK) {
-         sge_dstring_sprintf(p_err_msg, "error shutting down the connection: %s",
+         err_msg.clear();
+         ocs::uti::sprintf_append(err_msg, "error shutting down the connection: %s",
             cl_get_error_text(ret));
          ret = 2;
       }
@@ -1873,9 +1881,9 @@ int stop_ijs_server(COMM_HANDLE **phandle, dstring *p_err_msg) {
  *
  * @param phandle Handle of the COMM connection, gets set to nullptr in this function.
  * @param this_component Name of this component.
- * @param p_err_msg Contains the error reason in case of error.
+ * @param err_msg Contains the error reason in case of error.
  *
- * @return 0: OK 1: Invalid parameter: phandle == nullptr or *phandle == nullptr 2: Can't shut down connection, see p_err_msg for details
+ * @return 0: OK 1: Invalid parameter: phandle == nullptr or *phandle == nullptr 2: Can't shut down connection, see err_msg for details
  *
  * @note MT-NOTE: force_ijs_server_shutdown() is not MT safe
  *
@@ -1883,13 +1891,13 @@ int stop_ijs_server(COMM_HANDLE **phandle, dstring *p_err_msg) {
  */
 int force_ijs_server_shutdown(COMM_HANDLE **phandle,
                               const char *this_component,
-                              dstring *p_err_msg) {
+                              std::string &err_msg) {
    DENTER(TOP_LAYER);
 
    int     ret;
 
    if (phandle == nullptr || *phandle == nullptr) {
-      sge_dstring_sprintf(p_err_msg, "invalid connection handle");
+      err_msg = "invalid connection handle";
       DPRINTF("invalid connection handle - nothing to shut down\n");
       DRETURN(1);
    }
@@ -1897,10 +1905,10 @@ int force_ijs_server_shutdown(COMM_HANDLE **phandle,
    DPRINTF("connection is still alive\n");
 
    /* This will remove the handle */
-   ret = comm_shutdown_connection(*phandle, COMM_CLIENT, g_hostname, p_err_msg);
+   ret = comm_shutdown_connection(*phandle, COMM_CLIENT, g_hostname, err_msg);
    ocs::uti::c_free(g_hostname);
    if (ret != COMM_RETVAL_OK) {
-      DPRINTF("comm_shutdown_connection() failed: %s (%d)\n", sge_dstring_get_string(p_err_msg), ret);
+      DPRINTF("comm_shutdown_connection() failed: %s (%d)\n", err_msg.c_str(), ret);
       ret = 2;
    } else {
       DPRINTF("successfully shut down the connection\n");

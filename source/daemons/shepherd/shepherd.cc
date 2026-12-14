@@ -72,7 +72,6 @@
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
 #include "uti/config_file.h"
-#include "uti/sge_dstring.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_string_format.h"
 #include "uti/sge_stdio.h"
@@ -1569,18 +1568,9 @@ std::string   &error         /* OUT: error message - if any */
       shepherd_trace("using tls encryption");
    }
 
-   {
-      // bridge: parent_loop() (sge_shepherd_ijs.cc, IJS) still writes into a dstring until the IJS step of
-      // CS-3463; it always initialises that dstring, so its text replaces error and the message is the same as
-      // before
-      dstring ijs_error = DSTRING_INIT;
-      ret = parent_loop(pid, childname, timeout, p_ckpt_info, p_ijs_fds, job_owner,
-                        remote_host.c_str(), remote_port, communication_mode, &exit_status, rusage, &ijs_error);
-      if (const char *ijs_error_str = sge_dstring_get_string(&ijs_error); ijs_error_str != nullptr) {
-         error = ijs_error_str;
-      }
-      sge_dstring_free(&ijs_error);
-   }
+   // parent_loop() replaces the text of error, it is only read when parent_loop() failed
+   ret = parent_loop(pid, childname, timeout, p_ckpt_info, p_ijs_fds, job_owner, remote_host.c_str(), remote_port,
+                     communication_mode, &exit_status, rusage, error);
    if (ret != 0) {
       shepherd_error(1, "startup of qrsh job failed: " SFN, error.c_str());
    }
