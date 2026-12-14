@@ -596,6 +596,56 @@ LoadConfigurations()
    LoadConfigFile "$dir/schedconf" "-Msconf"
 }
 
+## @brief Put the values of the new cluster into the configurations of the backup
+#
+# In copy mode inst_sge -upd passes the execd spool directory, the gid range and the
+# administrator mail it asked for; in upgrade mode it passes empty values, and the backup
+# keeps its own (CS-3547). A non-empty value replaces the one of the backup before anything
+# is loaded: execd_spool_dir, gid_range and administrator_mail of the global configuration,
+# and execd_spool_dir of every host configuration that sets one. A host gets the directory
+# itself, as the execd installation writes it - the execd appends its host name. Without
+# this a clone keeps the spool directories of the cluster it was copied from, and its execds
+# run in the other cluster's spool.
+#
+# inst_sge loads a clone of the backup, so the files are changed in place.
+#
+# @param $1 the backup directory
+# @return 0
+ApplyNewClusterValues()
+{
+   anc_dir="${1:?Need the backup directory}"
+   anc_global="$anc_dir/configurations/global"
+
+   if [ -f "$anc_global" ]; then
+      if [ -n "$EXECD_SPOOL_DIR" ]; then
+         LogIt "I" "global configuration: execd_spool_dir $EXECD_SPOOL_DIR"
+         ReplaceOrAddLine "$anc_global" '^execd_spool_dir[[:space:]].*' "execd_spool_dir $EXECD_SPOOL_DIR"
+      fi
+      if [ -n "$GID_RANGE" ]; then
+         LogIt "I" "global configuration: gid_range $GID_RANGE"
+         ReplaceOrAddLine "$anc_global" '^gid_range[[:space:]].*' "gid_range $GID_RANGE"
+      fi
+      if [ -n "$ADMIN_MAIL" ]; then
+         LogIt "I" "global configuration: administrator_mail $ADMIN_MAIL"
+         ReplaceOrAddLine "$anc_global" '^administrator_mail[[:space:]].*' "administrator_mail $ADMIN_MAIL"
+      fi
+   fi
+
+   if [ -z "$EXECD_SPOOL_DIR" ]; then
+      return 0
+   fi
+   for anc_file in "$anc_dir/configurations/"*; do
+      if [ ! -f "$anc_file" ] || [ "$anc_file" = "$anc_global" ]; then
+         continue
+      fi
+      if grep '^execd_spool_dir[[:space:]]' "$anc_file" > /dev/null 2>&1; then
+         LogIt "I" "configuration of `basename "$anc_file"`: execd_spool_dir $EXECD_SPOOL_DIR"
+         ReplaceLineWithMatch "$anc_file" '^execd_spool_dir[[:space:]].*' "execd_spool_dir $EXECD_SPOOL_DIR"
+      fi
+   done
+   return 0
+}
+
 
 #Load one all the configurations
 LoadOnce()
@@ -978,6 +1028,8 @@ CheckReservedHostGroupNames "${DIR}"
 # CS-2450: refuse a backup whose object names carry wildcard expression characters.
 # Must run before IterativeLoad, i.e. before anything is loaded.
 CheckPatternObjectNames "${DIR}"
+
+ApplyNewClusterValues "${DIR}"
 
 $INFOTEXT "Loading saved cluster configuration from $DIR (log in $MESSAGE_FILE_NAME)..."
 
