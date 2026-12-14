@@ -59,9 +59,5 @@ int mailrec_unparse(ocs::tom::ConstList<ocs::tom::MR> head, char *mail_str, unsi
 std::string &
 ocs_mailopt_append(std::string &out, uint32_t opt);
 
-// bridge for sge_jsv_script.cc, whose command buffer is still a dstring (CS-3463)
-bool
-sge_mailopt_to_dstring(uint32_t opt, dstring *string);
-
 int 
 sge_parse_mail_options(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *mail_str, uint32_t prog_number);

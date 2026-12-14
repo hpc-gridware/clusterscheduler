@@ -3278,21 +3278,6 @@ job_get_ckpt_attr(const uint32_t op) {
 }
 
 /**
- * @brief Write the checkpointing occasions into a dstring, a bridge over job_get_ckpt_attr()
- *
- * Goes with its last caller, sge_jsv_script.cc (CS-3463).
- *
- * @param op the `JB_checkpoint_attr` bit field
- * @param[out] string receives the letters, appended
- * @return always true
- */
-bool job_get_ckpt_attr(uint32_t op, dstring *string) {
-   DENTER(TOP_LAYER);
-   sge_dstring_append(string, job_get_ckpt_attr(op).c_str());
-   DRETURN(true);
-}
-
-/**
  * @brief Append the verification level as the letter a user wrote
  *
  * @param out the string to append to; its content is kept
@@ -3315,21 +3300,6 @@ ocs_job_verify_attr_append(std::string &out, const uint32_t op) {
    }
    out.push_back(letter);
    return out;
-}
-
-/**
- * @brief Write the verification level as the letter a user wrote, a bridge over ocs_job_verify_attr_append()
- *
- * Goes with its last caller, sge_jsv_script.cc (CS-3463).
- *
- * @param op one of the `*_VERIFY` values
- * @param[out] string receives the letter, appended; an unknown value yields `n`
- * @return always true
- */
-bool job_get_verify_attr(const uint32_t op, dstring *string) {
-   std::string letter;
-   sge_dstring_append(string, ocs_job_verify_attr_append(letter, op).c_str());
-   return true;
 }
 
 bool

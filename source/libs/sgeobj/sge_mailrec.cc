@@ -43,7 +43,6 @@
 
 #include "uti/ocs_Tokenizer.h"
 #include "uti/ocs_Bits.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge_string.h"
@@ -261,24 +260,6 @@ std::string &ocs_mailopt_append(std::string &out, const uint32_t opt) {
       out.push_back('s');
    }
    return out;
-}
-
-/**
- * @brief Append the mail options to a dstring, a bridge over ocs_mailopt_append()
- *
- * Goes with its last caller (CS-3463). Nothing is appended when no option bit is set, so the text of an
- * untouched dynamic dstring stays nullptr, as before.
- *
- * @param opt the mail option bit field
- * @param[out] string receives the letters, appended
- * @return true
- */
-bool sge_mailopt_to_dstring(const uint32_t opt, dstring *string) {
-   std::string text;
-   if (!ocs_mailopt_append(text, opt).empty()) {
-      sge_dstring_append(string, text.c_str());
-   }
-   return true;
 }
 
 /***********************************************************************/

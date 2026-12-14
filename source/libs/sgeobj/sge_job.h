@@ -526,16 +526,8 @@ bool job_set_owner_and_group(ocs::tom::Element<ocs::tom::JB> job, uint32_t uid, 
 std::string
 job_get_ckpt_attr(uint32_t op);
 
-// bridge for sge_jsv_script.cc, whose command buffer is still a dstring (CS-3463)
-bool
-job_get_ckpt_attr(uint32_t op, dstring *string);
-
 std::string &
 ocs_job_verify_attr_append(std::string &out, uint32_t op);
-
-// bridge for sge_jsv_script.cc, whose command buffer is still a dstring (CS-3463)
-bool
-job_get_verify_attr(uint32_t op, dstring *string);
 
 void set_context(ocs::tom::ConstList<ocs::tom::CX> change, ocs::tom::Element<ocs::tom::JB> job);
 

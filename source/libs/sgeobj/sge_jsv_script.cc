@@ -51,9 +51,9 @@
 #include <tuple>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "uti/ocs_string_format.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_io.h"
 #include "uti/sge_log.h"
 #include "uti/sge_parse_num_par.h"
@@ -129,12 +129,12 @@
  * @param jsv the JSV instance the command came from
  * @param answer_list receives error messages
  * @param c the command
- * @param s its subcommand, if any
- * @param a the remaining arguments
+ * @param s its subcommand, empty if the line has none
+ * @param a the remaining arguments, empty if the line has none
  * @return true when the command was handled
  */
 typedef bool (*jsv_command_f)(ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
-                              const dstring *c, const dstring *s, const dstring *a);
+                              const std::string &c, const std::string &s, const std::string &a);
 
 /// One entry of the table mapping a JSV command name onto its handler
 typedef struct jsv_command_t_ jsv_command_t;
@@ -145,33 +145,36 @@ struct jsv_command_t_ {
    jsv_command_f func;  ///< the handler for it
 };
 
+/**
+ * @brief Split a line of a JSV script into the command, the subcommand and the arguments
+ *
+ * The command and the subcommand end at a blank, leading blanks before each are skipped; the arguments are
+ * the rest of the line after the one blank that ends the subcommand, as they are, so runs of blanks in a
+ * value are kept (CS-3315). A part the line does not have stays empty, and an empty rest means no arguments:
+ * "PARAM ac " deletes ac. None of the parts is ever set to an empty text, so empty() is exactly "missing".
+ *
+ * @param input the line, without its newline
+ * @param[out] command receives the command, appended
+ * @param[out] subcommand receives the subcommand, appended
+ * @param[out] args receives the arguments, appended
+ * @return always true
+ */
 static bool
-jsv_split_commandline(const char *input, dstring *command, dstring *subcommand, dstring *args) {
+jsv_split_commandline(const std::string_view input, std::string &command, std::string &subcommand,
+                      std::string &args) {
    DENTER(TOP_LAYER);
-   // CS-3315: the command and the sub command end at a blank, the arguments are the rest of the
-   // line after one blank, as they are: runs of blanks in a value are kept
-   if (input != nullptr) {
-      const char *p = input;
-      while (*p == ' ') {
-         p++;
-      }
-      const char *end = strchr(p, ' ');
-      if (*p != '\0') {
-         std::string token1{p, end != nullptr ? static_cast<size_t>(end - p) : strlen(p)};
-         sge_dstring_append(command, token1.c_str());
-      }
-      if (end != nullptr) {
-         p = end;
-         while (*p == ' ') {
-            p++;
-         }
-         end = strchr(p, ' ');
-         if (*p != '\0') {
-            std::string token2{p, end != nullptr ? static_cast<size_t>(end - p) : strlen(p)};
-            sge_dstring_append(subcommand, token2.c_str());
+   auto p = input.find_first_not_of(' ');
+   if (p != std::string_view::npos) {
+      auto end = input.find(' ', p);
+      command.append(input.substr(p, end == std::string_view::npos ? std::string_view::npos : end - p));
+      if (end != std::string_view::npos) {
+         p = input.find_first_not_of(' ', end);
+         if (p != std::string_view::npos) {
+            end = input.find(' ', p);
+            subcommand.append(input.substr(p, end == std::string_view::npos ? std::string_view::npos : end - p));
             // an empty rest means no arguments, as before: "PARAM ac " deletes ac
-            if (end != nullptr && end[1] != '\0') {
-               sge_dstring_append(args, end + 1);
+            if (end != std::string_view::npos && end + 1 < input.size()) {
+               args.append(input.substr(end + 1));
             }
          }
       }
@@ -179,20 +182,26 @@ jsv_split_commandline(const char *input, dstring *command, dstring *subcommand, 
    DRETURN(true);
 }
 
+/**
+ * @brief Split the arguments of a JSV line into the first token and the rest
+ *
+ * The token ends at the first blank, the arguments are the rest after it, as they are (CS-3315). A blank at the
+ * start of @p input gives an empty token. Neither part is ever set to an empty text, so empty() is exactly
+ * "missing", and an empty rest means no arguments.
+ *
+ * @param input the text to split, e.g. the arguments of jsv_split_commandline()
+ * @param[out] token receives the token, appended
+ * @param[out] args receives the rest after the blank, appended
+ * @return always true
+ */
 static bool
-jsv_split_token(const dstring *input, dstring *token, dstring *args) {
+jsv_split_token(const std::string_view input, std::string &token, std::string &args) {
    DENTER(TOP_LAYER);
-   // CS-3315: the token ends at the first blank, the arguments are the rest after it, as they are
-   if (const char *i = sge_dstring_get_string(input); i != nullptr) {
-      const char *end = strchr(i, ' ');
-      std::string token1{i, end != nullptr ? static_cast<size_t>(end - i) : strlen(i)};
-      if (!token1.empty()) {
-         sge_dstring_append(token, token1.c_str());
-      }
-      // an empty rest means no arguments, as before
-      if (end != nullptr && end[1] != '\0') {
-         sge_dstring_append(args, end + 1);
-      }
+   const auto end = input.find(' ');
+   token.append(input.substr(0, end));
+   // an empty rest means no arguments, as before
+   if (end != std::string_view::npos && end + 1 < input.size()) {
+      args.append(input.substr(end + 1));
    }
    DRETURN(true);
 }
@@ -394,18 +403,19 @@ ocs_jsv_set_cmdarg_param(const ocs::tom::Element<ocs::tom::JB> new_job, ocs::tom
  * @param jsv the JSV (JSV), holding the new job
  * @param answer_list receives errors
  * @param c the command, PARAM
- * @param s the parameter name, nullptr if the line has none
- * @param a the parameter value, nullptr if the line has none
+ * @param s the parameter name, empty if the line has none
+ * @param a the parameter value, empty if the line has none
  * @return true if the parameter was applied, false on an error
  */
 static bool
 jsv_handle_param_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
-                         const dstring *c, const dstring *s, const dstring *a) {
+                         const std::string &c, const std::string &s, const std::string &a) {
    DENTER(TOP_LAYER);
 
    bool ret = true;
-   const char *param = sge_dstring_get_string(s);
-   const char *value = sge_dstring_get_string(a);
+   // a missing name or value is an empty string, which the checks below take as nullptr, as before (CS-3139)
+   const char *param = s.empty() ? nullptr : s.c_str();
+   const char *value = a.empty() ? nullptr : a.c_str();
 
    if (param != nullptr) {
       bool skip_check = false;
@@ -1153,26 +1163,24 @@ jsv_handle_param_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::L
  * @param jsv the JSV
  * @param answer_list receives an error message
  * @param c the command, SEND
- * @param s the subcommand, ENV; nullptr if the line has none
+ * @param s the subcommand, ENV; empty if the line has none
  * @param a not used
  * @return true if the subcommand is known, false otherwise
  */
 static bool
 jsv_handle_send_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
-                        const dstring *c, const dstring *s, const dstring *a) {
+                        const std::string &c, const std::string &s, const std::string &a) {
    DENTER(TOP_LAYER);
    bool ret = true;
 
-   const char *subcommand = sge_dstring_get_string(s);
-   if (subcommand != nullptr && strcmp(subcommand, "ENV") == 0) {
+   if (s == "ENV") {
       jsv.set<JSV_send_env>(true);
    } else {
       /*
        * Invalid subcommand. JSV seems to wait for information which
        * is not available in this version. Job will be rejected.
        */
-      answer_list_add_sprintf(answer_list, STATUS_DENIED, ANSWER_QUALITY_ERROR, MSG_JSV_PARSE_OBJECT_S,
-                              subcommand != nullptr ? subcommand : "");
+      answer_list_add_sprintf(answer_list, STATUS_DENIED, ANSWER_QUALITY_ERROR, MSG_JSV_PARSE_OBJECT_S, s.c_str());
 
       jsv.set<JSV_send_env>(false);
       ret = false;
@@ -1189,71 +1197,65 @@ jsv_handle_send_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::Li
  * @param jsv the JSV; JSV_accept and JSV_done are set
  * @param answer_list receives the rejection message or an error message
  * @param c the command, RESULT
- * @param s the subcommand, STATE; nullptr if the line has none
+ * @param s the subcommand, STATE; empty if the line has none
  * @param a the state (ACCEPT, CORRECT, REJECT, REJECT_WAIT), optionally followed by a message;
- *          nullptr if the line has none
+ *          empty if the line has none
  * @return true if the line could be understood, false otherwise
  */
 static bool
 jsv_handle_result_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
-                          const dstring *c, const dstring *s, const dstring *a) {
+                          const std::string &c, const std::string &s, const std::string &a) {
    DENTER(TOP_LAYER);
    bool ret = true;
 
-   dstring m = DSTRING_INIT;
-   dstring st = DSTRING_INIT;
-   jsv_split_token(a, &st, &m);
+   std::string message;
+   std::string state;
+   jsv_split_token(a, state, message);
 
-   const char *sub_command = sge_dstring_get_string(s);
-   const char *state = sge_dstring_get_string(&st);
-   const char *message = sge_dstring_get_string(&m);
-   if (sub_command != nullptr && strcmp(sub_command, "STATE") == 0) {
-      if (state == nullptr) {
+   if (s == "STATE") {
+      if (state.empty()) {
          answer_list_add_sprintf(answer_list, STATUS_DENIED, ANSWER_QUALITY_ERROR, MSG_JSV_STATE_S, "");
          ret = false;
-      } else if (strcmp(state, "ACCEPT") == 0) {
+      } else if (state == "ACCEPT") {
          DPRINTF("Job is accepted\n");
          jsv.set<JSV_accept>(true);
          jsv.set<JSV_done>(true);
-      } else if (strcmp(state, "CORRECT") == 0) {
+      } else if (state == "CORRECT") {
          DPRINTF("Job is corrected\n");
          jsv.set<JSV_accept>(true);
          jsv.set<JSV_done>(true);
-      } else if (strcmp(state, "REJECT") == 0) {
+      } else if (state == "REJECT") {
          DPRINTF("Job is rejected\n");
-         if (message != nullptr) {
+         if (!message.empty()) {
             // the message is text from the JSV script, never a format
-            answer_list_add(answer_list, message, STATUS_DENIED, ANSWER_QUALITY_ERROR);
+            answer_list_add(answer_list, message.c_str(), STATUS_DENIED, ANSWER_QUALITY_ERROR);
          } else {
             answer_list_add_sprintf(answer_list, STATUS_DENIED, ANSWER_QUALITY_ERROR, MSG_JSV_REJECTED);
          }
          jsv.set<JSV_accept>(false);
          jsv.set<JSV_done>(true);
-      } else if (strcmp(state, "REJECT_WAIT") == 0) {
+      } else if (state == "REJECT_WAIT") {
          DPRINTF("Job is rejected temporarily\n");
-         if (message != nullptr) {
+         if (!message.empty()) {
             // the message is text from the JSV script, never a format
-            answer_list_add(answer_list, message, STATUS_DENIED, ANSWER_QUALITY_ERROR);
+            answer_list_add(answer_list, message.c_str(), STATUS_DENIED, ANSWER_QUALITY_ERROR);
          } else {
             answer_list_add_sprintf(answer_list, STATUS_DENIED, ANSWER_QUALITY_ERROR, MSG_JSV_TMPREJECT);
          }
          jsv.set<JSV_accept>(false);
          jsv.set<JSV_done>(true);
       } else {
-         answer_list_add_sprintf(answer_list, STATUS_DENIED, ANSWER_QUALITY_ERROR, MSG_JSV_STATE_S, state);
+         answer_list_add_sprintf(answer_list, STATUS_DENIED, ANSWER_QUALITY_ERROR, MSG_JSV_STATE_S, state.c_str());
          ret = false;
       }
    } else {
-      answer_list_add_sprintf(answer_list, STATUS_DENIED, ANSWER_QUALITY_ERROR, MSG_JSV_COMMAND_S,
-                              sub_command != nullptr ? sub_command : "");
+      answer_list_add_sprintf(answer_list, STATUS_DENIED, ANSWER_QUALITY_ERROR, MSG_JSV_COMMAND_S, s.c_str());
       ret = false;
    }
    
    /* disable sending of env variables for the next job verification */
    jsv.set<JSV_send_env>(false);
 
-   sge_dstring_free(&m);
-   sge_dstring_free(&st);
    DRETURN(ret);
 }
 
@@ -1273,19 +1275,18 @@ jsv_send_queue_list(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::ListPt
    DENTER(TOP_LAYER);
 
    if (queue_list) {
-      dstring buffer = DSTRING_INIT;
-      sge_dstring_sprintf(&buffer, "%s %s", prefix, name);
+      std::string buffer;
+      ocs::uti::sprintf_append(buffer, "%s %s", prefix, name);
 
       bool first = true;
       for (const auto queue : queue_list) {
          const char *queue_pattern = queue.get<QR_name>();
 
-         sge_dstring_append_char(&buffer, first ? ' ' : ',');
-         sge_dstring_sprintf_append(&buffer, "%s", queue_pattern);
+         buffer.push_back(first ? ' ' : ',');
+         ocs::uti::sprintf_append(buffer, "%s", queue_pattern);
          first = false;
       }
-      jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
-      sge_dstring_free(&buffer);
+      jsv_send_command(jsv, answer_list, buffer.c_str());
    }
    DRETURN(true);
 }
@@ -1329,23 +1330,23 @@ jsv_send_path_list(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::ListPtr
    if (!path_list) {
       DRETURN(true);
    }
-   dstring buffer = DSTRING_INIT;
-   sge_dstring_clear(&buffer);
-   sge_dstring_sprintf(&buffer, "%s %s", prefix, name);
+   std::string buffer;
+   ocs::uti::sprintf_append(buffer, "%s %s", prefix, name);
 
    bool first = true;
    for (const auto shell : path_list) {
-      sge_dstring_append_char(&buffer, first ? ' ' : ',');
+      buffer.push_back(first ? ' ' : ',');
       if (const char *hostname = shell.get<PN_host>();
           hostname != nullptr) {
-         sge_dstring_append(&buffer, hostname);
-         sge_dstring_append_char(&buffer, ':');
+         buffer.append(hostname);
+         buffer.push_back(':');
       }
-      sge_dstring_append(&buffer, shell.get<PN_path>());
+      if (const char *path = shell.get<PN_path>(); path != nullptr) {
+         buffer.append(path);
+      }
       first = false;
    }
-   jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
-   sge_dstring_free(&buffer);
+   jsv_send_command(jsv, answer_list, buffer.c_str());
    DRETURN(true);
 }
 
@@ -1364,10 +1365,10 @@ jsv_send_path_list(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::ListPtr
  */
 static bool
 jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
-                           const dstring *c, const dstring *s, const dstring *a) {
+                           const std::string &c, const std::string &s, const std::string &a) {
    DENTER(TOP_LAYER);
    const auto  prefix = "PARAM";
-   dstring buffer = DSTRING_INIT;
+   std::string buffer;
    bool ret = true;
    const auto old_job = ocs_jsv_get_job<JSV_old_job>(jsv);
 
@@ -1377,36 +1378,36 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
 
    // JSV VERSION <major>.<minor> (read-only)
    // CS-3315: 1.1 tells a JSV that environment values are escaped in both directions
-   sge_dstring_clear(&buffer);
-   sge_dstring_sprintf(&buffer, "%s VERSION 1.1", prefix);
-   ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+   buffer.clear();
+   ocs::uti::sprintf_append(buffer, "%s VERSION 1.1", prefix);
+   ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
 
    // JSV CONTEXT "client"|"server" (read-only)
-   sge_dstring_clear(&buffer);
-   sge_dstring_sprintf(&buffer, "%s CONTEXT %s", prefix,
-                       (strcmp(jsv.get<JSV_context>(), JSV_CONTEXT_CLIENT) == 0 ? "client" : "server"));
-   ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+   buffer.clear();
+   ocs::uti::sprintf_append(buffer, "%s CONTEXT %s", prefix,
+                            (strcmp(jsv.get<JSV_context>(), JSV_CONTEXT_CLIENT) == 0 ? "client" : "server"));
+   ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    
    // JSV CLIENT <program_name> (read-only)
-   sge_dstring_clear(&buffer);
-   sge_dstring_sprintf(&buffer, "%s CLIENT %s", prefix, to_cstr(component_get_component_id()));
-   ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+   buffer.clear();
+   ocs::uti::sprintf_append(buffer, "%s CLIENT %s", prefix, to_cstr(component_get_component_id()));
+   ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
 
    // JSV USER <user_name> (read-only)
-   sge_dstring_clear(&buffer);
-   sge_dstring_sprintf(&buffer, "%s USER %s", prefix, old_job.get<JB_owner>());
-   ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+   buffer.clear();
+   ocs::uti::sprintf_append(buffer, "%s USER %s", prefix, old_job.get<JB_owner>());
+   ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
 
    // JSV GROUP <group_name> (read-only)
-   sge_dstring_clear(&buffer);
-   sge_dstring_sprintf(&buffer, "%s GROUP %s", prefix, old_job.get<JB_group>());
-   ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+   buffer.clear();
+   ocs::uti::sprintf_append(buffer, "%s GROUP %s", prefix, old_job.get<JB_group>());
+   ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
 
    // JSV JOB_ID <jid> (optional; read-only)
    if (uint32_t jid = old_job.get<JB_job_number>(); jid > 0) {
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s JOB_ID " sge_u32, prefix, jid);
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s JOB_ID " sge_u32, prefix, jid);
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    // JSV COMMAND
@@ -1416,9 +1417,9 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
    {
       const char *script_name = old_job.get<JB_script_file>();
 
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s CMDNAME %s", prefix, (script_name != nullptr) ? script_name : "NONE");
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s CMDNAME %s", prefix, (script_name != nullptr) ? script_name : "NONE");
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    // JSV SCRIPT_ARGS
@@ -1426,14 +1427,14 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
       const ocs::tom::ConstList<ocs::tom::ST> list = old_job.get<JB_job_args>();
       int i = 0;
 
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s CMDARGS " sge_u32, prefix, static_cast<uint32_t>(list.size()));
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s CMDARGS " sge_u32, prefix, static_cast<uint32_t>(list.size()));
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
 
       for (const auto elem : list) {
-         sge_dstring_clear(&buffer);
-         sge_dstring_sprintf(&buffer, "%s CMDARG%d %s", prefix, i, elem.get<ST_name>());
-         ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "%s CMDARG%d %s", prefix, i, elem.get<ST_name>());
+         ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
          i++;
       }
    }
@@ -1444,55 +1445,55 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
       struct tm time_struct = {0};
 
       localtime_r(&clocks, &time_struct);
-      sge_dstring_clear(&buffer);
+      buffer.clear();
       // tm_mon counts from 0, the date format from 1 (CS-3137)
-      sge_dstring_sprintf(&buffer, "%s a %04d%02d%02d%02d%02d.%02d", prefix, time_struct.tm_year + 1900,
-                          time_struct.tm_mon + 1, time_struct.tm_mday, time_struct.tm_hour, time_struct.tm_min,
-                          time_struct.tm_sec);
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      ocs::uti::sprintf_append(buffer, "%s a %04d%02d%02d%02d%02d.%02d", prefix, time_struct.tm_year + 1900,
+                               time_struct.tm_mon + 1, time_struct.tm_mday, time_struct.tm_hour, time_struct.tm_min,
+                               time_struct.tm_sec);
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    // -ac variable[=value],... (optional; the context with the instructions of -ac, -dc and -sc applied)
    if (const auto context_list = ocs_context_get_effective(old_job); context_list) {
       bool first = true;
 
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "PARAM ac");
+      buffer.clear();
+      buffer.append("PARAM ac");
       for (const auto context : *context_list) {
          const char *name = context.get<VA_variable>();
          const char *value = context.get<VA_value>();
 
-         sge_dstring_sprintf_append(&buffer, (first) ? " " : ",");
+         buffer.push_back(first ? ' ' : ',');
          first = false;
          if (value != nullptr) {
-            sge_dstring_sprintf_append(&buffer, "%s=%s", name, value);
+            ocs::uti::sprintf_append(buffer, "%s=%s", name, value);
          } else {
-            sge_dstring_sprintf_append(&buffer, "%s", name);
+            ocs::uti::sprintf_append(buffer, "%s", name);
          }
       }
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    // -ar (optional)
    if (uint32_t ar_id = old_job.get<JB_ar>(); ar_id > 0) {
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s ar " sge_u32, prefix, ar_id);
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s ar " sge_u32, prefix, ar_id);
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    // -A <account_string> (optional)
    if (const char *account_string = old_job.get<JB_account>(); account_string != nullptr) {
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s A %s", prefix, account_string);
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s A %s", prefix, account_string);
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    // -b y|n
    // PARAM b y|n (optional; only available if -b y was specified)
    if (job_is_binary(old_job)) {
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s b %c", prefix, job_is_binary(old_job) ? 'y' : 'n');
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s b %c", prefix, job_is_binary(old_job) ? 'y' : 'n');
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    // -c n|s|m|x   or
@@ -1500,32 +1501,32 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
    // PARAM c_occasion <occasion_string> (optional; <occasion_string> := ['n']['s']['m']['x']
    // PARAM c_interval <interval> (optional; <interval> := <2_digits>:<2_digits>:<2_digits>)
    if (uint32_t interval = old_job.get<JB_checkpoint_interval>(); interval > 0) {
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s c_interval ", prefix);
-      double_print_time_to_dstring((double)interval, &buffer);
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s c_interval ", prefix);
+      ocs_double_time_append(buffer, static_cast<double>(interval));
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
    if (uint32_t attr = old_job.get<JB_checkpoint_attr>(); attr > 0) {
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s c_occasion ", prefix);
-      job_get_ckpt_attr(attr, &buffer);
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s c_occasion ", prefix);
+      buffer.append(job_get_ckpt_attr(attr));
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    // -ckpt name (optional)
    if (const char *ckpt = old_job.get<JB_checkpoint_name>(); ckpt != nullptr) {
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s ckpt %s", prefix, ckpt);
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s ckpt %s", prefix, ckpt);
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    // -cwd
    // Different to commandline. If -cwd was specified it will be exported to the JSV by passing
    // the complete path. To remove the path the JSV has to pass an empty path. (optional)
    if (const char *cwd = old_job.get<JB_cwd>(); cwd != nullptr) {
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s cwd %s", prefix, cwd);
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s cwd %s", prefix, cwd);
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    /* -C (not handled in JSV) */
@@ -1537,12 +1538,12 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
       struct tm time_struct = {0};
 
       localtime_r(&clocks, &time_struct);
-      sge_dstring_clear(&buffer);
+      buffer.clear();
       // tm_mon counts from 0, the date format from 1 (CS-3137)
-      sge_dstring_sprintf(&buffer, "%s dl %04d%02d%02d%02d%02d.%02d", prefix, time_struct.tm_year + 1900,
-                          time_struct.tm_mon + 1, time_struct.tm_mday, time_struct.tm_hour, time_struct.tm_min,
-                          time_struct.tm_sec);
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      ocs::uti::sprintf_append(buffer, "%s dl %04d%02d%02d%02d%02d.%02d", prefix, time_struct.tm_year + 1900,
+                               time_struct.tm_mon + 1, time_struct.tm_mday, time_struct.tm_hour, time_struct.tm_min,
+                               time_struct.tm_sec);
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    /* -hard (handled as [global|master|server]_[l|q]_hard */
@@ -1550,38 +1551,38 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
    // -hold_jid wc_job_list (optional)
    if (const ocs::tom::ConstList<ocs::tom::JRE> hold_jid_list = old_job.get<JB_jid_request_list>();
        hold_jid_list) {
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s hold_jid", prefix);
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s hold_jid", prefix);
       bool first = true;
       for (const auto hold_jid : hold_jid_list) {
-         sge_dstring_append_char(&buffer, first ? ' ' : ',');
+         buffer.push_back(first ? ' ' : ',');
          if (const char *name = hold_jid.get<JRE_job_name>(); name != nullptr) {
-            sge_dstring_sprintf_append(&buffer, "%s", name);
+            ocs::uti::sprintf_append(buffer, "%s", name);
          } else {
-            sge_dstring_sprintf_append(&buffer, sge_u32, hold_jid.get<JRE_job_number>());
+            ocs::uti::sprintf_append(buffer, sge_u32, hold_jid.get<JRE_job_number>());
          }
          first = false;
       }
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    // -hold_jid_ad wc_job_list (optional)
    if (const ocs::tom::ConstList<ocs::tom::JRE> hold_jid_list = old_job.get<JB_ja_ad_request_list>();
        hold_jid_list) {
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s hold_jid_ad", prefix);
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s hold_jid_ad", prefix);
       bool first = true;
       for (const auto hold_jid : hold_jid_list) {
-         sge_dstring_append_char(&buffer, first ? ' ' : ',');
+         buffer.push_back(first ? ' ' : ',');
          if (const char *name = hold_jid.get<JRE_job_name>(); name != nullptr) {
-            sge_dstring_sprintf_append(&buffer, "%s", name);
+            ocs::uti::sprintf_append(buffer, "%s", name);
          } else {
             uint32_t jid = hold_jid.get<JRE_job_number>();
-            sge_dstring_sprintf_append(&buffer, sge_u32, jid);
+            ocs::uti::sprintf_append(buffer, sge_u32, jid);
          }
          first = false;
       }
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    // -h (optional; only available if job is in user hold)
@@ -1589,25 +1590,25 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
    // in difference with the qsub -h switch the setting is provided as (PARAM h u) where 'u' means "user hold"
    // 'n' would mean "no hold" but in this case the parameter is not provided to the JSV script
    if (const ocs::tom::ConstList<ocs::tom::RN> hold_list = old_job.get<JB_ja_u_h_ids>(); hold_list) {
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s h u", prefix);
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s h u", prefix);
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    // -inherit (not handled in JSV)
 
    // -j y | n (optional; only available when -j y was specified)
    if (const bool merge = old_job.get<JB_merge_stderr>()) {
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s j %c", prefix, merge ? 'y' : 'n');
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s j %c", prefix, merge ? 'y' : 'n');
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    // -js job_share (optional)
    if (uint32_t job_share = old_job.get<JB_jobshare>(); job_share > 0) {
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s js " sge_u32, prefix, job_share);
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s js " sge_u32, prefix, job_share);
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    // -l (optional)
@@ -1642,34 +1643,36 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
 
    // -m [b][e][a][s] or n (optional; only provided to JSV script if != 'n'
    if (uint32_t mail_options = old_job.get<JB_mail_options>(); mail_options > 0) {
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s m ", prefix);
-      sge_mailopt_to_dstring(mail_options, &buffer);
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s m ", prefix);
+      ocs_mailopt_append(buffer, mail_options);
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    // -M <mail_addr>, ... (optional)
    if (const ocs::tom::ConstList<ocs::tom::MR> mail_list = old_job.get<JB_mail_list>(); mail_list) {
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s M", prefix);
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s M", prefix);
       bool first = true;
       for (const auto mail : mail_list) {
          const char *user = mail.get<MR_user>();
-         sge_dstring_append_char(&buffer, first ? ' ' : ',');
-         sge_dstring_append(&buffer, user);
+         buffer.push_back(first ? ' ' : ',');
+         if (user != nullptr) {
+            buffer.append(user);
+         }
          if (const char *host = mail.get<MR_host>(); host != nullptr) {
-            sge_dstring_sprintf_append(&buffer, "@%s", host);
+            ocs::uti::sprintf_append(buffer, "@%s", host);
          }
          first = false;
       }
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    // -notify y|n (optional; only available when -notify y was specified)
    if (const bool notify = old_job.get<JB_notify>(); notify) {
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s notify %c", prefix, notify ? 'y' : 'n');
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s notify %c", prefix, notify ? 'y' : 'n');
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    // -now y|n (not available in JSV)
@@ -1677,9 +1680,9 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
    // -N <job_name>
    // optional; only available if specified during job submission
    if (const char *name = old_job.get<JB_job_name>(); name != nullptr) {
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s N %s", prefix, name);
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s N %s", prefix, name);
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    // -noshell y | n (not handled in JSV)
@@ -1697,23 +1700,23 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
 
    // -P project_name (optional; only available if specified during submission)
    if (const char *project = old_job.get<JB_project>(); project != nullptr) {
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s P %s", prefix, project);
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s P %s", prefix, project);
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    // -p priority (optional; only provided if specified during submission and != 0)
    if (int priority = static_cast<int>(old_job.get<JB_priority>()) - 1024; priority != 0) {
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s p %d", prefix, priority);
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s p %d", prefix, priority);
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    // -tc task concurrency (optional; only provided if specified during submission
    if (int max_tasks = static_cast<int>(old_job.get<JB_ja_task_concurrency>()); max_tasks != 0) {
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s tc %d", prefix, max_tasks);
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s tc %d", prefix, max_tasks);
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    /*
@@ -1726,57 +1729,57 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
       if (binding_elem) {
          // -bamount
          uint32_t amount = binding_elem.get<BN_amount>();
-         sge_dstring_clear(&buffer);
-         sge_dstring_sprintf(&buffer, "%s bamount " sge_u32, prefix, amount);
-         ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "%s bamount " sge_u32, prefix, amount);
+         ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
 
          // -btype
          ocs::BindingType::Type type = ocs::Job::binding_get_type(old_job);
-         sge_dstring_clear(&buffer);
-         sge_dstring_sprintf(&buffer, "%s btype %s", prefix, ocs::BindingType::to_string(type).c_str());
-         ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "%s btype %s", prefix, ocs::BindingType::to_string(type).c_str());
+         ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
 
          // -bunit
          ocs::BindingUnit::Unit unit = ocs::Job::binding_get_unit(old_job);
-         sge_dstring_clear(&buffer);
-         sge_dstring_sprintf(&buffer, "%s bunit %s", prefix, ocs::BindingUnit::to_string(unit).c_str());
-         ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "%s bunit %s", prefix, ocs::BindingUnit::to_string(unit).c_str());
+         ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
 
          // -bstrategy
          ocs::BindingStrategy::Strategy strategy = ocs::Job::binding_get_strategy(old_job);
-         sge_dstring_clear(&buffer);
-         sge_dstring_sprintf(&buffer, "%s bstrategy %s", prefix, ocs::BindingStrategy::to_string(strategy).c_str());
-         ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "%s bstrategy %s", prefix, ocs::BindingStrategy::to_string(strategy).c_str());
+         ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
 
          // -bstart
          ocs::BindingStart::Start start = ocs::Job::binding_get_start(old_job);
-         sge_dstring_clear(&buffer);
-         sge_dstring_sprintf(&buffer, "%s bstart %s", prefix, ocs::BindingStart::to_string(start).c_str());
-         ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "%s bstart %s", prefix, ocs::BindingStart::to_string(start).c_str());
+         ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
 
          // -bstop
          ocs::BindingStop::Stop stop = ocs::Job::binding_get_stop(old_job);
-         sge_dstring_clear(&buffer);
-         sge_dstring_sprintf(&buffer, "%s bstop %s", prefix, ocs::BindingStop::to_string(stop).c_str());
-         ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "%s bstop %s", prefix, ocs::BindingStop::to_string(stop).c_str());
+         ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
 
          // -binstance
          ocs::BindingInstance::Instance instance = ocs::Job::binding_get_instance(old_job);
-         sge_dstring_clear(&buffer);
-         sge_dstring_sprintf(&buffer, "%s binstance %s", prefix, ocs::BindingInstance::to_string(instance).c_str());
-         ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "%s binstance %s", prefix, ocs::BindingInstance::to_string(instance).c_str());
+         ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
 
          // -bfilter
          const char *filter = binding_elem.get<BN_filter>();
-         sge_dstring_clear(&buffer);
-         sge_dstring_sprintf(&buffer, "%s bfilter %s", prefix, filter != nullptr ? filter : NONE_STR);
-         ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "%s bfilter %s", prefix, filter != nullptr ? filter : NONE_STR);
+         ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
 
          // -bsort
          const char *sort = binding_elem.get<BN_sort>();
-         sge_dstring_clear(&buffer);
-         sge_dstring_sprintf(&buffer, "%s bsort %s", prefix, sort != nullptr ? sort : NONE_STR);
-         ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "%s bsort %s", prefix, sort != nullptr ? sort : NONE_STR);
+         ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
       }
    }
 
@@ -1798,20 +1801,20 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
       const auto range = old_job.get<JB_pe_range>().front();
 
       if (pe_name != nullptr) {
-         sge_dstring_clear(&buffer);
-         sge_dstring_sprintf(&buffer, "%s pe_name %s", prefix, pe_name);
-         ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "%s pe_name %s", prefix, pe_name);
+         ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
       }
       if (range) {
          uint32_t min = range.get<RN_min>();
          uint32_t max = range.get<RN_max>();
 
-         sge_dstring_clear(&buffer);
-         sge_dstring_sprintf(&buffer, "%s pe_min " sge_u32, prefix, min);
-         ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
-         sge_dstring_clear(&buffer);
-         sge_dstring_sprintf(&buffer, "%s pe_max " sge_u32, prefix, max);
-         ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "%s pe_min " sge_u32, prefix, min);
+         ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "%s pe_max " sge_u32, prefix, max);
+         ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
       }
    }
 
@@ -1819,9 +1822,9 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
 
    // -suspend_remote y|n (optional; only available if specified for qrsh or qlogin, CS-2194)
    if (const ocs::Ternary suspend_remote = ocs_job_get_suspend_remote(old_job); suspend_remote != ocs::Ternary::Unset) {
-      sge_dstring_clear(&buffer);
-      sge_dstring_sprintf(&buffer, "%s suspend_remote %c", prefix, suspend_remote == ocs::Ternary::Yes ? 'y' : 'n');
-      ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+      buffer.clear();
+      ocs::uti::sprintf_append(buffer, "%s suspend_remote %c", prefix, suspend_remote == ocs::Ternary::Yes ? 'y' : 'n');
+      ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
    }
 
    // -q wc_queue_list (optional; see man page sge_types(1) for wc_queue_list specification)
@@ -1869,9 +1872,9 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
     */
    {
       if (bool reserve = old_job.get<JB_reserve>() ? true : false; reserve) {
-         sge_dstring_clear(&buffer);
-         sge_dstring_sprintf(&buffer, "%s R %c", prefix, reserve ? 'y' : 'n');
-         ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "%s R %c", prefix, reserve ? 'y' : 'n');
+         ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
       }
    }
 
@@ -1881,9 +1884,9 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
     */
    {
       if (uint32_t restart = old_job.get<JB_restart>(); restart == 1) {
-         sge_dstring_clear(&buffer);
-         sge_dstring_sprintf(&buffer, "%s r %c", prefix, (restart == 1) ? 'y' : 'n');
-         ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "%s r %c", prefix, (restart == 1) ? 'y' : 'n');
+         ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
       }
    }
 
@@ -1895,9 +1898,9 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
     */
    {
       if (bool no_shell = job_is_no_shell(old_job); no_shell) {
-         sge_dstring_clear(&buffer);
-         sge_dstring_sprintf(&buffer, "%s shell %c", prefix, !no_shell ? 'y' : 'n');
-         ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "%s shell %c", prefix, !no_shell ? 'y' : 'n');
+         ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
       }
    }
 
@@ -1922,15 +1925,15 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
           * provide the values to JSV only if one value differes from 1
           */
          if (max != 1 || min != 1 || step != 1) {
-            sge_dstring_clear(&buffer);
-            sge_dstring_sprintf(&buffer, "%s t_min " sge_u32, prefix, min);
-            ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
-            sge_dstring_clear(&buffer);
-            sge_dstring_sprintf(&buffer, "%s t_max " sge_u32, prefix, max);
-            ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
-            sge_dstring_clear(&buffer);
-            sge_dstring_sprintf(&buffer, "%s t_step " sge_u32, prefix, step);
-            ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+            buffer.clear();
+            ocs::uti::sprintf_append(buffer, "%s t_min " sge_u32, prefix, min);
+            ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
+            buffer.clear();
+            ocs::uti::sprintf_append(buffer, "%s t_max " sge_u32, prefix, max);
+            ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
+            buffer.clear();
+            ocs::uti::sprintf_append(buffer, "%s t_step " sge_u32, prefix, step);
+            ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
          }
       }
    }
@@ -1947,10 +1950,10 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
     */
    {
       if (uint32_t verify = old_job.get<JB_verify_suitable_queues>(); verify > 0) {
-         sge_dstring_clear(&buffer);
-         sge_dstring_sprintf(&buffer, "%s w ", prefix);
-         job_get_verify_attr(verify, &buffer);
-         ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, "%s w ", prefix);
+         ocs_job_verify_attr_append(buffer, verify);
+         ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
       }
    }
 
@@ -1982,9 +1985,9 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
 
          if (ProgName prog_id = component_get_component_id();
              value != nullptr && (strcmp(to_cstr(prog_id), "qsh") == 0 || strcmp(to_cstr(prog_id), "qrsh") == 0)) {
-            sge_dstring_clear(&buffer);
-            sge_dstring_sprintf(&buffer, "PARAM display %s", value);
-            ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+            buffer.clear();
+            ocs::uti::sprintf_append(buffer, "PARAM display %s", value);
+            ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
          } 
       }
 
@@ -2010,8 +2013,8 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
                break;
             }
 
-            sge_dstring_clear(&buffer);
-            sge_dstring_sprintf(&buffer, "ENV ADD %s ", name);
+            buffer.clear();
+            ocs::uti::sprintf_append(buffer, "ENV ADD %s ", name);
             length = (value != nullptr) ? strlen(value) : 0;
             for (i = 0; i < length; i++) {
                char in[] = {
@@ -2027,16 +2030,16 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
    
                while (in[j] != '\0') {
                   if (in[j] == value[i]) {
-                     sge_dstring_append(&buffer, out[j]);
+                     buffer.append(out[j]);
                      already_handled = true;
                   }
                   j++;
                }
                if (!already_handled) {
-                  sge_dstring_append_char(&buffer, value[i]); 
+                  buffer.push_back(value[i]);
                }
             }
-            ret &= jsv_send_command(jsv, answer_list, sge_dstring_get_string(&buffer));
+            ret &= jsv_send_command(jsv, answer_list, buffer.c_str());
          }
       }
    }
@@ -2045,9 +2048,6 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
    if (ret) {
       ret &= jsv_send_command(jsv, answer_list, "BEGIN");
    }
-
-   /* cleanup */
-   sge_dstring_free(&buffer);
 
    DRETURN(ret);
 }
@@ -2061,33 +2061,26 @@ jsv_handle_started_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom:
  * @param jsv the JSV
  * @param answer_list not used
  * @param c the command, LOG
- * @param s the level, INFO, WARNING or ERROR; nullptr if the line has none
- * @param a the message, nullptr if the line has none
+ * @param s the level, INFO, WARNING or ERROR; empty if the line has none
+ * @param a the message, empty if the line has none
  * @return true
  */
 static bool
 jsv_handle_log_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
-                       const dstring *c, const dstring *s, const dstring *a) {
+                       const std::string &c, const std::string &s, const std::string &a) {
    DENTER(TOP_LAYER);
-   const char *args = sge_dstring_get_string(a);
+   // an empty message prints an empty line (only the newline)
+   const char *args = a.c_str();
 
-   if (args == nullptr) {
-      /* empty message will print an empty line (only newline) */
-      args = "";
-   }
    if (strcmp(jsv.get<JSV_context>(), JSV_CONTEXT_CLIENT) != 0) {
-      const char *sub_command = sge_dstring_get_string(s);
-      if (sub_command == nullptr) {
-         sub_command = "";
-      }
-      if (strcmp(sub_command, "INFO") == 0) {
+      if (s == "INFO") {
          INFO("%s", args);
-      } else if (strcmp(sub_command, "WARNING") == 0) {
+      } else if (s == "WARNING") {
          WARNING("%s", args);
-      } else if (strcmp(sub_command, "ERROR") == 0) {
+      } else if (s == "ERROR") {
          ERROR("%s", args);
       } else {
-         WARNING(MSG_JSV_LOG_SS, sge_dstring_get_string(c), sub_command);
+         WARNING(MSG_JSV_LOG_SS, c.c_str(), s.c_str());
       }
    } else {
       printf("%s\n", args);
@@ -2142,26 +2135,27 @@ jsv_env_value_decode(const char *value) {
  * @param jsv the JSV, holding the new job
  * @param answer_list receives an error message
  * @param c the command, ENV
- * @param s the modification, ADD, MOD or DEL; nullptr if the line has none
- * @param a the variable name, followed by the value for ADD and MOD; nullptr if the line has none
+ * @param s the modification, ADD, MOD or DEL; empty if the line has none
+ * @param a the variable name, followed by the value for ADD and MOD; empty if the line has none
  * @return true if the line was applied, false on an error
  */
 static bool
 jsv_handle_env_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
-                       const dstring *c, const dstring *s, const dstring *a) {
+                       const std::string &c, const std::string &s, const std::string &a) {
    DENTER(TOP_LAYER);
 
    bool ret = true;
-   dstring variable = DSTRING_INIT;
-   dstring value = DSTRING_INIT;
+   std::string variable;
+   std::string value;
    bool skip_check = false;
    ocs::tom::ListPtr<ocs::tom::AN> local_answer_list;
    const auto new_job = ocs_jsv_get_job<JSV_new_job>(jsv);
 
-   jsv_split_token(a, &variable, &value);
-   const char *mod = sge_dstring_get_string(s);
-   const char *var = sge_dstring_get_string(&variable);
-   const char *val = sge_dstring_get_string(&value);
+   jsv_split_token(a, variable, value);
+   // a missing part is an empty string, which the checks below take as nullptr, as before (CS-3139)
+   const char *mod = s.empty() ? nullptr : s.c_str();
+   const char *var = variable.empty() ? nullptr : variable.c_str();
+   const char *val = value.empty() ? nullptr : value.c_str();
 
    DPRINTF("got from JSV \"%s %s %s\"", (mod != nullptr) ? mod : "", (var != nullptr) ? var : "",
            (val != nullptr) ? val : "");
@@ -2236,8 +2230,6 @@ jsv_handle_env_command(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::Lis
    }
    answer_list_append_list(answer_list, &local_answer_list);
 
-   sge_dstring_free(&variable);
-   sge_dstring_free(&value);
    DRETURN(ret);
 }
 
@@ -2506,9 +2498,9 @@ bool jsv_do_communication(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::
              */
             if (ret) {
                if (jsv_read_line<JSV_out_pending>(jsv, out_stream, input)) {
-                  dstring sub_command = DSTRING_INIT;
-                  dstring command = DSTRING_INIT;
-                  dstring args = DSTRING_INIT;
+                  std::string sub_command;
+                  std::string command;
+                  std::string args;
                   jsv_command_t commands[] = {
                      {"PARAM", jsv_handle_param_command},
                      {"ENV", jsv_handle_env_command},
@@ -2523,15 +2515,13 @@ bool jsv_do_communication(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::
 
                   DPRINTF("JSV << \"%s\"\n", input.c_str());
 
-                  jsv_split_commandline(input.c_str(), &command, &sub_command, &args);
-                  const char *command_str = sge_dstring_get_string(&command);
+                  // the line is split as a C string, up to a NUL byte the script might have written
+                  jsv_split_commandline(input.c_str(), command, sub_command, args);
                   /*
                    * jsv_read_line() returns no line of blanks only, so there always is a command.
-                   * Should there be none, it is answered like an unknown command (CS-3139).
+                   * Should there be none, it is empty and answered like an unknown command (CS-3139).
                    */
-                  if (command_str == nullptr) {
-                     command_str = "";
-                  }
+                  const char *command_str = command.c_str();
 
                   const bool is_result = strcmp(command_str, "RESULT") == 0;
                   const bool is_started = strcmp(command_str, "STARTED") == 0;
@@ -2558,7 +2548,7 @@ bool jsv_do_communication(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::
                   while (!handled && commands[++i].command != nullptr) {
                      if (strcmp(command_str, commands[i].command) == 0) {
                         handled = true;
-                        const bool line_ok = commands[i].func(jsv, answer_list, &command, &sub_command, &args);
+                        const bool line_ok = commands[i].func(jsv, answer_list, command, sub_command, args);
                         if (is_started) {
                            started = true;
                         }
@@ -2599,9 +2589,6 @@ bool jsv_do_communication(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::
                    * set start time for new iteration
                    */
                   start_time = sge_get_gmt64();
-                  sge_dstring_free(&sub_command);
-                  sge_dstring_free(&command);
-                  sge_dstring_free(&args);
                } else {
                   const uint64_t waited = sge_get_gmt64() - start_time;
                   jsv_wait_for_output(jsv, waited < jsv_timeout ? jsv_timeout - waited : 0);
@@ -2846,20 +2833,21 @@ jsv_is_modify_rejected(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::
             if (got_switches->empty()) {
                ret = false;
             } else {
-               dstring switches = DSTRING_INIT;
+               std::string switches;
                bool first = true;
 
                for (const auto not_allowed : *got_switches) {
                   if (first) {
                      first = false;
                   } else {
-                     sge_dstring_append_char(&switches, ',');
-                  } 
-                  sge_dstring_append(&switches, not_allowed.get<ST_name>());
+                     switches.push_back(',');
+                  }
+                  if (const char *name = not_allowed.get<ST_name>(); name != nullptr) {
+                     switches.append(name);
+                  }
                }
-               ERROR(MSG_JSV_SWITCH_S, sge_dstring_get_string(&switches));
+               ERROR(MSG_JSV_SWITCH_S, switches.c_str());
                answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-               sge_dstring_free(&switches);
                ret = true;
             }
          } else {
