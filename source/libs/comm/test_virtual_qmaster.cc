@@ -55,6 +55,7 @@
 #include "comm/lists/cl_lists.h"
 #include "comm/cl_commlib.h"
 #include "test_cl_number.h"
+#include "uti/sge_rmon_macros.h"
 
 #define DATA_SIZE 5000   ///< Size of one test package, in bytes
 
@@ -271,16 +272,16 @@ void *my_message_thread(void *t_conf) {
 
    /* set thread config data */
    if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
-      CL_LOG(CL_LOG_ERROR, "thread setup error");
+      DPRINTF_LAYER(COMMD_LAYER, "thread setup error");
       do_exit = 1;
    }
 
    /* setup thread */
-   CL_LOG(CL_LOG_INFO, "starting initialization ...");
+   DPRINTF_LAYER(COMMD_LAYER, "starting initialization ...");
 
    /* thread init done, trigger startup conditon variable*/
    cl_thread_func_startup(thread_config);
-   CL_LOG(CL_LOG_INFO, "starting main loop ...");
+   DPRINTF_LAYER(COMMD_LAYER, "starting main loop ...");
 
    printf(" \"%s\" -> running ...\n", thread_config->thread_name.c_str());
    rcv_messages = 0;
@@ -348,7 +349,7 @@ void *my_event_thread(void *t_conf) {
 
    /* set thread config data */
    if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
-      CL_LOG(CL_LOG_ERROR, "thread setup error");
+      DPRINTF_LAYER(COMMD_LAYER, "thread setup error");
       do_exit = 1;
    }
 
@@ -356,7 +357,7 @@ void *my_event_thread(void *t_conf) {
 
    /* thread init done, trigger startup conditon variable*/
    cl_thread_func_startup(thread_config);
-   CL_LOG(CL_LOG_INFO, "starting main loop ...");
+   DPRINTF_LAYER(COMMD_LAYER, "starting main loop ...");
    printf(" \"%s\" -> running ...\n", thread_config->thread_name.c_str());
 
 
@@ -405,16 +406,16 @@ void *my_event_thread(void *t_conf) {
       if ((ret_val = cl_thread_wait_for_event(thread_config, 1, 0)) != CL_RETVAL_OK) {  /* nothing to do sleep 1 sec */
          switch (ret_val) {
             case CL_RETVAL_CONDITION_WAIT_TIMEOUT:
-               CL_LOG(CL_LOG_INFO, "condition wait timeout");
+               DPRINTF_LAYER(COMMD_LAYER, "condition wait timeout");
                break;
             default:
-               CL_LOG_STR(CL_LOG_INFO, ">got error<: ", cl_get_error_text(ret_val));
+               DPRINTF_LAYER(COMMD_LAYER, ">got error<: %s", cl_get_error_text(ret_val));
                do_exit = 1;
          }
       }
    }
 
-   CL_LOG(CL_LOG_INFO, "exiting ...");
+   DPRINTF_LAYER(COMMD_LAYER, "exiting ...");
    /* at least set exit state */
    cl_thread_func_cleanup(thread_config);
    return (nullptr);

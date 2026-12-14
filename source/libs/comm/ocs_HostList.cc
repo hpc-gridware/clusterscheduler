@@ -32,6 +32,9 @@
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
 #include "comm/ocs_HostList.h"
+#include "uti/sge_log.h"
+#include "uti/sge_rmon_macros.h"
+#include "uti/ocs_or_null.h"
 
 namespace {
 
@@ -54,14 +57,15 @@ namespace {
       if (value == 0) {
          value = cl_util_get_ulong_value(getenv(env_name));
          if (value > 0) {
-            CL_LOG_STR(CL_LOG_INFO, "environment variable is set:", env_name);
+            DPRINTF_LAYER(COMMD_LAYER, "environment variable is set: %s", ocs::uti::or_null(env_name));
          } else {
-            CL_LOG_STR(CL_LOG_INFO, "using default value for", name);
+            DPRINTF_LAYER(COMMD_LAYER, "using default value for %s", ocs::uti::or_null(name));
             value = default_value;
          }
       }
       if (value > max_value) {
-         CL_LOG_STR(CL_LOG_WARNING, "time exceeds its maximum, using the default value for", name);
+         DPRINTF_LAYER(COMMD_LAYER, "time exceeds its maximum, using the default value for %s",
+                       ocs::uti::or_null(name));
          value = default_value;
       }
       return value;
@@ -94,7 +98,7 @@ namespace ocs::comm {
       *list = nullptr;
 
       if (local_domain_name == nullptr && method == CL_LONG) {
-         CL_LOG(CL_LOG_WARNING, "can't compare short host names without default domain when method is CL_LONG");
+         DPRINTF_LAYER(COMMD_LAYER, "can't compare short host names without default domain when method is CL_LONG");
       }
 
       HostListConfig config;
@@ -111,7 +115,7 @@ namespace ocs::comm {
 
       if (config.entry_life_time <= config.entry_update_time ||
           config.entry_life_time <= config.entry_reresolve_time) {
-         CL_LOG(CL_LOG_ERROR, "entry_life_time must be >= entry_update_time and >= entry_reresolve_time");
+         DPRINTF_LAYER(COMMD_LAYER, "entry_life_time must be >= entry_update_time and >= entry_reresolve_time");
          cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_PARAMS,
                                            "SGE_COMMLIB_HOST_LIST_LIFE_TIME must be >= "
                                            "SGE_COMMLIB_HOST_LIST_UPDATE_TIME and >= "
@@ -119,7 +123,7 @@ namespace ocs::comm {
          return CL_RETVAL_PARAMS;
       }
       if (config.entry_update_time <= config.entry_reresolve_time) {
-         CL_LOG(CL_LOG_ERROR, "entry_update_time must be >= entry_reresolve_time");
+         DPRINTF_LAYER(COMMD_LAYER, "entry_update_time must be >= entry_reresolve_time");
          cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_PARAMS,
                                            "SGE_COMMLIB_HOST_LIST_UPDATE_TIME must be >= "
                                            "SGE_COMMLIB_HOST_LIST_RERESOLVE_TIME");
@@ -135,28 +139,28 @@ namespace ocs::comm {
 
       switch (config.resolve_method) {
          case CL_SHORT:
-            CL_LOG(CL_LOG_INFO, "using short hostname for host compare operations");
+            DPRINTF_LAYER(COMMD_LAYER, "using short hostname for host compare operations");
             break;
          case CL_LONG:
-            CL_LOG(CL_LOG_INFO, "using long hostname for host compare operations");
+            DPRINTF_LAYER(COMMD_LAYER, "using long hostname for host compare operations");
             break;
          default:
-            CL_LOG(CL_LOG_WARNING, "undefined resolving method");
+            DPRINTF_LAYER(COMMD_LAYER, "undefined resolving method");
             break;
       }
       if (!config.host_alias_file.empty()) {
-         CL_LOG_STR(CL_LOG_INFO, "using host alias file:", config.host_alias_file.c_str());
+         DPRINTF_LAYER(COMMD_LAYER, "using host alias file: %s", config.host_alias_file.c_str());
       } else {
-         CL_LOG(CL_LOG_INFO, "no host alias file specified");
+         DPRINTF_LAYER(COMMD_LAYER, "no host alias file specified");
       }
       if (!config.local_domain_name.empty()) {
-         CL_LOG_STR(CL_LOG_INFO, "using local domain name:", config.local_domain_name.c_str());
+         DPRINTF_LAYER(COMMD_LAYER, "using local domain name: %s", config.local_domain_name.c_str());
       } else {
-         CL_LOG(CL_LOG_INFO, "no local domain specified");
+         DPRINTF_LAYER(COMMD_LAYER, "no local domain specified");
       }
-      CL_LOG_INT(CL_LOG_INFO, "entry_life_time is", static_cast<int>(config.entry_life_time));
-      CL_LOG_INT(CL_LOG_INFO, "entry_update_time is", static_cast<int>(config.entry_update_time));
-      CL_LOG_INT(CL_LOG_INFO, "entry_reresolve_time is", static_cast<int>(config.entry_reresolve_time));
+      DPRINTF_LAYER(COMMD_LAYER, "entry_life_time is %d", static_cast<int>(config.entry_life_time));
+      DPRINTF_LAYER(COMMD_LAYER, "entry_update_time is %d", static_cast<int>(config.entry_update_time));
+      DPRINTF_LAYER(COMMD_LAYER, "entry_reresolve_time is %d", static_cast<int>(config.entry_reresolve_time));
 
       auto *new_list = new HostList();
       new_list->alias_file_changed_ = !config.host_alias_file.empty();
@@ -168,7 +172,7 @@ namespace ocs::comm {
    void
    HostList::check_held(const Lock &lock) const {
       if (!lock.owns_lock() || lock.mutex() != &mutex_) {
-         CL_LOG(CL_LOG_ERROR, "host list used without holding its lock");
+         ERROR("commlib: host list used without holding its lock");
          std::abort();
       }
    }

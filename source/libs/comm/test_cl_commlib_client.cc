@@ -52,6 +52,8 @@
 #include "comm/ocs_ConnectionList.h"
 
 #include "uti/sge_profiling.h"
+#include "uti/sge_rmon_macros.h"
+#include "uti/ocs_or_null.h"
 #include "test_cl_number.h"
 
 #define CL_DO_SLOW 1   ///< Insert sleeps between the steps, so the exchange can be followed by eye
@@ -153,11 +155,11 @@ extern int main(int argc, char **argv) {
    }
 
    cl_com_set_alias_file("./alias_file");
-   CL_LOG_STR(CL_LOG_INFO, "connection to server on host", argv[1]);
-   CL_LOG_INT(CL_LOG_INFO, "using port", ocs_test_cl_number<int>(argv[2], "argument 2"));
+   DPRINTF_LAYER(COMMD_LAYER, "connection to server on host %s", ocs::uti::or_null(argv[1]));
+   DPRINTF_LAYER(COMMD_LAYER, "using port %d", ocs_test_cl_number<int>(argv[2], "argument 2"));
 
-   CL_LOG_STR(CL_LOG_INFO, "component is", "client");
-   CL_LOG_INT(CL_LOG_INFO, "id ist", ocs_test_cl_number<int>(argv[3], "argument 3"));
+   DPRINTF_LAYER(COMMD_LAYER, "component is %s", "client");
+   DPRINTF_LAYER(COMMD_LAYER, "id ist %d", ocs_test_cl_number<int>(argv[3], "argument 3"));
 #define SELECT_TIMEOUT 1
 #if 0
 #define CREATE_SERVICE
@@ -220,7 +222,7 @@ extern int main(int argc, char **argv) {
       unsigned long mid = 0;
       int my_sent_error = 0;
 
-      CL_LOG(CL_LOG_INFO, "main loop");
+      DPRINTF_LAYER(COMMD_LAYER, "main loop");
       if (runs > 0) {
          runs--;
       }
@@ -233,7 +235,7 @@ extern int main(int argc, char **argv) {
                                               ocs::ByteBuffer::copy_of(welcome_text, welcome_text_size), &mid,
                                               0, 0, false);
       if (retval == CL_RETVAL_CONNECTION_NOT_FOUND) {
-         CL_LOG(CL_LOG_ERROR, "after new connection");
+         DPRINTF_LAYER(COMMD_LAYER, "after new connection");
       }
 
       if (last_mid >= mid || mid == 1) {
@@ -277,7 +279,7 @@ extern int main(int argc, char **argv) {
          }
 
          if (retval == CL_RETVAL_CONNECTION_NOT_FOUND) {
-            CL_LOG(CL_LOG_ERROR, "connection not found (1)");
+            DPRINTF_LAYER(COMMD_LAYER, "connection not found (1)");
             break;
          }
 
@@ -288,13 +290,13 @@ extern int main(int argc, char **argv) {
             break;
          }
          if (retval == CL_RETVAL_OK) {
-            CL_LOG_INT(CL_LOG_INFO, "received ack for message mid", (int) mid);
+            DPRINTF_LAYER(COMMD_LAYER, "received ack for message mid %d", (int) mid);
          } else {
             cl_commlib_trigger(handle, 1);
          }
 
          if (retval == CL_RETVAL_CONNECTION_NOT_FOUND) {
-            CL_LOG(CL_LOG_ERROR, "connection not found (2)");
+            DPRINTF_LAYER(COMMD_LAYER, "connection not found (2)");
             break;
          }
 
@@ -310,7 +312,7 @@ extern int main(int argc, char **argv) {
 
 
       total_bytes_sent = total_bytes_sent + welcome_text_size;
-      CL_LOG_INT(CL_LOG_INFO, "bytes sent:", welcome_text_size);
+      DPRINTF_LAYER(COMMD_LAYER, "bytes sent: %d", welcome_text_size);
 
       bytes_received = 0;
       while (bytes_received != welcome_text_size) {
@@ -318,11 +320,11 @@ extern int main(int argc, char **argv) {
          cl_commlib_trigger(handle, 1);
 
 
-         CL_LOG_INT(CL_LOG_INFO, "waiting for mid .... ", (int) mid);
+         DPRINTF_LAYER(COMMD_LAYER, "waiting for mid .... %d", (int) mid);
          retval = cl_commlib_receive_message(handle, nullptr, nullptr, 0, false, mid, &message, &sender);
 
 
-         CL_LOG_STR(CL_LOG_INFO, "waiting for bytes ...", cl_get_error_text(retval));
+         DPRINTF_LAYER(COMMD_LAYER, "waiting for bytes ... %s", cl_get_error_text(retval));
          if (retval == CL_RETVAL_CONNECTION_NOT_FOUND) {
 #if CL_DO_SLOW
 /*           CL_LOG(CL_LOG_ERROR,"connection not found"); */
@@ -337,7 +339,7 @@ extern int main(int argc, char **argv) {
          if (message != nullptr) {
 
             /*   printf("received message from \"%s\"\n", sender->comp_host.c_str()); */
-            CL_LOG_INT(CL_LOG_INFO, "bytes received:", (int) message->message_length);
+            DPRINTF_LAYER(COMMD_LAYER, "bytes received: %d", (int) message->message_length);
             if (strcmp(message->payload.data(), welcome_text) != 0) {
                printf("------------------------> message transfer error\n");
             }
@@ -358,7 +360,7 @@ extern int main(int argc, char **argv) {
          }
 
          if (retval == CL_RETVAL_CONNECTION_NOT_FOUND) {
-            CL_LOG(CL_LOG_ERROR, "connection not found (3)");
+            DPRINTF_LAYER(COMMD_LAYER, "connection not found (3)");
             break;
 
          }

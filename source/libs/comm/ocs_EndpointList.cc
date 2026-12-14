@@ -32,6 +32,7 @@
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
 #include "comm/ocs_EndpointList.h"
+#include "uti/sge_rmon_macros.h"
 
 namespace ocs::comm {
 
@@ -69,15 +70,15 @@ namespace ocs::comm {
    EndpointList::EndpointList(const long entry_life_time, const long refresh_interval)
       : entry_life_time_(entry_life_time), refresh_interval_(refresh_interval), last_refresh_time_(seconds_now()) {
       if (entry_life_time_ == 0) {
-         CL_LOG(CL_LOG_INFO, "using default value for entry_life_time");
+         DPRINTF_LAYER(COMMD_LAYER, "using default value for entry_life_time");
          entry_life_time_ = CL_ENDPOINT_LIST_DEFAULT_LIFE_TIME;
       }
       if (refresh_interval_ == 0) {
-         CL_LOG(CL_LOG_INFO, "using default value for refresh_interval");
+         DPRINTF_LAYER(COMMD_LAYER, "using default value for refresh_interval");
          refresh_interval_ = CL_ENDPOINT_LIST_DEFAULT_REFRESH_TIME;
       }
-      CL_LOG_INT(CL_LOG_INFO, "entry_life_time is: ", static_cast<int>(entry_life_time_));
-      CL_LOG_INT(CL_LOG_INFO, "refresh_interval is:", static_cast<int>(refresh_interval_));
+      DPRINTF_LAYER(COMMD_LAYER, "entry_life_time is: %d", static_cast<int>(entry_life_time_));
+      DPRINTF_LAYER(COMMD_LAYER, "refresh_interval is: %d", static_cast<int>(refresh_interval_));
    }
 
    /** @brief Find the entry of an endpoint; the caller holds the mutex

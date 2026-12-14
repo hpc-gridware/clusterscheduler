@@ -50,6 +50,7 @@
 
 #include "comm/cl_commlib.h"
 #include "test_cl_number.h"
+#include "uti/sge_rmon_macros.h"
 
 /** @brief Note the signal so the service loop can leave
  * @param sig the signal that arrived
@@ -150,7 +151,7 @@ extern int main(int argc, char **argv) {
       struct timeval now;
 
 
-      CL_LOG(CL_LOG_INFO, "main()");
+      DPRINTF_LAYER(COMMD_LAYER, "main()");
 
       gettimeofday(&now, nullptr);
       cl_commlib_trigger(handle, 1);

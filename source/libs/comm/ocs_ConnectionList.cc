@@ -32,20 +32,23 @@
 #include "comm/cl_communication.h"
 #include "comm/ocs_ConnectionList.h"
 #include "uti/ocs_FaultPoint.h"
+#include "uti/sge_log.h"
+#include "uti/sge_rmon_macros.h"
+#include "uti/ocs_or_null.h"
 
 namespace ocs::comm {
 
    void
    ConnectionList::check_held(const Lock &lock) const {
       if (!lock.owns_lock() || lock.mutex() != &mutex_) {
-         CL_LOG(CL_LOG_ERROR, "connection list used without holding its lock");
+         ERROR("commlib: connection list used without holding its lock");
          std::abort();
       }
    }
 
    void
    ConnectionList::log_no_memory(const char *function) {
-      CL_LOG_STR(CL_LOG_ERROR, "connection list got no memory in", function);
+      DPRINTF_LAYER(COMMT_LAYER, "connection list got no memory in %s", ocs::uti::or_null(function));
    }
 
    std::string_view
@@ -93,8 +96,8 @@ namespace ocs::comm {
       }
       const std::string_view key = endpoint_key(connection);
       if (!key.empty() && index_.contains(LookupKey(key))) {
-         CL_LOG_STR(CL_LOG_ERROR, "connection list index holds the endpoint for another connection:",
-                    connection->remote->hash_id.c_str());
+         DPRINTF_LAYER(COMMT_LAYER, "connection list index holds the endpoint for another connection: %s",
+                       connection->remote->hash_id.c_str());
          return CL_RETVAL_ENDPOINT_NOT_UNIQUE;
       }
 
@@ -146,7 +149,7 @@ namespace ocs::comm {
       check_held(lock);
       const auto found = position == connections_.cend() ? entries_.end() : entries_.find(*position);
       if (found == entries_.end()) {
-         CL_LOG(CL_LOG_ERROR, "connection list erase at an iterator of no connection of the list");
+         ERROR("commlib: connection list erase at an iterator of no connection of the list");
          std::abort();
       }
       return take_out(found);
@@ -168,8 +171,8 @@ namespace ocs::comm {
          return true;
       }
       if (index_.contains(LookupKey(key))) {
-         CL_LOG_STR(CL_LOG_ERROR, "connection list index holds the endpoint for another connection:",
-                    connection->remote->hash_id.c_str());
+         DPRINTF_LAYER(COMMT_LAYER, "connection list index holds the endpoint for another connection: %s",
+                       connection->remote->hash_id.c_str());
          return false;
       }
       try {

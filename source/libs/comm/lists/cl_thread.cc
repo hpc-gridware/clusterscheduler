@@ -51,6 +51,7 @@
 #include "uti/ocs_ScopedLock.h"
 #include "uti/sge_component.h"
 #include "uti/ocs_Alloc.h"
+#include "uti/sge_rmon_macros.h"
 
 #include "comm/lists/cl_lists.h"
 
@@ -167,7 +168,7 @@ int cl_thread_wait_for_thread_condition(cl_thread_condition_t *condition, long s
    int ret_val = CL_RETVAL_OK;
 
    if (condition == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "thread condition is nullptr");
+      DPRINTF_LAYER(COMMT_LAYER, "thread condition is nullptr");
       return CL_RETVAL_PARAMS;
    }
 
@@ -184,7 +185,7 @@ int cl_thread_wait_for_thread_condition(cl_thread_condition_t *condition, long s
 
    // the counters are guarded by the condition mutex, which the wait releases and takes again
 #if CL_DO_THREAD_DEBUG
-   CL_LOG_INT(CL_LOG_DEBUG,"Trigger count:", (int)condition->trigger_count );
+   DPRINTF_LAYER(COMMT_LAYER, "Trigger count: %d", (int)condition->trigger_count);
 #endif
 
    // sec and micro_sec <= 0 wait without a time limit
@@ -248,14 +249,14 @@ int cl_thread_clear_triggered_conditions(cl_thread_condition_t *condition) {
    if (pthread_mutex_lock(&condition->thread_mutex_lock) == 0) { // OCS_RAW_LOCK: failures are return codes
       condition->trigger_count = 0;
 #if CL_DO_THREAD_DEBUG
-      CL_LOG(CL_LOG_DEBUG,"cleared trigger count");
+      DPRINTF_LAYER(COMMT_LAYER, "cleared trigger count");
 #endif
       if (pthread_mutex_unlock(&condition->thread_mutex_lock) != 0) {
-         CL_LOG(CL_LOG_ERROR, "could not unlock thread_mutex_lock");
+         DPRINTF_LAYER(COMMT_LAYER, "could not unlock thread_mutex_lock");
          return CL_RETVAL_MUTEX_UNLOCK_ERROR;
       }
    } else {
-      CL_LOG(CL_LOG_ERROR, "could not lock thread_mutex_lock");
+      DPRINTF_LAYER(COMMT_LAYER, "could not lock thread_mutex_lock");
       return CL_RETVAL_MUTEX_LOCK_ERROR;
    }
    return CL_RETVAL_OK;
@@ -450,12 +451,12 @@ int cl_thread_setup(cl_thread_settings_t *thread_config,
       /* this is creator thread setting */
       thread_config->thread_state.store(CL_THREAD_CREATOR, std::memory_order_relaxed);
       if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
-         CL_LOG_STR(CL_LOG_ERROR, "cl_thread_set_thre_config() error for thread ->",
-                    thread_config->thread_name.c_str());
+         DPRINTF_LAYER(COMMT_LAYER, "cl_thread_set_thre_config() error for thread -> %s",
+                       thread_config->thread_name.c_str());
       }
    }
 
-   CL_LOG_STR(CL_LOG_INFO, "setup complete for thread ->", thread_config->thread_name.c_str());
+   DPRINTF_LAYER(COMMT_LAYER, "setup complete for thread -> %s", thread_config->thread_name.c_str());
    return CL_RETVAL_OK;
 }
 
@@ -477,13 +478,13 @@ int cl_thread_join(cl_thread_settings_t *thread_config) {
 
    cl_thread_trigger_event(thread_config);
 
-   CL_LOG(CL_LOG_DEBUG, "cl_thread_join() waiting for thread ...");
+   DPRINTF_LAYER(COMMT_LAYER, "cl_thread_join() waiting for thread ...");
 
    /* wait for thread's end of life */
    if (pthread_join(*(thread_config->thread_pointer), nullptr) != 0) {
       return CL_RETVAL_THREAD_JOIN_ERROR;
    }
-   CL_LOG(CL_LOG_DEBUG, "cl_thread_join() done");
+   DPRINTF_LAYER(COMMT_LAYER, "cl_thread_join() done");
    return CL_RETVAL_OK;
 }
 
@@ -535,7 +536,7 @@ int cl_thread_cleanup(cl_thread_settings_t *thread_config) {
    }
 
    if (!thread_config->thread_name.empty()) {
-      CL_LOG_STR(CL_LOG_DEBUG, "cleanup for thread ->", thread_config->thread_name.c_str());
+      DPRINTF_LAYER(COMMT_LAYER, "cleanup for thread -> %s", thread_config->thread_name.c_str());
    }
 
    thread_config->thread_name.clear();
@@ -595,7 +596,7 @@ int cl_thread_wait_for_event(cl_thread_settings_t *thread_config, long sec, long
    thread_config->thread_event_count = thread_config->thread_event_count + 1;
    thread_config->thread_state.store(CL_THREAD_WAITING, std::memory_order_release);
 #if CL_DO_THREAD_DEBUG
-   CL_LOG(CL_LOG_DEBUG, "cl_thread_wait_for_event() start waiting ...");
+   DPRINTF_LAYER(COMMT_LAYER, "cl_thread_wait_for_event() start waiting ...");
 #endif
 
 
@@ -603,7 +604,7 @@ int cl_thread_wait_for_event(cl_thread_settings_t *thread_config, long sec, long
 
    thread_config->thread_state.store(CL_THREAD_RUNNING, std::memory_order_release);
 #if CL_DO_THREAD_DEBUG
-   CL_LOG(CL_LOG_DEBUG, "cl_thread_wait_for_event() wake up");
+   DPRINTF_LAYER(COMMT_LAYER, "cl_thread_wait_for_event() wake up");
 #endif
 
 
@@ -676,7 +677,7 @@ int cl_thread_trigger_event(cl_thread_settings_t *thread_config) {
 
    ret_val = cl_thread_trigger_thread_condition(thread_config->thread_event_condition.get(), 0);
 #if CL_DO_THREAD_DEBUG
-   CL_LOG(CL_LOG_DEBUG, "cl_thread_trigger_event() called");
+   DPRINTF_LAYER(COMMT_LAYER, "cl_thread_trigger_event() called");
 #endif
    return ret_val;
 }
@@ -766,7 +767,7 @@ int cl_thread_func_startup(cl_thread_settings_t *thread_config) {
       // releases the creator polling in cl_thread_setup()
       thread_config->thread_state.store(CL_THREAD_RUNNING, std::memory_order_release);
    }
-   CL_LOG(CL_LOG_DEBUG, "cl_thread_func_startup() done");
+   DPRINTF_LAYER(COMMT_LAYER, "cl_thread_func_startup() done");
    return ret_val;
 }
 
@@ -812,7 +813,7 @@ int cl_thread_func_cleanup(cl_thread_settings_t *thread_config) {
       return CL_RETVAL_PARAMS;
    }
    thread_config->thread_state.store(CL_THREAD_EXIT, std::memory_order_release);
-   CL_LOG(CL_LOG_DEBUG, "cl_thread_func_cleanup() called");
+   DPRINTF_LAYER(COMMT_LAYER, "cl_thread_func_cleanup() called");
    cl_thread_unset_thread_config();
    return CL_RETVAL_OK;
 }
@@ -828,7 +829,7 @@ int cl_thread_func_cleanup(cl_thread_settings_t *thread_config) {
 void cl_thread_default_cleanup_function(cl_thread_settings_t *thread_config) {
    if (thread_config != nullptr) {
       thread_config->thread_state.store(CL_THREAD_CANCELED, std::memory_order_release);
-      CL_LOG(CL_LOG_INFO, "cl_thread_default_cleanup_function() called");
+      DPRINTF_LAYER(COMMT_LAYER, "cl_thread_default_cleanup_function() called");
       /*  There is no need to unset thread config - This can result in
        *  unexpected cl_log_list - logging output.
        */

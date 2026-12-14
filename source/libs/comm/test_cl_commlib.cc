@@ -55,6 +55,7 @@
 #include "comm/lists/cl_log_list.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_uidgid.h"
+#include "uti/sge_rmon_macros.h"
 #include "test_cl_number.h"
 
 #define CL_DO_SLOW 0   ///< Insert sleeps between the steps, so the exchange can be followed by eye
@@ -275,7 +276,7 @@ extern int main(int argc, char **argv) {
          }
       }
 
-      CL_LOG(CL_LOG_INFO, "main()");
+      DPRINTF_LAYER(COMMD_LAYER, "main()");
       cl_commlib_trigger(handle, 1);
 
       if (getenv("CL_RUNS")) {
@@ -318,10 +319,10 @@ extern int main(int argc, char **argv) {
 #endif
 
       ret_val = cl_commlib_receive_message(handle, nullptr, nullptr, 0, false, 0, &message, &sender);
-      CL_LOG_STR(CL_LOG_INFO, "cl_commlib_receive_message() returned", cl_get_error_text(ret_val));
+      DPRINTF_LAYER(COMMD_LAYER, "cl_commlib_receive_message() returned %s", cl_get_error_text(ret_val));
 
       if (message != nullptr) {
-         CL_LOG_STR(CL_LOG_INFO, "received message from", sender->comp_host.c_str());
+         DPRINTF_LAYER(COMMD_LAYER, "received message from %s", sender->comp_host.c_str());
 
 /*        printf("received message from \"%s/%s/%ld\"\n", sender->comp_host.c_str(), sender->comp_name.c_str(),
                  sender->comp_id); */
@@ -343,10 +344,10 @@ extern int main(int argc, char **argv) {
                                               nullptr, message->message_id, 0,
                                               false);
             if (ret_val != CL_RETVAL_OK) {
-               CL_LOG_INT(CL_LOG_ERROR, "sent message response for message id", (int) message->message_id);
-               CL_LOG_STR(CL_LOG_ERROR, "cl_commlib_send_message() returned:", cl_get_error_text(ret_val));
+               DPRINTF_LAYER(COMMD_LAYER, "sent message response for message id %d", (int) message->message_id);
+               DPRINTF_LAYER(COMMD_LAYER, "cl_commlib_send_message() returned: %s", cl_get_error_text(ret_val));
             } else {
-               CL_LOG_INT(CL_LOG_INFO, "sent message response for message id", (int) message->message_id);
+               DPRINTF_LAYER(COMMD_LAYER, "sent message response for message id %d", (int) message->message_id);
             }
             cl_com_application_debug(handle, "message sent (1)");
             cl_com_application_debug(handle, "message sent (2)");

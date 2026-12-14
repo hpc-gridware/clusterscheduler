@@ -46,6 +46,8 @@
 #include "comm/lists/cl_errors.h"
 #include "comm/lists/cl_util.h"
 #include "comm/cl_xml_parsing.h"
+#include "uti/sge_rmon_macros.h"
+#include "uti/ocs_or_null.h"
 
 /** @def CL_DO_XML_DEBUG
  * @brief Log every parse step of every message
@@ -519,7 +521,7 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, std::uni
       buffer[port_end] = '\0';
       message->port = cl_util_get_ulong_value(charptr);
    } else {
-      CL_LOG(CL_LOG_ERROR, "port information undefined");
+      DPRINTF_LAYER(COMMD_LAYER, "port information undefined");
       return CL_RETVAL_UNKNOWN;
    }
 
@@ -537,26 +539,26 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, std::uni
    if (version_begin > 0 && version_begin < buffer_length) {
       message->version = ocs_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
       if (!message->version) {
-         CL_LOG(CL_LOG_ERROR, "version information undefined");
+         DPRINTF_LAYER(COMMD_LAYER, "version information undefined");
          return CL_RETVAL_UNKNOWN;
       }
    } else {
-      CL_LOG(CL_LOG_ERROR, "no version information found");
+      DPRINTF_LAYER(COMMD_LAYER, "no version information found");
       return CL_RETVAL_UNKNOWN;
    }
 
    if (message->df == CL_CM_DF_UNDEFINED) {
-      CL_LOG(CL_LOG_ERROR, "data format undefined");
+      DPRINTF_LAYER(COMMD_LAYER, "data format undefined");
       return CL_RETVAL_UNKNOWN;
    }
 
    if (message->ct == CL_CM_CT_UNDEFINED) {
-      CL_LOG(CL_LOG_ERROR, "connection type undefined");
+      DPRINTF_LAYER(COMMD_LAYER, "connection type undefined");
       return CL_RETVAL_UNKNOWN;
    }
 
    if (message->ac == CL_CM_AC_UNDEFINED) {
-      CL_LOG(CL_LOG_ERROR, "autoclose option undefined");
+      DPRINTF_LAYER(COMMD_LAYER, "autoclose option undefined");
       return CL_RETVAL_UNKNOWN;
    }
 
@@ -696,11 +698,11 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, std::uni
    /* check complete return structure of dst and rdata */
    // the names of a parsed endpoint are always set, an absent one is the empty string
    if (!message->dst) {
-      CL_LOG(CL_LOG_ERROR, "dst information not set");
+      DPRINTF_LAYER(COMMD_LAYER, "dst information not set");
       return CL_RETVAL_UNKNOWN;
    }
    if (!message->rdata) {
-      CL_LOG(CL_LOG_ERROR, "rdata information not set");
+      DPRINTF_LAYER(COMMD_LAYER, "rdata information not set");
       return CL_RETVAL_UNKNOWN;
    }
    return CL_RETVAL_OK;
@@ -926,16 +928,16 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, std::un
 
    message->formats = "not supported";
 #if CL_DO_XML_DEBUG
-   CL_LOG_STR(CL_LOG_DEBUG,"version:     ", ocs_xml_text(message->version));
-   CL_LOG_INT(CL_LOG_DEBUG,"cs_condition:", (int)message->cs_condition);
-   CL_LOG_STR(CL_LOG_DEBUG,"cs_text:     ", ocs_xml_text(message->cs_text));
-   CL_LOG_STR(CL_LOG_DEBUG,"formats:     ", message->formats.c_str());
+   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(ocs_xml_text(message->version)));
+   DPRINTF_LAYER(COMMD_LAYER, "cs_condition: %d", (int)message->cs_condition);
+   DPRINTF_LAYER(COMMD_LAYER, "cs_text: %s", ocs::uti::or_null(ocs_xml_text(message->cs_text)));
+   DPRINTF_LAYER(COMMD_LAYER, "formats: %s", message->formats.c_str());
    if (message->rdata) {
-      CL_LOG_STR(CL_LOG_DEBUG,"rdata->host: ", message->rdata->comp_host.c_str());
-      CL_LOG_STR(CL_LOG_DEBUG,"rdata->comp: ", message->rdata->comp_name.c_str());
-      CL_LOG_INT(CL_LOG_DEBUG,"rdata->id:   ", (int)message->rdata->comp_id);
+      DPRINTF_LAYER(COMMD_LAYER, "rdata->host: %s", message->rdata->comp_host.c_str());
+      DPRINTF_LAYER(COMMD_LAYER, "rdata->comp: %s", message->rdata->comp_name.c_str());
+      DPRINTF_LAYER(COMMD_LAYER, "rdata->id: %d", (int)message->rdata->comp_id);
    }
-   CL_LOG_STR(CL_LOG_DEBUG,"params:      ", ocs_xml_text(message->params));
+   DPRINTF_LAYER(COMMD_LAYER, "params: %s", ocs::uti::or_null(ocs_xml_text(message->params)));
 #endif
 
    return CL_RETVAL_OK;
@@ -1144,13 +1146,13 @@ int cl_xml_parse_MIH(unsigned char *buffer, unsigned long buffer_length, std::un
    }
 
 #if CL_DO_XML_DEBUG
-   CL_LOG_STR(CL_LOG_DEBUG,"version: ", ocs_xml_text(message->version));
-   CL_LOG_INT(CL_LOG_DEBUG,"mid:     ", (int)message->mid);
-   CL_LOG_INT(CL_LOG_DEBUG,"dl:      ", (int)message->dl);
-   CL_LOG_STR(CL_LOG_DEBUG,"df:      ", cl_com_get_mih_df_string(message->df));
-   CL_LOG_STR(CL_LOG_DEBUG,"mat:     ", cl_com_get_mih_mat_string(message->mat));
-   CL_LOG_INT(CL_LOG_DEBUG,"tag:     ", (int)message->tag);
-   CL_LOG_INT(CL_LOG_DEBUG,"rid:     ", (int)message->rid);
+   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(ocs_xml_text(message->version)));
+   DPRINTF_LAYER(COMMD_LAYER, "mid: %d", (int)message->mid);
+   DPRINTF_LAYER(COMMD_LAYER, "dl: %d", (int)message->dl);
+   DPRINTF_LAYER(COMMD_LAYER, "df: %s", cl_com_get_mih_df_string(message->df));
+   DPRINTF_LAYER(COMMD_LAYER, "mat: %s", ocs::uti::or_null(cl_com_get_mih_mat_string(message->mat)));
+   DPRINTF_LAYER(COMMD_LAYER, "tag: %d", (int)message->tag);
+   DPRINTF_LAYER(COMMD_LAYER, "rid: %d", (int)message->rid);
 #endif
 
    if (message->dl > CL_DEFINE_MAX_MESSAGE_LENGTH) {
@@ -1347,15 +1349,15 @@ int cl_xml_parse_SIRM(unsigned char *buffer, unsigned long buffer_length, std::u
    }
 
 #if CL_DO_XML_DEBUG
-   CL_LOG_STR(CL_LOG_DEBUG,"version:   ", ocs_xml_text(message->version));
-   CL_LOG_INT(CL_LOG_DEBUG,"mid:       ", (int)message->mid);
-   CL_LOG_INT(CL_LOG_DEBUG,"starttime: ", (int)message->starttime);
-   CL_LOG_INT(CL_LOG_DEBUG,"runtime:   ", (int)message->runtime);
-   CL_LOG_INT(CL_LOG_DEBUG,"brm:       ", (int)message->application_messages_brm);
-   CL_LOG_INT(CL_LOG_DEBUG,"bwm:       ", (int)message->application_messages_bwm);
-   CL_LOG_INT(CL_LOG_DEBUG,"noc:       ", (int)message->application_connections_noc);
-   CL_LOG_INT(CL_LOG_DEBUG,"status:    ", (int)message->application_status);
-   CL_LOG_STR(CL_LOG_DEBUG,"info:      ", ocs_xml_text(message->info));
+   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(ocs_xml_text(message->version)));
+   DPRINTF_LAYER(COMMD_LAYER, "mid: %d", (int)message->mid);
+   DPRINTF_LAYER(COMMD_LAYER, "starttime: %d", (int)message->starttime);
+   DPRINTF_LAYER(COMMD_LAYER, "runtime: %d", (int)message->runtime);
+   DPRINTF_LAYER(COMMD_LAYER, "brm: %d", (int)message->application_messages_brm);
+   DPRINTF_LAYER(COMMD_LAYER, "bwm: %d", (int)message->application_messages_bwm);
+   DPRINTF_LAYER(COMMD_LAYER, "noc: %d", (int)message->application_connections_noc);
+   DPRINTF_LAYER(COMMD_LAYER, "status: %d", (int)message->application_status);
+   DPRINTF_LAYER(COMMD_LAYER, "info: %s", ocs::uti::or_null(ocs_xml_text(message->info)));
 #endif
 
    return CL_RETVAL_OK;
@@ -1446,8 +1448,8 @@ int cl_xml_parse_AM(unsigned char *buffer, unsigned long buffer_length, std::uni
    }
 
 #if CL_DO_XML_DEBUG
-   CL_LOG_STR(CL_LOG_DEBUG,"version: ", ocs_xml_text(message->version));
-   CL_LOG_INT(CL_LOG_DEBUG,"mid:     ", (int)message->mid);
+   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(ocs_xml_text(message->version)));
+   DPRINTF_LAYER(COMMD_LAYER, "mid: %d", (int)message->mid);
 #endif
 
    return CL_RETVAL_OK;
@@ -1511,7 +1513,7 @@ int cl_xml_parse_CCM(unsigned char *buffer, unsigned long buffer_length, std::un
    }
 
 #if CL_DO_XML_DEBUG
-   CL_LOG_STR(CL_LOG_DEBUG,"version: ", ocs_xml_text(message->version));
+   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(ocs_xml_text(message->version)));
 #endif
    return CL_RETVAL_OK;
 }
@@ -1575,7 +1577,7 @@ int cl_xml_parse_CCRM(unsigned char *buffer, unsigned long buffer_length, std::u
    }
 
 #if CL_DO_XML_DEBUG
-   CL_LOG_STR(CL_LOG_DEBUG,"version: ", ocs_xml_text(message->version));
+   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(ocs_xml_text(message->version)));
 #endif
 
    return CL_RETVAL_OK;
@@ -1638,7 +1640,7 @@ int cl_xml_parse_SIM(unsigned char *buffer, unsigned long buffer_length, std::un
    }
 
 #if CL_DO_XML_DEBUG
-   CL_LOG_STR(CL_LOG_DEBUG,"version: ", ocs_xml_text(message->version));
+   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(ocs_xml_text(message->version)));
 #endif
    return CL_RETVAL_OK;
 }
@@ -1710,11 +1712,11 @@ std::string cl_create_endpoint_string(const cl_com_endpoint_t &endpoint) {
 cl_com_endpoint_t *cl_com_create_endpoint(const char *host, const char *name,
                                           unsigned long id, const struct in_addr *in_addr) {
    if (host == nullptr || name == nullptr) {
-      CL_LOG(CL_LOG_ERROR, "parameter errors");
+      DPRINTF_LAYER(COMMD_LAYER, "parameter errors");
       return nullptr;
    }
    if (strlen(name) > ocs::comm::ENDPOINT_MAX_NAME_LENGTH) {
-      CL_LOG(CL_LOG_ERROR, "max supported component name length is 256");
+      DPRINTF_LAYER(COMMD_LAYER, "max supported component name length is 256");
       return nullptr;
    }
 

@@ -26,6 +26,7 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/ocs_FdList.h"
+#include "uti/sge_rmon_macros.h"
 
 namespace ocs::comm {
 
@@ -166,7 +167,7 @@ namespace ocs::comm {
          const bool read = it->read_ready && mode != CL_W_SELECT;
          const bool write = it->write_ready && mode != CL_R_SELECT;
          if (mode == CL_W_SELECT && !write && it->ready_for_writing) {
-            CL_LOG(CL_LOG_INFO, "fd seems not to be ready, yet");
+            DPRINTF_LAYER(COMMT_LAYER, "fd seems not to be ready, yet");
          }
          if (read || (write && it->ready_for_writing)) {
             /* reset ready_for_writing flag after writing */

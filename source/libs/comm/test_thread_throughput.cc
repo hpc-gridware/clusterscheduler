@@ -54,6 +54,7 @@
 #include "comm/lists/ocs_ThreadList.h"
 #include "comm/cl_commlib.h"
 #include "test_cl_number.h"
+#include "uti/sge_rmon_macros.h"
 
 /* some global things */
 int test_server_port = 0;   ///< Port the throughput server listens on
@@ -372,16 +373,16 @@ void *my_receive_thread(void *t_conf) {
 
    /* set thread config data */
    if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
-      CL_LOG(CL_LOG_ERROR, "thread setup error");
+      DPRINTF_LAYER(COMMD_LAYER, "thread setup error");
       do_exit = 1;
    }
 
    /* setup thread */
-   CL_LOG(CL_LOG_INFO, "starting initialization ...");
+   DPRINTF_LAYER(COMMD_LAYER, "starting initialization ...");
 
    /* thread init done, trigger startup conditon variable*/
    cl_thread_func_startup(thread_config);
-   CL_LOG(CL_LOG_INFO, "starting main loop ...");
+   DPRINTF_LAYER(COMMD_LAYER, "starting main loop ...");
 
    handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, false, test_server_port, CL_TCP_DEFAULT, "receiver",
                                  thread_config->thread_id, 1, 0);
@@ -443,7 +444,7 @@ void *my_receive_thread(void *t_conf) {
       cl_com_free_message(&message);
    }
 
-   CL_LOG(CL_LOG_INFO, "exiting ...");
+   DPRINTF_LAYER(COMMD_LAYER, "exiting ...");
    /* at least set exit state */
    cl_thread_func_cleanup(thread_config);
    return (nullptr);
@@ -463,12 +464,12 @@ void *my_sender_thread(void *t_conf) {
 
    /* set thread config data */
    if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
-      CL_LOG(CL_LOG_ERROR, "thread setup error");
+      DPRINTF_LAYER(COMMD_LAYER, "thread setup error");
       do_exit = 1;
    }
 
    /* setup thread */
-   CL_LOG(CL_LOG_INFO, "starting initialization ...");
+   DPRINTF_LAYER(COMMD_LAYER, "starting initialization ...");
 
    /* thread init done, trigger startup conditon variable*/
    cl_thread_func_startup(thread_config);
@@ -485,7 +486,7 @@ void *my_sender_thread(void *t_conf) {
 
    thread_config->thread_user_data = (void *) handle;
 
-   CL_LOG(CL_LOG_INFO, "starting main loop ...");
+   DPRINTF_LAYER(COMMD_LAYER, "starting main loop ...");
    /* ok, thread main */
    while (do_exit == 0) {
       char message[12048];
@@ -528,7 +529,7 @@ void *my_sender_thread(void *t_conf) {
          cl_thread_wait_for_event(thread_config, 2, 0);
       }
    }
-   CL_LOG(CL_LOG_INFO, "exiting ...");
+   DPRINTF_LAYER(COMMD_LAYER, "exiting ...");
    /* call my cleanup func */
    my_cleanup_func(thread_config);
    /* at least set exit state */

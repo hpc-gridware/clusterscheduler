@@ -24,12 +24,13 @@
 #include "comm/lists/cl_errors.h"
 #include "comm/lists/cl_log_list.h"
 #include "comm/lists/ocs_ThreadList.h"
+#include "uti/sge_log.h"
 
 namespace ocs::comm {
 
    ThreadList::~ThreadList() {
       if (!entries_.empty()) {
-         CL_LOG_INT(CL_LOG_ERROR, "thread list is not empty, threads left:", static_cast<int>(entries_.size()));
+         ERROR("commlib: thread list is not empty, threads left: %d", static_cast<int>(entries_.size()));
          for (std::unique_ptr<cl_thread_settings_t> &entry : entries_) {
             // NOLINTNEXTLINE(bugprone-unused-return-value): a thread still in the list may run, keep its settings
             entry.release();

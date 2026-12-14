@@ -56,6 +56,7 @@
 
 #include "uti/sge_profiling.h"
 #include "uti/sge_stdlib.h"
+#include "uti/sge_rmon_macros.h"
 #include "test_cl_number.h"
 
 #define CL_DO_SLOW 0   ///< Insert sleeps between the steps, so the exchange can be followed by eye
@@ -280,7 +281,7 @@ extern int main(int argc, char **argv) {
          ret_val = cl_commlib_receive_message(handle, nullptr, nullptr, 0, false, 0, &message, &sender);
          if (message != nullptr) {
             int do_reply = 1;
-            CL_LOG_STR(CL_LOG_INFO, "received message from", sender->comp_host.c_str());
+            DPRINTF_LAYER(COMMD_LAYER, "received message from %s", sender->comp_host.c_str());
             if (strstr(message->payload.data(), "#1400i") && actual_issue != 1400) {
                printf("switching to test #1400\n");
                do_reply = 0;
@@ -310,7 +311,7 @@ extern int main(int argc, char **argv) {
                                                  nullptr, 0, 0,
                                                  false);
                if (ret_val != CL_RETVAL_OK) {
-                  CL_LOG_STR(CL_LOG_ERROR, "cl_commlib_send_message() returned:", cl_get_error_text(ret_val));
+                  DPRINTF_LAYER(COMMD_LAYER, "cl_commlib_send_message() returned: %s", cl_get_error_text(ret_val));
                }
             }
             cl_com_free_message(&message);

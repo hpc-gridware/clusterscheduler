@@ -29,13 +29,14 @@
 
 #include "comm/lists/cl_log_list.h"
 #include "comm/ocs_MessageList.h"
+#include "uti/sge_log.h"
 
 namespace ocs::comm {
 
    void
    MessageList::check_held(const Lock &lock) const {
       if (!lock.owns_lock() || lock.mutex() != &mutex_) {
-         CL_LOG(CL_LOG_ERROR, "message list used without holding its lock");
+         ERROR("commlib: message list used without holding its lock");
          std::abort();
       }
    }

@@ -52,6 +52,7 @@
 #include "comm/ocs_ConnectionList.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/sge_profiling.h"
+#include "uti/sge_rmon_macros.h"
 #include "test_cl_number.h"
 
 /** @brief Note the signal so the service loop can leave
@@ -164,7 +165,7 @@ extern int main(int argc, char **argv) {
    shutdown_time = now.tv_sec + 90;
    while (do_shutdown != 1) {
       int ret_val;
-      CL_LOG(CL_LOG_INFO, "main()");
+      DPRINTF_LAYER(COMMD_LAYER, "main()");
       cl_commlib_trigger(handle, 1);
 
       gettimeofday(&now, nullptr);
@@ -197,7 +198,7 @@ extern int main(int argc, char **argv) {
       }
 
       ret_val = cl_commlib_receive_message(handle, nullptr, nullptr, 0, false, 0, &message, &sender);
-      CL_LOG_STR(CL_LOG_INFO, "cl_commlib_receive_message() returned", cl_get_error_text(ret_val));
+      DPRINTF_LAYER(COMMD_LAYER, "cl_commlib_receive_message() returned %s", cl_get_error_text(ret_val));
       if (message != nullptr) {
          message_counter++;
          if (getenv("CL_RUNS")) {
@@ -214,10 +215,10 @@ extern int main(int argc, char **argv) {
                                            nullptr, message->message_id, 0,
                                            false);
          if (ret_val != CL_RETVAL_OK) {
-            CL_LOG_INT(CL_LOG_ERROR, "sent message response for message id", (int) message->message_id);
-            CL_LOG_STR(CL_LOG_ERROR, "cl_commlib_send_message() returned:", cl_get_error_text(ret_val));
+            DPRINTF_LAYER(COMMD_LAYER, "sent message response for message id %d", (int) message->message_id);
+            DPRINTF_LAYER(COMMD_LAYER, "cl_commlib_send_message() returned: %s", cl_get_error_text(ret_val));
          } else {
-            CL_LOG_INT(CL_LOG_INFO, "sent message response for message id", (int) message->message_id);
+            DPRINTF_LAYER(COMMD_LAYER, "sent message response for message id %d", (int) message->message_id);
          }
          cl_com_free_message(&message);
          cl_com_free_endpoint(&sender);

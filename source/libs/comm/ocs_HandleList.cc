@@ -27,13 +27,14 @@
 
 #include "comm/lists/cl_log_list.h"
 #include "comm/ocs_HandleList.h"
+#include "uti/sge_log.h"
 
 namespace ocs::comm {
 
    void
    HandleList::check_held(const Lock &lock) const {
       if (!lock.owns_lock() || lock.mutex() != &mutex_) {
-         CL_LOG(CL_LOG_ERROR, "handle list used without holding its lock");
+         ERROR("commlib: handle list used without holding its lock");
          std::abort();
       }
    }

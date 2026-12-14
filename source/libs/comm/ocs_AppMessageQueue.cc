@@ -29,6 +29,7 @@
 #include "comm/lists/cl_log_list.h"
 #include "comm/cl_xml_parsing.h"
 #include "comm/ocs_AppMessageQueue.h"
+#include "uti/sge_log.h"
 
 namespace ocs::comm {
 
@@ -53,7 +54,7 @@ namespace ocs::comm {
    void
    SendMessageQueue::check_held(const Lock &lock) const {
       if (!lock.owns_lock() || lock.mutex() != &mutex_) {
-         CL_LOG(CL_LOG_ERROR, "send message queue used without holding its lock");
+         ERROR("commlib: send message queue used without holding its lock");
          std::abort();
       }
    }
@@ -86,7 +87,7 @@ namespace ocs::comm {
    void
    ReceivedMessageQueue::check_held(const Lock &lock) const {
       if (!lock.owns_lock() || lock.mutex() != &mutex_) {
-         CL_LOG(CL_LOG_ERROR, "received message queue used without holding its lock");
+         ERROR("commlib: received message queue used without holding its lock");
          std::abort();
       }
    }

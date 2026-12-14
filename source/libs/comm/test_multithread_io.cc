@@ -49,6 +49,8 @@
 
 #include "comm/lists/cl_lists.h"
 #include "comm/cl_commlib.h"
+#include "uti/sge_rmon_macros.h"
+#include "uti/ocs_or_null.h"
 
 /** @brief Note the signal so the client loop can leave
  * @param sig the signal that arrived
@@ -144,15 +146,15 @@ extern int main() {
       /* synchron message receive */
       retval = cl_commlib_receive_message(handle, nullptr, nullptr, 0, true, 0, &message, &sender);
       if (retval != CL_RETVAL_OK) {
-         CL_LOG_STR(CL_LOG_ERROR, "cl_commlib_receive_message:", cl_get_error_text(retval));
+         DPRINTF_LAYER(COMMD_LAYER, "cl_commlib_receive_message: %s", cl_get_error_text(retval));
          retval = cl_commlib_open_connection(handle, "es-ergb01-01", "server", 1);
          if (retval != CL_RETVAL_OK) {
-            CL_LOG_STR(CL_LOG_ERROR, "cl_commlib_open_connection:", cl_get_error_text(retval));
+            DPRINTF_LAYER(COMMD_LAYER, "cl_commlib_open_connection: %s", cl_get_error_text(retval));
          }
 
       } else {
          if (message != nullptr) {
-            CL_LOG_STR(CL_LOG_INFO, "received message:", message->payload.data());
+            DPRINTF_LAYER(COMMD_LAYER, "received message: %s", ocs::uti::or_null(message->payload.data()));
             printf("received message from \"%s\": \"%s\"\n", sender->comp_host.c_str(), message->payload.data());
          }
          cl_com_free_endpoint(&sender);
@@ -197,16 +199,16 @@ void *my_multi_thread(void *t_conf) {
 
    /* set thread config data */
    if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
-      CL_LOG(CL_LOG_ERROR, "thread setup error");
+      DPRINTF_LAYER(COMMD_LAYER, "thread setup error");
       do_exit = 1;
    }
 
    /* setup thread */
-   CL_LOG(CL_LOG_INFO, "starting initialization ...");
+   DPRINTF_LAYER(COMMD_LAYER, "starting initialization ...");
 
    /* thread init done, trigger startup conditon variable*/
    cl_thread_func_startup(thread_config);
-   CL_LOG(CL_LOG_INFO, "starting main loop ...");
+   DPRINTF_LAYER(COMMD_LAYER, "starting main loop ...");
 
    /* ok, thread main */
    while (do_exit == 0) {
@@ -214,22 +216,22 @@ void *my_multi_thread(void *t_conf) {
       unsigned long message_length = 0;
       unsigned long mid = 0;
       int ret_val = 0;
-      CL_LOG(CL_LOG_INFO, "test cancel ...");
+      DPRINTF_LAYER(COMMD_LAYER, "test cancel ...");
       cl_thread_func_testcancel(thread_config);
 
-      CL_LOG_INT(CL_LOG_INFO, "thread running:", thread_config->thread_id);
+      DPRINTF_LAYER(COMMD_LAYER, "thread running: %d", thread_config->thread_id);
 
       sprintf(message, "This message is from %s", thread_config->thread_name.c_str());
       message_length = strlen(message) + 1;
       ret_val = cl_commlib_send_message(handle, "es-ergb01-01", "server", 1, CL_MIH_MAT_ACK,
                                         ocs::ByteBuffer::copy_of(message, message_length), &mid, 0, 0, true);
       if (ret_val != CL_RETVAL_OK) {
-         CL_LOG_STR(CL_LOG_ERROR, "cl_commlib_send_message() returned", cl_get_error_text(ret_val));
+         DPRINTF_LAYER(COMMD_LAYER, "cl_commlib_send_message() returned %s", cl_get_error_text(ret_val));
       }
-      CL_LOG_INT(CL_LOG_INFO, "message has mid", (int) mid);
+      DPRINTF_LAYER(COMMD_LAYER, "message has mid %d", (int) mid);
    }
 
-   CL_LOG(CL_LOG_INFO, "exiting ...");
+   DPRINTF_LAYER(COMMD_LAYER, "exiting ...");
    /* at least set exit state */
    cl_thread_func_cleanup(thread_config);
    return (nullptr);
@@ -242,16 +244,16 @@ void *my_multi_read_thread(void *t_conf) {
 
    /* set thread config data */
    if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
-      CL_LOG(CL_LOG_ERROR, "thread setup error");
+      DPRINTF_LAYER(COMMD_LAYER, "thread setup error");
       do_exit = 1;
    }
 
    /* setup thread */
-   CL_LOG(CL_LOG_INFO, "starting initialization ...");
+   DPRINTF_LAYER(COMMD_LAYER, "starting initialization ...");
 
    /* thread init done, trigger startup conditon variable*/
    cl_thread_func_startup(thread_config);
-   CL_LOG(CL_LOG_INFO, "starting main loop ...");
+   DPRINTF_LAYER(COMMD_LAYER, "starting main loop ...");
 
    /* ok, thread main */
    while (do_exit == 0) {
@@ -259,10 +261,10 @@ void *my_multi_read_thread(void *t_conf) {
       cl_com_endpoint_t *sender = nullptr;
       int retval;
 
-      CL_LOG(CL_LOG_INFO, "test cancel ...");
+      DPRINTF_LAYER(COMMD_LAYER, "test cancel ...");
       cl_thread_func_testcancel(thread_config);
 
-      CL_LOG_INT(CL_LOG_INFO, "thread running:", thread_config->thread_id);
+      DPRINTF_LAYER(COMMD_LAYER, "thread running: %d", thread_config->thread_id);
 
 
       /* synchron message receive */
@@ -274,15 +276,15 @@ void *my_multi_read_thread(void *t_conf) {
 */
       retval = cl_commlib_receive_message(handle, nullptr, nullptr, 0, true, 0, &message, &sender);
       if (retval != CL_RETVAL_OK) {
-         CL_LOG_STR(CL_LOG_ERROR, "cl_commlib_receive_message:", cl_get_error_text(retval));
+         DPRINTF_LAYER(COMMD_LAYER, "cl_commlib_receive_message: %s", cl_get_error_text(retval));
          retval = cl_commlib_open_connection(handle, "es-ergb01-01", "server", 1);
          if (retval != CL_RETVAL_OK) {
-            CL_LOG_STR(CL_LOG_ERROR, "cl_commlib_open_connection:", cl_get_error_text(retval));
+            DPRINTF_LAYER(COMMD_LAYER, "cl_commlib_open_connection: %s", cl_get_error_text(retval));
          }
 
       } else {
          if (message != nullptr) {
-            CL_LOG_STR(CL_LOG_INFO, "received message:", message->payload.data());
+            DPRINTF_LAYER(COMMD_LAYER, "received message: %s", ocs::uti::or_null(message->payload.data()));
 /*
            printf("received message from \"%s\": \"%s\"\n", sender->comp_host.c_str(), message->payload.data());
 */
@@ -292,21 +294,21 @@ void *my_multi_read_thread(void *t_conf) {
       }
 
 #if 0
-      CL_LOG(CL_LOG_INFO,"wait for event ...");
+      DPRINTF_LAYER(COMMD_LAYER, "wait for event ...");
       if ((ret_val = cl_thread_wait_for_event(thread_config,0,thread_config->thread_id*1000*1000 )) != CL_RETVAL_OK) {  /* nothing to do sleep 1 sec */
          switch(ret_val) {
             case CL_RETVAL_CONDITION_WAIT_TIMEOUT:
-               CL_LOG(CL_LOG_INFO,"condition wait timeout");
+               DPRINTF_LAYER(COMMD_LAYER, "condition wait timeout");
                break;
             default:
-               CL_LOG_STR( CL_LOG_INFO, ">got error<: ", cl_get_error_text(ret_val));
+               DPRINTF_LAYER(COMMD_LAYER, ">got error<: %s", cl_get_error_text(ret_val));
                do_exit = 1;
          }
       }
 #endif
    }
 
-   CL_LOG(CL_LOG_INFO, "exiting ...");
+   DPRINTF_LAYER(COMMD_LAYER, "exiting ...");
    /* at least set exit state */
    cl_thread_func_cleanup(thread_config);
    return (nullptr);
