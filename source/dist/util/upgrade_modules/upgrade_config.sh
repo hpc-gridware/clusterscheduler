@@ -627,19 +627,29 @@ VersionString2Next() {
    fi
 }
 
-## @brief Trigger upgrade/downgrade function for next version step
+## @brief Run the upgrade or downgrade function of the next version step
+#
+# The function of a step is named UpOrDowngradeTo<version integer> after the version the step
+# leads to. A step without such a function changes nothing in the backup.
+#
+# @param $1 current version string, e.g. "GCS 9.1.0"
+# @param $2 target version string
+# @param $3 1 for an upgrade, 0 for a downgrade
+# @param $4 directory of the backup that is changed
+# @return 0 on success, 1 if the function of the step failed
 TriggerUpOrDowngradeFunc() {
    current_version="${1:?Missing current version string}"
    target_version="${2:?Missing target version string}"
    do_upgrade="${3:?Missing upgrade/downgrade parameter}"
+   step_dir="${4:?Missing working dir parameter}"
 
    next_version=$(VersionString2Next "$current_version" "$target_version" 1)
    next_version_integer=$(VersionString2Next "$current_version" "$target_version" 2)
    function_name="UpOrDowngradeTo${next_version_integer}"
    if type "$function_name" >/dev/null 2>&1; then
       LogIt "I" "Starting $function_name to change '$current_version' to '$next_version'."
-      if $function_name "$do_upgrade" "${DIR}"; then
-         echo "$next_version" > "${working_dir}/version"
+      if $function_name "$do_upgrade" "$step_dir"; then
+         echo "$next_version" > "${step_dir}/version"
       else
          LogIt "C" "Upgrade step failed in function '$function_name'."
          return 1
@@ -649,10 +659,20 @@ TriggerUpOrDowngradeFunc() {
    fi
 }
 
-## @brief Trigger upgrade/downgrade step
+## @brief Perform one version step from the current version towards the target version
+#
+# Exits the script if no step leads from the current to the target version.
+#
+# @param $1 current version string
+# @param $2 target version string
+# @param $3 directory of the backup that is changed
+# @return 0 after a step, 99 if the current version is the target version already (both have the
+#         same version number, e.g. "GCS 9.2.0" and "GCS 9.2.0prealpha (141226-2125)"),
+#         1 if the step failed
 TriggerUpOrDowngradeStep() {
    current_version="${1:?Missing current version string}"
    target_version="${2:?Missing target version string}"
+   step_dir="${3:?Missing working dir parameter}"
 
    VersionString2Next "$current_version" "$target_version" 0
    do_upgrade_downgrade_ret=$?
@@ -660,10 +680,10 @@ TriggerUpOrDowngradeStep() {
       LogIt "I" "Final target version '$target_version' reached."
       return 99
    elif [ $do_upgrade_downgrade_ret -eq 1 ]; then
-      TriggerUpOrDowngradeFunc "$current_version" "$target_version" 1
+      TriggerUpOrDowngradeFunc "$current_version" "$target_version" 1 "$step_dir"
       return $?
    elif [ $do_upgrade_downgrade_ret -eq 2 ]; then
-      TriggerUpOrDowngradeFunc "$current_version" "$target_version" 0
+      TriggerUpOrDowngradeFunc "$current_version" "$target_version" 0 "$step_dir"
       return $?
    else
       LogIt "C" "No upgrade step available from '$current_version' to version '$target_version'."
@@ -671,27 +691,35 @@ TriggerUpOrDowngradeStep() {
    fi
 }
 
-## @brief Trigger upgrade/downgrade process
+## @brief Change a backup from its version to the target version
+#
+# Performs one version step after the other until the target version is reached, then the
+# general step, which runs for every change of version and also for a backup of the target
+# version itself (CS-3551). The version strings of a backup and of the installed product
+# usually differ in their suffix even for the same version, so the end is normally reached
+# through result 99 of TriggerUpOrDowngradeStep, not through the loop condition.
+#
+# @param $1 version string of the backup
+# @param $2 target version string
+# @param $3 directory of the backup that is changed
+# @return 0 on success, not 0 if a step failed
 TriggerUpOrDowngrade() {
    current_version="${1:?Missing current version string}"
    target_version="${2:?Missing target version string}"
-   working_dir="${2:?Missing working dir parameter}"
+   working_dir="${3:?Missing working dir parameter}"
 
-   do_loop="true"
-   while [ $do_loop = "true" ] && [ "$target_version" != "$current_version" ] ; do
+   while [ "$target_version" != "$current_version" ]; do
       next_version=$(VersionString2Next "$current_version" "$target_version" 1)
-      TriggerUpOrDowngradeStep "$current_version" "$target_version"
+      TriggerUpOrDowngradeStep "$current_version" "$target_version" "$working_dir"
       result=$?
       if [ $result -eq 99 ]; then
-         do_loop="false"
-         return 0
+         break
       elif [ $result -ne 0 ]; then
-         do_loop="false"
          return $result
       fi
       current_version="$next_version"
    done
-   UpOrDowngradeGeneral working_dir
+   UpOrDowngradeGeneral "$working_dir"
    return $?
 }
 
@@ -700,65 +728,82 @@ TriggerUpOrDowngrade() {
 ###################################################################################################
 
 ## @brief General upgrade/downgrade tasks to be performed for all version changes
+#
+# Applies the choices of the installer that are given as options: -newijs true sets the builtin
+# interactive job support globally and removes the local IJS settings, -mode copy moves the
+# local execd spool directories to directories of the new cluster, -execd_spool_dir, -gid_range
+# and -admin_mail replace the global values. Removes the dynamic attributes of the execution
+# hosts, which cannot be loaded, and adds max_advance_reservations if the global configuration
+# has none; an existing value is the administrator's and is kept. Attributes are matched by
+# their name at the start of a line, so that e.g. a complex_values with num_processors=4 is
+# not taken for processors.
+#
+# @param $1 directory of the backup that is changed
+# @return 0
 UpOrDowngradeGeneral()
 {
-   working_dir="${1:?Missing working dir parameter}"
+   general_dir="${1:?Missing working dir parameter}"
 
    LogIt "I" "Performing general tasks"
 
    # EXECUTION HOST CONFIG
    # files contain attributes that cannot be set during upgrade.
    # These attributes are dynamic and get their values from the execution daemon at runtime.
-   for file in "$working_dir/execution/"*; do
-      RemoveLineWithMatch "${file}" 'load_values.*' ""
-      RemoveLineWithMatch "${file}" 'processors.*' ""
+   for file in "$general_dir/execution/"*; do
+      [ -f "$file" ] || continue
+      RemoveLineWithMatch "${file}" '^load_values[[:space:]].*' ""
+      RemoveLineWithMatch "${file}" '^processors[[:space:]].*' ""
    done
 
    # CONFIGURATION OBJECTS
-   for filename in "$working_dir/configurations/"*; do
-      file="$working_dir/configurations/$filename"
+   for file in "$general_dir/configurations/"*; do
+      [ -f "$file" ] || continue
+      obj_name=$(basename "$file")
 
-      if [ "$file" = "global" ]; then
+      if [ "$obj_name" = "global" ]; then
          # Enable interactive job support (builtin)
          if [ "$newIJS" = true ]; then
-            ReplaceOrAddLine "${file}" 'qlogin_command.*' "qlogin_command builtin"
-            ReplaceOrAddLine "${file}" 'qlogin_daemon.*'  "qlogin_daemon builtin"
-            ReplaceOrAddLine "${file}" 'rlogin_command.*' "rlogin_command builtin"
-            ReplaceOrAddLine "${file}" 'rlogin_daemon.*'  "rlogin_daemon builtin"
-            ReplaceOrAddLine "${file}" 'rsh_command.*'    "rsh_command builtin"
-            ReplaceOrAddLine "${file}" 'rsh_daemon.*'     "rsh_daemon builtin"
+            ReplaceOrAddLine "${file}" '^qlogin_command[[:space:]].*' "qlogin_command builtin"
+            ReplaceOrAddLine "${file}" '^qlogin_daemon[[:space:]].*'  "qlogin_daemon builtin"
+            ReplaceOrAddLine "${file}" '^rlogin_command[[:space:]].*' "rlogin_command builtin"
+            ReplaceOrAddLine "${file}" '^rlogin_daemon[[:space:]].*'  "rlogin_daemon builtin"
+            ReplaceOrAddLine "${file}" '^rsh_command[[:space:]].*'    "rsh_command builtin"
+            ReplaceOrAddLine "${file}" '^rsh_daemon[[:space:]].*'     "rsh_daemon builtin"
          fi
 
          # Set new execd spool dir if provided
          if [ -n "$EXECD_SPOOL_DIR" ]; then
-            ReplaceOrAddLine "${file}" 'execd_spool_dir.*' "execd_spool_dir $EXECD_SPOOL_DIR"
+            ReplaceOrAddLine "${file}" '^execd_spool_dir[[:space:]].*' "execd_spool_dir $EXECD_SPOOL_DIR"
          fi
 
          # Set gid_range if provided
          if [ -n "$GID_RANGE" ]; then
-            ReplaceOrAddLine "${file}" 'gid_range.*' "gid_range $GID_RANGE"
+            ReplaceOrAddLine "${file}" '^gid_range[[:space:]].*' "gid_range $GID_RANGE"
          fi
 
          # Set administrator_mail if provided
          if [ -n "$ADMIN_MAIL" ]; then
-            ReplaceOrAddLine "${file}" 'administrator_mail.*' "administrator_mail $ADMIN_MAIL"
+            ReplaceOrAddLine "${file}" '^administrator_mail[[:space:]].*' "administrator_mail $ADMIN_MAIL"
          fi
 
-         ReplaceOrAddLine "${file}" 'max_advance_reservations.*' "max_advance_reservations 0"
+         # A global configuration without the attribute gets the default
+         if [ -z "$(GetAttrValue "${file}" 'max_advance_reservations')" ]; then
+            ReplaceOrAddLine "${file}" '^max_advance_reservations[[:space:]].*' "max_advance_reservations 0"
+         fi
       else
          # Remove local settings for interactive job support
          if [ "$newIJS" = true ]; then
-            RemoveLineWithMatch "${file}" 'qlogin_command.*' ""
-            RemoveLineWithMatch "${file}" 'qlogin_daemon.*' ""
-            RemoveLineWithMatch "${file}" 'rlogin_command.*' ""
-            RemoveLineWithMatch "${file}" 'rlogin_daemon.*' ""
-            RemoveLineWithMatch "${file}" 'rsh_command.*' ""
-            RemoveLineWithMatch "${file}" 'rsh_daemon.*' ""
+            RemoveLineWithMatch "${file}" '^qlogin_command[[:space:]].*' ""
+            RemoveLineWithMatch "${file}" '^qlogin_daemon[[:space:]].*' ""
+            RemoveLineWithMatch "${file}" '^rlogin_command[[:space:]].*' ""
+            RemoveLineWithMatch "${file}" '^rlogin_daemon[[:space:]].*' ""
+            RemoveLineWithMatch "${file}" '^rsh_command[[:space:]].*' ""
+            RemoveLineWithMatch "${file}" '^rsh_daemon[[:space:]].*' ""
          fi
 
          # Change local execd-spool dirs to unique names in the new cluster
          if [ "$mode" = copy ]; then
-            local_dir=$(grep execd_spool_dir "$file" 2>/dev/null | awk '{print $2}')
+            local_dir=$(grep '^execd_spool_dir[[:space:]]' "$file" 2>/dev/null | awk '{print $2}')
             if [ -n "$local_dir" ]; then
                local_dir=$(dirname "$local_dir" 2>/dev/null)
                if [ -n "$local_dir" ]; then
@@ -769,7 +814,7 @@ UpOrDowngradeGeneral()
                   else
                      local_dir="${local_dir}/${SGE_CELL}"
                   fi
-                  ReplaceOrAddLine "${file}" 'execd_spool_dir.*' "execd_spool_dir $local_dir"
+                  ReplaceOrAddLine "${file}" '^execd_spool_dir[[:space:]].*' "execd_spool_dir $local_dir"
                fi
             fi
          fi
@@ -798,6 +843,13 @@ UpOrDowngradeTo900000()
 }
 
 ## @brief switch between 9.0.x -> 9.1.0 or vice versa
+#
+# Attributes are matched by their name at the start of a line, so that e.g. a complex_values
+# with num_processors=4 is not taken for processors (CS-3551).
+#
+# @param $1 1 for an upgrade, 0 for a downgrade (not supported)
+# @param $2 directory of the backup that is changed
+# @return 0 on success, 1 for a downgrade
 # shellcheck disable=SC2317
 UpOrDowngradeTo901000() {
    do_upgrade="${1:?Missing upgrade/downgrade parameter}"; # 1=upgrade, 0=downgrade
@@ -812,8 +864,8 @@ UpOrDowngradeTo901000() {
          # Release 9.0.0 till 9.0.11 had a bug in the save_config script that caused host objects to contain
          # attributes that cannot be set during upgrade. These attributes are dynamic and get their values
          # from the execution daemon at runtime (load_values and processors).
-         RemoveLineWithMatch "${file}" 'load_values.*' ""
-         RemoveLineWithMatch "${file}" 'processors.*' ""
+         RemoveLineWithMatch "${file}" '^load_values[[:space:]].*' ""
+         RemoveLineWithMatch "${file}" '^processors[[:space:]].*' ""
 
          # Add slots=2147483647 to complex_values: 9.0.x had no slot limit on the host level.
          # sge_qmaster sets slots to the number of cores only for a host without slots, so an
@@ -822,9 +874,9 @@ UpOrDowngradeTo901000() {
          if [ "$obj_name" != "global" ]; then
             complex_values=$(GetAttrValue "$file" 'complex_values')
             if [ -z "$complex_values" ] || [ "$complex_values" = "NONE" ]; then
-               ReplaceOrAddLine "${file}" 'complex_values.*' "complex_values slots=2147483647"
+               ReplaceOrAddLine "${file}" '^complex_values[[:space:]].*' "complex_values slots=2147483647"
             else
-               ReplaceOrAddLine "${file}" 'complex_values.*' "complex_values $complex_values,slots=2147483647"
+               ReplaceOrAddLine "${file}" '^complex_values[[:space:]].*' "complex_values $complex_values,slots=2147483647"
             fi
          fi
       done
