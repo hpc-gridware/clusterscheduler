@@ -37,6 +37,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <cerrno>
+#include <string>
 
 #include "uti/sge_bitfield.h"
 #include "uti/sge_lock.h"
@@ -118,12 +119,28 @@ guess_highest_ar_id();
 static void
 sge_ar_send_mail(lListElem *ar, int type);
 
+/** @brief Arm the timers of every advance reservation known at startup
+ *
+ * A reservation that is waiting gets a timer for its start, a running one a timer for its end, and one whose end
+ * passed while qmaster was down is ended now.
+ *
+ * Runs under LOCK_GLOBAL write, as sge_ar_event_handler() does (CS-3550): it changes the master lists and sends
+ * events while the event mirror threads are registering, and the event master copies the lists for their total
+ * update under LOCK_GLOBAL read. Every change is sent as an event, so that a mirror whose copy was taken before
+ * does not keep the old state.
+ *
+ * @param answer_list receives messages for the caller
+ * @param monitor for monitoring qmaster threads
+ * @param gdi_session the session the change belongs to
+ */
 void
 ar_initialize_timer(lList **answer_list, monitoring_t *monitor, u_long64 gdi_session) {
    lListElem *ar, *next_ar;
    u_long64 now = sge_get_gmt64();
 
    DENTER(TOP_LAYER);
+
+   MONITOR_WAIT_TIME(SGE_LOCK(LOCK_GLOBAL, LOCK_WRITE), monitor);
 
    lList *ar_master_list = *ocs::DataStore::get_master_list_rw(SGE_TYPE_AR);
 
@@ -136,22 +153,23 @@ ar_initialize_timer(lList **answer_list, monitoring_t *monitor, u_long64 gdi_ses
 
       if (now < lGetUlong64(ar, AR_start_time)) {
          sge_ar_state_set_waiting(ar);
+         // the event clients learn the state as sge_ar_event_handler() tells them a state change (CS-3550)
+         sge_add_event(0, sgeE_AR_MOD, lGetUlong(ar, AR_id), 0, nullptr, nullptr, nullptr, ar, gdi_session);
 
          ev = te_new_event(lGetUlong64(ar, AR_start_time), TYPE_AR_EVENT,
                            ONE_TIME_EVENT, lGetUlong(ar, AR_id), AR_RUNNING, nullptr);
-         te_add_event(ev);
          te_add_event(ev);
          te_free_event(&ev);
 
       } else if (now < lGetUlong64(ar, AR_end_time)) {
          sge_ar_state_set_running(ar);
+         sge_add_event(0, sgeE_AR_MOD, lGetUlong(ar, AR_id), 0, nullptr, nullptr, nullptr, ar, gdi_session);
 
          ev = te_new_event(lGetUlong64(ar, AR_end_time), TYPE_AR_EVENT,
                            ONE_TIME_EVENT, lGetUlong(ar, AR_id), AR_EXITED, nullptr);
          te_add_event(ev);
          te_free_event(&ev);
       } else {
-         dstring buffer = DSTRING_INIT;
          u_long32 ar_id = lGetUlong(ar, AR_id);
 
          sge_ar_state_set_running(ar);
@@ -165,16 +183,16 @@ ar_initialize_timer(lList **answer_list, monitoring_t *monitor, u_long64 gdi_ses
                                         now);
          ocs::ReportingFileWriter::create_ar_acct_records(nullptr, ar, now);
 
-         sge_dstring_sprintf(&buffer, sge_U32CFormat, ar_id);
-
+         // removed from the spool and from the event clients, as sge_ar_event_handler() removes it (CS-3550);
+         // in 9.0 sge_event_spool() takes the spooling key of an AR from strkey
+         const std::string key = std::to_string(ar_id);
          lRemoveElem(ar_master_list, &ar);
-
-         spool_delete_object(answer_list, spool_get_default_context(),
-                             SGE_TYPE_AR, sge_dstring_get_string(&buffer), true);
-
-         sge_dstring_free(&buffer);
+         sge_event_spool(answer_list, now, sgeE_AR_DEL, ar_id, 0, key.c_str(), nullptr, nullptr,
+                         nullptr, nullptr, nullptr, true, true, gdi_session);
       }
    }
+
+   SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
    DRETURN_VOID;
 }
 
