@@ -685,10 +685,14 @@ static FILE *shepherd_trace_init_intern(st_shepherd_file_t shepherd_file) {
 	}
 
    // a stack buffer, no heap: this runs in the child before exec and on the way to shepherd_panic();
-   // a path longer than SGE_PATH_MAX - 1 is cut, as the fixed buffer did before CS-3463, so the length that
-   // snprintf() returns is not needed
-   [[maybe_unused]] const int path_length =
-      snprintf(tmppath, sizeof(tmppath), "%s/%s", path, g_shepherd_file_name[shepherd_file]);
+   // CS-3569: a path that does not fit is refused, a cut one would open, create and chown another file
+   const int path_length = snprintf(tmppath, sizeof(tmppath), "%s/%s", path, g_shepherd_file_name[shepherd_file]);
+   if (path_length < 0 || static_cast<size_t>(path_length) >= sizeof(tmppath)) {
+      snprintf(buffer, sizeof(buffer), "the path of the shepherd file %s in %s is too long",
+               g_shepherd_file_name[shepherd_file], path);
+      shepherd_panic(buffer);
+      return nullptr;
+   }
    sge_strlcpy(g_shepherd_file_path[shepherd_file], tmppath, SGE_PATH_MAX);
 
 	/* If the file does not exist, create it. Otherwise just open it. */
