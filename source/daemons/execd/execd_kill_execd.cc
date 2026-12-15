@@ -84,7 +84,8 @@ int do_kill_execd(ocs::gdi::ClientServerBase::struct_msg_t *aMsg) {
                WARNING(MSG_JOB_KILLSHUTDOWN_U, jep.get<JB_job_number>());
                sge_signal = SGE_SIGKILL;
             }
-            sge_execd_deliver_signal(sge_signal, jep, jatep);
+            // a migration of the shutdown reaches the pe tasks as well, on a slave host they are all there is
+            sge_execd_deliver_signal(sge_signal, jep, jatep, false);
          }
       }
    }

@@ -48,7 +48,7 @@ int do_signal_queue(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, sge_pack_buf
 int signal_job(uint32_t jobid, uint32_t jataskid, uint32_t signal);
 
 int sge_execd_deliver_signal(uint32_t sig, ocs::tom::ConstElement<ocs::tom::JB> jep,
-                             ocs::tom::Element<ocs::tom::JAT> jatep);
+                             ocs::tom::Element<ocs::tom::JAT> jatep, bool suspend_migration);
 
 
 int sge_kill(int pid, uint32_t sge_signal, uint32_t jobid, uint32_t jataskid,

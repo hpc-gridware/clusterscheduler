@@ -159,7 +159,7 @@ int do_signal_queue(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, sge_pack_buf
                               INFO(MSG_JOB_INITMIGRSUSPQ_U, jep.get<JB_job_number>());
                               signal = SGE_MIGRATE;
                            }
-                           if (sge_execd_deliver_signal(signal, jep, jatep) == 0) {
+                           if (sge_execd_deliver_signal(signal, jep, jatep, signal == SGE_MIGRATE) == 0) {
                               sge_send_suspend_mail(signal,master_q, jep, jatep);
                            }
                         }
@@ -169,12 +169,12 @@ int do_signal_queue(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, sge_pack_buf
                         if (signal == SGE_SIGCONT) {
                            qinstance_state_set_manual_suspended(master_q, false);
                            if (!ocs::uti::has_all(jatep.get<JAT_state>(), JSUSPENDED)) {
-                              if ( sge_execd_deliver_signal(signal, jep, jatep) == 0) {
+                              if (sge_execd_deliver_signal(signal, jep, jatep, false) == 0) {
                                  sge_send_suspend_mail(signal,master_q ,jep, jatep);
                               }
                            }
                         } else {
-                           sge_execd_deliver_signal(signal, jep, jatep);
+                           sge_execd_deliver_signal(signal, jep, jatep, false);
                         }
                      }
                      found = true;
@@ -222,8 +222,11 @@ int do_signal_queue(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, sge_pack_buf
  * again, which is what makes a delete eventually take effect on a job that is
  * ignoring it.
  *
- * The pe tasks of the job get the signal as well, except for SGE_MIGRATE when the checkpointing
- * environment of the job migrates it on suspend, and when the job is already suspended.
+ * The pe tasks of the job get the signal as well, except when the job is already suspended, and for
+ * the SGE_MIGRATE a suspend of a job is turned into when its checkpointing environment migrates on
+ * suspend ("x" in "when"): then the master task migrates the job. Other SGE_MIGRATEs, like the one
+ * of an execd shutdown with checkpointing ("s" in "when"), go to the pe tasks as well, on a slave
+ * host they are the only tasks there are.
  *
  * The signal cannot be delivered directly, because the shepherd is in
  * between, so it is mapped for the shepherd:
@@ -247,11 +250,13 @@ int do_signal_queue(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, sge_pack_buf
  * @param sig the signal
  * @param jep the job
  * @param jatep the array task
+ * @param suspend_migration true if sig is the SGE_MIGRATE a suspend was turned into because the
+ *        checkpointing environment migrates on suspend, then the pe tasks are not signalled
  * @return 0 on success, 1 if the job is supposed to be not in a healthy state
  *         and thus should be removed by the calling context
  */
 int sge_execd_deliver_signal(const uint32_t sig, const ocs::tom::ConstElement<ocs::tom::JB> jep,
-                             const ocs::tom::Element<ocs::tom::JAT> jatep) {
+                             const ocs::tom::Element<ocs::tom::JAT> jatep, const bool suspend_migration) {
    DENTER(TOP_LAYER);
 
    int queue_already_suspended;
@@ -268,12 +273,11 @@ int sge_execd_deliver_signal(const uint32_t sig, const ocs::tom::ConstElement<oc
       DRETURN(0);
    }
 
-   // Apply the signal to all pe tasks of the job, except for SGE_MIGRATE when the checkpointing
-   // environment migrates the job on suspend ("x" in "when"): then the master task migrates the job.
-   // The test is the one that turns a suspend into SGE_MIGRATE in signal_job() and do_signal_queue().
+   // Apply the signal to all pe tasks of the job, except for the SGE_MIGRATE of a suspend of a job that
+   // migrates on suspend: then the master task migrates the job. Only the caller knows why it sends
+   // SGE_MIGRATE, the "when" bits cannot tell it: a job with "sx" migrates on suspend and on shutdown.
    queue_already_suspended = ocs::uti::has_all(jatep.get<JAT_state>(), JSUSPENDED);
-   const bool master_migrates = sig == SGE_MIGRATE
-                                && ocs::uti::has_all(jep.get<JB_checkpoint_attr>(), CHECKPOINT_SUSPEND);
+   const bool master_migrates = sig == SGE_MIGRATE && suspend_migration;
    if (!master_migrates && !queue_already_suspended) {
       /* signal each pe task */
       for (const auto petep : jatep.get<JAT_task_list>()) {
@@ -650,7 +654,7 @@ CheckShepherdStillRunning:
          The Job should stay sleeping */
 
          if (!qinstance_state_is_manual_suspended(master_q)) {
-            getridofjob = sge_execd_deliver_signal(signal, jep, jatep);
+            getridofjob = sge_execd_deliver_signal(signal, jep, jatep, false);
             if ((!getridofjob) && (suspend_change == 1)) {
                send_mail = 1;
             }
@@ -661,7 +665,7 @@ CheckShepherdStillRunning:
          if ((signal == SGE_SIGSTOP) && ocs::uti::has_all(jep.get<JB_checkpoint_attr>(), CHECKPOINT_SUSPEND)) {
             INFO(MSG_JOB_INITMIGRSUSPJ_UU, jep.get<JB_job_number>(), jatep.get<JAT_task_number>());
             signal = SGE_MIGRATE;
-            getridofjob = sge_execd_deliver_signal(signal, jep, jatep);
+            getridofjob = sge_execd_deliver_signal(signal, jep, jatep, true);
          } else if (signal == SGE_SIGSTOP) {
             state = jatep.get<JAT_state>();
             if (!ocs::uti::has_all(state, JSUSPENDED)) {
@@ -676,7 +680,7 @@ CheckShepherdStillRunning:
             which is already stopped we
             do not deliver the signal */
 
-            getridofjob = sge_execd_deliver_signal(signal, jep, jatep);
+            getridofjob = sge_execd_deliver_signal(signal, jep, jatep, false);
             if ((!getridofjob) && (suspend_change == 1)) {
                if (!qinstance_state_is_manual_suspended(master_q)) {
                   send_mail = 2;
@@ -697,7 +701,7 @@ CheckShepherdStillRunning:
                jatep.set<JAT_state>(state);
                DPRINTF("SIGKILL of job " sge_u32 "\n", jobid);
             }
-            getridofjob = sge_execd_deliver_signal(signal, jep, jatep);
+            getridofjob = sge_execd_deliver_signal(signal, jep, jatep, false);
          }
       }
 
