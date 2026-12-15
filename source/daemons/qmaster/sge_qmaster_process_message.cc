@@ -562,16 +562,8 @@ do_gdi_packet(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, monitoring_t *moni
 
    // check auth_info (user/group)
    if (local_ret) {
-      // copy data from the packbuffer
-      packet->uid = pb_in->uid;
-      packet->gid = pb_in->gid;
-      sge_strlcpy(packet->user, pb_in->username, sizeof(packet->user));
-      sge_strlcpy(packet->group, pb_in->groupname, sizeof(packet->group));
-      // we move the supplementary groups to the packet!
-      packet->amount = pb_in->grp_amount;
-      pb_in->grp_amount = 0;
-      packet->grp_array = pb_in->grp_array;
-      pb_in->grp_array = nullptr;
+      // copy the identity from the packbuffer, the supplementary groups move to the packet
+      packet->take_auth_info(pb_in);
 
       packet->gdi_session = ocs::SessionManager::get_session_id(packet->user);
    }

@@ -179,6 +179,8 @@ namespace ocs::gdi {
       bool execute_external(ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
       void wait_for_result_external(ocs::tom::ListPtr<ocs::tom::MA> &malp);
 
+      void take_auth_info(sge_pack_buffer *pb);
+
       uint32_t get_pb_size();
       bool unpack(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, sge_pack_buffer *pb);
       bool unpack_header(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, sge_pack_buffer *pb);

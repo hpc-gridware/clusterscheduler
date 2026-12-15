@@ -183,6 +183,26 @@ ocs::gdi::Packet::Packet()
 }
 
 /**
+ * @brief Take the identity of the sender from the pack buffer of its request
+ *
+ * Copies user id, group id, user name and group name; the supplementary groups are moved, the pack buffer no
+ * longer holds them.
+ *
+ * @param pb the pack buffer the request was read from, its authentication information already checked
+ * @return nothing
+ */
+void ocs::gdi::Packet::take_auth_info(sge_pack_buffer *pb) {
+   uid = pb->uid;
+   gid = pb->gid;
+   sge_strlcpy(user, pb->username, sizeof(user));
+   sge_strlcpy(group, pb->groupname, sizeof(group));
+   amount = pb->grp_amount;
+   pb->grp_amount = 0;
+   grp_array = pb->grp_array;
+   pb->grp_array = nullptr;
+}
+
+/**
  * @brief Destroy the packet with its tasks, its mutex and condition, and the supplementary group array unless the
  *        packet only borrows it (internal request)
  */

@@ -34,11 +34,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <string>
 #include <utility>
 
 #include "uti/sge_component.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_Alloc.h"
+#include "uti/sge_string.h"
 
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/sge_answer.h"
@@ -289,6 +291,32 @@ test_unpack_roundtrip() {
 }
 
 /**
+ * @brief The identity of the sender comes from the pack buffer in full [T09–T10]
+ *
+ * User and group name of a request may be as long as the pack buffer holds them. Until CS-3576 the packet kept only
+ * the first 127 characters, and that prefix was the key for the manager and owner checks.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_auth_info() {
+   printf("\n--- identity of the sender (CS-3576) ---\n");
+   sge_pack_buffer pb;
+   const std::string user(200, 'u');
+   const std::string group(200, 'g');
+   pb.uid = 4711;
+   pb.gid = 815;
+   sge_strlcpy(pb.username, user.c_str(), sizeof(pb.username));
+   sge_strlcpy(pb.groupname, group.c_str(), sizeof(pb.groupname));
+
+   ocs::gdi::Packet packet;
+   packet.take_auth_info(&pb);
+   CHECK(9, "the packet carries uid and gid of the sender", packet.uid == 4711 && packet.gid == 815);
+   CHECK(10, "the packet carries user and group name of 200 characters in full",
+         packet.user == user && packet.group == group);
+}
+
+/**
  * @brief Run the checks of this module test
  * @return 0 if every check passed, 1 otherwise
  */
@@ -304,6 +332,7 @@ main(int /*argc*/, char * /*argv*/[]) {
    test_pack_task_bytes();
    test_select_pack_bytes();
    test_unpack_roundtrip();
+   test_auth_info();
 
    printf("\n%s: %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    DRETURN(s_fail == 0 ? EXIT_SUCCESS : EXIT_FAILURE);
