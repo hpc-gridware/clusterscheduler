@@ -79,11 +79,17 @@
 
 /** @brief Arm the timers for every calendar known at startup
  *
+ * Runs under LOCK_GLOBAL write, as sge_calendar_event_handler() does (CS-3550): it changes the master lists and
+ * sends events while the event mirror threads are registering, and the event master copies the lists for their
+ * total update under LOCK_GLOBAL read. Without the lock the events could reach a mirror in between its list events.
+ *
  * @param monitor for monitoring qmaster threads
  */
 void
 calendar_initalize_timer(monitoring_t *monitor) {
    DENTER(TOP_LAYER);
+
+   ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_WRITE, monitor);
 
    ocs::tom::ListPtr<ocs::tom::AN> answer_list;
    const auto master_calendar_list = ocs::DataStore::master_list_rw<SGE_TYPE_CALENDAR>();
@@ -96,7 +102,7 @@ calendar_initalize_timer(monitoring_t *monitor) {
       ocs::gdi::Packet packet;
       ocs::gdi::Task task{};
       packet.gdi_session = ocs::SessionManager::GDI_SESSION_NONE;
-      calendar_update_queue_states(&packet, &task, cep, nullptr, monitor);
+      calendar_update_queue_states(&packet, &task, cep, false, monitor);
    }
 
    answer_list.reset();
@@ -312,7 +318,7 @@ void sge_calendar_event_handler(te_event_t anEvent, monitoring_t *monitor) {
    ocs::gdi::Packet packet;
    ocs::gdi::Task task;
    packet.gdi_session = ocs::SessionManager::GDI_SESSION_NONE;
-   calendar_update_queue_states(&packet, &task, cep, nullptr, monitor);
+   calendar_update_queue_states(&packet, &task, cep, false, monitor);
 
    global_lock.unlock();
 
@@ -354,17 +360,19 @@ calendar_arm_timer(const char *cal_name, uint64_t when) {
  * @param packet the client request
  * @param task the GDI task being answered
  * @param cep the calendar
- * @param old_cep the calendar as it was, or an empty handle when a timer triggered this
+ * @param is_new true if the calendar was just added, the event clients get an ADD event then, a MOD event otherwise
  * @param monitor for monitoring qmaster threads
  * @return 0 on success
  */
 int
 calendar_update_queue_states(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Element<ocs::tom::CAL> cep,
-                             const ocs::tom::ConstElement<ocs::tom::CAL> old_cep, monitoring_t *monitor) {
+                             const bool is_new, monitoring_t *monitor) {
    DENTER(TOP_LAYER);
 
    const char *cal_name = cep.get<CAL_name>();
-   sge_add_event(0, old_cep != nullptr ? sgeE_CALENDAR_MOD : sgeE_CALENDAR_ADD, 0, 0, cal_name, nullptr, nullptr, cep,
+   // only a calendar that was just added is new to the event clients, at startup and on a timer they hold it
+   // already: an ADD for it is refused by every mirror as a duplicate (CS-3550)
+   sge_add_event(0, is_new ? sgeE_CALENDAR_ADD : sgeE_CALENDAR_MOD, 0, 0, cal_name, nullptr, nullptr, cep,
                  packet->gdi_session);
 
    auto [state, when, state_changes_list] = calender_state_changes(cep, nullptr);
@@ -399,6 +407,6 @@ calendar_success(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
                  const ocs::tom::ConstElement<ocs::tom::CAL> old_cep, [[maybe_unused]] gdi_object_t *object,
                  [[maybe_unused]] ocs_gdi_post_processing *post, monitoring_t *monitor) {
    DENTER(TOP_LAYER);
-   const int ret = calendar_update_queue_states(packet, task, cep, old_cep, monitor);
+   const int ret = calendar_update_queue_states(packet, task, cep, old_cep == nullptr, monitor);
    DRETURN(ret);
 }

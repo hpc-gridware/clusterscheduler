@@ -28,6 +28,7 @@
  * @see sge_mirror.h
  */
 
+#include <chrono>
 #include <functional>
 #include <iostream>
 
@@ -67,7 +68,8 @@ ocs::MirrorDataStore::MirrorDataStore(const DataStore::Id data_store_id, const s
         do_try_lock(false),
         mutex(PTHREAD_MUTEX_INITIALIZER),
         mutex_name("event_mirror_control_mutex"),
-        data_store_id(data_store_id) {
+        data_store_id(data_store_id),
+        mirror_name(std::string(to_cstr(EVENT_MIRROR_THREAD)) + '-' + std::to_string(data_store_id)) {
    ocs::uti::condition_initialize(&cond_var);
 }
 
@@ -190,16 +192,16 @@ ocs::MirrorDataStore::event_mirror_update_func([[maybe_unused]] uint32_t ec_id,
  * Called by main() before the first commit. On failure the thread that waits in
  * block_till_initial_events_handled() is released and told that the data store never gets ready (CS-3380).
  *
- * @param mirror_name the name of the mirror thread, for the log
+ * @param name the name of the mirror thread, for the log
  * @return true if subscribe_events() succeeded, false otherwise; the error is logged as CRITICAL
  */
 bool
-ocs::MirrorDataStore::start_subscriptions(const char *mirror_name) {
+ocs::MirrorDataStore::start_subscriptions(const char *name) {
    DENTER(TOP_LAYER);
 
    const bool ret = subscribe_events();
    if (!ret) {
-      CRITICAL(MSG_MIRROR_SUBSCRIBEFAILED_SS, mirror_name, "subscribe_events() failed");
+      CRITICAL(MSG_MIRROR_SUBSCRIBEFAILED_SS, name, "subscribe_events() failed");
       ocs::uti::ScopedMutex mirror_lock(mutex_name.c_str(), &mutex);
       start_failed = true;
    }
@@ -208,31 +210,151 @@ ocs::MirrorDataStore::start_subscriptions(const char *mirror_name) {
 }
 
 /**
+ * @brief Ask the event master for a new registration of the mirror's event client
+ *
+ * The registration is made by main() at the end of the pass, the event master answers it with a total update of
+ * every subscribed list. A virtual function so that a test can observe the request without an event master.
+ */
+void
+ocs::MirrorDataStore::request_new_registration() {
+   evc->ec_mark4registration(evc);
+}
+
+/**
  * @brief Block the executing thread till the initial events are handled
  *
  * Returns early if the mirror thread could not subscribe its events: the data store never gets ready then
- * (CS-3380).
+ * (CS-3380), or after it gave up applying its initial lists (#INITIAL_RESYNC_MAX). Waits at most
+ * #initial_events_timeout_s seconds (CS-3550): a mirror that never gets its initial lists would keep qmaster from
+ * starting forever, and nothing else ends that wait. A slow start is told every #INITIAL_EVENTS_NOTE_S seconds. The
+ * time is measured on the steady clock, so that a step of the system clock during the start does not end it.
  *
- * @return true when the initial events are handled, false if the mirror thread failed to start
+ * @return true when the initial events are handled, false if the mirror thread failed to start or did not get
+ *         its initial lists in time; the latter is logged as CRITICAL
  */
 bool
 ocs::MirrorDataStore::block_till_initial_events_handled() {
    DENTER(TOP_LAYER);
-   volatile bool wait = true;
+   using clock = std::chrono::steady_clock;
+   const auto start = clock::now();
+   auto next_note = start + std::chrono::seconds(INITIAL_EVENTS_NOTE_S);
    bool failed = false;
 
-   do {
+   while (true) {
       ocs::uti::ScopedMutex mirror_lock(mutex_name.c_str(), &mutex);
       failed = start_failed;
-      wait = !did_handle_initial_events && !failed;
+      const bool ready = did_handle_initial_events;
+      const uint32_t timeout_s = initial_events_timeout_s;
       mirror_lock.unlock();
 
-      if (wait) {
-         DPRINTF("still waiting for initial events to be handled\n");
-         sge_usleep(25000);
+      if (ready || failed) {
+         break;
       }
-   } while (wait);
+
+      const auto now = clock::now();
+      if (now - start >= std::chrono::seconds(timeout_s)) {
+         CRITICAL(MSG_MIRROR_INITIALEVENTSTIMEOUT_SU, mirror_name.c_str(), timeout_s);
+         failed = true;
+         break;
+      }
+      if (now >= next_note) {
+         WARNING(MSG_MIRROR_INITIALEVENTSWAITING_SU, mirror_name.c_str(),
+                 static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::seconds>(now - start).count()));
+         next_note += std::chrono::seconds(INITIAL_EVENTS_NOTE_S);
+      }
+
+      DPRINTF("still waiting for initial events to be handled\n");
+      sge_usleep(25000);
+   }
    DRETURN(!failed);
+}
+
+/**
+ * @brief Set how long block_till_initial_events_handled() waits for the initial lists
+ *
+ * @param timeout_s the bound in seconds, see #INITIAL_EVENTS_TIMEOUT_S for the default
+ */
+void
+ocs::MirrorDataStore::set_initial_events_timeout(const uint32_t timeout_s) {
+   ocs::uti::ScopedMutex mirror_lock(mutex_name.c_str(), &mutex);
+   initial_events_timeout_s = timeout_s;
+}
+
+/**
+ * @brief Apply a list of events to the data store and track whether the data store is ready
+ *
+ * The caller holds the lock of the data store. The first list that is applied without an error makes the data
+ * store ready for the other threads (listener, reader, scheduler, ...).
+ *
+ * A list that fails before the data store is ready leaves it not ready, and the mirror registers again
+ * (CS-3550): an error in the initial lists, e.g. an ADD event for an object the total update already held, would
+ * otherwise keep qmaster waiting for good, because no further events arrive before qmaster starts its other
+ * threads. Only the total update of the new registration - its first event carries the number 1 - makes the data
+ * store ready then; events still queued from the old registration do not. After #INITIAL_RESYNC_MAX registrations
+ * that did not help the mirror gives up, the data store never gets ready and qmaster does not start.
+ *
+ * @param event_list the events (ET), may be an empty handle
+ * @return true if every event was applied, false otherwise
+ */
+bool
+ocs::MirrorDataStore::apply_events(const ocs::tom::ListPtr<ocs::tom::ET> &event_list) {
+   DENTER(TOP_LAYER);
+
+   if (!event_list) {
+      DRETURN(true);
+   }
+
+   // find the biggest unique ID of the events that we have to process
+   const auto last_event = event_list->back();
+   const bool found_last_event = static_cast<bool>(last_event);
+   const uint64_t last_unique_id = found_last_event ? last_event.get<ET_unique_id>() : 0;
+
+   // only this thread changes the flag, it is read under the mutex for the waiting thread
+   ocs::uti::ScopedMutex mirror_lock(mutex_name.c_str(), &mutex);
+   const bool ready = did_handle_initial_events;
+   mirror_lock.unlock();
+
+   // a total update of a (new) registration starts the event numbering at 1
+   const bool has_total_update = !ready && static_cast<bool>(event_list->find_first<ET_number>(1));
+
+   const sge_mirror_error mirror_ret = sge_mirror_process_event_list(evc, *event_list);
+
+   bool do_resync = false;
+   bool give_up = false;
+   mirror_lock.lock();
+   if (mirror_ret == SGE_EM_OK) {
+      if (!ready && (!initial_resync_pending || has_total_update)) {
+         did_handle_initial_events = true;
+         initial_resync_pending = false;
+      }
+   } else if (!ready && !start_failed) {
+      initial_resync_pending = true;
+      if (initial_resyncs < INITIAL_RESYNC_MAX) {
+         initial_resyncs++;
+         do_resync = true;
+      } else {
+         start_failed = true;
+         give_up = true;
+      }
+   }
+   mirror_lock.unlock();
+
+   if (mirror_ret == SGE_EM_OK) {
+      // update the sessions about the last event that we processed so that waiting requests can continue
+      if (found_last_event) {
+         update_sessions_and_move_requests(last_unique_id);
+      }
+   } else {
+      DPRINTF("error during event processing\n");
+      if (do_resync) {
+         ERROR(MSG_MIRROR_INITIALEVENTSFAILED_S, mirror_name.c_str());
+         request_new_registration();
+      } else if (give_up) {
+         CRITICAL(MSG_MIRROR_INITIALEVENTSUNAPPLIED_SU, mirror_name.c_str(), INITIAL_RESYNC_MAX);
+      }
+   }
+
+   DRETURN(mirror_ret == SGE_EM_OK);
 }
 
 /**
@@ -375,8 +497,6 @@ ocs::MirrorDataStore::main([[maybe_unused]] void *arg) {
    DataStore::select_active_ds(data_store_id);
 
    // prepare as an event client/mirror
-   std::string mirror_name{thread_name};
-   mirror_name += '-' + std::to_string(data_store_id);
    ev_registration_id reg_id = DataStore::get_ev_id_for_data_store(data_store_id);
 
    bool local_ret = sge_gdi2_evc_setup(&evc, reg_id, &alp, mirror_name.c_str());
@@ -482,32 +602,9 @@ ocs::MirrorDataStore::main([[maybe_unused]] void *arg) {
 
             // we got the lock and can process the events
             if (got_lock) {
-               // find the biggest unique ID of the events that we have to process
-               bool found_last_event = false;
-               const auto last_event = event_list->back();
-               uint64_t last_unique_id;
-               if (last_event) {
-                  last_unique_id = last_event.get<ET_unique_id>();
-                  found_last_event = true;
-               }
-
-               // process the events
-               sge_mirror_error mirror_ret = sge_mirror_process_event_list(evc, *event_list);
-               if (mirror_ret == SGE_EM_OK) {
-                  // the first handling of non-empty event_list (== the initial list events)
-                  // will cause the data store to be ready for other threads (listener, reader, scheduler, ...)
-                  if (event_list) {
-                     did_handle_initial_events = true;
-                  }
-
+               // process the events; the first list that is applied makes the data store ready
+               if (apply_events(event_list)) {
                   did_handle_events = true;
-
-                  // update the sessions about the last event that we processed so that waiting requests can continue
-                  if (found_last_event) {
-                     update_sessions_and_move_requests(last_unique_id);
-                  }
-               } else {
-                  DPRINTF("error during event processing\n");
                }
                event_list.reset();
 

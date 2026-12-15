@@ -64,6 +64,10 @@
 #define MSG_MIRROR_RESYNC_UUU                      _MESSAGE(67019, _("the mirrored lists of event client " sge_u32 " disagree with the qmaster: " sge_u32 " callbacks failed within " sge_u32 " seconds. Requesting a new registration, which answers with a total update of all subscribed lists"))
 #define MSG_MIRROR_CANNOTPACKFILTER_S              _MESSAGE(67020, _("cannot set the filter or field selection of the events of object type " SFQ ", the object type is not subscribed"))
 #define MSG_MIRROR_SUBSCRIBEFAILED_SS              _MESSAGE(67021, _(SFN " cannot subscribe the events it needs: " SFN ", it is not started"))
+#define MSG_MIRROR_INITIALEVENTSFAILED_S           _MESSAGE(67022, _(SFN " could not apply its initial lists, it registers again to get a total update of all subscribed lists"))
+#define MSG_MIRROR_INITIALEVENTSTIMEOUT_SU         _MESSAGE(67023, _(SFN " did not get its initial lists within " sge_u32 " seconds, qmaster is not started"))
+#define MSG_MIRROR_INITIALEVENTSWAITING_SU         _MESSAGE(67024, _("still waiting for the initial lists of " SFN " after " sge_u32 " seconds"))
+#define MSG_MIRROR_INITIALEVENTSUNAPPLIED_SU       _MESSAGE(67025, _(SFN " could not apply its initial lists after " sge_u32 " registrations, qmaster is not started"))
 
 #define MSG_JOB_RECEIVEDINVALIDUSAGEEVENTFORJOB_S  _MESSAGE(67012, _("received invalid job usage event for job " SFN))
 #define MSG_JOB_CANTFINDJOBFORUPDATEIN_SS          _MESSAGE(67014, _("can't find job " SFN " for update in function " SFN))

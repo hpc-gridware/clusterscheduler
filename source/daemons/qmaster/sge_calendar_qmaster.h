@@ -58,7 +58,7 @@ calendar_spool(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr
 
 int
 calendar_update_queue_states(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::Element<ocs::tom::CAL> cep,
-                             ocs::tom::ConstElement<ocs::tom::CAL> old_cep, monitoring_t *monitor);
+                             bool is_new, monitoring_t *monitor);
 
 int
 calendar_success(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::Element<ocs::tom::CAL> cep,

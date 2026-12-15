@@ -348,15 +348,17 @@ const int total_update_events[total_update_eventsMAX + 1] = {sgeE_CALENDAR_LIST,
  * Row *n* belongs to entry *n* of #total_update_events - the row index is the
  * position in that array, **not** an event value.
  */
-const int block_events[total_update_eventsMAX][9] = {
+const int block_events[total_update_eventsMAX][15] = {
    {sgeE_CALENDAR_ADD,  sgeE_CALENDAR_DEL,  sgeE_CALENDAR_MOD,  -1, -1, -1, -1, -1, -1},
    {sgeE_CKPT_ADD,      sgeE_CKPT_DEL,      sgeE_CKPT_MOD,      -1, -1, -1, -1, -1, -1},
    {sgeE_CENTRY_ADD,    sgeE_CENTRY_DEL,    sgeE_CENTRY_MOD,    -1, -1, -1, -1, -1, -1},
    {sgeE_CONFIG_ADD,    sgeE_CONFIG_DEL,    sgeE_CONFIG_MOD,    -1, -1, -1, -1, -1, -1},
    {sgeE_EXECHOST_ADD,  sgeE_EXECHOST_DEL,  sgeE_EXECHOST_MOD,  -1, -1, -1, -1, -1, -1},
    {sgeE_CATEGORY_ADD,  sgeE_CATEGORY_DEL,  sgeE_CATEGORY_MOD,  -1, -1, -1, -1, -1, -1},
+   // the array and parallel task events belong to a job, too: applied before the job list they find no job (CS-3550)
    {sgeE_JOB_ADD, sgeE_JOB_DEL, sgeE_JOB_MOD, sgeE_JOB_USAGE, sgeE_JOB_FINAL_USAGE, sgeE_JOB_FINISH,
-    sgeE_JOB_URGENCY_MOD, sgeE_JOB_TICKETS_MOD, -1},
+    sgeE_JOB_URGENCY_MOD, sgeE_JOB_TICKETS_MOD, sgeE_JATASK_ADD, sgeE_JATASK_DEL, sgeE_JATASK_MOD,
+    sgeE_PETASK_ADD, sgeE_PETASK_MOD, sgeE_PETASK_DEL, -1},
    {sgeE_JOB_SCHEDD_INFO_ADD, sgeE_JOB_SCHEDD_INFO_DEL, sgeE_JOB_SCHEDD_INFO_MOD, -1, -1, -1, -1, -1, -1},
    {sgeE_PE_ADD,              sgeE_PE_DEL,              sgeE_PE_MOD,              -1, -1, -1, -1, -1, -1},
    {sgeE_CQUEUE_ADD,          sgeE_CQUEUE_DEL,          sgeE_CQUEUE_MOD, sgeE_QINSTANCE_ADD, sgeE_QINSTANCE_DEL, sgeE_QINSTANCE_MOD, sgeE_QINSTANCE_SOS, sgeE_QINSTANCE_USOS, -1},
@@ -419,7 +421,7 @@ static void       build_subscription(ocs::tom::Element<ocs::tom::EV> event_el);
 static void       free_subscription_array(subscription_t *sub_array);
 static void       remove_event_client(ocs::tom::Element<ocs::tom::EV> client, bool lock_event_master);
 static void       check_send_new_subscribed_list(const subscription_t *old_subscription,
-                                                 const subscription_t *new_subscription,
+                                                 subscription_t *new_subscription,
                                                  ocs::tom::Element<ocs::tom::EV> event_client, ev_event event);
 static int        eventclient_subscribed(ocs::tom::ConstElement<ocs::tom::EV> event_client, ev_event event,
                                          const char *session);
@@ -515,6 +517,7 @@ static uint32_t   allocate_new_dynamic_id(ocs::tom::ListPtr<ocs::tom::AN> *answe
 static void       free_dynamic_id(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, uint32_t id);
 
 static void blockEvents(ocs::tom::Element<ocs::tom::EV> event_client, ev_event ev_type, bool isBlock);
+static void block_events_of_list(subscription_t *sub_array, ev_event ev_type, bool isBlock);
 
 /**
  * @brief Free a thread's event transaction storage
@@ -548,6 +551,68 @@ sge_event_master_init_transaction_store(event_master_transaction_t *t_store) {
    t_store->transaction_requests =
       ocs::tom::ListPtr<ocs::tom::EVR>::create("Event Master Requests", ocs::tom::Hashing::Off).release();
 }
+
+/**
+ * @brief An event master transaction of its own for a set of list events, apart from the caller's transaction
+ *
+ * The list events of a total update are queued as one unit: they get one unique id and reach the request queue
+ * together, so that no event of another thread is queued in between (CS-3550). The caller may be in a transaction
+ * of its own - a worker registering a client via GDI opens one around every GDI request - which must not take the
+ * list events: the caller flushes the new client right afterwards and expects its events to be queued already. So
+ * that transaction is set aside and restored after commit().
+ */
+class OwnEventTransaction {
+   bool outer_transaction_ = false;                 ///< whether the caller had a transaction open
+   ocs::tom::ListData *outer_requests_ = nullptr;   ///< the requests of the caller's transaction, parked here
+   bool committed_ = false;                         ///< whether commit() ran
+
+public:
+   /// Set the caller's transaction aside and open a new one
+   OwnEventTransaction() {
+      GET_SPECIFIC(event_master_transaction_t, t_store, sge_event_master_init_transaction_store,
+                   Event_Master_Control.transaction_key);
+      outer_transaction_ = t_store->is_transaction;
+      if (outer_transaction_) {
+         outer_requests_ = t_store->transaction_requests;
+         // thread local storage, freed in commit() when the outer transaction is restored
+         t_store->transaction_requests =
+            ocs::tom::ListPtr<ocs::tom::EVR>::create("Event Master Requests", ocs::tom::Hashing::Off).release();
+         t_store->is_transaction = false;
+      }
+      sge_set_commit_required();
+   }
+
+   OwnEventTransaction(const OwnEventTransaction &) = delete;
+   OwnEventTransaction &operator=(const OwnEventTransaction &) = delete;
+
+   /// Commits the transaction if commit() was not called; a destructor must not throw, a failure is logged
+   ~OwnEventTransaction() {
+      if (!committed_) {
+         try {
+            commit(ocs::SessionManager::GDI_SESSION_NONE);
+         } catch (...) {
+            ERROR("cannot commit the list events of an event client");
+         }
+      }
+   }
+
+   /**
+    * @brief Queue the events of the transaction as one unit and restore the caller's transaction
+    * @param gdi_session the session the events belong to
+    */
+   void commit(const uint64_t gdi_session) {
+      committed_ = true;
+      sge_commit(gdi_session);
+      if (outer_transaction_) {
+         GET_SPECIFIC(event_master_transaction_t, t_store, sge_event_master_init_transaction_store,
+                      Event_Master_Control.transaction_key);
+         // the committed list of this transaction (EVR) is freed with the handle
+         static_cast<void>(ocs::tom::ListPtr<ocs::tom::EVR>::from_typed(t_store->transaction_requests));
+         t_store->transaction_requests = outer_requests_;
+         t_store->is_transaction = true;
+      }
+   }
+};
 
 /**
  * @brief Release the event master control when the event master thread ends
@@ -1035,7 +1100,25 @@ sge_event_master_process_mod_event_client(const ocs::tom::Element<ocs::tom::EVR>
       new_sub = (subscription_t *)clio.get<EV_sub_array>();
       old_sub = (subscription_t *)event_client.get<EV_sub_array>();
 
+      // events that are still blocked for a list event not yet sent stay blocked in the new subscription - but
+      // only while that list event is still subscribed: a list event that is no longer subscribed is never added
+      // to the client, so it would never unblock them
+      if (old_sub != nullptr) {
+         for (int i = 0; total_update_events[i] != -1; i++) {
+            if (new_sub[total_update_events[i]].subscription != EV_SUBSCRIBED) {
+               continue;
+            }
+            for (int y = 0; block_events[i][y] != -1; y++) {
+               const int ev = block_events[i][y];
+               if (old_sub[ev].blocked && new_sub[ev].subscription == EV_SUBSCRIBED) {
+                  new_sub[ev].blocked = true;
+               }
+            }
+         }
+      }
 
+      // the list events of the new subscriptions are queued as one unit, no event of another thread in between
+      OwnEventTransaction transaction;
       check_send_new_subscribed_list(old_sub, new_sub, event_client, sgeE_CALENDAR_LIST);
       check_send_new_subscribed_list(old_sub, new_sub, event_client, sgeE_CKPT_LIST);
       check_send_new_subscribed_list(old_sub, new_sub, event_client, sgeE_CENTRY_LIST);
@@ -1054,6 +1137,7 @@ sge_event_master_process_mod_event_client(const ocs::tom::Element<ocs::tom::EVR>
       check_send_new_subscribed_list(old_sub, new_sub, event_client, sgeE_HGROUP_LIST);
       check_send_new_subscribed_list(old_sub, new_sub, event_client, sgeE_RQS_LIST);
       check_send_new_subscribed_list(old_sub, new_sub, event_client, sgeE_AR_LIST);
+      transaction.commit(ocs::SessionManager::GDI_SESSION_NONE);
 
       event_client.set<EV_subscribed>(clio.get<EV_subscribed>().clone(""));
       event_client.set<EV_sub_array>(new_sub);
@@ -2636,24 +2720,8 @@ total_update(const ocs::tom::Element<ocs::tom::EV> event_client, const uint64_t 
    // that has to be GLOBAL - see the note above and EnterGlobalDataStore.
    blockEvents(event_client, sgeE_ALL_EVENTS, true);
 
-   // A client registering via GDI gets its total update inside the transaction the worker opens
-   // around every GDI request. The total update must not join it: the caller flushes the new
-   // client right afterwards and expects its events to be queued already. So the worker's
-   // transaction is set aside and restored after the total update has been committed.
-   GET_SPECIFIC(event_master_transaction_t, t_store, sge_event_master_init_transaction_store,
-                Event_Master_Control.transaction_key);
-   bool outer_transaction = t_store->is_transaction;
-   // the thread local storage holds the request list raw; it is parked here and put back below
-   ocs::tom::ListData *outer_requests = nullptr;
-   if (outer_transaction) {
-      outer_requests = t_store->transaction_requests;
-      // thread local storage, freed below when the outer transaction is restored
-      t_store->transaction_requests =
-         ocs::tom::ListPtr<ocs::tom::EVR>::create("Event Master Requests", ocs::tom::Hashing::Off).release();
-      t_store->is_transaction = false;
-   }
-
-   sge_set_commit_required();
+   // the list events are queued as one unit, apart from a transaction of the caller, see OwnEventTransaction
+   OwnEventTransaction transaction;
 
    total_update_event(event_client, sgeE_CALENDAR_LIST, false, gdi_session);
    total_update_event(event_client, sgeE_CKPT_LIST, false, gdi_session);
@@ -2674,14 +2742,7 @@ total_update(const ocs::tom::Element<ocs::tom::EV> event_client, const uint64_t 
    total_update_event(event_client, sgeE_RQS_LIST, false, gdi_session);
    total_update_event(event_client, sgeE_AR_LIST, false, gdi_session);
 
-   sge_commit(gdi_session);
-
-   if (outer_transaction) {
-      // the committed list of the total update (EVR) is freed with the handle
-      static_cast<void>(ocs::tom::ListPtr<ocs::tom::EVR>::from_typed(t_store->transaction_requests));
-      t_store->transaction_requests = outer_requests;
-      t_store->is_transaction = true;
-   }
+   transaction.commit(gdi_session);
 
    DRETURN_VOID;
 } /* total_update() */
@@ -2791,8 +2852,16 @@ static void free_subscription_array(subscription_t *sub_array) {
  * Checks, if sgeE*_LIST events have been added to the subscription of a
  * certain event client. If yes, send these lists to the event client.
  *
- * @param old_subscription former subscription
- * @param new_subscription new subscription
+ * The events of a newly subscribed list are blocked in the new subscription until its list event went out, as
+ * total_update() does for a registration (CS-3550): the list is copied now, and a change of it that is queued
+ * before the list event - e.g. by a thread that changed the list before the copy - would reach the client before
+ * the list it belongs to, an ADD for an object the list then holds again, a MOD or DEL for one it does not hold
+ * yet. The copy holds these changes already.
+ *
+ * The caller queues the list events as one unit (OwnEventTransaction).
+ *
+ * @param old_subscription former subscription, may be nullptr
+ * @param new_subscription new subscription; its blocked flags are set
  * @param event_client the event client object
  * @param event the event to check
  *
@@ -2800,10 +2869,11 @@ static void free_subscription_array(subscription_t *sub_array) {
  */
 static void
 check_send_new_subscribed_list(const subscription_t *old_subscription,
-                               const subscription_t *new_subscription,
+                               subscription_t *new_subscription,
                                const ocs::tom::Element<ocs::tom::EV> event_client, const ev_event event) {
    if ((new_subscription[event].subscription == EV_SUBSCRIBED) &&
-      (old_subscription[event].subscription == EV_NOT_SUBSCRIBED)) {
+      (old_subscription == nullptr || old_subscription[event].subscription == EV_NOT_SUBSCRIBED)) {
+      block_events_of_list(new_subscription, event, true);
       total_update_event(event_client, event, true, ocs::SessionManager::GDI_SESSION_NONE);
    }
 }
@@ -3671,8 +3741,22 @@ sge_commit(uint64_t gdi_session) {
  */
 static void blockEvents(const ocs::tom::Element<ocs::tom::EV> event_client, const ev_event ev_type,
                         const bool isBlock) {
-   subscription_t *sub_array = (subscription_t *)event_client.get<EV_sub_array>();
+   block_events_of_list(static_cast<subscription_t *>(event_client.get<EV_sub_array>()), ev_type, isBlock);
+}
 
+/**
+ * @brief Blocks or unblocks the events of a list in a subscription array
+ *
+ * The work of blockEvents(), on a subscription array that need not be the one of the client yet: a changed
+ * subscription is built aside and set at the client afterwards (CS-3550).
+ *
+ * Called per event on the delivery path: no DENTER.
+ *
+ * @param sub_array the subscription array, may be nullptr
+ * @param ev_type the list event whose events are (un)blocked, or sgeE_ALL_EVENTS for every subscribed list
+ * @param isBlock true to block, false to unblock
+ */
+static void block_events_of_list(subscription_t *sub_array, const ev_event ev_type, const bool isBlock) {
    if (sub_array != nullptr) {
       int i = -1;
       if (ev_type == sgeE_ALL_EVENTS) { /* block all subscribed events, for which are list events subscribed */

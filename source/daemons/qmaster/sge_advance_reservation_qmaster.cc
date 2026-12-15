@@ -176,6 +176,11 @@ sge_ar_send_mail(ocs::tom::ConstElement<ocs::tom::AR> ar, int type);
  * A reservation that should already have started while qmaster was down has to
  * be caught up rather than missed.
  *
+ * Runs under LOCK_GLOBAL write, as sge_ar_event_handler() does (CS-3550): it changes the master lists and sends
+ * events while the event mirror threads are registering, and the event master copies the lists for their total
+ * update under LOCK_GLOBAL read. Every change is sent as an event, so that a mirror whose copy was taken before
+ * does not keep the old state.
+ *
  * @param answer_list receives messages for the caller
  * @param monitor for monitoring qmaster threads
  * @param gdi_session the session the change belongs to
@@ -183,6 +188,8 @@ sge_ar_send_mail(ocs::tom::ConstElement<ocs::tom::AR> ar, int type);
 void
 ar_initialize_timer(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, monitoring_t *monitor, uint64_t gdi_session) {
    DENTER(TOP_LAYER);
+
+   ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_WRITE, monitor);
 
    uint64_t now = sge_get_gmt64();
 
@@ -197,15 +204,17 @@ ar_initialize_timer(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, monitoring_t *
 
       if (now < ar.get<AR_start_time>()) {
          sge_ar_state_set_waiting(ar);
+         // the event clients learn the state as sge_ar_event_handler() tells them a state change (CS-3550)
+         sge_add_event(0, sgeE_AR_MOD, ar.get<AR_id>(), 0, nullptr, nullptr, nullptr, ar, gdi_session);
 
          ev = te_new_event(ar.get<AR_start_time>(), TYPE_AR_EVENT,
                            ONE_TIME_EVENT, ar.get<AR_id>(), AR_RUNNING, nullptr);
-         te_add_event(ev);
          te_add_event(ev);
          te_free_event(&ev);
 
       } else if (now < ar.get<AR_end_time>()) {
          sge_ar_state_set_running(ar);
+         sge_add_event(0, sgeE_AR_MOD, ar.get<AR_id>(), 0, nullptr, nullptr, nullptr, ar, gdi_session);
 
          ev = te_new_event(ar.get<AR_end_time>(), TYPE_AR_EVENT,
                            ONE_TIME_EVENT, ar.get<AR_id>(), AR_EXITED, nullptr);
@@ -225,12 +234,10 @@ ar_initialize_timer(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, monitoring_t *
                                         now);
          ocs::ReportingFileWriter::create_ar_acct_records(nullptr, ar, now);
 
-         std::string buffer;
-         ocs::uti::append_number(buffer, ar_id);
-
+         // removed from the spool and from the event clients, as sge_ar_event_handler() removes it (CS-3550)
          ar_master_list.erase(ar);
-
-         spool_delete_object(answer_list, spool_get_default_context(), SGE_TYPE_AR, buffer.c_str());
+         sge_event_spool(answer_list, now, sgeE_AR_DEL, ar_id, 0, nullptr, nullptr, nullptr,
+                         nullptr, nullptr, nullptr, true, true, gdi_session);
       }
    }
    DRETURN_VOID;
