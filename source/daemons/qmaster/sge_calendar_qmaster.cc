@@ -61,15 +61,25 @@
 #include "msg_common.h"
 #include "msg_qmaster.h"
 
+/** @brief Arm the timers for every calendar known at startup
+ *
+ * Runs under LOCK_GLOBAL write, as sge_calendar_event_handler() does (CS-3550): it changes the master lists and
+ * sends events while the event mirror threads are registering, and the event master copies the lists for their
+ * total update under LOCK_GLOBAL read. Without the lock the events could reach a mirror in between its list events.
+ *
+ * @param monitor for monitoring qmaster threads
+ */
 void
 calendar_initalize_timer(monitoring_t *monitor) {
    lListElem *cep;
    lList *ppList = nullptr;
    lList *answer_list = nullptr;
-   const lList *master_calendar_list = *ocs::DataStore::get_master_list(SGE_TYPE_CALENDAR);
 
    DENTER(TOP_LAYER);
 
+   MONITOR_WAIT_TIME(SGE_LOCK(LOCK_GLOBAL, LOCK_WRITE), monitor);
+
+   const lList *master_calendar_list = *ocs::DataStore::get_master_list(SGE_TYPE_CALENDAR);
    for_each_rw (cep, master_calendar_list) {
       calendar_parse_year(cep, &answer_list);
       calendar_parse_week(cep, &answer_list);
@@ -78,8 +88,11 @@ calendar_initalize_timer(monitoring_t *monitor) {
       sge_gdi_packet_class_t packet;
       sge_gdi_task_class_t task;
       packet.gdi_session = ocs::SessionManager::GDI_SESSION_NONE;
-      calendar_update_queue_states(&packet, &task, cep, nullptr, nullptr, &ppList, monitor);
+      // the calendar is not new to the event clients, see calendar_update_queue_states()
+      calendar_update_queue_states(&packet, &task, cep, cep, nullptr, &ppList, monitor);
    }
+
+   SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
 
    lFreeList(&answer_list);
    lFreeList(&ppList);
@@ -253,7 +266,8 @@ void sge_calendar_event_handler(te_event_t anEvent, monitoring_t *monitor) {
    sge_gdi_packet_class_t packet;
    sge_gdi_task_class_t task;
    packet.gdi_session = ocs::SessionManager::GDI_SESSION_NONE;
-   calendar_update_queue_states(&packet, &task, cep, nullptr, nullptr, &ppList, monitor);
+   // the calendar is not new to the event clients, see calendar_update_queue_states()
+   calendar_update_queue_states(&packet, &task, cep, cep, nullptr, &ppList, monitor);
 
    SGE_UNLOCK(LOCK_GLOBAL, LOCK_WRITE);
 
@@ -263,6 +277,22 @@ void sge_calendar_event_handler(te_event_t anEvent, monitoring_t *monitor) {
    DRETURN_VOID;
 } /* sge_calendar_event_handler() */
 
+/** @brief Tell the event clients about a calendar and apply its current state to the queue instances
+ *
+ * Also the success function of a calendar add or modify request. Only a calendar that was just added is new to
+ * the event clients; at startup and on a timer they hold it already, and an ADD event for it is refused by every
+ * mirror as a duplicate (CS-3550). Those callers pass the calendar itself as old_cep.
+ *
+ * @param packet the client request
+ * @param task the GDI task being answered
+ * @param cep the calendar
+ * @param old_cep the calendar as it was, nullptr if it was just added; the event clients get a MOD event for a
+ *                calendar with an old_cep, an ADD event otherwise
+ * @param object the GDI object description, unused
+ * @param ppList unused
+ * @param monitor for monitoring qmaster threads
+ * @return 0
+ */
 int calendar_update_queue_states(sge_gdi_packet_class_t *packet, sge_gdi_task_class_t *task, lListElem *cep, lListElem *old_cep, gdi_object_t *object,
                                  lList **ppList, monitoring_t *monitor) {
    const char *cal_name = lGetString(cep, CAL_name);
@@ -289,4 +319,3 @@ int calendar_update_queue_states(sge_gdi_packet_class_t *packet, sge_gdi_task_cl
 
    DRETURN(0);
 }
-
