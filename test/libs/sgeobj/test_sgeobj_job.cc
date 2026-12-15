@@ -26,9 +26,12 @@
  */
 
 
+#include <cstring>
+
 #include "basis_types.h"
 #include "sgeobj/cull/sge_all_listsL.h"
 #include "sgeobj/sge_job.h"
+#include "sgeobj/sge_mailrec.h"
 
 #include "ocs_module_test.h"
 
@@ -67,6 +70,33 @@ test_exec_file_is_valid() {
 }
 
 /**
+ * @brief The mail list of a job is written for the shepherd within the given buffer (CS-3560)
+ *
+ * The size check of mailrec_unparse() never counted what was already written, so a list
+ * longer than the buffer overflowed it.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_mailrec_unparse() {
+   // every address fits on its own, the list as a whole does not; nothing may be written behind the
+   // given size, and the addresses that fit are kept, as the size check intends
+   lList *many = nullptr;
+   const int rc_many = mailrec_parse(&many, "aaaa@h,bbbb@h,cccc@h");
+   char guarded[64];
+   memset(guarded, 'X', sizeof(guarded));
+   const int rc_short = mailrec_unparse(many, guarded, 12);
+   bool guard_intact = true;
+   for (size_t i = 12; i < sizeof(guarded); i++) {
+      guard_intact = guard_intact && guarded[i] == 'X';
+   }
+   CHECK(49, "a list longer than the buffer is reported and not written behind it",
+         rc_many == 0 && rc_short == 1 && guard_intact);
+   CHECK(50, "the addresses that fit are kept", strncmp(guarded, "aaaa@h", sizeof("aaaa@h")) == 0);
+   lFreeList(&many);
+}
+
+/**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
  * @param argv argument vector
@@ -83,5 +113,11 @@ int main(int argc, char *argv[]) {
         "check an empty name, nullptr and job id 0", "check spooling keys"},
        "the job's own name is accepted, every other name is refused",
        {}, {1, 2, 3, 4, 5, 6}, test_exec_file_is_valid},
+      {"JOB-02", "mail list of a job within its buffer (CS-3560)",
+       "mailrec_unparse() writes no byte behind the given buffer size and keeps the addresses that fit",
+       {"parse a list of three addresses", "unparse it into a 12 byte window of a guarded buffer",
+        "check the return value, the guard bytes and the content"},
+       "1 is returned, the bytes behind the window are untouched, the content is the first address",
+       {}, {49, 50}, test_mailrec_unparse},
    });
 }
