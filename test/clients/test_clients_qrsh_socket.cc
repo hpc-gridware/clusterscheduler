@@ -26,10 +26,13 @@
  * The peer is the other end of a socketpair, fed by a thread, so a message larger than the socket buffer works.
  */
 
+#include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <fcntl.h>
+#include <pthread.h>
 #include <string>
 #include <sys/socket.h>
 #include <thread>
@@ -176,6 +179,67 @@ test_upper_bound() {
    CHECK(12, "stream without null byte is refused at the bound", !r.ok && r.message.size() <= max + 1);
 }
 
+static std::atomic<int> s_signals_caught{0};
+
+/**
+ * @brief Count a signal; installed without SA_RESTART, like qrsh's handlers of SIGINT, SIGQUIT and SIGTERM
+ * @param sig the signal number (unused)
+ */
+static void
+count_signal([[maybe_unused]] const int sig) {
+   ++s_signals_caught;
+}
+
+/**
+ * @brief A signal that interrupts the blocked read does not cost the message
+ *
+ * qrsh installs its handlers of SIGINT, SIGQUIT and SIGTERM without SA_RESTART, so a signal forwarded while
+ * get_remote_exit_code() waits for the exit code interrupts read() with EINTR. The read has to go on then, or
+ * qrsh loses the remote exit code. The peer interrupts the reader twice before it sends the message.
+ */
+static void
+test_interrupted_read() {
+   printf("\n--- read interrupted by a signal ---\n");
+
+   struct sigaction sa{};
+   sa.sa_handler = count_signal;
+   sigemptyset(&sa.sa_mask);
+   sa.sa_flags = 0; // no SA_RESTART
+   struct sigaction old_sa{};
+   sigaction(SIGUSR1, &sa, &old_sa);
+
+   int fds[2];
+   if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) {
+      printf("socketpair() failed: %s\n", ocs_strerror(errno));
+      ++s_fail;
+      return;
+   }
+
+   // the peer: interrupt the reader blocked in read() twice, then send the exit code message
+   const pthread_t reader = pthread_self();
+   s_signals_caught = 0;
+   const std::string message = "0:exit code after a signal";
+   std::thread peer([reader, &message, fd = fds[1]] {
+      for (int i = 0; i < 2; ++i) {
+         std::this_thread::sleep_for(std::chrono::milliseconds(200));
+         pthread_kill(reader, SIGUSR1);
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+      [[maybe_unused]] const ssize_t n = write(fd, message.c_str(), message.size() + 1);
+      close(fd);
+   });
+
+   std::string read_message;
+   const bool ok = ocs::qsh::read_qrsh_socket_message(fds[0], read_message);
+   peer.join();
+   sigaction(SIGUSR1, &old_sa, nullptr);
+
+   // T13: the signals did reach the reader, else the test proves nothing
+   CHECK(13, "signals were delivered to the reading thread", s_signals_caught == 2);
+   // T14: the message is read in full despite the EINTR
+   CHECK(14, "message is read in full after EINTR", ok && read_message == message);
+}
+
 /**
  * @brief Run the checks of this module test
  * @return 0 if every check passed, 1 otherwise
@@ -191,6 +255,7 @@ int main() {
    test_well_formed();
    test_end_of_file();
    test_upper_bound();
+   test_interrupted_read();
 
    printf("\n%s: %d failure(s)\n", s_fail == 0 ? "PASSED" : "FAILED", s_fail);
    DRETURN(s_fail == 0 ? 0 : 1);
