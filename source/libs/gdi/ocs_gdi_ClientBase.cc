@@ -70,6 +70,8 @@
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_utility.h"
 
+#include "cull/pack.h"
+
 #include "msg_common.h"
 
 static void gdi_default_exit_func(int i) {
@@ -784,8 +786,18 @@ int ocs::gdi::ClientBase::prepare_enroll(lList **answer_list) {
    DRETURN(cl_ret);
 }
 
-// * setup gdi for an application or thread
-// * does not enroll. commlib setup has to be done separately or ocs::gdi::ClientBase::setup_and_enroll()
+/**
+ * @brief Set the GDI up for an application or a thread, without registering with the commlib
+ *
+ * The commlib setup is done separately or through ocs::gdi::ClientBase::setup_and_enroll(). The user and group
+ * of the effective ids must resolve; the names are taken in full, up to MAX_USER_GROUP (CS-3576).
+ *
+ * @param component_id which program this is
+ * @param thread_id which thread of it
+ * @param[out] answer_list receives the reason on failure
+ * @param is_qmaster_intern_client whether the client is a thread inside qmaster
+ * @return #AE_OK on success, #AE_ERROR otherwise
+ */
 ocs::gdi::ErrorValue
 ocs::gdi::ClientBase::setup(int component_id, u_long32 thread_id, lList **answer_list, bool is_qmaster_intern_client) {
    DENTER(TOP_LAYER);
@@ -802,13 +814,13 @@ ocs::gdi::ClientBase::setup(int component_id, u_long32 thread_id, lList **answer
       DRETURN(AE_ERROR);
    }
 
-   char user[128] = "";
+   char user[MAX_USER_GROUP] = "";   // CS-3576: not cut to 127 characters
    if (sge_uid2user(geteuid(), user, sizeof(user), MAX_NIS_RETRIES)) {
       answer_list_add_sprintf(answer_list, STATUS_ESEMANTIC, ANSWER_QUALITY_CRITICAL, MSG_SYSTEM_RESOLVEUSER);
       DRETURN(AE_ERROR);
    }
 
-   char group[128] = "";
+   char group[MAX_USER_GROUP] = "";
    if (sge_gid2group(getegid(), group, sizeof(group), MAX_NIS_RETRIES)) {
       answer_list_add_sprintf(answer_list, STATUS_ESEMANTIC, ANSWER_QUALITY_CRITICAL, MSG_SYSTEM_RESOLVEGROUP);
       DRETURN(AE_ERROR);
