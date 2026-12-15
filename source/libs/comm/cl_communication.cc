@@ -69,6 +69,7 @@
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_or_null.h"
+#include "uti/ocs_string_format.h"
 
 #include "comm/lists/cl_util.h"
 #include "comm/cl_commlib.h"
@@ -182,15 +183,14 @@ int cl_com_add_debug_message(cl_com_connection_t *connection, const char *messag
    cl_com_handle_t *handle = nullptr;
    int ret_val = CL_RETVAL_OK;
    struct timeval now;
-   unsigned long dm_buffer_len = 0;
    std::string xml_msg_buffer;
    cl_com_debug_message_tag_t debug_message_tag = CL_DMT_MESSAGE;
 
-   char sender[256];
-   char receiver[256];
-   char message_time[256];
-   char commlib_time[256];
-   char message_tag_number[256];
+   std::string sender;
+   std::string receiver;
+   std::string message_time;
+   std::string commlib_time;
+   std::string message_tag_number;
 
    const char *message_tag = nullptr;
    const char *xml_data = "n.a.";
@@ -243,22 +243,22 @@ int cl_com_add_debug_message(cl_com_connection_t *connection, const char *messag
       outgoing = true;
       /* set message_time to message creation time */
       msg_time = ms->message_insert_time.tv_sec + (ms->message_insert_time.tv_usec / 1000000.0);
-      snprintf(message_time, 256, "%.6f", msg_time);
+      ocs::uti::sprintf_assign(message_time, "%.6f", msg_time);
 
       /* set commlib_time to commlib linger time */
       msg_time = ms->message_send_time.tv_sec + (ms->message_send_time.tv_usec / 1000000.0);
       com_time = msg_time - (ms->message_insert_time.tv_sec + (ms->message_insert_time.tv_usec / 1000000.0));
-      snprintf(commlib_time, 256, "%.6f", com_time);
+      ocs::uti::sprintf_assign(commlib_time, "%.6f", com_time);
 
    } else {
       msg_time = ms->message_receive_time.tv_sec + (ms->message_receive_time.tv_usec / 1000000.0);
-      snprintf(message_time, 256, "%.6f", msg_time);
+      ocs::uti::sprintf_assign(message_time, "%.6f", msg_time);
 
       if (ms->message_remove_time.tv_sec != 0) {
          com_time = (ms->message_remove_time.tv_sec + (ms->message_remove_time.tv_usec / 1000000.0)) - msg_time;
-         snprintf(commlib_time, 256, "%.6f", com_time);
+         ocs::uti::sprintf_assign(commlib_time, "%.6f", com_time);
       } else {
-         snprintf(commlib_time, 256, "%.6s", "-.-");
+         commlib_time = "-.-";
       }
    }
    if (outgoing) {
@@ -276,8 +276,8 @@ int cl_com_add_debug_message(cl_com_connection_t *connection, const char *messag
    }
 
 
-   snprintf(sender, 256, "%s/%s/%lu", snd_host, snd_comp, snd_id);
-   snprintf(receiver, 256, "%s/%s/%lu", rcv_host, rcv_comp, rcv_id);
+   ocs::uti::sprintf_assign(sender, "%s/%s/%lu", snd_host, snd_comp, snd_id);
+   ocs::uti::sprintf_assign(receiver, "%s/%s/%lu", rcv_host, rcv_comp, rcv_id);
 
 
    if (connection->tag_name_func != nullptr && ms->message_tag != 0) {
@@ -309,49 +309,31 @@ int cl_com_add_debug_message(cl_com_connection_t *connection, const char *messag
    }
 
    if (message_tag == nullptr) {
-      snprintf(message_tag_number, 256, "%lu", ms->message_tag);
-      message_tag = message_tag_number;
+      ocs::uti::sprintf_assign(message_tag_number, "%lu", ms->message_tag);
+      message_tag = message_tag_number.c_str();
    }
 
-   dm_buffer_len += cl_util_get_ulong_number_length((unsigned long) debug_message_tag);
-   dm_buffer_len += cl_util_get_double_number_length(time_now);
-   dm_buffer_len += strlen(sender);
-   dm_buffer_len += strlen(direction);
-   dm_buffer_len += strlen(receiver);
-   dm_buffer_len += strlen(cl_com_get_mih_df_string(ms->message_df));
-   dm_buffer_len += strlen(cl_com_get_mih_mat_string(ms->message_mat));
-   dm_buffer_len += strlen(message_tag);
-   dm_buffer_len += cl_util_get_ulong_number_length(ms->message_id);
-   dm_buffer_len += cl_util_get_ulong_number_length(ms->message_response_id);
-   dm_buffer_len += cl_util_get_ulong_number_length(ms->message_length);
-   dm_buffer_len += strlen(message_time);
-   dm_buffer_len += strlen(xml_data);
-   dm_buffer_len += strlen(info);
-   dm_buffer_len += strlen(commlib_time);
-   dm_buffer_len += cl_util_get_ulong_number_length(nr_of_connections);
-   dm_buffer_len += strlen(CL_DEBUG_MESSAGE_FORMAT_STRING);
-   dm_buffer_len += 1;
+   // the line is as long as its fields, nothing is cut
+   std::string dm_line;
+   ocs::uti::sprintf_assign(dm_line, CL_DEBUG_MESSAGE_FORMAT_STRING,
+                            (unsigned long) debug_message_tag,
+                            time_now,
+                            sender.c_str(),
+                            direction,
+                            receiver.c_str(),
+                            cl_com_get_mih_df_string(ms->message_df),
+                            cl_com_get_mih_mat_string(ms->message_mat),
+                            message_tag,
+                            ms->message_id,
+                            ms->message_response_id,
+                            ms->message_length,
+                            message_time.c_str(),
+                            xml_data,
+                            info,
+                            commlib_time.c_str(),
+                            nr_of_connections);
 
-   std::vector<char> dm_buffer(dm_buffer_len);
-   snprintf(dm_buffer.data(), dm_buffer_len, CL_DEBUG_MESSAGE_FORMAT_STRING,
-            (unsigned long) debug_message_tag,
-            time_now,
-            sender,
-            direction,
-            receiver,
-            cl_com_get_mih_df_string(ms->message_df),
-            cl_com_get_mih_mat_string(ms->message_mat),
-            message_tag,
-            ms->message_id,
-            ms->message_response_id,
-            ms->message_length,
-            message_time,
-            xml_data,
-            info,
-            commlib_time,
-            nr_of_connections);
-
-   handle->debug_client_setup->dc_debug_list.append(dm_buffer.data());
+   handle->debug_client_setup->dc_debug_list.append(dm_line);
 
    return ret_val;
 }
@@ -1832,6 +1814,7 @@ const char *cl_com_get_h_error_string(const int h_error) {
 int cl_com_gethostname(std::string *unique_hostname, struct in_addr *copy_addr, struct hostent **he_copy,
                        int *system_error_value) {  /* CR check */
 
+   // target of gethostname(), a fixed system buffer
    char localhostname[CL_MAXHOSTNAMELEN + 1];
 
    if (unique_hostname != nullptr) {
@@ -1845,6 +1828,8 @@ int cl_com_gethostname(std::string *unique_hostname, struct in_addr *copy_addr, 
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_LOCAL_HOSTNAME_ERROR));
       return CL_RETVAL_LOCAL_HOSTNAME_ERROR;
    }
+   // POSIX leaves a cut name unterminated
+   localhostname[CL_MAXHOSTNAMELEN] = '\0';
    DPRINTF_LAYER(COMMD_LAYER, "local gethostname() returned: %s", ocs::uti::or_null(localhostname));
    return cl_com_cached_gethostbyname(localhostname, unique_hostname, copy_addr, he_copy, system_error_value);
 }
@@ -2864,7 +2849,6 @@ int cl_com_endpoint_list_refresh(ocs::comm::EndpointList *endpoint_list) {
  * @return the address as text, or an empty string for nullptr
  */
 static std::string cl_com_get_ip_string(const struct in_addr *addr) {
-   char tmp_buffer[256];
    unsigned long ip, A, B, C, D;
 
    if (addr == nullptr) {
@@ -2879,8 +2863,9 @@ static std::string cl_com_get_ip_string(const struct in_addr *addr) {
    C = (ip - (A * 256 * 256 * 256) - (B * 256 * 256)) / 256;
    D = ip - (A * 256 * 256 * 256) - (B * 256 * 256) - (C * 256);
 
-   snprintf(tmp_buffer, sizeof(tmp_buffer), "%ld.%ld.%ld.%ld", A, B, C, D);
-   return tmp_buffer;
+   std::string ip_text;
+   ocs::uti::sprintf_assign(ip_text, "%ld.%ld.%ld.%ld", A, B, C, D);
+   return ip_text;
 }
 
 /**
@@ -3000,17 +2985,16 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, std::string
          if (resolve_name_ok != 1) {     /* hostname compare OK ? */
 
             /* create application error message */
-            char error_tmp_string[1024];
             const std::string help = cl_com_get_ip_string(addr);
-
-            snprintf(error_tmp_string, 1024, MSG_CL_TCP_FW_ADDR_NAME_RESOLVE_HOST_ERROR_SSSS,
-                     help.c_str(),
-                     addr_name,
-                     hostname.c_str(),
-                     addr_name);
+            std::string error_text;
+            ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_ADDR_NAME_RESOLVE_HOST_ERROR_SSSS,
+                                     help.c_str(),
+                                     addr_name,
+                                     hostname.c_str(),
+                                     addr_name);
 
             sge_free_hostent(he_copy);
-            cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_GETHOSTADDR_ERROR, error_tmp_string);
+            cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_GETHOSTADDR_ERROR, error_text.c_str());
             hostspec->resolve_error = CL_RETVAL_GETHOSTADDR_ERROR;
 
             /* add dummy host entry */
@@ -3446,7 +3430,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
    struct in_addr tmp_addr;
    int do_read_select = 0;
    int do_write_select = 0;
-   char tmp_buffer[MAX_STRING_SIZE];
+   std::string error_text;
 
    unsigned long data_read = 0;
    unsigned long data_to_read;
@@ -3590,9 +3574,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          if ((retval = cl_com_cached_gethostbyname(cm_message->dst->comp_host.c_str(), &unique_host, &tmp_addr, nullptr,
                                                    nullptr)) !=
              CL_RETVAL_OK) {
-            snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_CANT_RESOLVE_DESTINATION_HOST_S,
-                     cm_message->dst->comp_host.c_str());
-            cl_commlib_push_application_error(CL_LOG_ERROR, retval, tmp_buffer);
+            ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_CANT_RESOLVE_DESTINATION_HOST_S,
+                                     cm_message->dst->comp_host.c_str());
+            cl_commlib_push_application_error(CL_LOG_ERROR, retval, error_text.c_str());
             unique_host = "(HOST_NOT_RESOLVABLE)";
          }
 
@@ -3603,12 +3587,12 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             DPRINTF_LAYER(COMMD_LAYER, "local resolving of remote host name  : %s", unique_host.c_str());
 
             if (!unique_host.empty()) {
-               snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_REMOTE_DESTINATION_HOSTNAME_X_NOT_Y_SS,
-                        cm_message->dst->comp_host.c_str(), unique_host.c_str());
+               ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_REMOTE_DESTINATION_HOSTNAME_X_NOT_Y_SS,
+                                        cm_message->dst->comp_host.c_str(), unique_host.c_str());
             } else {
-               snprintf(tmp_buffer, sizeof(tmp_buffer), SFNMAX, MSG_CL_TCP_FW_EMPTY_DESTINATION_HOST);
+               error_text = MSG_CL_TCP_FW_EMPTY_DESTINATION_HOST;
             }
-            cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_HOSTNAME_ERROR, tmp_buffer);
+            cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_HOSTNAME_ERROR, error_text.c_str());
 
 
             /* deny access to connected client */
@@ -3629,9 +3613,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             if ((retval = cl_com_cached_gethostbyname(cm_message->rdata->comp_host.c_str(), &unique_host, &tmp_addr,
                                                       nullptr,
                                                       nullptr)) != CL_RETVAL_OK) {
-               snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_CANT_RESOLVE_RDATA_HOST_S,
-                        cm_message->rdata->comp_host.c_str());
-               cl_commlib_push_application_error(CL_LOG_ERROR, retval, tmp_buffer);
+               ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_CANT_RESOLVE_RDATA_HOST_S,
+                                        cm_message->rdata->comp_host.c_str());
+               cl_commlib_push_application_error(CL_LOG_ERROR, retval, error_text.c_str());
                unique_host = "(HOST_NOT_RESOLVABLE)";
             }
             connection->remote.reset(cl_com_create_endpoint(unique_host.c_str(),
@@ -3647,12 +3631,12 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                DPRINTF_LAYER(COMMD_LAYER, "local resolving of remote host name  : %s", unique_host.c_str());
 
                if (!unique_host.empty()) {
-                  snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_REMOTE_RDATA_HOSTNAME_X_NOT_Y_SS,
-                           cm_message->rdata->comp_host.c_str(), unique_host.c_str());
+                  ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_REMOTE_RDATA_HOSTNAME_X_NOT_Y_SS,
+                                           cm_message->rdata->comp_host.c_str(), unique_host.c_str());
                } else {
-                  snprintf(tmp_buffer, sizeof(tmp_buffer), SFNMAX, MSG_CL_TCP_FW_EMPTY_RDATA_HOST);
+                  error_text = MSG_CL_TCP_FW_EMPTY_RDATA_HOST;
                }
-               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_HOSTNAME_ERROR, tmp_buffer);
+               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_HOSTNAME_ERROR, error_text.c_str());
 
 
                /* deny access to connected client */
@@ -3763,14 +3747,15 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             DPRINTF_LAYER(COMMD_LAYER, "resolved hostname from client: %s", connection->remote->comp_host.c_str());
 
             if (!connection->client_host_name.empty()) {
-               snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_IP_ADDRESS_RESOLVING_X_NOT_Y_SSS,
-                        connection->client_host_name.c_str(), cl_com_connection_get_ip(connection).c_str(),
-                        connection->remote->comp_host.c_str());
+               ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_IP_ADDRESS_RESOLVING_X_NOT_Y_SSS,
+                                        connection->client_host_name.c_str(),
+                                        cl_com_connection_get_ip(connection).c_str(),
+                                        connection->remote->comp_host.c_str());
             } else {
-               snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_CANT_RESOLVE_CLIENT_IP_S,
-                        cl_com_connection_get_ip(connection).c_str());
+               ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_CANT_RESOLVE_CLIENT_IP_S,
+                                        cl_com_connection_get_ip(connection).c_str());
             }
-            cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_HOSTNAME_ERROR, tmp_buffer);
+            cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_HOSTNAME_ERROR, error_text.c_str());
 
 
             /* deny access to connected client */
@@ -3865,22 +3850,22 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             if (connection->local->comp_name != connection->client_dst->comp_name ||
                 connection->local->comp_id != connection->client_dst->comp_id) {
 
-               snprintf(tmp_buffer, sizeof(tmp_buffer),
-                        MSG_CL_TCP_FW_ENDPOINT_X_DOESNT_MATCH_Y_SSUSSU,
-                        connection->local->comp_host.c_str(),
-                        connection->local->comp_name.c_str(),
-                        static_cast<uint32_t>(connection->local->comp_id),
-                        connection->client_dst->comp_host.c_str(),
-                        connection->client_dst->comp_name.c_str(),
-                        static_cast<uint32_t>(connection->client_dst->comp_id));
+               ocs::uti::sprintf_assign(error_text,
+                                        MSG_CL_TCP_FW_ENDPOINT_X_DOESNT_MATCH_Y_SSUSSU,
+                                        connection->local->comp_host.c_str(),
+                                        connection->local->comp_name.c_str(),
+                                        static_cast<uint32_t>(connection->local->comp_id),
+                                        connection->client_dst->comp_host.c_str(),
+                                        connection->client_dst->comp_name.c_str(),
+                                        static_cast<uint32_t>(connection->client_dst->comp_id));
 
-               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ACCESS_DENIED, tmp_buffer);
+               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ACCESS_DENIED, error_text.c_str());
 
                connection->crm_state = CL_CRM_CS_DENIED;
                connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED;
 
                /* overwrite the last error */
-               connection->crm_state_error = tmp_buffer;
+               connection->crm_state_error = error_text;
                connection_status_text = connection->crm_state_error.c_str();
             }
          }
@@ -3903,19 +3888,19 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                   if (connection->remote != nullptr) {
                      connection->remote->hash_id.clear();
                   }
-                  snprintf(tmp_buffer, sizeof(tmp_buffer),
-                           MSG_CL_TCP_FW_ENDPOINT_X_ALREADY_CONNECTED_SSU,
-                           connection->remote->comp_host.c_str(),
-                           connection->remote->comp_name.c_str(),
-                           static_cast<uint32_t>(connection->remote->comp_id));
+                  ocs::uti::sprintf_assign(error_text,
+                                           MSG_CL_TCP_FW_ENDPOINT_X_ALREADY_CONNECTED_SSU,
+                                           connection->remote->comp_host.c_str(),
+                                           connection->remote->comp_name.c_str(),
+                                           static_cast<uint32_t>(connection->remote->comp_id));
 
-                  cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ENDPOINT_NOT_UNIQUE, tmp_buffer);
+                  cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ENDPOINT_NOT_UNIQUE, error_text.c_str());
 
                   connection->crm_state = CL_CRM_CS_ENDPOINT_NOT_UNIQUE; /* CL_CRM_CS_DENIED; */
                   connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_UNIQUE;
 
                   /* overwrite the last error */
-                  connection->crm_state_error = tmp_buffer;
+                  connection->crm_state_error = error_text;
                   connection_status_text = connection->crm_state_error.c_str();
                   DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::uti::or_null(connection_status_text));
                } else {
@@ -3958,19 +3943,20 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                   if (in_port <= 0 || in_port >= IPPORT_RESERVED) {
                      DPRINTF_LAYER(COMMD_LAYER, "new debug client connection is not from a reserved port");
                      client_ok = false;
-                     snprintf(tmp_buffer, sizeof(tmp_buffer),
-                              MSG_CL_TCP_FW_ENDPOINT_X_NOT_FROM_RESERVED_PORT_SSU,
-                              connection->remote->comp_host.c_str(),
-                              connection->remote->comp_name.c_str(),
-                              static_cast<uint32_t>(connection->remote->comp_id));
+                     ocs::uti::sprintf_assign(error_text,
+                                              MSG_CL_TCP_FW_ENDPOINT_X_NOT_FROM_RESERVED_PORT_SSU,
+                                              connection->remote->comp_host.c_str(),
+                                              connection->remote->comp_name.c_str(),
+                                              static_cast<uint32_t>(connection->remote->comp_id));
 
-                     cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_RESERVED_PORT_CONNECTION, tmp_buffer);
+                     cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_RESERVED_PORT_CONNECTION,
+                                                       error_text.c_str());
 
                      connection->crm_state = CL_CRM_CS_DENIED;
                      connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED;
 
                      /* overwrite the last error */
-                     connection->crm_state_error = tmp_buffer;
+                     connection->crm_state_error = error_text;
                      connection_status_text = connection->crm_state_error.c_str();
                      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::uti::or_null(connection_status_text));
 
@@ -3983,20 +3969,21 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                      DPRINTF_LAYER(COMMD_LAYER, "new debug client connection is not from local host");
                      client_ok = false;
 
-                     snprintf(tmp_buffer, sizeof(tmp_buffer),
-                              MSG_CL_TCP_FW_ENDPOINT_X_NOT_FROM_LOCAL_HOST_SSUS,
-                              connection->remote->comp_host.c_str(),
-                              connection->remote->comp_name.c_str(),
-                              static_cast<uint32_t>(connection->remote->comp_id),
-                              connection->local->comp_host.c_str());
+                     ocs::uti::sprintf_assign(error_text,
+                                              MSG_CL_TCP_FW_ENDPOINT_X_NOT_FROM_LOCAL_HOST_SSUS,
+                                              connection->remote->comp_host.c_str(),
+                                              connection->remote->comp_name.c_str(),
+                                              static_cast<uint32_t>(connection->remote->comp_id),
+                                              connection->local->comp_host.c_str());
 
-                     cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_LOCAL_HOST_CONNECTION, tmp_buffer);
+                     cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_LOCAL_HOST_CONNECTION,
+                                                       error_text.c_str());
 
                      connection->crm_state = CL_CRM_CS_DENIED;
                      connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED;
 
                      /* overwrite the last error */
-                     connection->crm_state_error = tmp_buffer;
+                     connection->crm_state_error = error_text;
                      connection_status_text = connection->crm_state_error.c_str();
                      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::uti::or_null(connection_status_text));
                   }
@@ -4034,16 +4021,17 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                      DPRINTF_LAYER(COMMD_LAYER, "new debug client connection is not from a reserved port");
                      DPRINTF_LAYER(COMMD_LAYER, "client port = %d", in_port);
 
-                     snprintf(tmp_buffer, sizeof(tmp_buffer),
-                              MSG_CL_TCP_FW_STANDARD_ENDPOINT_X_NOT_FROM_RESERVED_PORT_SSU,
-                              connection->remote->comp_host.c_str(),
-                              connection->remote->comp_name.c_str(),
-                              static_cast<uint32_t>(connection->remote->comp_id));
-                     cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_RESERVED_PORT_CONNECTION, tmp_buffer);
+                     ocs::uti::sprintf_assign(error_text,
+                                              MSG_CL_TCP_FW_STANDARD_ENDPOINT_X_NOT_FROM_RESERVED_PORT_SSU,
+                                              connection->remote->comp_host.c_str(),
+                                              connection->remote->comp_name.c_str(),
+                                              static_cast<uint32_t>(connection->remote->comp_id));
+                     cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_RESERVED_PORT_CONNECTION,
+                                                       error_text.c_str());
                      connection->crm_state = CL_CRM_CS_DENIED;
                      connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED;
                      /* overwrite the last error */
-                     connection->crm_state_error = tmp_buffer;
+                     connection->crm_state_error = error_text;
                      connection_status_text = connection->crm_state_error.c_str();
                      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::uti::or_null(connection_status_text));
                   }
@@ -4091,15 +4079,16 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                            if (is_ok != 1) {
                               connection_status_text = MSG_CL_TCP_FW_CONNECTION_STATUS_TEXT_CLIENT_NOT_IN_ALLOWED_HOST_LIST;
 
-                              snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_HOST_X_NOT_IN_ALOWED_HOST_LIST_S,
-                                       connection->client_host_name.c_str());
-                              cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ACCESS_DENIED, tmp_buffer);
+                              ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_HOST_X_NOT_IN_ALOWED_HOST_LIST_S,
+                                                       connection->client_host_name.c_str());
+                              cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ACCESS_DENIED,
+                                                                error_text.c_str());
 
                               connection->crm_state = CL_CRM_CS_DENIED;
                               connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED;
 
                               /* overwrite the last error */
-                              connection->crm_state_error = tmp_buffer;
+                              connection->crm_state_error = error_text;
                               connection_status_text = connection->crm_state_error.c_str();
                            }
                         }
@@ -4460,9 +4449,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             DPRINTF_LAYER(COMMD_LAYER, "host names are not resolved equal");
             // reported like the other refusals of a CRM; a CRM that denied the connection was reported above (CS-3470)
             if (connection->connection_state == CL_CONNECTED) {
-               snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_REMOTE_RESOLVED_LOCAL_HOSTNAME_X_NOT_Y_SS,
-                        crm_message->rdata->comp_host.c_str(), connection->local->comp_host.c_str());
-               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_HOSTNAME_ERROR, tmp_buffer);
+               ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_REMOTE_RESOLVED_LOCAL_HOSTNAME_X_NOT_Y_SS,
+                                        crm_message->rdata->comp_host.c_str(), connection->local->comp_host.c_str());
+               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_HOSTNAME_ERROR, error_text.c_str());
             }
             connection->connection_state = CL_CLOSING;  /* That was it */
             connection->connection_sub_state = CL_COM_DO_SHUTDOWN;

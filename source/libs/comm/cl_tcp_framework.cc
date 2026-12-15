@@ -73,6 +73,7 @@
 #include "uti/ocs_strerror.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_or_null.h"
+#include "uti/ocs_string_format.h"
 
 /** @brief What the TCP framework hangs off a connection
  *
@@ -358,19 +359,19 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
       private_com->client_addr.sin_family = AF_INET;
       if ((tmp_error = cl_com_cached_gethostbyname(connection->remote->comp_host.c_str(), &unique_host,
                                                    &(private_com->client_addr.sin_addr), nullptr, nullptr)) != CL_RETVAL_OK) {
-         char tmp_buffer[256];
-
          shutdown(private_com->sockfd, 2);
          close(private_com->sockfd);
          DPRINTF_LAYER(COMMT_LAYER, "could not get hostname");
          private_com->sockfd = -1;
 
+         std::string error_text;
          if (connection != nullptr && connection->remote != nullptr) {
-            snprintf(tmp_buffer, 256, MSG_CL_TCP_FW_CANT_RESOLVE_HOST_S, connection->remote->comp_host.c_str());
+            ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_CANT_RESOLVE_HOST_S,
+                                     connection->remote->comp_host.c_str());
          } else {
-            snprintf(tmp_buffer, 256, "%s", cl_get_error_text(tmp_error));
+            error_text = cl_get_error_text(tmp_error);
          }
-         cl_commlib_push_application_error(CL_LOG_ERROR, tmp_error, tmp_buffer);
+         cl_commlib_push_application_error(CL_LOG_ERROR, tmp_error, error_text.c_str());
          return tmp_error;
       }
 
@@ -2045,13 +2046,13 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                                                        ocs_strerror(reported_error));
 
                      if (connection->remote != nullptr) {
-                        char tmp_string[1024];
-                        snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                                 connection->remote->comp_host.c_str(),
-                                 connection->remote->comp_name.c_str(),
-                                 connection->remote->comp_id);
-                        DPRINTF_LAYER(COMMT_LAYER, "select error: %s", ocs::uti::or_null(tmp_string));
-                        cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SELECT_ERROR, tmp_string);
+                        std::string error_text;
+                        ocs::uti::sprintf_assign(error_text, MSG_CL_COMMLIB_CLOSING_SSL,
+                                                 connection->remote->comp_host.c_str(),
+                                                 connection->remote->comp_name.c_str(),
+                                                 connection->remote->comp_id);
+                        DPRINTF_LAYER(COMMT_LAYER, "select error: %s", error_text.c_str());
+                        cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SELECT_ERROR, error_text.c_str());
                      }
                   }
                }
@@ -2132,13 +2133,13 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                         cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SELECT_ERROR,
                                                           ocs_strerror(reported_error));
                         if (connection->remote != nullptr) {
-                           char tmp_string[1024];
-                           snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                                    connection->remote->comp_host.c_str(),
-                                    connection->remote->comp_name.c_str(),
-                                    connection->remote->comp_id);
-                           DPRINTF_LAYER(COMMT_LAYER, "poll() revents error: %s", ocs::uti::or_null(tmp_string));
-                           cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SELECT_ERROR, tmp_string);
+                           std::string error_text;
+                           ocs::uti::sprintf_assign(error_text, MSG_CL_COMMLIB_CLOSING_SSL,
+                                                    connection->remote->comp_host.c_str(),
+                                                    connection->remote->comp_name.c_str(),
+                                                    connection->remote->comp_id);
+                           DPRINTF_LAYER(COMMT_LAYER, "poll() revents error: %s", error_text.c_str());
+                           cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SELECT_ERROR, error_text.c_str());
                         }
                      }
                   }

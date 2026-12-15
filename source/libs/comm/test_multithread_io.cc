@@ -46,6 +46,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <csignal>
+#include <string>
 
 #include "comm/lists/cl_lists.h"
 #include "comm/cl_commlib.h"
@@ -193,6 +194,10 @@ extern int main() {
    return 0;
 }
 
+/** @brief Sender thread: sends a short text message to the test server until the thread is told to exit
+ * @param t_conf the cl_thread_settings_t of the thread
+ * @return nullptr
+ */
 void *my_multi_thread(void *t_conf) {
    int do_exit = 0;
    /* get pointer to cl_thread_settings_t struct */
@@ -213,7 +218,6 @@ void *my_multi_thread(void *t_conf) {
 
    /* ok, thread main */
    while (do_exit == 0) {
-      char message[255];
       unsigned long message_length = 0;
       unsigned long mid = 0;
       int ret_val = 0;
@@ -222,10 +226,10 @@ void *my_multi_thread(void *t_conf) {
 
       DPRINTF_LAYER(COMMD_LAYER, "thread running: %d", thread_config->thread_id);
 
-      snprintf(message, sizeof(message), "This message is from %s", thread_config->thread_name.c_str());
-      message_length = strlen(message) + 1;
+      const std::string message = "This message is from " + thread_config->thread_name;
+      message_length = message.size() + 1;  // with the terminating NUL
       ret_val = cl_commlib_send_message(handle, "es-ergb01-01", "server", 1, CL_MIH_MAT_ACK,
-                                        ocs::ByteBuffer::copy_of(message, message_length), &mid, 0, 0, true);
+                                        ocs::ByteBuffer::copy_of(message.c_str(), message_length), &mid, 0, 0, true);
       if (ret_val != CL_RETVAL_OK) {
          DPRINTF_LAYER(COMMD_LAYER, "cl_commlib_send_message() returned %s", cl_get_error_text(ret_val));
       }

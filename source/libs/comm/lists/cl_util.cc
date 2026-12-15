@@ -54,9 +54,8 @@
  * @return the number of characters
  */
 int cl_util_get_ulong_number_length(unsigned long id) {
-   char help[512];
-   snprintf(help, 512, "%lu", id);
-   return (int) strlen(help);
+   // measured without a buffer: snprintf() returns the length of the text it would print
+   return snprintf(nullptr, 0, "%lu", id);
 }
 
 /** @brief How many characters the decimal form of a number needs
@@ -64,9 +63,8 @@ int cl_util_get_ulong_number_length(unsigned long id) {
  * @return the number of characters
  */
 int cl_util_get_int_number_length(int id) {
-   char help[512];
-   snprintf(help, 512, "%d", id);
-   return (int) strlen(help);
+   // measured without a buffer: snprintf() returns the length of the text it would print
+   return snprintf(nullptr, 0, "%d", id);
 }
 
 /** @brief How many characters the decimal form of a number needs
@@ -74,9 +72,8 @@ int cl_util_get_int_number_length(int id) {
  * @return the number of characters
  */
 int cl_util_get_double_number_length(double id) {
-   char help[512];
-   snprintf(help, 512, "%f", id);
-   return (int) strlen(help);
+   // measured without a buffer: snprintf() returns the length of the text it would print
+   return snprintf(nullptr, 0, "%f", id);
 }
 
 /** @brief Parse an unsigned number at the start of a string

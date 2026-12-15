@@ -63,6 +63,7 @@
 #include "uti/sge_time.h"
 #include "uti/ocs_Alloc.h"
 #include "uti/ocs_or_null.h"
+#include "uti/ocs_string_format.h"
 
 #include "comm/cl_commlib.h"
 #include "comm/ocs_HandleList.h"
@@ -3250,7 +3251,6 @@ static bool cl_com_trigger_external_fds(cl_com_handle_t *handle, cl_select_metho
 static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
    struct timeval now;
    int retval = CL_RETVAL_OK;
-   char tmp_string[1024];
    bool ignore_timeouts = false;
    cl_com_poll_t poll_handle{};
 
@@ -3447,11 +3447,12 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
                   connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                   DPRINTF_LAYER(COMMD_LAYER, "read from connection: setting close flag! Reason: %s",
                                 cl_get_error_text(return_value));
-                  snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                           connection->remote->comp_host.c_str(),
-                           connection->remote->comp_name.c_str(),
-                           connection->remote->comp_id);
-                  cl_commlib_push_application_error(CL_LOG_ERROR, return_value, tmp_string);
+                  std::string error_text;
+                  ocs::uti::sprintf_assign(error_text, MSG_CL_COMMLIB_CLOSING_SSL,
+                                           connection->remote->comp_host.c_str(),
+                                           connection->remote->comp_name.c_str(),
+                                           connection->remote->comp_id);
+                  cl_commlib_push_application_error(CL_LOG_ERROR, return_value, error_text.c_str());
                }
             }
          } else {
@@ -3490,11 +3491,12 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
                   connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                   DPRINTF_LAYER(COMMD_LAYER, "write to connection: setting close flag! Reason: %s",
                                 cl_get_error_text(return_value));
-                  snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                           connection->remote->comp_host.c_str(),
-                           connection->remote->comp_name.c_str(),
-                           connection->remote->comp_id);
-                  cl_commlib_push_application_error(CL_LOG_ERROR, return_value, tmp_string);
+                  std::string error_text;
+                  ocs::uti::sprintf_assign(error_text, MSG_CL_COMMLIB_CLOSING_SSL,
+                                           connection->remote->comp_host.c_str(),
+                                           connection->remote->comp_name.c_str(),
+                                           connection->remote->comp_id);
+                  cl_commlib_push_application_error(CL_LOG_ERROR, return_value, error_text.c_str());
                }
             }
          } else {
@@ -3502,11 +3504,12 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
             if (connection->write_buffer_timeout_time != 0) {
                if (now.tv_sec >= connection->write_buffer_timeout_time) {
                   DPRINTF_LAYER(COMMD_LAYER, "write timeout for connected endpoint");
-                  snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                           connection->remote->comp_host.c_str(),
-                           connection->remote->comp_name.c_str(),
-                           connection->remote->comp_id);
-                  cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SEND_TIMEOUT, tmp_string);
+                  std::string error_text;
+                  ocs::uti::sprintf_assign(error_text, MSG_CL_COMMLIB_CLOSING_SSL,
+                                           connection->remote->comp_host.c_str(),
+                                           connection->remote->comp_name.c_str(),
+                                           connection->remote->comp_id);
+                  cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SEND_TIMEOUT, error_text.c_str());
                   connection->connection_state = CL_CLOSING;
                   connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                }
@@ -4884,7 +4887,6 @@ static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, const bool fo
    double real_kbits_received = 0.0;
    double send_pay_load = 0.0;
    double receive_pay_load = 0.0;
-   char help[256];
 
    cl_com_con_statistic_t *con_stat = nullptr;
    if (handle == nullptr) {
@@ -4972,55 +4974,38 @@ static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, const bool fo
    }
 
 
-   snprintf(help, 256, "           %.3f", handle_time_range);
-   DPRINTF_LAYER(COMMD_LAYER, "time_range: %s", ocs::uti::or_null(help));
+   DPRINTF_LAYER(COMMD_LAYER, "time_range:            %.3f", handle_time_range);
 
-   snprintf(help, 256, "  %.3f", con_per_second);
-   DPRINTF_LAYER(COMMD_LAYER, "new connections/sec: %s", ocs::uti::or_null(help));
+   DPRINTF_LAYER(COMMD_LAYER, "new connections/sec:   %.3f", con_per_second);
 
-   snprintf(help, 256, "           %.3f", send_pay_load);
-   DPRINTF_LAYER(COMMD_LAYER, "sent ratio: %s", ocs::uti::or_null(help));
-   snprintf(help, 256, "          %.3f", kbits_sent);
-   DPRINTF_LAYER(COMMD_LAYER, "sent kbit/s: %s", ocs::uti::or_null(help));
-   snprintf(help, 256, "     %.3f", real_kbits_sent);
-   DPRINTF_LAYER(COMMD_LAYER, "real sent kbit/s: %s", ocs::uti::or_null(help));
+   DPRINTF_LAYER(COMMD_LAYER, "sent ratio:            %.3f", send_pay_load);
+   DPRINTF_LAYER(COMMD_LAYER, "sent kbit/s:           %.3f", kbits_sent);
+   DPRINTF_LAYER(COMMD_LAYER, "real sent kbit/s:      %.3f", real_kbits_sent);
 
 
-   snprintf(help, 256, "        %.3f", receive_pay_load);
-   DPRINTF_LAYER(COMMD_LAYER, "receive ratio: %s", ocs::uti::or_null(help));
-   snprintf(help, 256, "      %.3f", kbits_received);
-   DPRINTF_LAYER(COMMD_LAYER, "received kbit/s: %s", ocs::uti::or_null(help));
-   snprintf(help, 256, " %.3f", real_kbits_received);
-   DPRINTF_LAYER(COMMD_LAYER, "real received kbit/s: %s", ocs::uti::or_null(help));
+   DPRINTF_LAYER(COMMD_LAYER, "receive ratio:         %.3f", receive_pay_load);
+   DPRINTF_LAYER(COMMD_LAYER, "received kbit/s:       %.3f", kbits_received);
+   DPRINTF_LAYER(COMMD_LAYER, "real received kbit/s:  %.3f", real_kbits_received);
 
 
-   snprintf(help, 256, "           %.3f", (double) handle->statistic->bytes_sent / 1024.0);
-   DPRINTF_LAYER(COMMD_LAYER, "sent kbyte: %s", ocs::uti::or_null(help));
-   snprintf(help, 256, "      %.3f", (double) handle->statistic->real_bytes_sent / 1024.0);
-   DPRINTF_LAYER(COMMD_LAYER, "real sent kbyte: %s", ocs::uti::or_null(help));
+   DPRINTF_LAYER(COMMD_LAYER, "sent kbyte:            %.3f", (double) handle->statistic->bytes_sent / 1024.0);
+   DPRINTF_LAYER(COMMD_LAYER, "real sent kbyte:       %.3f", (double) handle->statistic->real_bytes_sent / 1024.0);
 
 
-   snprintf(help, 256, "       %.3f", (double) handle->statistic->bytes_received / 1024.0);
-   DPRINTF_LAYER(COMMD_LAYER, "received kbyte: %s", ocs::uti::or_null(help));
-   snprintf(help, 256, "  %.3f", (double) handle->statistic->real_bytes_received / 1024.0);
-   DPRINTF_LAYER(COMMD_LAYER, "real received kbyte: %s", ocs::uti::or_null(help));
+   DPRINTF_LAYER(COMMD_LAYER, "received kbyte:        %.3f", (double) handle->statistic->bytes_received / 1024.0);
+   DPRINTF_LAYER(COMMD_LAYER, "real received kbyte:   %.3f", (double) handle->statistic->real_bytes_received / 1024.0);
 
 
-   snprintf(help, 256, " %ld", handle->statistic->unsend_message_count);
-   DPRINTF_LAYER(COMMD_LAYER, "unsend_message_count: %s", ocs::uti::or_null(help));
+   DPRINTF_LAYER(COMMD_LAYER, "unsend_message_count:  %ld", handle->statistic->unsend_message_count);
 
-   snprintf(help, 256, " %ld", handle->statistic->unread_message_count);
-   DPRINTF_LAYER(COMMD_LAYER, "unread_message_count: %s", ocs::uti::or_null(help));
+   DPRINTF_LAYER(COMMD_LAYER, "unread_message_count:  %ld", handle->statistic->unread_message_count);
 
-   snprintf(help, 256, "     %ld", handle->statistic->nr_of_connections);
-   DPRINTF_LAYER(COMMD_LAYER, "open connections: %s", ocs::uti::or_null(help));
+   DPRINTF_LAYER(COMMD_LAYER, "open connections:      %ld", handle->statistic->nr_of_connections);
 
-   snprintf(help, 256, "    %ld", handle->statistic->application_status);
-   DPRINTF_LAYER(COMMD_LAYER, "application state: %s", ocs::uti::or_null(help));
+   DPRINTF_LAYER(COMMD_LAYER, "application state:     %ld", handle->statistic->application_status);
 
    if (!handle->statistic->application_info.empty()) {
-      snprintf(help, 256, "    %s", handle->statistic->application_info.c_str());
-      DPRINTF_LAYER(COMMD_LAYER, "application state: %s", ocs::uti::or_null(help));
+      DPRINTF_LAYER(COMMD_LAYER, "application state:     %s", handle->statistic->application_info.c_str());
    }
 
    handle->statistic->bytes_sent = 0;
@@ -7563,7 +7548,6 @@ static void *cl_com_handle_read_thread(void *t_conf) {
    int wait_for_events = 1;
    int message_received = 0;
    int trigger_write_thread = 0;
-   char tmp_string[1024];
    struct timeval now;
    cl_com_handle_t *handle = nullptr;
    cl_com_thread_data_t *thread_data = nullptr;
@@ -7783,11 +7767,12 @@ static void *cl_com_handle_read_thread(void *t_conf) {
                         connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                         DPRINTF_LAYER(COMMD_LAYER, "read from connection: setting close flag! Reason: %s",
                                       cl_get_error_text(return_value));
-                        snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                                 connection->remote->comp_host.c_str(),
-                                 connection->remote->comp_name.c_str(),
-                                 connection->remote->comp_id);
-                        cl_commlib_push_application_error(CL_LOG_ERROR, return_value, tmp_string);
+                        std::string error_text;
+                        ocs::uti::sprintf_assign(error_text, MSG_CL_COMMLIB_CLOSING_SSL,
+                                                 connection->remote->comp_host.c_str(),
+                                                 connection->remote->comp_name.c_str(),
+                                                 connection->remote->comp_id);
+                        cl_commlib_push_application_error(CL_LOG_ERROR, return_value, error_text.c_str());
                      } else if (cl_com_get_ignore_timeouts_flag() &&
                                 !cl_com_close_handshake_pending(handle, connection)) {
                         // timeouts are ignored, but a partly read message does not close a
@@ -7962,7 +7947,6 @@ static void *cl_com_handle_write_thread(void *t_conf) {
    struct timeval now;
    cl_com_handle_t *handle = nullptr;
    int trigger_read_thread = 0;
-   char tmp_string[1024];
    cl_com_thread_data_t *thread_data = nullptr;
    cl_com_poll_t *poll_handle = nullptr;
 
@@ -8163,11 +8147,12 @@ static void *cl_com_handle_write_thread(void *t_conf) {
                               connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                               DPRINTF_LAYER(COMMD_LAYER, "write to connection: setting close flag! Reason: %s",
                                             cl_get_error_text(return_value));
-                              snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                                       connection->remote->comp_host.c_str(),
-                                       connection->remote->comp_name.c_str(),
-                                       connection->remote->comp_id);
-                              cl_commlib_push_application_error(CL_LOG_ERROR, return_value, tmp_string);
+                              std::string error_text;
+                              ocs::uti::sprintf_assign(error_text, MSG_CL_COMMLIB_CLOSING_SSL,
+                                                       connection->remote->comp_host.c_str(),
+                                                       connection->remote->comp_name.c_str(),
+                                                       connection->remote->comp_id);
+                              cl_commlib_push_application_error(CL_LOG_ERROR, return_value, error_text.c_str());
                            } else if (cl_com_get_ignore_timeouts_flag() &&
                                       !cl_com_close_handshake_pending(handle, connection)) {
                               // timeouts are ignored, but a partly written message does not
@@ -8182,11 +8167,13 @@ static void *cl_com_handle_write_thread(void *t_conf) {
                         if (connection->write_buffer_timeout_time != 0) {
                            if (now.tv_sec >= connection->write_buffer_timeout_time) {
                               DPRINTF_LAYER(COMMD_LAYER, "write timeout for connected endpoint");
-                              snprintf(tmp_string, 1024, MSG_CL_COMMLIB_CLOSING_SSL,
-                                       connection->remote->comp_host.c_str(),
-                                       connection->remote->comp_name.c_str(),
-                                       connection->remote->comp_id);
-                              cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SEND_TIMEOUT, tmp_string);
+                              std::string error_text;
+                              ocs::uti::sprintf_assign(error_text, MSG_CL_COMMLIB_CLOSING_SSL,
+                                                       connection->remote->comp_host.c_str(),
+                                                       connection->remote->comp_name.c_str(),
+                                                       connection->remote->comp_id);
+                              cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SEND_TIMEOUT,
+                                                                error_text.c_str());
                               connection->connection_state = CL_CLOSING;
                               connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                            }
@@ -8273,10 +8260,10 @@ int getuniquehostname(const char *hostin, char *hostout, int refresh_aliases) {
    ret_val = cl_com_cached_gethostbyname(hostin, &resolved_host, nullptr, nullptr, nullptr);
    if (!resolved_host.empty()) {
       if (resolved_host.size() >= CL_MAXHOSTNAMELEN) {
-         char tmp_buffer[1024];
-         snprintf(tmp_buffer, 1024, MSG_CL_COMMLIB_HOSTNAME_EXEEDS_MAX_HOSTNAME_LENGTH_SU,
-                  resolved_host.c_str(), static_cast<uint32_t>(CL_MAXHOSTNAMELEN - 1));
-         cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_HOSTNAME_LENGTH_ERROR, tmp_buffer);
+         std::string error_text;
+         ocs::uti::sprintf_assign(error_text, MSG_CL_COMMLIB_HOSTNAME_EXEEDS_MAX_HOSTNAME_LENGTH_SU,
+                                  resolved_host.c_str(), static_cast<uint32_t>(CL_MAXHOSTNAMELEN - 1));
+         cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_HOSTNAME_LENGTH_ERROR, error_text.c_str());
          return CL_RETVAL_HOSTNAME_LENGTH_ERROR;
       }
       snprintf(hostout, CL_MAXHOSTNAMELEN, "%s", resolved_host.c_str());

@@ -48,6 +48,7 @@
 #include <charconv>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <string_view>
 #include <vector>
 #include <sys/time.h>
@@ -261,8 +262,8 @@ void print_line(char *buffer) {
 extern int main(int argc, char **argv) {
    struct sigaction sa;
    int port;
-   char line_buffer[8192];
-   int line_index = 0;
+   // one line of the debug stream; a dumped message payload makes it arbitrarily long
+   std::string line_buffer;
 
 
    if (argc != 6) {
@@ -321,21 +322,20 @@ extern int main(int argc, char **argv) {
          }
       } else {
          for (unsigned long i = 0; i < message->message_length; i++) {
-            line_buffer[line_index] = message->payload.data()[i];
+            const auto c = static_cast<char>(message->payload.data()[i]);
 
-            switch (line_buffer[line_index]) {
+            switch (c) {
                case 0:
                   /* ignore string end information */
                   break;
                case '\n': {
-                  line_index++;
-                  line_buffer[line_index] = 0;
-                  print_line(line_buffer);
-                  line_index = 0;
+                  line_buffer += c;
+                  print_line(line_buffer.data());
+                  line_buffer.clear();
                   break;
                }
                default:
-                  line_index++;
+                  line_buffer += c;
             }
          }
          fflush(stdout);
