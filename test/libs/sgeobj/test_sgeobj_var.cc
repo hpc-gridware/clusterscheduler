@@ -24,6 +24,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 #include "basis_types.h"
 #include "sgeobj/tom/ocs_tom_all.h"
@@ -136,6 +137,47 @@ test_var_list_parse() {
 // ---------------------------------------------------------------------------
 
 /**
+ * @brief A copied variable gets the new prefix and the whole rest of its name [T10–T13]
+ *
+ * Until CS-3577 the new name was built in a buffer of 2048 bytes: a longer name was cut, so two variables which
+ * differ only behind that point became the same variable, and one value was lost.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_copy_prefix_vars() {
+   printf("\n--- copy of variables with a prefix (CS-3577) ---\n");
+   const std::string rest(2100, 'N');
+   const std::string first = std::string("__PFX__") + rest + "_A";
+   const std::string second = std::string("__PFX__") + rest + "_B";
+
+   auto src = ocs::tom::ListPtr<ocs::tom::VA>::create("source");
+   var_list_set_string(src, "__PFX__HOME", "/home/u");
+   var_list_set_string(src, first.c_str(), "a");
+   var_list_set_string(src, second.c_str(), "b");
+
+   ocs::tom::ListPtr<ocs::tom::VA> copied;
+   var_list_copy_prefix_vars(copied, *src, "__PFX__", "SGE_");
+   CHECK(10, "the short variable is copied with the new prefix",
+         copied && copied->find_first<VA_variable>("SGE_HOME"));
+   CHECK(11, "two long variables differing at their end stay two variables with their full names",
+         copied && copied->size() == 3 && copied->find_first<VA_variable>(("SGE_" + rest + "_A").c_str()) &&
+         copied->find_first<VA_variable>(("SGE_" + rest + "_B").c_str()));
+
+   ocs::tom::ListPtr<ocs::tom::VA> undef;
+   var_list_set_string(undef, ("SGE_" + rest + "_A").c_str(), "kept");
+   var_list_copy_prefix_vars_undef(undef, *src, "__PFX__", "SGE_");
+   const auto kept = undef ? undef->find_first<VA_variable>(("SGE_" + rest + "_A").c_str())
+                           : ocs::tom::Element<ocs::tom::VA>();
+   CHECK(12, "an already defined long variable keeps its value",
+         kept && strcmp(kept.get<VA_value>(), "kept") == 0);
+   CHECK(13, "the undefined long variable is added with its full name",
+         undef && undef->size() == 3 && undef->find_first<VA_variable>(("SGE_" + rest + "_B").c_str()));
+}
+
+// ---------------------------------------------------------------------------
+
+/**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
  * @param argv argument vector
@@ -156,5 +198,12 @@ int main(int argc, char *argv[]) {
        "every valid list is accepted with its elements in order, every malformed token is rejected, "
        "nothing aborts",
        {}, {1, 2, 3, 4, 5, 6, 7, 8, 9}, test_var_list_parse},
+      {"VAR-02", "copy of variables with a prefix (CS-3577)",
+       "var_list_copy_prefix_vars() and var_list_copy_prefix_vars_undef() replace the prefix and keep the whole rest "
+       "of the name, also beyond 2047 characters",
+       {"copy a short variable and two variables of more than 2100 characters that differ at their end",
+        "copy them again into a list that already holds one of the long variables, only where undefined"},
+       "both long variables arrive with their full names, the defined one keeps its value",
+       {}, {10, 11, 12, 13}, test_copy_prefix_vars},
    });
 }
