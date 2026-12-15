@@ -33,6 +33,13 @@ add_test(NAME test_mir_basic COMMAND test_mir_basic)
 # kept registered only for discoverability).
 set_tests_properties(test_mir_basic PROPERTIES DISABLED TRUE)
 
+# CS-3550: the initial lists of a mirror data store, a resync after a failed batch and the bounded wait
+add_executable(test_mir_initial_events test_mir_initial_events.cc ../../../source/common/sig_handlers.cc)
+target_include_directories(test_mir_initial_events PRIVATE "./")
+target_link_libraries(test_mir_initial_events PRIVATE mir evc gdi sgeobj cull comm commlists uti ${SGE_LIBS})
+add_test(NAME test_mir_initial_events COMMAND test_mir_initial_events)
+
 if (INSTALL_SGE_TEST)
    install(TARGETS test_mir_basic DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_mir_initial_events DESTINATION testbin/${SGE_ARCH})
 endif ()

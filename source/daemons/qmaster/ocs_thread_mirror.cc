@@ -60,13 +60,22 @@ namespace ocs {
       DRETURN_VOID;
    }
 
-   /** @brief Block until all initial events have been handled by the mirror threads
+   /**
+    * @brief Block until all initial events have been handled by the mirror threads
+    *
+    * Stops at the first mirror that does not get ready: qmaster does not start then anyway, and waiting for the
+    * next one could cost another full bound (CS-3550).
+    *
+    * @return true when all data stores are ready, false if a mirror thread did not get its initial lists (CS-3550)
     */
-   void
+   bool
    event_mirror_block_till_initial_events_handled() {
       for (auto mirror_thread: Main_Control.mirror_thread_pool) {
-         mirror_thread->block_till_initial_events_handled();
+         if (!mirror_thread->block_till_initial_events_handled()) {
+            return false;
+         }
       }
+      return true;
    }
 
    void
