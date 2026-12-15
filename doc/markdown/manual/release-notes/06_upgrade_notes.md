@@ -396,6 +396,24 @@ the three attributes and warns about a configured command.
 upgraded: *inst_sge -upd* stops before it changes anything and names the bootstrap file of the backup. Set the
 security mode to *none*, *tls* and/or *munge* there and repeat the upgrade.
 
+## *inst_sge -upd*: Settings of the New Cluster Applied to the Configuration
+
+*inst_sge -upd* runs *upgrade_config.sh* on the backup before it loads it. The general part of that step,
+which applies the answers given to the installer, never took effect: a version step that reached the target
+version returned before it, and it did not find the configuration files
+([CS-3551](https://hpc-gridware.atlassian.net/browse/CS-3551)). It works now, and an upgrade behaves as follows:
+
+- **Copy mode** (the configuration is copied into a new cluster): the global configuration gets the
+  *execd_spool_dir*, *gid_range* and *administrator_mail* entered during the installation. Each local
+  configuration that sets *execd_spool_dir* gets a directory of the new cluster instead, the parent directory
+  of the old value followed by the cluster name, e.g. `/var/spool/sge/execd` becomes `/var/spool/sge/p6444` for
+  the cluster `p6444`. Create these directories on the execution hosts or change the local configurations.
+- **Upgrade mode** (the cluster is upgraded in place): only the choice for the interactive job support is
+  applied. If the new default was chosen, the global configuration gets the builtin commands and daemons, and
+  the local IJS settings are removed.
+- **Both modes:** *max_advance_reservations* is added with the value 0 only to a global configuration that does
+  not have it; a configured value is kept.
+
 [//]: # (Each file has to end with two empty lines)
 
 
