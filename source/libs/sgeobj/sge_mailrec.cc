@@ -230,6 +230,7 @@ int mailrec_unparse(const ocs::tom::ConstList<ocs::tom::MR> head, char *mail_str
          comma_needed = 1;      /* need comma after first mailaddress */
 
       strcat(mail_str, tmpstr);
+      len = static_cast<int>(strlen(mail_str));   // the size check above needs what is already written (CS-3560)
    }
    DRETURN(0);
 }
