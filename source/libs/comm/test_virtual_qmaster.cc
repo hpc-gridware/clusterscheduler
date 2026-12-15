@@ -50,6 +50,7 @@
 #include <sys/time.h>
 #include <cstdlib>
 #include <csignal>
+#include <unistd.h>
 #include <utility>
 
 #include "comm/lists/cl_lists.h"
@@ -128,6 +129,12 @@ void sighandler_client(
 }
 
 /** @brief Run the test
+ *
+ * Prints a status line with the message and event counters at most once per second and a final one when the
+ * interval has passed or a signal ends the run; the commlib throughput check parses these lines. Before CS-3579
+ * the loop spun without waiting (main has no commlib thread config, so cl_thread_wait_for_event() returned at
+ * once) and printed a line per pass, over a million in 10 s, which the check could not hold in memory.
+ *
  * @param argc argument count
  * @param argv arguments
  * @return 0 on success, 1 on a usage error or failure
@@ -195,8 +202,10 @@ extern int main(int argc, char **argv) {
 
    gettimeofday(&last, nullptr);
    usec_last = (last.tv_sec * 1000000.0) + last.tv_usec;
+   // the status line is printed at most once per second; the first pass prints one
+   double usec_last_print = usec_last - 1000000.0;
 
-   while (do_shutdown == 0) {
+   while (true) {
       double usec_now = 0.0;
       double interval = 0.0;
       double rcv_m_sec = 0.0;
@@ -228,21 +237,28 @@ extern int main(int argc, char **argv) {
          nr_of_connections = (int) statistic_data->nr_of_connections;
          cl_com_free_handle_statistic(&statistic_data);
       }
-      printf("|%.5f|[s] received|%d|%.3f|[nr.|1/s] sent|%d|%.3f|[nr.|1/s] event clients|%d|%.3f|[nr.|1/s] events sent|%d|%.3f|[nr.|1/s] rcv_buf|%d|snd_buf|%d| nr_connections|%d|\n",
-             interval,
-             rcv_messages, rcv_m_sec,
-             snd_messages, snd_m_sec,
-             evc_count, nr_evc_sec,
-             events_sent, snd_ev_sec,
-             unread_msg,
-             unsend_msg,
-             nr_of_connections);
-      fflush(stdout);
+      // the last pass prints in any case: its counters are the final values of the run
+      const bool last_pass = do_shutdown != 0 || interval >= time_interval;
+      if (last_pass || usec_now - usec_last_print >= 1000000.0) {
+         usec_last_print = usec_now;
+         printf("|%.5f|[s] received|%d|%.3f|[nr.|1/s] sent|%d|%.3f|[nr.|1/s] event clients|%d|%.3f|[nr.|1/s] "
+                "events sent|%d|%.3f|[nr.|1/s] rcv_buf|%d|snd_buf|%d| nr_connections|%d|\n",
+                interval,
+                rcv_messages, rcv_m_sec,
+                snd_messages, snd_m_sec,
+                evc_count, nr_evc_sec,
+                events_sent, snd_ev_sec,
+                unread_msg,
+                unsend_msg,
+                nr_of_connections);
+         fflush(stdout);
+      }
 
-      cl_thread_wait_for_event(cl_thread_get_thread_config(), 1, 0);
-      if (interval >= time_interval) {
+      if (last_pass) {
          break;
       }
+      // main is no commlib thread: cl_thread_wait_for_event() returned CL_RETVAL_PARAMS at once and the loop spun
+      usleep(100 * 1000);
    }
    printf("shutdown threads ...\n");
    /* delete all threads */
