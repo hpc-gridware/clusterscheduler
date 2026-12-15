@@ -44,6 +44,9 @@
 #define SGE_SUPERUSER_UID 0
 #define SGE_SUPERUSER_GID 0
 
+/// buffer size for a user or group name, the size the component and the pack buffer keep (CS-3576)
+#define MAX_USER_GROUP 512
+
 #ifndef MAX_NIS_RETRIES
 #  define MAX_NIS_RETRIES 10
 #endif

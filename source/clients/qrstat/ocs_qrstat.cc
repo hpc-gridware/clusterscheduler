@@ -121,7 +121,7 @@ sge_parse_qrstat(lList **answer_list, qrstat_env_t *qrstat_env, lList **cmdline)
    } 
 
    if (qrstat_env->is_summary) {
-      char user[128] = "";
+      char user[MAX_USER_GROUP] = "";   // CS-3576: not cut to 127 characters
       if (sge_uid2user(geteuid(), user, sizeof(user), MAX_NIS_RETRIES)) {
          answer_list_add_sprintf(answer_list, STATUS_ESEMANTIC, ANSWER_QUALITY_CRITICAL, MSG_SYSTEM_RESOLVEUSER);
          ret = false;

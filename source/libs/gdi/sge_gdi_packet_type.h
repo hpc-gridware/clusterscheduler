@@ -169,8 +169,8 @@ struct _sge_gdi_packet_class_t {
     */
    uid_t uid;
    gid_t gid;
-   char user[128];
-   char group[128];
+   char user[MAX_USER_GROUP];      // CS-3576: as long as the auth info holds it, was cut to 127
+   char group[MAX_USER_GROUP];
    int amount;
    ocs_grp_elem_t *grp_array;
 

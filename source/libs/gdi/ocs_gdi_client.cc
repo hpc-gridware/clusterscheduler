@@ -459,13 +459,13 @@ gdi_client_setup(int component_id, u_long32 thread_id, lList **answer_list, bool
       DRETURN(AE_ERROR);
    }
 
-   char user[128] = "";
+   char user[MAX_USER_GROUP] = "";   // CS-3576: not cut to 127 characters
    if (sge_uid2user(geteuid(), user, sizeof(user), MAX_NIS_RETRIES)) {
       answer_list_add_sprintf(answer_list, STATUS_ESEMANTIC, ANSWER_QUALITY_CRITICAL, MSG_SYSTEM_RESOLVEUSER);
       DRETURN(AE_ERROR);
    }
 
-   char group[128] = "";
+   char group[MAX_USER_GROUP] = "";
    if (sge_gid2group(getegid(), group, sizeof(group), MAX_NIS_RETRIES)) {
       answer_list_add_sprintf(answer_list, STATUS_ESEMANTIC, ANSWER_QUALITY_CRITICAL, MSG_SYSTEM_RESOLVEGROUP);
       DRETURN(AE_ERROR);

@@ -104,7 +104,7 @@ const char *qexec_last_err() {
 sge_tid_t
 sge_qexecve(const char *hostname, const char *queuename, const char *cwd, const lList *environment,
             const lList *path_aliases) {
-   char myname[256];
+   char myname[MAX_USER_GROUP];   // CS-3576: a user name of any length the system allows
    const char *s;
    int ret;
    lListElem *petrep;
@@ -123,7 +123,7 @@ sge_qexecve(const char *hostname, const char *queuename, const char *cwd, const 
 
    /* resolve user */
    uid_t uid = getuid();
-   if (sge_uid2user(uid, myname, sizeof(myname) - 1, MAX_NIS_RETRIES)) {
+   if (sge_uid2user(uid, myname, sizeof(myname), MAX_NIS_RETRIES)) {
       snprintf(lasterror, sizeof(lasterror), MSG_GDI_RESOLVINGUIDTOUSERNAMEFAILED_IS, uid, strerror(errno));
       DRETURN(nullptr);
    }
