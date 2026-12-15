@@ -42,6 +42,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 #include "uti/sge_arch.h"
 #include "uti/sge_log.h"
@@ -406,38 +407,23 @@ const char* var_list_get_string(const lList *varl, const char *variable)
    return ret;
 }
 
-/****** sgeobj/var/var_list_copy_prefix_vars() ********************************
-*  NAME
-*     var_list_copy_prefix_vars() -- copy vars with certain prefix 
-*
-*  SYNOPSIS
-*     void var_list_copy_prefix_vars(lList **varl, 
-*                                    const lList *src_varl,
-*                                    const char *prefix, 
-*                                    const char *new_prefix) 
-*
-*  FUNCTION
-*     Make a copy of all entries in "src_varl" 
-*     beginning with "prefix". "prefix" is replaced by "new_prefix"
-*     for all created elements. The new elements will be added to 
-*     "varl".
-*
-*  INPUTS
-*     lList **varl           - VA_Type list 
-*     const char *prefix     - prefix string (e.g. VAR_PREFIX) 
-*     const char *new_prefix - new prefix string (e.g. "SGE_") 
-*
-*  EXAMPLE
-*     "__SGE_PREFIX__O_HOME" ===> "SGE_O_HOME 
-*
-*  SEE ALSO
-*     sgeobj/var/var_list_remove_prefix_vars()
-******************************************************************************/
-void var_list_copy_prefix_vars(lList **varl, 
-                               const lList *src_varl,
-                               const char *prefix, 
-                               const char *new_prefix)
-{
+/**
+ * @brief Copy the variables with a certain prefix, the prefix replaced by another one
+ *
+ * Makes a copy of all entries in @p src_varl beginning with @p prefix. @p prefix is replaced by @p new_prefix for all
+ * created elements, the rest of the name is kept in full. The new elements are added to @p varl as a set.
+ *
+ * Example: `"__SGE_PREFIX__O_HOME"` becomes `"SGE_O_HOME"`.
+ *
+ * @param varl the VA_Type list the copies are added to, created if it does not exist
+ * @param src_varl the VA_Type list to copy from
+ * @param prefix the prefix string (e.g. VAR_PREFIX)
+ * @param new_prefix the new prefix string (e.g. "SGE_")
+ * @return nothing
+ *
+ * @see var_list_remove_prefix_vars()
+ */
+void var_list_copy_prefix_vars(lList **varl, const lList *src_varl, const char *prefix, const char *new_prefix) {
    int prefix_len = strlen(prefix);
    const lListElem *var_elem = nullptr;
    lList *var_list2 = nullptr;
@@ -447,55 +433,38 @@ void var_list_copy_prefix_vars(lList **varl,
       const char *prefix_name = lGetString(var_elem, VA_variable);
 
       if (strncmp(prefix_name, prefix, prefix_len) == 0) {
-         char name[MAX_STRING_SIZE];
-         const char *name_without_prefix = &prefix_name[prefix_len];
-         const char *value = lGetString(var_elem, VA_value);
-
-         snprintf(name, sizeof(name), "%s%s", new_prefix, name_without_prefix);
-         var_list_set_string(&var_list2, name, value);
+         // the whole name, it was cut at 2047 characters before CS-3577
+         const std::string name = std::string(new_prefix) + &prefix_name[prefix_len];
+         var_list_set_string(&var_list2, name.c_str(), lGetString(var_elem, VA_value));
       }
    }
    if (*varl == nullptr) {
       *varl = lCreateList("", VA_Type);
    }
-   var_list_add_as_set(*varl, var_list2); 
+   var_list_add_as_set(*varl, var_list2);
 
    DRETURN_VOID;
 }
 
-/****** sgeobj/var/var_list_copy_prefix_vars_undef() **************************
-*  NAME
-*     var_list_copy_prefix_vars_undef() -- copy vars with certain prefix 
-*
-*  SYNOPSIS
-*     void 
-*     var_list_copy_prefix_vars_undef(lList **varl, 
-*                                     const lList *src_varl,
-*                                     const char *prefix, 
-*                                     const char *new_prefix) 
-*
-*  FUNCTION
-*     Make a copy of all entries in "src_varl" 
-*     beginning with "prefix". "prefix" is replaced by "new_prefix"
-*     for all created elements. The new elements will be added to 
-*     "varl" if it is undefined in "varl".
-*
-*  INPUTS
-*     lList **varl           - VA_Type list 
-*     const char *prefix     - prefix string (e.g. VAR_PREFIX_NR) 
-*     const char *new_prefix - new prefix string (e.g. "SGE_") 
-*
-*  EXAMPLE
-*     "__SGE_PREFIX2__TASK_ID" ===> "SGE_TASK_ID 
-*
-*  SEE ALSO
-*     sgeobj/var/var_list_remove_prefix_vars()
-******************************************************************************/
-void var_list_copy_prefix_vars_undef(lList **varl, 
-                                     const lList *src_varl,
-                                     const char *prefix, 
-                                     const char *new_prefix)
-{
+/**
+ * @brief Copy the variables with a certain prefix that are not yet defined, the prefix replaced by another one
+ *
+ * Makes a copy of all entries in @p src_varl beginning with @p prefix. @p prefix is replaced by @p new_prefix for all
+ * created elements, the rest of the name is kept in full. A new element is added to @p varl only if @p varl does not
+ * define the variable yet.
+ *
+ * Example: `"__SGE_PREFIX2__TASK_ID"` becomes `"SGE_TASK_ID"`.
+ *
+ * @param varl the VA_Type list the copies are added to, created if it does not exist
+ * @param src_varl the VA_Type list to copy from
+ * @param prefix the prefix string (e.g. VAR_PREFIX_NR)
+ * @param new_prefix the new prefix string (e.g. "SGE_")
+ * @return nothing
+ *
+ * @see var_list_remove_prefix_vars()
+ */
+void var_list_copy_prefix_vars_undef(lList **varl, const lList *src_varl, const char *prefix,
+                                     const char *new_prefix) {
    int prefix_len = strlen(prefix);
    const lListElem *var_elem = nullptr;
    lList *var_list2 = nullptr;
@@ -505,15 +474,10 @@ void var_list_copy_prefix_vars_undef(lList **varl,
       const char *prefix_name = lGetString(var_elem, VA_variable);
 
       if (!strncmp(prefix_name, prefix, prefix_len)) {
-         char name[MAX_STRING_SIZE];
-         const char *value = lGetString(var_elem, VA_value);
-         const char *name_without_prefix = &prefix_name[prefix_len];
-         const lListElem *existing_variable;
-
-         snprintf(name, sizeof(name), "%s%s", new_prefix, name_without_prefix);
-         existing_variable = lGetElemStr(*varl, VA_variable, name);
-         if (existing_variable == nullptr) {
-            var_list_set_string(&var_list2, name, value);
+         // the whole name, it was cut at 2047 characters before CS-3577
+         const std::string name = std::string(new_prefix) + &prefix_name[prefix_len];
+         if (lGetElemStr(*varl, VA_variable, name.c_str()) == nullptr) {
+            var_list_set_string(&var_list2, name.c_str(), lGetString(var_elem, VA_value));
          }
       }
    }

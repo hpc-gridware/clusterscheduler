@@ -189,35 +189,20 @@ static int cl_com_tcp_ssl_connect_failed(cl_com_tcp_private_t *private_com, int 
 }
 #endif
 
-/****** cl_tcp_framework/cl_com_tcp_open_connection() **************************
-*  NAME
-*     cl_com_tcp_open_connection() -- open a tcp/ip connection
-*
-*  SYNOPSIS
-*     int cl_com_tcp_open_connection(cl_com_connection_t* connection, const 
-*     char* comp_host, const char* comp_name, int comp_id, int timeout) 
-*
-*  FUNCTION
-*     This function will create a new socket file descriptor and set the 
-*     SO_REUSEADDR socket option and the O_NONBLOCK file descriptor flag. 
-*     After that the socket will try to connect the service handler on the
-*     given connect_port (set with cl_com_tcp_setup_connection()) on the
-*     host specified with comp_host. After a successful connect the 
-*     TCP_NODELAY socket option is set. 
-*
-*  INPUTS
-*     cl_com_connection_t* connection - pointer to a connection struct
-*     const char* comp_host           - host where a service is available
-*     const char* comp_name           - component name of service
-*     int comp_id                     - component id of service
-*     int timeout                     - timeout for connect
-*
-*  RESULT
-*     int - CL_COMM_XXXX error value or CL_RETVAL_OK for no errors
-*
-*  SEE ALSO
-*     cl_communication/cl_com_open_connection()
-*******************************************************************************/
+/**
+ * @brief Open a tcp/ip connection
+ *
+ * Creates a new socket file descriptor and sets the SO_REUSEADDR socket option and the O_NONBLOCK file descriptor
+ * flag. After that the socket tries to connect the service handler on the connect_port (set with
+ * cl_com_tcp_setup_connection()) on the host of the remote endpoint. After a successful connect the TCP_NODELAY
+ * socket option is set.
+ *
+ * @param connection the connection, its remote endpoint names host, component name and id of the service
+ * @param timeout the timeout for the connect
+ * @return CL_RETVAL_OK, or a CL_RETVAL_XXXX error value
+ *
+ * @see cl_com_open_connection()
+ */
 int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
    cl_com_tcp_private_t *private_com = nullptr;
 
@@ -322,7 +307,8 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
          CL_LOG(CL_LOG_ERROR, "could not get hostname");
          private_com->sockfd = -1;
 
-         if (connection != nullptr && connection->remote != nullptr && connection->remote->comp_host != nullptr) {
+         // connection and its remote endpoint were checked at the start of the function (CS-3577)
+         if (connection->remote->comp_host != nullptr) {
             snprintf(tmp_buffer, 256, MSG_CL_TCP_FW_CANT_RESOLVE_HOST_S, connection->remote->comp_host);
          } else {
             snprintf(tmp_buffer, 256, "%s", cl_get_error_text(tmp_error));
