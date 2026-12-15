@@ -51,6 +51,9 @@ You can run the resulting binary standlone without a scheduler, e.g.
 $ mpirun -np 4 ./testmpi
 Initializing MPI job with 4 ranks
 Distributing 60 work units
+       1 done
+       2 done
+...
       60 done
 Retrieving usage
 Shutting down MPI tasks
@@ -68,7 +71,7 @@ Shutting down MPI tasks
 
 ## Configure the Cluster Scheduler
 
-To run the example with the Cluster Scheduler, we need to create a parallel environment which we reference in a queue.   
+To run the example with the Cluster Scheduler, we need to create a parallel environment which we reference in a queue.
 Replace `mpich.pe` with the name/path of the PE template you want to use.
 
 ```bash
@@ -99,6 +102,9 @@ Your interactive job 4 has been successfully scheduled.
 Establishing builtin session to host ubuntu-22-amd64-1 ...
 Initializing MPI job with 8 ranks
 Distributing 60 work units
+       1 done
+       2 done
+...
       60 done
 Retrieving usage
 Shutting down MPI tasks
@@ -133,7 +139,7 @@ We should see the job being submitted and running:
 
 ```bash
 $ qstat
-job-ID     prior   name       user         state submit/start at     queue                          slots ja-task-ID 
+job-ID     prior   name       user         state submit/start at     queue                          slots ja-task-ID
 -----------------------------------------------------------------------------------------------------------------
          7 0.55500 testmpi.sh joga         r     2025-03-26 19:06:33 all.q@ubuntu-22-amd64-1            8
 ```
@@ -150,15 +156,15 @@ It will then be re-started.
 
 ```bash
 $ qstat
-job-ID     prior   name       user         state submit/start at     queue                          slots ja-task-ID 
+job-ID     prior   name       user         state submit/start at     queue                          slots ja-task-ID
 -----------------------------------------------------------------------------------------------------------------
-         7 0.55500 testmpi.sh joga         s     2025-03-26 19:06:33 all.q@ubuntu-22-amd64-1            8        
+         7 0.55500 testmpi.sh joga         s     2025-03-26 19:06:33 all.q@ubuntu-22-amd64-1            8
 $ qstat
-job-ID     prior   name       user         state submit/start at     queue                          slots ja-task-ID 
+job-ID     prior   name       user         state submit/start at     queue                          slots ja-task-ID
 -----------------------------------------------------------------------------------------------------------------
-         7 0.55500 testmpi.sh joga         Rq    2025-03-26 19:06:33                                    8        
+         7 0.55500 testmpi.sh joga         Rq    2025-03-26 19:06:33                                    8
 $ qstat
-job-ID     prior   name       user         state submit/start at     queue                          slots ja-task-ID 
+job-ID     prior   name       user         state submit/start at     queue                          slots ja-task-ID
 -----------------------------------------------------------------------------------------------------------------
          7 0.55500 testmpi.sh joga         Rr    2025-03-26 19:06:53 all.q@ubuntu-22-amd64-1            8
 ```
@@ -166,10 +172,15 @@ job-ID     prior   name       user         state submit/start at     queue      
 The job output shows the two runs of the job:
 
 ```bash
-$ cat testmpi.log 
+$ cat testmpi.log
 Initializing MPI job with 8 ranks
 Distributing 600 work units
+       1 done
+...
+      85 done
 Aborting work
+      86 done
+...
       92 done
 Retrieving usage
 Shutting down MPI tasks
@@ -194,6 +205,8 @@ Shutting down MPI tasks
 Initializing MPI job with 8 ranks
 Restarting from checkpoint with 508 work units
 Distributing 508 work units
+       1 done
+...
      508 done
 Retrieving usage
 Shutting down MPI tasks

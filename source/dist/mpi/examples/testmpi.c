@@ -274,7 +274,9 @@ rank_0(int world_size, int work_time) {
       log_verbose("Rank 0 received work result from rank %d\n", status.MPI_SOURCE);
       done_work_units++;
       rank_info[status.MPI_SOURCE].work_done++;
-      printf("%8d done\r", done_work_units);
+      // end the line: Open MPI forwards an incomplete line only when it is completed
+      printf("%8d done\n", done_work_units);
+      fflush(stdout);
 
       if (sent_work_units < num_work_units) {
          int cmd = CMD_WORK;
@@ -302,7 +304,7 @@ rank_0(int world_size, int work_time) {
    }
 
    // fetch usage from the workers
-   printf("\nRetrieving usage\n");
+   printf("Retrieving usage\n");
    for (int i = 1; i < world_size; i++) {
       int cmd = CMD_USAGE;
       mpi_send_and_check(&cmd, 1, MPI_INT, i, 0, MPI_COMM_WORLD);
