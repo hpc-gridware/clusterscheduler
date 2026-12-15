@@ -2490,11 +2490,15 @@ int fd_std_err             /* fd of stderr. -1 if not set */
                if (read_bytes > 0) {
                   int written_bytes = 0;
                   while (written_bytes != read_bytes) {
-                     int tmp_written = 0;
-                     tmp_written = write(fdout, buffer, read_bytes);
+                     // CS-3562: a partial write continues behind what was written, a failed one ends the loop
+                     const int tmp_written = write(fdout, &buffer[written_bytes], read_bytes - written_bytes);
                      if (tmp_written == -1) {
+                        if (errno == EINTR) {
+                           continue;
+                        }
                         stop_job = 1;
                         shepherd_trace("Could not write to %s. Error: %s", stdout_path, strerror(errno));
+                        break;
                      }
                      written_bytes += tmp_written;
                   }
@@ -2516,11 +2520,15 @@ int fd_std_err             /* fd of stderr. -1 if not set */
                   if (read_bytes > 0) {
                      int written_bytes = 0;
                      while (written_bytes != read_bytes) {
-                        int tmp_written = 0;
-                        tmp_written = write(fderr, buffer, read_bytes);
+                        // CS-3562: a partial write continues behind what was written, a failed one ends the loop
+                        const int tmp_written = write(fderr, &buffer[written_bytes], read_bytes - written_bytes);
                         if (tmp_written == -1) {
+                           if (errno == EINTR) {
+                              continue;
+                           }
                            stop_job = 1;
                            shepherd_trace("Could not write to %s. Error: %s", stderr_path, strerror(errno));
+                           break;
                         }
                         written_bytes += tmp_written;
                      }
@@ -2550,6 +2558,7 @@ int fd_std_err             /* fd of stderr. -1 if not set */
                         if (errno != EINTR) {
                            stop_job = 1;
                            shepherd_trace("Could not write to PTY. Error: %s", strerror(errno));
+                           break;   // CS-3562: adding -1 to written_bytes looped forever
                         } else {
                            tmp_written = 0;
                         }
