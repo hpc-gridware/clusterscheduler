@@ -2470,17 +2470,22 @@ sge_load_alarm(char *reason, size_t reason_size, const lListElem *qep, const lLi
    DRETURN(0);
 }
 
-/* ----------------------------------------
-
-   sge_load_alarm_reasons()
-
-   checks given threshold of the queue;
-   centry_list and exechost_list get used
-   therefore
-
-   fills and returns string buffer containing reasons for alarm states
-*/
-
+/**
+ * @brief Describe why the thresholds of a queue instance put it into an alarm state
+ *
+ * Checks every threshold against the current complex values of the queue instance and writes one line per
+ * threshold into the buffer. The text is cut at reason_size, it used to overflow a buffer with many thresholds
+ * (CS-3578).
+ *
+ * @param qep the queue instance
+ * @param threshold the load or suspend thresholds (CE_Type)
+ * @param exechost_list the execution hosts (EH_Type)
+ * @param centry_list the complex entries (CE_Type)
+ * @param reason the buffer that receives the text
+ * @param reason_size the size of the buffer, including the terminating zero
+ * @param threshold_type "load" or "suspend", for the text
+ * @return reason
+ */
 char *sge_load_alarm_reason(lListElem *qep, lList *threshold,
                             const lList *exechost_list, const lList *centry_list,
                             char *reason, int reason_size,
@@ -2514,7 +2519,8 @@ char *sge_load_alarm_reason(lListElem *qep, lList *threshold,
          if (first) {
             first = false;
          } else {
-            strncat(reason, "\n\t", reason_size);
+            // CS-3578: strncat() bounded only the appended part, not the whole reason
+            sge_strlcat(reason, "\n\t", reason_size);
          }
 
          /* find actual complex attribute */
@@ -2525,7 +2531,7 @@ char *sge_load_alarm_reason(lListElem *qep, lList *threshold,
             } else {
                snprintf(buffer, MAX_STRING_SIZE, MSG_SCHEDD_NOCOMPLEXATTRIBUTEFORTHRESHOLD_S, name);
             }
-            strncat(reason, buffer, reason_size);
+            sge_strlcat(reason, buffer, reason_size);
             continue;
          }
 
@@ -2549,7 +2555,7 @@ char *sge_load_alarm_reason(lListElem *qep, lList *threshold,
                  limit_value
                 );
 
-         strncat(reason, buffer, reason_size);
+         sge_strlcat(reason, buffer, reason_size);
       }
 
       lFreeList(&rlp);
