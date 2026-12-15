@@ -19,17 +19,16 @@
 /*___INFO__MARK_END_NEW__*/
 
 /** @file
- * @brief Micro benchmark: sge_dstring_sprintf() against ocs::uti::sprintf_append() and std::format_to() (CS-3463)
+ * @brief Micro benchmark: ocs::uti::sprintf_append() against std::format_to() (CS-3463)
  *
  * Formats a short text (about 20 characters) and a long one (about 2 KB), each into a buffer that is reused
  * across the iterations (cleared before each one) and into a new buffer per iteration, and prints the median
- * time per operation in nanoseconds over several runs. It asserts nothing on the times, only that the three
- * ways produce the same text; the numbers are only comparable on one host and in a Release build.
+ * time per operation in nanoseconds over several runs. It asserts nothing on the times, only that both ways
+ * produce the text snprintf() gives; the numbers are only comparable on one host and in a Release build.
  *
  * Platform differences to keep in mind when reading the numbers: the short text has 17 to 19 characters, more
  * than the small buffer of a libstdc++ std::string (15) but less than that of libc++ (22), so std::format_to
- * into a new string allocates on Linux and not on FreeBSD. BUFSIZ, the stack buffer of sge_dstring_sprintf(),
- * is 8192 with glibc and 1024 on FreeBSD, so there the long text takes the second, malloc'ed pass of the dstring.
+ * into a new string allocates on Linux and not on FreeBSD.
  *
  * Usage: test_uti_string_format_perf [runs [factor]], factor multiplies the iterations per run
  */
@@ -44,7 +43,6 @@
 #include <vector>
 
 #include "uti/ocs_string_format.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
 #include "ocs_test_number.h"
 
@@ -89,23 +87,22 @@ namespace {
       return ns_per_op[ns_per_op.size() / 2];
    }
 
-   /** @brief Check once that the three ways give the same text
+   /** @brief Check once that both ways give the text snprintf() gives
     *
     * @param t the arguments
-    * @return true if sge_dstring_sprintf(), sprintf_append() and std::format_to() agree
+    * @return true if sprintf_append(), std::format_to() and snprintf() agree
     */
    bool
    same_text(const Text &t) {
-      dstring ds = DSTRING_INIT;
-      sge_dstring_sprintf(&ds, "job %u.%d: %s", t.job_id, t.task_id, t.word);
+      std::string reference(std::snprintf(nullptr, 0, "job %u.%d: %s", t.job_id, t.task_id, t.word), '\0');
+      std::snprintf(reference.data(), reference.size() + 1, "job %u.%d: %s", t.job_id, t.task_id, t.word);
       std::string a;
       ocs::uti::sprintf_append(a, "job %u.%d: %s", t.job_id, t.task_id, t.word);
       std::string b;
       std::format_to(std::back_inserter(b), "job {}.{}: {}", t.job_id, t.task_id, t.word);
-      const auto same = a == sge_dstring_get_string(&ds) && a == b;
-      sge_dstring_free(&ds);
+      const auto same = a == reference && a == b;
       if (!same) {
-         printf("FAIL: the %s text differs between the three ways\n", t.name);
+         printf("FAIL: the %s text differs between sprintf_append(), std::format_to() and snprintf()\n", t.name);
       }
       return same;
    }
@@ -114,24 +111,11 @@ namespace {
     *
     * @param t the arguments
     * @param runs the number of runs per variant
+    * @return nothing
     */
    void
    measure(const Text &t, const int runs) {
       const auto n = t.iterations;
-
-      dstring reused_ds = DSTRING_INIT;
-      const auto dstring_reuse = median_ns(runs, n, [&](const size_t i) {
-         sge_dstring_sprintf(&reused_ds, "job %u.%d: %s", t.job_id, static_cast<int>(i & 0xff), t.word);
-         s_sink = sge_dstring_strlen(&reused_ds) + static_cast<size_t>(sge_dstring_get_string(&reused_ds)[0]);
-      });
-      sge_dstring_free(&reused_ds);
-
-      const auto dstring_new = median_ns(runs, n, [&](const size_t i) {
-         dstring ds = DSTRING_INIT;
-         sge_dstring_sprintf(&ds, "job %u.%d: %s", t.job_id, static_cast<int>(i & 0xff), t.word);
-         s_sink = sge_dstring_strlen(&ds) + static_cast<size_t>(sge_dstring_get_string(&ds)[0]);
-         sge_dstring_free(&ds);
-      });
 
       std::string reused;
       const auto sprintf_reuse = median_ns(runs, n, [&](const size_t i) {
@@ -158,7 +142,6 @@ namespace {
          s_sink = s.size() + static_cast<size_t>(s.back());
       });
 
-      printf("%-6s %-28s %10.1f %10.1f\n", t.name, "sge_dstring_sprintf", dstring_reuse, dstring_new);
       printf("%-6s %-28s %10.1f %10.1f\n", t.name, "ocs::uti::sprintf_append", sprintf_reuse, sprintf_new);
       printf("%-6s %-28s %10.1f %10.1f\n", t.name, "std::format_to", format_reuse, format_new);
    }
@@ -169,7 +152,7 @@ namespace {
  *
  * @param argc the number of arguments
  * @param argv optional: the number of runs (default 7) and a factor for the iterations (default 1)
- * @return 0 if the three ways give the same text, 1 otherwise
+ * @return 0 if both ways give the text snprintf() gives, 1 otherwise
  */
 int
 main(const int argc, char *argv[]) {

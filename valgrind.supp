@@ -61,37 +61,6 @@
 {
    Component is not cleaned up properly (5) (auth info)
    Memcheck:Leak
-   match-leak-kinds: possible
-   fun:malloc
-   fun:_Z10sge_mallocm
-   fun:_ZL20sge_dstring_allocateP7dstringm
-   fun:_Z18sge_dstring_appendP7dstringPKc
-   fun:_Z23sge_dstring_copy_stringP7dstringPKc
-   fun:_ZL32sge_dstring_vsprintf_copy_appendP7dstringPFPKcS0_S2_ES2_P13__va_list_tag
-   fun:_Z19sge_dstring_sprintfP7dstringPKcz
-   fun:_Z23component_get_auth_infov
-   ...
-}
-
-{
-   Component is not cleaned up properly (6) (auth info, isn't this the same as above? But it is still being reported)
-   Memcheck:Leak
-   match-leak-kinds: definite
-   fun:malloc
-   fun:_Z10sge_mallocm
-   fun:_ZL20sge_dstring_allocateP7dstringm
-   fun:_Z18sge_dstring_appendP7dstringPKc
-   fun:_Z23sge_dstring_copy_stringP7dstringPKc
-   fun:_ZL32sge_dstring_vsprintf_copy_appendP7dstringPFPKcS0_S2_ES2_P13__va_list_tag
-   fun:_Z19sge_dstring_sprintfP7dstringPKcz
-   fun:_Z23component_get_auth_infov
-   ...
-}
-
-
-{
-   Component is not cleaned up properly (5) (auth info)
-   Memcheck:Leak
    match-leak-kinds: definite
    fun:malloc
    fun:_Z10sge_mallocm
@@ -129,7 +98,7 @@
    match-leak-kinds: definite
    fun:_Znwm
    fun:*thread_init_lib*
-   fun:_Z14run_ijs_serverP13cl_com_handlePKcjiiii9ternary_tS3_PiP7dstring
+   fun:*run_ijs_server*
    fun:main
 }
 
@@ -141,7 +110,7 @@
    ...
    fun:_ZN3ocs4comm10ThreadList13create_thread*
    fun:*create_thread*
-   fun:_Z14run_ijs_serverP13cl_com_handlePKcjiiii9ternary_tS3_PiP7dstring
+   fun:*run_ijs_server*
    fun:main
 }
 

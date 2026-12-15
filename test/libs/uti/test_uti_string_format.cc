@@ -21,7 +21,7 @@
 /** @file
  * @brief Unit tests for sprintf_append(), vsprintf_append() and append_number() of `uti/ocs_string_format.h`
  *
- * Every result is compared with the text snprintf() (or sge_dstring_sprintf()) gives for the same format, so
+ * Every result is compared with the text snprintf() gives for the same format, so
  * the test pins the behaviour of the functions they replace, not an expectation written by hand.
  */
 
@@ -33,7 +33,6 @@
 #include <string>
 
 #include "uti/ocs_string_format.h"
-#include "uti/sge_dstring.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "basis_types.h"
@@ -211,10 +210,13 @@ namespace {
       check("a short text into a new string keeps the small buffer", small.capacity() == sso_capacity);
    }
 
-   /** @brief Long texts, many arguments, and a comparison with snprintf() and sge_dstring_sprintf() */
+   /** @brief Long texts, many arguments, and a comparison with snprintf()
+    *
+    * @return nothing
+    */
    void
    test_long_and_compare() {
-      printf("\n--- sprintf_append: long texts, comparison with snprintf() and sge_dstring_sprintf() ---\n");
+      printf("\n--- sprintf_append: long texts, comparison with snprintf() ---\n");
 
       const std::string big(100000, 'b');
       std::string s = "head:";
@@ -226,17 +228,12 @@ namespace {
       const double d = 3.14159;
       const char *const name = "queue@host";
 
-      dstring ds = DSTRING_INIT;
-      sge_dstring_sprintf(&ds, "job " sge_u32 " in %-12s at %8.3f, " sge_u64 " bytes, %c%5s%%", u32, name, d, u64,
-                          'x', "ab");
       s.clear();
       ocs::uti::sprintf_append(s, "job " sge_u32 " in %-12s at %8.3f, " sge_u64 " bytes, %c%5s%%", u32, name, d, u64,
                                'x', "ab");
-      check_equal("the same text as sge_dstring_sprintf()", s, sge_dstring_get_string(&ds));
       check_equal("the same text as snprintf()", s,
                   reference("job " sge_u32 " in %-12s at %8.3f, " sge_u64 " bytes, %c%5s%%", u32, name, d, u64,
                             'x', "ab"));
-      sge_dstring_free(&ds);
 
       // the old content of a string is kept when the new text takes the second pass and the string is moved
       s = "prefix-";
@@ -389,7 +386,7 @@ namespace {
       va_end(ap);
    }
 
-   /** @brief sprintf_assign() and vsprintf_assign() replace the content, as sge_dstring_sprintf() did (CS-3463)
+   /** @brief sprintf_assign() and vsprintf_assign() replace the content (CS-3463)
     *
     * @return nothing
     */
@@ -415,13 +412,10 @@ namespace {
       assign_through_va_list(s, "%s-%u", "x", 42U);
       check_equal("vsprintf_assign replaces the content", s, "x-42");
 
-      dstring ds = DSTRING_INIT;
-      sge_dstring_copy_string(&ds, "old text");
-      sge_dstring_sprintf(&ds, "job " sge_u32 " in %-12s", 4711U, "all.q");
       s = "old text";
       ocs::uti::sprintf_assign(s, "job " sge_u32 " in %-12s", 4711U, "all.q");
-      check_equal("the same text as sge_dstring_sprintf() on a written buffer", s, sge_dstring_get_string(&ds));
-      sge_dstring_free(&ds);
+      check_equal("the same text as snprintf() on a written string", s,
+                  reference("job " sge_u32 " in %-12s", 4711U, "all.q"));
 
       s.reserve(4096);
       const auto capacity = s.capacity();

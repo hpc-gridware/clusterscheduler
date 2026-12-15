@@ -201,7 +201,6 @@
 #define MSG_SYN_EXPLICIT_COREISNONUMBER         _MESSAGE(59207, _("Core is not a number!"))
 #define MSG_SYN_EXPLICIT_PAIRSNOTUNIQUE         _MESSAGE(59208, _("<socket,core> pairs are not unique!"))
 
-#define MSG_SYNTAX_DSTRINGBUG                   _MESSAGE(59210, _("BUG detected: dstring not initialized!"))
 #define MSG_RMON_ILLEGALDBUGLEVELFORMAT         _MESSAGE(59211, "illegal debug level format")
 #define MSG_RMON_UNABLETOOPENXFORWRITING_S      _MESSAGE(59212, "unable to open " SFN " for writing")
 #define MSG_RMON_ERRNOXY_DS                     _MESSAGE(59213, "    ERRNO: %d, " SFN)

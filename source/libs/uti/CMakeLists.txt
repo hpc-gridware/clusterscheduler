@@ -45,7 +45,6 @@ set(LIBRARY_SOURCES
         sge_bootstrap_env.cc
         sge_bootstrap_files.cc
         sge_component.cc
-        sge_dstring.cc
         sge_edit.cc
         sge_getloadavg.cc
         ocs_gperf.cc

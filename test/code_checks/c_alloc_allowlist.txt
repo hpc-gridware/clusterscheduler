@@ -14,7 +14,6 @@ source/libs/uti/ocs_Alloc.h                               # c_free() and free_de
 source/libs/uti/ocs_ByteBuffer.cc                         # the C heap block of ocs::ByteBuffer (pack buffer, commlib)
 source/libs/uti/ocs_OutputBuffer.cc                       # text block handed to TOM string fields, not zeroed
 source/libs/uti/sge_stdlib.cc                             # sge_putenv() env string
-source/libs/uti/sge_dstring.cc                            # dynamic dstring buffer, vsnprintf() scratch buffers
 
 # --- code after fork() and before exec(), signal handler and IJS thread surroundings ---
 source/clients/qsh/ocs_qsh.cc                             # child: quoted args and command line left for execvp()
