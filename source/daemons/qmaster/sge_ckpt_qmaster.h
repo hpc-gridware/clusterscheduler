@@ -37,6 +37,8 @@
  * @brief Checkpointing environments
  */
 
+#include <string>
+
 #include "sge_c_gdi.h"
 #include "uti/sge_monitor.h"
 #include "sgeobj/sge_daemonize.h"
@@ -63,7 +65,7 @@ int
 sge_del_ckpt(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ConstElement<ocs::tom::CK> ep,
              ocs::tom::ListPtr<ocs::tom::AN> *alpp, char *ruser, char *rhost);
 
-const char *
+[[nodiscard]] std::string
 get_checkpoint_when(int bitmask);
 
 int

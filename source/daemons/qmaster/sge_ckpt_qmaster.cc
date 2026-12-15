@@ -38,6 +38,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cctype>
+#include <string>
 
 #include "uti/ocs_Bits.h"
 #include "uti/sge_log.h"
@@ -152,7 +153,7 @@ ckpt_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
          new_flags = flags;
       }
       if (is_checkpoint_when_valid(new_flags)) {
-         new_ckpt.set<CK_when>(get_checkpoint_when(new_flags));
+         new_ckpt.set<CK_when>(get_checkpoint_when(new_flags).c_str());
       } else {
          ERROR(MSG_CKPT_INVALIDWHENATTRIBUTE_S, ckpt_name);
          answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
@@ -338,34 +339,37 @@ sge_del_ckpt(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Con
 }
 
 
-/** @brief The `when` string of a checkpointing environment, from its bitmask
+/**
+ * @brief The `when` string of a checkpointing environment, from its bitmask
+ *
+ * Returned by value: the text was built in a function-static buffer before CS-3555, which a second caller,
+ * e.g. from another thread, would have overwritten.
  *
  * @param bitmask the checkpoint occasions as a bitmask
- * @return the string, which the caller owns
+ * @return the occasion letters in the order `x`, `s`, `m`, `r`, or the letter for no checkpointing (`n`) when the
+ *         bitmask is invalid or asks for no checkpointing
  */
-const char *
-get_checkpoint_when(int bitmask) {
+std::string
+get_checkpoint_when(const int bitmask) {
    DENTER(TOP_LAYER);
 
-   int i = 0;
-   static char when[32];
+   std::string when;
    if (is_checkpoint_when_valid(bitmask) && !ocs::uti::has_all(bitmask, NO_CHECKPOINT)) {
       if (ocs::uti::has_all(bitmask, CHECKPOINT_SUSPEND)) {
-         when[i++] = CHECKPOINT_SUSPEND_SYM;
+         when += CHECKPOINT_SUSPEND_SYM;
       }
       if (ocs::uti::has_all(bitmask, CHECKPOINT_AT_SHUTDOWN)) {
-         when[i++] = CHECKPOINT_AT_SHUTDOWN_SYM;
+         when += CHECKPOINT_AT_SHUTDOWN_SYM;
       }
       if (ocs::uti::has_all(bitmask, CHECKPOINT_AT_MINIMUM_INTERVAL)) {
-         when[i++] = CHECKPOINT_AT_MINIMUM_INTERVAL_SYM;
+         when += CHECKPOINT_AT_MINIMUM_INTERVAL_SYM;
       }
       if (ocs::uti::has_all(bitmask, CHECKPOINT_AT_AUTO_RES)) {
-         when[i++] = CHECKPOINT_AT_AUTO_RES_SYM;
+         when += CHECKPOINT_AT_AUTO_RES_SYM;
       }
    } else {
-      when[i++] = NO_CHECKPOINT_SYM;
+      when += NO_CHECKPOINT_SYM;
    }
-   when[i] = '\0';
 
    DRETURN(when);
 }
