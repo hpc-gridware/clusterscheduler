@@ -33,6 +33,8 @@
  ************************************************************************/
 /*___INFO__MARK_END__*/
 
+#include <string>
+
 #ifndef __SGE_H
 #   include "uti/sge.h"
 #endif
@@ -65,9 +67,9 @@ void sge_remove_queue_from_load_list(lList **load_list, const lList *queue_list)
 
 void sge_free_load_list(lList **load_list);
 
-char *sge_load_alarm_reason(lListElem *queue, lList *threshold, const lList *exechost_list,
-                            const lList *complex_list, char  *reason, int reason_size,
-                            const char *type);
+std::string &
+ocs_load_alarm_reason_append(std::string &out, lListElem *queue, const lList *threshold, const lList *exechost_list,
+                             const lList *complex_list, const char *type);
 
 int sge_split_queue_load(bool monitor_next_run, lList **unloaded, lList **overloaded, lList *exechost_list,
                          const lList *complex_list, const lList *load_adjustments,

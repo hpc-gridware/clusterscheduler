@@ -1416,8 +1416,8 @@ static int handle_queue(lListElem *q, qstat_env_t *qstat_env, qstat_handler_t *h
    DENTER(TOP_LAYER);
 
    char arch_string[80];
-   char load_alarm_reason[MAX_STRING_SIZE];
-   char suspend_alarm_reason[MAX_STRING_SIZE];
+   std::string load_alarm_reason;
+   std::string suspend_alarm_reason;
    const char *queue_name = nullptr;
    u_long32 interval;
 
@@ -1432,9 +1432,6 @@ static int handle_queue(lListElem *q, qstat_env_t *qstat_env, qstat_handler_t *h
    DSTRING_STATIC(type_string, 32);
    DSTRING_STATIC(state_string, 32);
    int ret = 0;
-
-   *load_alarm_reason = 0;
-   *suspend_alarm_reason = 0;
 
    /* CS-2387: display column driven by qstat_env->load_avg_variable
     * (SGE_QSTAT_LOAD_AVG, resolved in qstat_env_prepare).
@@ -1456,9 +1453,8 @@ static int handle_queue(lListElem *q, qstat_env_t *qstat_env, qstat_handler_t *h
 
    if (sge_load_alarm(nullptr, 0, q, lGetList(q, QU_load_thresholds), qstat_env->exechost_list, qstat_env->centry_list, nullptr, true)) {
       qinstance_state_set_alarm(q, true);
-      sge_load_alarm_reason(q, lGetListRW(q, QU_load_thresholds), qstat_env->exechost_list, 
-                            qstat_env->centry_list, load_alarm_reason, 
-                            MAX_STRING_SIZE - 1, "load");
+      ocs_load_alarm_reason_append(load_alarm_reason, q, lGetList(q, QU_load_thresholds), qstat_env->exechost_list,
+                                   qstat_env->centry_list, "load");
    }
    
    parse_ulong_val(nullptr, &interval, TYPE_TIM,
@@ -1467,9 +1463,8 @@ static int handle_queue(lListElem *q, qstat_env_t *qstat_env, qstat_handler_t *h
        interval != 0 &&
        sge_load_alarm(nullptr, 0, q, lGetList(q, QU_suspend_thresholds), qstat_env->exechost_list, qstat_env->centry_list, nullptr, false)) {
       qinstance_state_set_suspend_alarm(q, true);
-      sge_load_alarm_reason(q, lGetListRW(q, QU_suspend_thresholds), 
-                            qstat_env->exechost_list, qstat_env->centry_list, suspend_alarm_reason, 
-                            MAX_STRING_SIZE - 1, "suspend");
+      ocs_load_alarm_reason_append(suspend_alarm_reason, q, lGetList(q, QU_suspend_thresholds),
+                                   qstat_env->exechost_list, qstat_env->centry_list, "suspend");
    }
 
    qinstance_print_qtype_to_dstring(q, &type_string, true);
@@ -1516,17 +1511,17 @@ static int handle_queue(lListElem *q, qstat_env_t *qstat_env, qstat_handler_t *h
    }
 
    if ((qstat_env->full_listing & QSTAT_DISPLAY_ALARMREASON)) {
-      if (*load_alarm_reason) {
+      if (!load_alarm_reason.empty()) {
          if (handler->report_queue_load_alarm) {
-            if ((ret=handler->report_queue_load_alarm(handler, queue_name, load_alarm_reason, alpp))) {
+            if ((ret=handler->report_queue_load_alarm(handler, queue_name, load_alarm_reason.c_str(), alpp))) {
                DPRINTF("report_queue_load_alarm failed\n");
                goto error;
             }
          }
       }
-      if (*suspend_alarm_reason) {
+      if (!suspend_alarm_reason.empty()) {
          if (handler->report_queue_suspend_alarm) {
-            if ((ret=handler->report_queue_suspend_alarm(handler, queue_name, suspend_alarm_reason, alpp))) {
+            if ((ret=handler->report_queue_suspend_alarm(handler, queue_name, suspend_alarm_reason.c_str(), alpp))) {
                DPRINTF("report_queue_suspend_alarm failed\n");
                goto error;
             }
@@ -1535,9 +1530,9 @@ static int handle_queue(lListElem *q, qstat_env_t *qstat_env, qstat_handler_t *h
    }
 
    if ((qstat_env->explain_bits & QI_ALARM) > 0) {
-      if (*load_alarm_reason) {
+      if (!load_alarm_reason.empty()) {
          if (handler->report_queue_load_alarm) {
-            if ((ret=handler->report_queue_load_alarm(handler, queue_name, load_alarm_reason, alpp))) {
+            if ((ret=handler->report_queue_load_alarm(handler, queue_name, load_alarm_reason.c_str(), alpp))) {
                DPRINTF("report_queue_load_alarm failed\n");
                goto error;
             }
@@ -1545,9 +1540,9 @@ static int handle_queue(lListElem *q, qstat_env_t *qstat_env, qstat_handler_t *h
       }
    }
    if ((qstat_env->explain_bits & QI_SUSPEND_ALARM) > 0) {
-      if (*suspend_alarm_reason) {
+      if (!suspend_alarm_reason.empty()) {
          if (handler->report_queue_suspend_alarm) {
-            if ((ret=handler->report_queue_suspend_alarm(handler, queue_name, suspend_alarm_reason, alpp))) {
+            if ((ret=handler->report_queue_suspend_alarm(handler, queue_name, suspend_alarm_reason.c_str(), alpp))) {
                DPRINTF("report_queue_suspend_alarm failed\n");
                goto error;
             }

@@ -2757,66 +2757,64 @@ sge_load_alarm(char *reason, size_t reason_size, const lListElem *qep, const lLi
    DRETURN(0);
 }
 
-/* ----------------------------------------
-
-   sge_load_alarm_reasons()
-
-   checks given threshold of the queue;
-   centry_list and exechost_list get used
-   therefore
-
-   fills and returns string buffer containing reasons for alarm states
-*/
-
-char *sge_load_alarm_reason(lListElem *qep, lList *threshold,
-                            const lList *exechost_list, const lList *centry_list,
-                            char *reason, int reason_size,
-                            const char *threshold_type)
-{
+/**
+ * @brief Appends the reasons a queue is in load alarm
+ *
+ * Same checks as sge_load_alarm(), but it reports every exceeded threshold rather than stopping at the first - this
+ * is what `qstat -explain a` prints. The reasons are separated by a newline and a tab. Until CS-3578 they were
+ * appended with strncat() into a buffer of fixed size, limited by the size of the buffer instead of the space left in
+ * it, so many or long thresholds wrote beyond the buffer.
+ *
+ * @param[in,out] out            the reasons are appended to this string
+ * @param[in]     qep            the queue instance
+ * @param[in]     threshold      the thresholds to check
+ * @param[in]     exechost_list  the execution hosts, for the load values
+ * @param[in]     centry_list    the system wide attribute configuration
+ * @param[in]     threshold_type name of the threshold kind, used in the text
+ *
+ * @return `out`
+ */
+std::string &
+ocs_load_alarm_reason_append(std::string &out, lListElem *qep, const lList *threshold, const lList *exechost_list,
+                             const lList *centry_list, const char *threshold_type) {
    DENTER(TOP_LAYER);
-
-   *reason = 0;
 
    /* no threshold -> no alarm */
    if (threshold != nullptr) {
       lList *rlp = nullptr;
       const lListElem *tep;
       bool first = true;
+      dstring line = DSTRING_INIT; /* one reason */
 
       /* get actual complex values for queue */
       queue_complexes2scheduler(&rlp, qep, exechost_list, centry_list);
 
       /* check all thresholds */
       for_each_ep(tep, threshold) {
-         const char *name;             /* complex attrib name */
-         const lListElem *cep;         /* actual complex attribute */
-         char dom_str[5];              /* dominance as string */
-         u_long32 dom_val;             /* dominance as u_long */
-         char buffer[MAX_STRING_SIZE]; /* buffer for one line */
-         const char *load_value;       /* actual load value */
-         const char *limit_value;      /* limit defined by threshold */
-
-         name = lGetString(tep, CE_name);
+         const char *name = lGetString(tep, CE_name); /* complex attrib name */
 
          if (first) {
             first = false;
          } else {
-            strncat(reason, "\n\t", reason_size);
+            out.append("\n\t");
          }
 
          /* find actual complex attribute */
-         if ((cep = lGetElemStr(rlp, CE_name, name)) == nullptr) {
+         const lListElem *cep = lGetElemStr(rlp, CE_name, name); /* actual complex attribute */
+         if (cep == nullptr) {
             /* no complex attribute for threshold -> ERROR */
             if (qinstance_state_is_unknown(qep)) {
-               snprintf(buffer, MAX_STRING_SIZE, MSG_QINSTANCE_VALUEMISSINGMASTERDOWN_S, name);
+               sge_dstring_sprintf(&line, MSG_QINSTANCE_VALUEMISSINGMASTERDOWN_S, name);
             } else {
-               snprintf(buffer, MAX_STRING_SIZE, MSG_SCHEDD_NOCOMPLEXATTRIBUTEFORTHRESHOLD_S, name);
+               sge_dstring_sprintf(&line, MSG_SCHEDD_NOCOMPLEXATTRIBUTEFORTHRESHOLD_S, name);
             }
-            strncat(reason, buffer, reason_size);
+            out.append(sge_dstring_get_string(&line));
             continue;
          }
 
-         limit_value = lGetString(tep, CE_stringval);
+         const char *limit_value = lGetString(tep, CE_stringval); /* limit defined by threshold */
+         u_long32 dom_val;                                         /* dominance as u_long */
+         const char *load_value;                                   /* actual load value */
 
          if (!(lGetUlong(cep, CE_pj_dominant) & DOMINANT_TYPE_VALUE)) {
             dom_val = lGetUlong(cep, CE_pj_dominant);
@@ -2826,23 +2824,19 @@ char *sge_load_alarm_reason(lListElem *qep, lList *threshold,
             load_value = lGetString(cep, CE_stringval);
          }
 
+         char dom_str[5]; /* dominance as string */
          monitor_dominance(dom_str, dom_val);
 
-         snprintf(buffer, MAX_STRING_SIZE, "alarm %s:%s=%s %s-threshold=%s",
-                 dom_str,
-                 name,
-                 load_value,
-                 threshold_type,
-                 limit_value
-                );
-
-         strncat(reason, buffer, reason_size);
+         sge_dstring_sprintf(&line, "alarm %s:%s=%s %s-threshold=%s", dom_str, name, load_value, threshold_type,
+                             limit_value);
+         out.append(sge_dstring_get_string(&line));
       }
 
+      sge_dstring_free(&line);
       lFreeList(&rlp);
    }
 
-   DRETURN(reason);
+   DRETURN(out);
 }
 
 /* ----------------------------------------
