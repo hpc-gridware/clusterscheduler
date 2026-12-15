@@ -55,6 +55,19 @@ qconf -Ap $SGE_ROOT/mpi/intel-mpi/intel-mpi.pe
 qconf -aattr queue pe_list intel-mpi.pe <queue_name>
 ```
 
+Beginning with version 2021.19, the Intel MPI Library no longer contains libfabric, which it
+needs to communicate between hosts. libfabric is a separate component of the oneAPI
+installation. Jobs which run on more than one host fail in `MPI_Init` with the message
+`failed to load libfabric.so.1` unless the job environment contains the libfabric settings.
+Set up the environment in the job script, for example by sourcing the `setvars.sh` script of
+the oneAPI installation, or the `env/vars.sh` scripts of both the MPI and the libfabric
+component:
+
+```bash
+. <oneapi_dir>/mpi/latest/env/vars.sh
+. <oneapi_dir>/libfabric/latest/env/vars.sh
+```
+
 ## mpich
 The [MPICH](https://www.mpich.org/) implementation of the Message Passing Interface (MPI) standard is a high-performance,
 open-source implementation of the MPI standard. It is designed to be portable and efficient, and it is widely used in high-performance computing (HPC) environments.
@@ -109,7 +122,7 @@ Use it for applications which are not integrated with Cluster Scheduler and whic
 
 To install the parallel environment for the `ssh-wrapper` and add it to a queue, use the following commands:
 
-```bash  
+```bash
 qconf -Ap $SGE_ROOT/mpi/ssh-wrapper/ssh-wrapper.pe
 qconf -aattr queue pe_list ssh-wrapper.pe <queue_name>
 ```
