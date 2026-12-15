@@ -25,6 +25,13 @@ target_include_directories(test_comm_compare_hosts PRIVATE "./")
 target_link_libraries(test_comm_compare_hosts PRIVATE comm commlists uti ${SGE_LIBS})
 add_test(NAME test_comm_compare_hosts COMMAND test_comm_compare_hosts)
 
+# CS-3574: the fields of the commlib connect messages are parsed exactly
+add_executable(test_comm_xml_parse test_comm_xml_parse.cc)
+target_include_directories(test_comm_xml_parse PRIVATE "./")
+target_link_libraries(test_comm_xml_parse PRIVATE comm commlists uti ${SGE_LIBS})
+add_test(NAME test_comm_xml_parse COMMAND test_comm_xml_parse)
+
 if (INSTALL_SGE_TEST)
    install(TARGETS test_comm_compare_hosts DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_comm_xml_parse DESTINATION testbin/${SGE_ARCH})
 endif ()

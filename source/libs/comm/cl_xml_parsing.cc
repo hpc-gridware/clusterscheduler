@@ -455,11 +455,68 @@ int cl_xml_parse_GMSH(unsigned char *buffer, unsigned long buffer_length, cl_com
    return CL_RETVAL_OK;
 }
 
+/// the longest host, component name or id an endpoint tag may carry (CS-3574)
+static const size_t CL_XML_MAX_VALUE_LENGTH = 256;
+
+/**
+ * @brief Read the next quoted value of a tag
+ *
+ * Skips the text up to the next `"`, then reads up to the closing `"`, which is consumed. A value without its
+ * closing quote ends at @p end. Until CS-3574 a value was cut at 254 characters and its rest, closing quote
+ * included, was taken as the start of the next value.
+ *
+ * @param buffer the message
+ * @param i the position to start at; set behind the value
+ * @param end the last position that belongs to the tag
+ * @param dst receives the value
+ * @param dst_size the size of @p dst, at least CL_XML_MAX_VALUE_LENGTH + 1
+ * @return true if a value was read, false if it is longer than CL_XML_MAX_VALUE_LENGTH characters
+ */
+static bool
+cl_xml_parse_quoted_value(const unsigned char *buffer, unsigned long *i, unsigned long end, char *dst,
+                          size_t dst_size) {
+   size_t length = 0;
+   bool in_value = false;
+   while (*i <= end) {
+      const char c = (char) buffer[*i];
+      (*i)++;
+      if (c == '\"') {
+         if (in_value) {
+            break;
+         }
+         in_value = true;
+         continue;
+      }
+      if (in_value) {
+         if (length >= CL_XML_MAX_VALUE_LENGTH || length + 1 >= dst_size) {
+            return false;
+         }
+         dst[length++] = c;
+      }
+   }
+   dst[length] = '\0';
+   return true;
+}
+
+/**
+ * @brief Copy the text of a range of the message, up to the first NUL in it
+ *
+ * Until CS-3574 such a text was cut at 254 characters.
+ *
+ * @param buffer the message
+ * @param begin the first position of the text
+ * @param end the last position of the text, not before @p begin
+ * @return the text, to be freed by the caller; nullptr if no memory is left
+ */
+static char *
+cl_xml_copy_text(const unsigned char *buffer, unsigned long begin, unsigned long end) {
+   return strndup((const char *) &buffer[begin], end - begin + 1);
+}
+
 int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_CM_t **message) {
 
    unsigned long i;
-   char help_buf[256];
-   unsigned long help_buf_pointer = 0;
+   char help_buf[CL_XML_MAX_VALUE_LENGTH + 1];
    unsigned long buf_pointer = 0;
    int in_tag = 0;
    unsigned long tag_begin = 0;
@@ -648,70 +705,23 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
       (*message)->rdata->hash_id = nullptr;
       i = rdata_begin;
 
-      tag_begin = 0;
-      help_buf_pointer = 0;
-      while (i <= rdata_end && help_buf_pointer < 254) {
-         if (buffer[i] == '\"') {
-            if (tag_begin == 1) {
-               i++;
-               break;
-            }
-            tag_begin = 1;
-            i++;
-            continue;
-         }
-         if (tag_begin == 1) {
-            help_buf[help_buf_pointer++] = buffer[i];
-         }
-         i++;
+      if (!cl_xml_parse_quoted_value(buffer, &i, rdata_end, help_buf, sizeof(help_buf))) {
+         return CL_RETVAL_UNKNOWN;
       }
-      help_buf[help_buf_pointer] = '\0';
       (*message)->rdata->comp_host = strdup(help_buf);
       if ((*message)->rdata->comp_host == nullptr) {
          return CL_RETVAL_MALLOC;
       }
-      tag_begin = 0;
-      help_buf_pointer = 0;
-      while (i <= rdata_end && help_buf_pointer < 254) {
-
-         if (buffer[i] == '\"') {
-            if (tag_begin == 1) {
-               i++;
-               break;
-            }
-            tag_begin = 1;
-            i++;
-            continue;
-         }
-         if (tag_begin == 1) {
-            help_buf[help_buf_pointer++] = buffer[i];
-         }
-         i++;
+      if (!cl_xml_parse_quoted_value(buffer, &i, rdata_end, help_buf, sizeof(help_buf))) {
+         return CL_RETVAL_UNKNOWN;
       }
-      help_buf[help_buf_pointer] = 0;
       (*message)->rdata->comp_name = strdup(help_buf);
       if ((*message)->rdata->comp_name == nullptr) {
          return CL_RETVAL_MALLOC;
       }
-      tag_begin = 0;
-      help_buf_pointer = 0;
-      while (i <= rdata_end && help_buf_pointer < 254) {
-
-         if (buffer[i] == '\"') {
-            if (tag_begin == 1) {
-               i++;
-               break;
-            }
-            tag_begin = 1;
-            i++;
-            continue;
-         }
-         if (tag_begin == 1) {
-            help_buf[help_buf_pointer++] = buffer[i];
-         }
-         i++;
+      if (!cl_xml_parse_quoted_value(buffer, &i, rdata_end, help_buf, sizeof(help_buf))) {
+         return CL_RETVAL_UNKNOWN;
       }
-      help_buf[help_buf_pointer] = 0;
       (*message)->rdata->comp_id = cl_util_get_ulong_value(help_buf);
       (*message)->rdata->hash_id = nullptr;
    }
@@ -728,70 +738,23 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
 
       i = dst_begin;
 
-      tag_begin = 0;
-      help_buf_pointer = 0;
-      while (i <= dst_end && help_buf_pointer < 254) {
-         if (buffer[i] == '\"') {
-            if (tag_begin == 1) {
-               i++;
-               break;
-            }
-            tag_begin = 1;
-            i++;
-            continue;
-         }
-         if (tag_begin == 1) {
-            help_buf[help_buf_pointer++] = buffer[i];
-         }
-         i++;
+      if (!cl_xml_parse_quoted_value(buffer, &i, dst_end, help_buf, sizeof(help_buf))) {
+         return CL_RETVAL_UNKNOWN;
       }
-      help_buf[help_buf_pointer] = '\0';
       (*message)->dst->comp_host = strdup(help_buf);
       if ((*message)->dst->comp_host == nullptr) {
          return CL_RETVAL_MALLOC;
       }
-      tag_begin = 0;
-      help_buf_pointer = 0;
-      while (i <= dst_end && help_buf_pointer < 254) {
-
-         if (buffer[i] == '\"') {
-            if (tag_begin == 1) {
-               i++;
-               break;
-            }
-            tag_begin = 1;
-            i++;
-            continue;
-         }
-         if (tag_begin == 1) {
-            help_buf[help_buf_pointer++] = buffer[i];
-         }
-         i++;
+      if (!cl_xml_parse_quoted_value(buffer, &i, dst_end, help_buf, sizeof(help_buf))) {
+         return CL_RETVAL_UNKNOWN;
       }
-      help_buf[help_buf_pointer] = 0;
       (*message)->dst->comp_name = strdup(help_buf);
       if ((*message)->dst->comp_name == nullptr) {
          return CL_RETVAL_MALLOC;
       }
-      tag_begin = 0;
-      help_buf_pointer = 0;
-      while (i <= dst_end && help_buf_pointer < 254) {
-
-         if (buffer[i] == '\"') {
-            if (tag_begin == 1) {
-               i++;
-               break;
-            }
-            tag_begin = 1;
-            i++;
-            continue;
-         }
-         if (tag_begin == 1) {
-            help_buf[help_buf_pointer++] = buffer[i];
-         }
-         i++;
+      if (!cl_xml_parse_quoted_value(buffer, &i, dst_end, help_buf, sizeof(help_buf))) {
+         return CL_RETVAL_UNKNOWN;
       }
-      help_buf[help_buf_pointer] = 0;
       (*message)->dst->comp_id = cl_util_get_ulong_value(help_buf);
       (*message)->dst->hash_id = nullptr;
    }
@@ -829,8 +792,7 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
 int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_CRM_t **message) {
 
    unsigned long i;
-   char help_buf[256];
-   unsigned long help_buf_pointer = 0;
+   char help_buf[CL_XML_MAX_VALUE_LENGTH + 1];
    unsigned long buf_pointer = 0;
    int in_tag = 0;
    unsigned long tag_begin = 0;
@@ -893,7 +855,8 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_
                      if (cs_begin == 0) {
                         cs_begin = tag_begin + 3;
                      }
-                  } else {
+                  } else if (buf_pointer >= 5) {
+                     // a closing tag at the start of the buffer has no text before it (CS-3574)
                      cs_end = buf_pointer - 5;
                   }
                } else if (strncmp(charptr, "rdata", 5) == 0) {
@@ -901,7 +864,8 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_
                      if (rdata_begin == 0) {
                         rdata_begin = tag_begin + 6;
                      }
-                  } else {
+                  } else if (buf_pointer >= 8) {
+                     // a closing tag at the start of the buffer has no text before it (CS-3574)
                      rdata_end = buf_pointer - 8;
                   }
                } else if (strncmp(charptr, "params", 6) == 0) {
@@ -909,7 +873,8 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_
                      if (params_begin == 0) {
                         params_begin = tag_begin + 7;
                      }
-                  } else {
+                  } else if (buf_pointer >= 9) {
+                     // a closing tag at the start of the buffer has no text before it (CS-3574)
                      params_end = buf_pointer - 9;
                   }
                }
@@ -926,24 +891,9 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_
    /* get cs_condition */
    if (cs_begin > 0 && cs_end >= cs_begin) {
       i = cs_begin;
-      tag_begin = 0;
-      help_buf_pointer = 0;
-      while (i <= cs_end && help_buf_pointer < 254) {
-         if (buffer[i] == '\"') {
-            if (tag_begin == 1) {
-               i++;
-               break;
-            }
-            tag_begin = 1;
-            i++;
-            continue;
-         }
-         if (tag_begin == 1) {
-            help_buf[help_buf_pointer++] = buffer[i];
-         }
-         i++;
+      if (!cl_xml_parse_quoted_value(buffer, &i, cs_end, help_buf, sizeof(help_buf))) {
+         return CL_RETVAL_UNKNOWN;
       }
-      help_buf[help_buf_pointer] = '\0';
 
       if (strcmp(CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, help_buf) == 0) {
          (*message)->cs_condition = CL_CRM_CS_CONNECTED;
@@ -954,14 +904,9 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_
       } else if (strcmp(CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_UNIQUE, help_buf) == 0) {
          (*message)->cs_condition = CL_CRM_CS_ENDPOINT_NOT_UNIQUE;
       }
+      // the text follows the '>' of the opening tag, it is kept in full (CS-3574)
       i++;
-      help_buf_pointer = '\0';
-      while (i <= cs_end && help_buf_pointer < 254) {
-         help_buf[help_buf_pointer++] = buffer[i];
-         i++;
-      }
-      help_buf[help_buf_pointer] = 0;
-      (*message)->cs_text = strdup(help_buf);
+      (*message)->cs_text = i <= cs_end ? cl_xml_copy_text(buffer, i, cs_end) : strdup("");
    }
 
    /* get rdata */
@@ -971,82 +916,33 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_
          cl_com_free_crm_message(message);
          return CL_RETVAL_MALLOC;
       }
+      // the caller frees the message on an error below, the endpoint must not carry random pointers (CS-3574)
+      (*message)->rdata->comp_host = nullptr;
+      (*message)->rdata->comp_name = nullptr;
+      (*message)->rdata->hash_id = nullptr;
       i = rdata_begin;
 
-      tag_begin = 0;
-      help_buf_pointer = 0;
-      while (i <= rdata_end && help_buf_pointer < 254) {
-         if (buffer[i] == '\"') {
-            if (tag_begin == 1) {
-               i++;
-               break;
-            }
-            tag_begin = 1;
-            i++;
-            continue;
-         }
-         if (tag_begin == 1) {
-            help_buf[help_buf_pointer++] = buffer[i];
-         }
-         i++;
+      if (!cl_xml_parse_quoted_value(buffer, &i, rdata_end, help_buf, sizeof(help_buf))) {
+         return CL_RETVAL_UNKNOWN;
       }
-      help_buf[help_buf_pointer] = '\0';
       (*message)->rdata->comp_host = strdup(help_buf);
 
-      tag_begin = 0;
-      help_buf_pointer = 0;
-      while (i <= rdata_end && help_buf_pointer < 254) {
-
-         if (buffer[i] == '\"') {
-            if (tag_begin == 1) {
-               i++;
-               break;
-            }
-            tag_begin = 1;
-            i++;
-            continue;
-         }
-         if (tag_begin == 1) {
-            help_buf[help_buf_pointer++] = buffer[i];
-         }
-         i++;
+      if (!cl_xml_parse_quoted_value(buffer, &i, rdata_end, help_buf, sizeof(help_buf))) {
+         return CL_RETVAL_UNKNOWN;
       }
-      help_buf[help_buf_pointer] = '\0';
       (*message)->rdata->comp_name = strdup(help_buf);
 
-      tag_begin = 0;
-      help_buf_pointer = 0;
-      while (i <= rdata_end && help_buf_pointer < 254) {
-
-         if (buffer[i] == '\"') {
-            if (tag_begin == 1) {
-               i++;
-               break;
-            }
-            tag_begin = 1;
-            i++;
-            continue;
-         }
-         if (tag_begin == 1) {
-            help_buf[help_buf_pointer++] = buffer[i];
-         }
-         i++;
+      if (!cl_xml_parse_quoted_value(buffer, &i, rdata_end, help_buf, sizeof(help_buf))) {
+         return CL_RETVAL_UNKNOWN;
       }
-      help_buf[help_buf_pointer] = '\0';
       (*message)->rdata->comp_id = cl_util_get_ulong_value(help_buf);
       (*message)->rdata->hash_id = nullptr;
    }
 
    /* get env params */
    if (params_begin > 0 && params_end >= params_begin) {
-      i = params_begin;
-      help_buf_pointer = 0;
-      while (i <= params_end && help_buf_pointer < 254) {
-         help_buf[help_buf_pointer++] = buffer[i];
-         i++;
-      }
-      help_buf[help_buf_pointer] = '\0';
-      (*message)->params = strdup(help_buf);
+      // kept in full (CS-3574)
+      (*message)->params = cl_xml_copy_text(buffer, params_begin, params_end);
    }
 
    (*message)->formats = strdup("not supported");
