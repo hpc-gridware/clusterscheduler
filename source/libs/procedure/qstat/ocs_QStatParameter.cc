@@ -238,7 +238,8 @@ ocs::tom::ListPtr<ocs::tom::SPP> ocs::QStatParameter::get_bundle() {
 
    // state string
    add_parameter_bundle(*bundle, STATE_STRING, string_value_list(state_filter_value_.c_str()));
-   DPRINTF("state_filer_value_=%s (%p)\n", state_filter_value_.c_str(), state_filter_value_.c_str());
+   DPRINTF("state_filer_value_=%s (%p)\n", state_filter_value_.c_str(),
+           static_cast<const void *>(state_filter_value_.c_str()));
 
    // queue state
    add_parameter_bundle(*bundle, QUEUE_STATE, ulong_value_list(queue_state_));

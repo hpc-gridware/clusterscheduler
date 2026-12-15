@@ -1562,7 +1562,7 @@ notify(const ocs::tom::Element<ocs::tom::EH> lel, ocs::gdi::Packet *packet, ocs:
          INFO(MSG_COM_NOTIFICATION_SSS, action_str, (execd_alive ? "" : MSG_OBJ_UNKNOWN), hostname);
          answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
       }
-      DPRINTF(SGE_EVENT);
+      DPRINTF("%s\n", SGE_EVENT);
    }
 
    if (kill_jobs) {

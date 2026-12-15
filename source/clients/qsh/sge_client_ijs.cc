@@ -1181,7 +1181,7 @@ void *commlib_to_tty(void *t_conf) {
           received_signal == SIGQUIT ||
           received_signal == SIGTERM) {
          /* If we receive one of these signals, we must terminate */
-         DPRINTF("commlib_to_tty: shutting down because of signal %d\n", received_signal);
+         DPRINTF("commlib_to_tty: shutting down because of signal %d\n", static_cast<int>(received_signal));
          // a message received together with the signal is not processed any more, but freed
          comm_free_message(&recv_mess, &err_msg);
          do_exit = 1;
