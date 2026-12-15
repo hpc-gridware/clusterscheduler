@@ -38,8 +38,8 @@
 /**
  * @brief Read one null-terminated message from the qrsh socket and close the socket
  *
- * Reads characters from msgsock until a null byte is received. The socket is closed on every path, also on an
- * error: no caller uses it after the message.
+ * Reads characters from msgsock until a null byte is received; a read interrupted by a signal (EINTR) is repeated.
+ * The socket is closed on every path, also on an error: no caller uses it after the message.
  *
  * Before CS-3555 the message was read into a function-static buffer of 1024 bytes without a bound check, a
  * longer message overran it. It is read into the caller's string now and refused once it grows past max_length.
@@ -62,6 +62,10 @@ ocs::qsh::read_qrsh_socket_message(const int msgsock, std::string &message, cons
       char c;
       const ssize_t rval = read(msgsock, &c, 1);
       if (rval == -1) {
+         // a signal handled without SA_RESTART (qrsh's SIGINT, SIGQUIT, SIGTERM) interrupts the read, not the message
+         if (errno == EINTR) {
+            continue;
+         }
          ERROR(MSG_QSH_ERRORREADINGSTREAMMESSAGE_S, ocs_strerror(errno));
          ret = false;
          break;
