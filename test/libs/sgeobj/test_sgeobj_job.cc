@@ -133,6 +133,10 @@ test_unenrolled_extremes() {
  * mailrec_unparse() returned 1 for every list after an unbraced if got a DRETURN,
  * whose expansion ends in an unconditional return: the execd then logged "maillist
  * for job ... too long" for every job and wrote an empty mail list.
+ * The size check also never counted what was already written, so a list longer
+ * than the buffer overflowed it (CS-3560).
+ *
+ * @return nothing
  */
 static void
 test_mailrec_unparse() {
@@ -144,6 +148,20 @@ test_mailrec_unparse() {
    CHECK(9, "they fit into the buffer", mailrec_unparse(*list, buf, sizeof(buf)) == 0);
    CHECK(10, "and are written comma separated", strcmp(buf, "user@host.example.com,other") == 0);
    CHECK(11, "a buffer too small is reported", mailrec_unparse(*list, buf, 10) == 1);
+
+   // CS-3560: every address fits on its own, the list as a whole does not; nothing may be written behind the
+   // given size, and the addresses that fit are kept, as the size check intends
+   auto [rc_many, many] = mailrec_parse("aaaa@h,bbbb@h,cccc@h");
+   char guarded[64];
+   memset(guarded, 'X', sizeof(guarded));
+   const int rc_short = mailrec_unparse(*many, guarded, 12);
+   bool guard_intact = true;
+   for (size_t i = 12; i < sizeof(guarded); i++) {
+      guard_intact = guard_intact && guarded[i] == 'X';
+   }
+   CHECK(49, "a list longer than the buffer is reported and not written behind it",
+         rc_many == 0 && rc_short == 1 && guard_intact);
+   CHECK(50, "the addresses that fit are kept", strcmp(guarded, "aaaa@h") == 0);
 }
 
 /**
