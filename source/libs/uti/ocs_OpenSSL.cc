@@ -1389,7 +1389,9 @@ namespace ocs::uti {
       // installation may be running with it right now -- and we cannot use it
       // either, because our key does not match it. Answering this before the key
       // is even looked at also covers the case that our key is missing.
-      char cert_tag[256] = {};
+      // the OU of any length: until CS-3575 an OU of 256 characters and more was dropped, and the certificate
+      // was taken as an unmarked one of this installation
+      std::string cert_tag;
       const std::string tag = installation_tag();
       if (ok && !tag.empty()) {
          const X509_NAME *subject = X509_get_subject_name_func(cert);
@@ -1398,14 +1400,15 @@ namespace ocs::uti {
             const X509_NAME_ENTRY *entry = X509_NAME_get_entry_func(subject, pos);
             const ASN1_STRING *data = X509_NAME_ENTRY_get_data_func(entry);
             int len = ASN1_STRING_length_func(data);
-            if (len > 0 && static_cast<size_t>(len) < sizeof(cert_tag)) {
-               memcpy(cert_tag, ASN1_STRING_get0_data_func(data), len);
+            if (len > 0) {
+               cert_tag.assign(reinterpret_cast<const char *>(ASN1_STRING_get0_data_func(data)),
+                               static_cast<std::size_t>(len));
             }
          }
-         if (cert_tag[0] != '\0' && tag != cert_tag) {
+         if (!cert_tag.empty() && tag != cert_tag) {
             cert_of_other_installation = true;
             sprintf_assign(error, MSG_OPENSSL_CERT_KEY_MISMATCH_SSS, cert_path.c_str(),
-                                key_path.c_str(), cert_tag);
+                                key_path.c_str(), cert_tag.c_str());
             ok = false;
          }
       }
@@ -1465,14 +1468,15 @@ namespace ocs::uti {
                   // So re-create both. Refusing here instead would leave an
                   // upgrade stuck on a key some earlier attempt left behind,
                   // and only an administrator could get it going again.
-                  if (tag.empty() || cert_tag[0] == '\0' || tag == cert_tag) {
-                     DPRINTF("certificate and key do not match, both belong to %s - re-creating them\n", cert_tag);
+                  if (tag.empty() || cert_tag.empty() || tag == cert_tag) {
+                     DPRINTF("certificate and key do not match, both belong to %s - re-creating them\n",
+                             cert_tag.c_str());
                      ret = true;
                   } else {
                      // Unmarked certificate: fail, do not touch it.
                      cert_of_other_installation = true;
                      sprintf_assign(error, MSG_OPENSSL_CERT_KEY_MISMATCH_SSS, cert_path.c_str(),
-                                         key_path.c_str(), cert_tag[0] == '\0' ? "unknown" : cert_tag);
+                                         key_path.c_str(), cert_tag.empty() ? "unknown" : cert_tag.c_str());
                   }
                }
                EVP_PKEY_free_func(pkey);
