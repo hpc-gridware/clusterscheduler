@@ -603,11 +603,17 @@ int uni_print_list(std::ostream &os, const ocs::tom::ConstRawList lp, const int 
  *
  * @see uni_print_list(ocs::OutputBuffer&, ocs::tom::ConstRawList, const int*, const char*[], unsigned long)
  *
- * @note If @p buff is used, the output must fit into @p buff_size, otherwise an error is returned.
+ * @note If @p buff is used, the output must fit into @p buff_size, otherwise an error is returned and @p buff
+ *       holds an empty text.
  */
 int uni_print_list(FILE *fp, char *buff, const uint32_t buff_size, const ocs::tom::ConstRawList lp,
                    const int *which_elements_rule, const char *pdelis[], const unsigned long flags) {
    DENTER(BASIS_LAYER);
+
+   // CS-3567: callers print the buffer also after an error, so it holds an empty text until it is filled
+   if (fp == nullptr && buff != nullptr && buff_size > 0) {
+      buff[0] = '\0';
+   }
 
    ocs::OutputBuffer out;
    const int ret = uni_print_list(out, lp, which_elements_rule, pdelis, flags);
