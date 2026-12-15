@@ -54,9 +54,17 @@ target_include_directories(test_mir_subscribe_error PRIVATE "./")
 target_link_libraries(test_mir_subscribe_error PRIVATE mir evc gdi sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_mir_subscribe_error COMMAND test_mir_subscribe_error)
 
+# CS-3550: a failed initial batch of a mirror leads to a new registration, the wait for the initial lists is
+# bounded; it needs no cluster
+add_executable(test_mir_initial_events test_mir_initial_events.cc ../../../source/common/sig_handlers.cc)
+target_include_directories(test_mir_initial_events PRIVATE "./")
+target_link_libraries(test_mir_initial_events PRIVATE mir evc gdi sgeobj tom comm commlists uti ${SGE_LIBS})
+add_test(NAME test_mir_initial_events COMMAND test_mir_initial_events)
+
 if (INSTALL_SGE_TEST)
    install(TARGETS test_mir_basic DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_mir_cleanup_lock DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_mir_priority_events DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_mir_subscribe_error DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_mir_initial_events DESTINATION testbin/${SGE_ARCH})
 endif ()
