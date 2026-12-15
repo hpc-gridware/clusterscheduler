@@ -71,11 +71,12 @@ int sge_get_path(const char *qualified_hostname, ocs::tom::ConstList<ocs::tom::P
 bool sge_get_fs_path(ocs::tom::ConstList<ocs::tom::PN> lp, char *fs_host, size_t fs_host_len,
                      char *fs_path, size_t fs_path_len);
 
-const char *sge_make_ja_task_active_dir(ocs::tom::ConstElement<ocs::tom::JB> job,
-                                        ocs::tom::ConstElement<ocs::tom::JAT> ja_task, std::string &err_str);
-const char *sge_make_pe_task_active_dir(ocs::tom::ConstElement<ocs::tom::JB> job,
-                                        ocs::tom::ConstElement<ocs::tom::JAT> ja_task,
-                                        ocs::tom::ConstElement<ocs::tom::PET> pe_task);
+[[nodiscard]] std::string
+sge_make_ja_task_active_dir(ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::ConstElement<ocs::tom::JAT> ja_task,
+                            std::string &err_str);
+[[nodiscard]] std::string
+sge_make_pe_task_active_dir(ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::ConstElement<ocs::tom::JAT> ja_task,
+                            ocs::tom::ConstElement<ocs::tom::PET> pe_task);
 
 bool
 expand_path(std::string &exp_path, const char *path_in, uint32_t job_id, uint32_t ja_task_id,

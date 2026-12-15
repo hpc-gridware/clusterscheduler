@@ -318,32 +318,28 @@ expand_path(std::string &exp_path, const char *in_path, const uint32_t job_id, c
  *             nothing went wrong or if @p job or @p ja_task is an empty handle. A failed removal of the old
  *             directory is only reported here, the directory is still created then.
  *
- * @return the path of the jobs/jatasks active job directory, or nullptr if the function call failed.
+ * @return the path of the jobs/jatasks active job directory, empty if the function call failed; a path is never
+ *         empty. Returned by value since CS-3555, before it pointed into a function-static buffer.
  *
  * @see `ocs_active_job_file_path()`, #sge_make_pe_task_active_dir
  */
-const char *sge_make_ja_task_active_dir(const ocs::tom::ConstElement<ocs::tom::JB> job,
-                                        const ocs::tom::ConstElement<ocs::tom::JAT> ja_task, std::string &err_str) {
+std::string
+sge_make_ja_task_active_dir(const ocs::tom::ConstElement<ocs::tom::JB> job,
+                            const ocs::tom::ConstElement<ocs::tom::JAT> ja_task, std::string &err_str) {
    DENTER(TOP_LAYER);
-
-   // the returned path points into this buffer, it stays valid until the next call; allocated once and never
-   // destroyed, so that no destructor runs at exit(), also in a forked child (CS-3105)
-   static std::string &path_buffer = *new std::string;
-   const char *path;
-   int result;
 
    err_str.clear();
 
    if (!job || !ja_task) {
-      DRETURN(nullptr);
+      DRETURN(std::string{});
    }
 
    /* build path to active dir */
-   path_buffer = ocs_active_job_file_path(job.get<JB_job_number>(), ja_task.get<JAT_task_number>(), nullptr, nullptr);
-   path = path_buffer.c_str();
+   std::string path =
+      ocs_active_job_file_path(job.get<JB_job_number>(), ja_task.get<JAT_task_number>(), nullptr, nullptr);
 
    /* try to create it */
-   result = sge_mkdir(path, 0755, false, false);
+   int result = sge_mkdir(path.c_str(), 0755, false, false);
    if (result == -1) {
       /* if it already exists and keep_active: try to rename it */
       if (errno == EEXIST && mconf_get_keep_active() != KEEP_ACTIVE_FALSE && ja_task.get<JAT_job_restarted>() > 0) {
@@ -352,8 +348,8 @@ const char *sge_make_ja_task_active_dir(const ocs::tom::ConstElement<ocs::tom::J
 
          for (int i = 0; i < 10; i++) {
             new_path.clear();
-            ocs::uti::sprintf_append(new_path, "%s.%d", path, i);
-            if (rename(path, new_path.c_str()) == 0) {
+            ocs::uti::sprintf_append(new_path, "%s.%d", path.c_str(), i);
+            if (rename(path.c_str(), new_path.c_str()) == 0) {
                success = 1;
                break;
             } 
@@ -363,23 +359,23 @@ const char *sge_make_ja_task_active_dir(const ocs::tom::ConstElement<ocs::tom::J
          if (success == 0) {
             std::string error_string;
 
-            DPRINTF("could not rename old active job dir " SFN " - removing it\n", path);
+            DPRINTF("could not rename old active job dir " SFN " - removing it\n", path.c_str());
 
-            if (ocs_rmdir(path, error_string)) {
+            if (ocs_rmdir(path.c_str(), error_string)) {
                err_str.clear();
-               ocs::uti::sprintf_append(err_str, MSG_FILE_RMDIR_SS, path, error_string.c_str());
+               ocs::uti::sprintf_append(err_str, MSG_FILE_RMDIR_SS, path.c_str(), error_string.c_str());
             }
          }
 
-         result = sge_mkdir(path, 0755, false, false);
+         result = sge_mkdir(path.c_str(), 0755, false, false);
       }
    }   
 
    if (result == -1) {
       /* error creating directory */
       err_str.clear();
-      ocs::uti::sprintf_append(err_str, MSG_FILE_CREATEDIR_SS, path, ocs_strerror(errno));
-      DRETURN(nullptr);
+      ocs::uti::sprintf_append(err_str, MSG_FILE_CREATEDIR_SS, path.c_str(), ocs_strerror(errno));
+      DRETURN(std::string{});
    }
 
    DRETURN(path);
@@ -394,36 +390,31 @@ const char *sge_make_ja_task_active_dir(const ocs::tom::ConstElement<ocs::tom::J
  * @param ja_task the array task, or an empty handle
  * @param pe_task the pe task, or an empty handle
  *
- * @return the path of the jobs/jatasks active job directory, or nullptr if the function call failed; a failure
- *         to create the directory is logged (the optional error buffer, which no caller passed, is gone since
- *         CS-3463)
+ * @return the path of the pe task's active job directory, empty if the function call failed; a path is never
+ *         empty. A failure to create the directory is logged (the optional error buffer, which no caller passed, is
+ *         gone since CS-3463). Returned by value since CS-3555, before it pointed into a function-static buffer.
  *
  * @see `ocs_active_job_file_path()`, #sge_make_ja_task_active_dir
  */
-const char *sge_make_pe_task_active_dir(const ocs::tom::ConstElement<ocs::tom::JB> job,
-                                        const ocs::tom::ConstElement<ocs::tom::JAT> ja_task,
-                                        const ocs::tom::ConstElement<ocs::tom::PET> pe_task) {
+std::string
+sge_make_pe_task_active_dir(const ocs::tom::ConstElement<ocs::tom::JB> job,
+                            const ocs::tom::ConstElement<ocs::tom::JAT> ja_task,
+                            const ocs::tom::ConstElement<ocs::tom::PET> pe_task) {
    DENTER(TOP_LAYER);
 
-   // the returned path points into this buffer, it stays valid until the next call; allocated once and never
-   // destroyed, so that no destructor runs at exit(), also in a forked child (CS-3105)
-   static std::string &path_buffer = *new std::string;
-   const char *path;
-
    if (!job || !ja_task || !pe_task) {
-      DRETURN(nullptr);
+      DRETURN(std::string{});
    }
 
    /* build path to active dir */
-   path_buffer = ocs_active_job_file_path(job.get<JB_job_number>(), ja_task.get<JAT_task_number>(),
-                                          pe_task.get<PET_id>(), nullptr);
-   path = path_buffer.c_str();
+   std::string path = ocs_active_job_file_path(job.get<JB_job_number>(), ja_task.get<JAT_task_number>(),
+                                               pe_task.get<PET_id>(), nullptr);
 
    /* try to create it */
-   if (sge_mkdir(path, 0755, false, false) == -1) {
+   if (sge_mkdir(path.c_str(), 0755, false, false) == -1) {
       /* error creating directory */
-      ERROR(MSG_FILE_CREATEDIR_SS, path, ocs_strerror(errno));
-      DRETURN(nullptr);
+      ERROR(MSG_FILE_CREATEDIR_SS, path.c_str(), ocs_strerror(errno));
+      DRETURN(std::string{});
    }
 
    DRETURN(path);

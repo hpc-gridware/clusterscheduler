@@ -340,7 +340,7 @@ static int handle_job(ocs::tom::ElementPtr<ocs::tom::JB> &owned_job, const ocs::
       }
    }
 
-   if (sge_make_ja_task_active_dir(jelem, jatep, err_str) == nullptr) {
+   if (sge_make_ja_task_active_dir(jelem, jatep, err_str).empty()) {
       goto Error;
    }
 
@@ -788,7 +788,7 @@ static int handle_task(const ocs::tom::ConstElement<ocs::tom::PETR> petrep, char
    // Make the active job directory of the task before the task joins its job. When this fails,
    // nothing of the task is left behind. A task left in the task list was started later on,
    // although its sender had been told that the start failed (CS-3291).
-   if (sge_make_pe_task_active_dir(jep, jatep, petep) == nullptr) {
+   if (sge_make_pe_task_active_dir(jep, jatep, petep).empty()) {
       new_petep.reset();
       goto Error;
    }
