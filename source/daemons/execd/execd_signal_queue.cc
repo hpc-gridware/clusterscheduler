@@ -396,7 +396,9 @@ void sge_send_suspend_mail(const uint32_t signal, const ocs::tom::ConstElement<o
        /* create mail body */
        snprintf(mail_body, sizeof(mail_body), MSG_MAIL_BODY_SSSSS, mail_subject.c_str(), job_master_queue, job_owner,
                 ocs_ctime64(job_sub_time).c_str(), ocs_ctime64(job_exec_time).c_str());
-       snprintf(mail_body, sizeof(mail_body), "\n");
+       // CS-3561: the newline is appended, it used to replace the body
+       const size_t body_len = strlen(mail_body);
+       snprintf(mail_body + body_len, sizeof(mail_body) - body_len, "\n");
 
        mail_to_users(EXECD, mail_users, mail_subject.c_str(), mail_body, mail_type);
    }
