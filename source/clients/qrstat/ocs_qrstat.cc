@@ -41,6 +41,8 @@
 #include "uti/sge_bootstrap_files.h"
 #include "uti/sge_profiling.h"
 
+#include "cull/pack.h"
+
 #include "sgeobj/parse.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_str.h"
@@ -121,7 +123,7 @@ sge_parse_qrstat(lList **answer_list, qrstat_env_t *qrstat_env, lList **cmdline)
    }
 
    if (qrstat_env->is_summary) {
-      char user[128] = "";
+      char user[MAX_USER_GROUP] = ""; // as long as a pack buffer holds it (CS-3576)
       if (sge_uid2user(geteuid(), user, sizeof(user), MAX_NIS_RETRIES)) {
          answer_list_add_sprintf(answer_list, STATUS_ESEMANTIC, ANSWER_QUALITY_CRITICAL, MSG_SYSTEM_RESOLVEUSER);
          ret = false;

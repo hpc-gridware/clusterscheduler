@@ -29,6 +29,8 @@
 
 #include "comm/cl_communication.h"
 
+#include "cull/pack.h"
+
 #include "gdi/ocs_gdi_Task.h"
 
 extern sge_tq_queue_t *GlobalRequestQueue;
@@ -102,8 +104,8 @@ namespace ocs::gdi {
        */
       uid_t uid;
       gid_t gid;
-      char user[128];
-      char group[128];
+      char user[MAX_USER_GROUP];  ///< user name of the caller, as long as the pack buffer holds it
+      char group[MAX_USER_GROUP]; ///< primary group name of the caller
       int amount;
       ocs_grp_elem_t *grp_array;
 
