@@ -116,7 +116,7 @@ namespace ocs::qmaster {
     *
     * @param anEvent The timed event that triggered this handler (TYPE_SSL_CERT_RENEWAL_EVENT)
     * @param monitor Pointer to monitoring structure (currently unused)
-    *
+    * @return nothing
     */
    void
    cert_renewal_event_handler(te_event_t anEvent, monitoring_t *monitor) {
@@ -128,13 +128,13 @@ namespace ocs::qmaster {
          CRITICAL(SFNMAX, MSG_NO_COMMLIB_HANDLE_FOUND);
       } else {
          bool was_renewed = false;
-         DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
-         if (cl_commlib_check_refresh_server_context(handle, was_renewed, &error_dstr) == CL_RETVAL_OK) {
+         std::string error;
+         if (cl_commlib_check_refresh_server_context(handle, was_renewed, error) == CL_RETVAL_OK) {
             if (was_renewed) {
                INFO(SFNMAX, MSG_TLS_CERTIFICATE_RENEWED);
             }
          } else {
-            ERROR(MSG_TLS_CERT_RENEWAL_FAILED_S, sge_dstring_get_string(&error_dstr));
+            ERROR(MSG_TLS_CERT_RENEWAL_FAILED_S, error.c_str());
          }
       }
       cert_renewal_create_event();

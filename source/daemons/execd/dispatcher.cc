@@ -42,6 +42,8 @@
 #include <cstring>
 #include <fcntl.h>
 
+#include <string>
+
 #include "uti/sge_log.h"
 #include "uti/sge_monitor.h"
 #include "uti/sge_profiling.h"
@@ -496,13 +498,13 @@ int sge_execd_process_messages() {
                // renew certificates if required
                cl_com_handle_t *handle = cl_com_get_handle(to_cstr(EXECD), 1);
                bool was_renewed = false;
-               DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
-               if (cl_commlib_check_refresh_server_context(handle, was_renewed, &error_dstr) == CL_RETVAL_OK) {
+               std::string error;
+               if (cl_commlib_check_refresh_server_context(handle, was_renewed, error) == CL_RETVAL_OK) {
                   if (was_renewed) {
                      INFO(SFNMAX, MSG_TLS_CERTIFICATE_RENEWED);
                   }
                } else {
-                  ERROR(MSG_TLS_CERT_RENEWAL_FAILED_S, sge_dstring_get_string(&error_dstr));
+                  ERROR(MSG_TLS_CERT_RENEWAL_FAILED_S, error.c_str());
                }
             }
          }

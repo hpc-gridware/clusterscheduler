@@ -54,7 +54,6 @@
 #include "comm/cl_data_types.h"
 #include "comm/cl_xml_parsing.h"
 #include "comm/ocs_ConnectionList.h"
-#include "uti/sge_dstring.h"
 
 namespace ocs::comm {
    class EndpointList;   ///< The known endpoints, see `ocs_EndpointList.h`
@@ -274,7 +273,7 @@ int cl_com_connection_set_connect_port(cl_com_connection_t *connection, int port
 int cl_com_connection_get_service_port(cl_com_connection_t *connection, int *port);
 
 int cl_com_connection_get_fd(cl_com_connection_t *connection, int *fd);
-const char *cl_com_connection_get_ip(cl_com_connection_t *connection, dstring *dstr);
+std::string cl_com_connection_get_ip(cl_com_connection_t *connection);
 
 int cl_com_connection_get_client_socket_in_port(cl_com_connection_t *connection, int *port);
 

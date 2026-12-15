@@ -1683,16 +1683,13 @@ int cl_com_connection_get_fd(cl_com_connection_t *connection, int *fd) {
  * for a given client connection.
  * The function retrieves the IP address via getpeername() from the
  * connection's file handle and formats it as string via inet_ntop().
- * It is copied into a dstring provided by the caller.
  * If the connection or the file handle is not valid, "not connected"
  * is returned.
  *
- * @param connection - the commlib connection object
- * @param dstr       - dstring holding the result
- * @return           - a pointer to the formatted IP address
+ * @param connection the commlib connection object
+ * @return the formatted IP address, e.g. "192.168.1.42", or "not connected"
  */
-const char *cl_com_connection_get_ip(cl_com_connection_t *connection, dstring *dstr) {
-   const char *ret = "not connected";
+std::string cl_com_connection_get_ip(cl_com_connection_t *connection) {
    int fd = -1;
    if (cl_com_connection_get_fd(connection, &fd) == CL_RETVAL_OK) {
       struct sockaddr_in peer_addr;
@@ -1700,12 +1697,11 @@ const char *cl_com_connection_get_ip(cl_com_connection_t *connection, dstring *d
       if (getpeername(fd, (struct sockaddr *)&peer_addr, &len) == 0) {
          char ip_buf[INET_ADDRSTRLEN];
          inet_ntop(AF_INET, &peer_addr.sin_addr, ip_buf, sizeof(ip_buf));
-         // ip_buf now holds e.g. "192.168.1.42"
-         ret = sge_dstring_copy_string(dstr, ip_buf);
+         return ip_buf;
       }
    }
 
-   return ret;
+   return "not connected";
 }
 
 /** @brief The port a connection connects to
@@ -3767,14 +3763,12 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             DPRINTF_LAYER(COMMD_LAYER, "resolved hostname from client: %s", connection->remote->comp_host.c_str());
 
             if (!connection->client_host_name.empty()) {
-               DSTRING_STATIC(dstr, INET_ADDRSTRLEN);
                snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_IP_ADDRESS_RESOLVING_X_NOT_Y_SSS,
-                        connection->client_host_name.c_str(), cl_com_connection_get_ip(connection, &dstr),
+                        connection->client_host_name.c_str(), cl_com_connection_get_ip(connection).c_str(),
                         connection->remote->comp_host.c_str());
             } else {
-               DSTRING_STATIC(dstr, INET_ADDRSTRLEN);
                snprintf(tmp_buffer, sizeof(tmp_buffer), MSG_CL_TCP_FW_CANT_RESOLVE_CLIENT_IP_S,
-                        cl_com_connection_get_ip(connection, &dstr));
+                        cl_com_connection_get_ip(connection).c_str());
             }
             cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_HOSTNAME_ERROR, tmp_buffer);
 
@@ -3784,15 +3778,14 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 
             /* overwrite the last error */
             {
-               DSTRING_STATIC(dstr, INET_ADDRSTRLEN);
                if (!connection->client_host_name.empty()) {
                   connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE4_SSS,
-                                                                cl_com_connection_get_ip(connection, &dstr),
+                                                                cl_com_connection_get_ip(connection).c_str(),
                                                                 connection->client_host_name.c_str(),
                                                                 connection->remote->comp_host.c_str());
                } else {
                   connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE4_SSS,
-                                                                cl_com_connection_get_ip(connection, &dstr), "", "");
+                                                                cl_com_connection_get_ip(connection).c_str(), "", "");
                }
             }
          }

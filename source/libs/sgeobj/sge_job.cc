@@ -1499,25 +1499,6 @@ ocs_job_id_string(const uint32_t job_id, const uint32_t ja_task_id, const char *
 }
 
 /**
- * @brief Write the id string of a job, an array task or a pe task into a dstring, a bridge over
- *        ocs_job_id_string_append()
- *
- * Goes with its last caller (CS-3463). The dstring is overwritten; for @p job_id 0 it holds an empty text,
- * never nullptr, as before.
- *
- * @param job_id the job id
- * @param ja_task_id the ja task id or 0 to output only job_id
- * @param pe_task_id optionally the pe task id
- * @param buffer the dstring to write to
- * @return the text of @p buffer
- */
-const char *job_get_id_string(uint32_t job_id, uint32_t ja_task_id,
-                              const char *pe_task_id, dstring *buffer) {
-   std::string text;
-   return sge_dstring_copy_string(buffer, ocs_job_id_string_append(text, job_id, ja_task_id, pe_task_id).c_str());
-}
-
-/**
  * @brief Does job reference the given PE?
  *
  * The function returns true if "job" references the "pe".

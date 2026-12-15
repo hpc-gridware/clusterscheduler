@@ -1405,7 +1405,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
             return nullptr;
          }
 #if defined(OCS_WITH_OPENSSL)
-         DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
+         std::string error;
          // the process wide setup is a copy made by cl_com_dup_ssl_setup(), so every name is set
          std::string cert_path{cl_com_ssl_setup_config->ssl_server_cert_file.value_or("")};
          std::string key_path{cl_com_ssl_setup_config->ssl_server_key_file.value_or("")};
@@ -1418,10 +1418,10 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
             if (!cert_path.empty() && !key_path.empty()) {
                // sge_qmaster or sge_execd
                new_handle->ssl_server_context.reset(
-                       ocs::uti::OpenSSL::OpenSSLContext::create(true, cert_path, key_path, &dstr_error, false));
+                       ocs::uti::OpenSSL::OpenSSLContext::create(true, cert_path, key_path, error, false));
             } else {
                // qrsh
-               new_handle->ssl_server_context.reset(ocs::uti::OpenSSL::OpenSSLContext::create(&dstr_error));
+               new_handle->ssl_server_context.reset(ocs::uti::OpenSSL::OpenSSLContext::create(error));
             }
             if (new_handle->ssl_server_context == nullptr) {
                ocs::uti::destroy(new_handle);
@@ -1430,13 +1430,13 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
                   *commlib_error = CL_RETVAL_SSL_COULD_NOT_CREATE_CONTEXT;
                }
                ssl_setup_lock.unlock();
-               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_FRAMEWORK_INIT, sge_dstring_get_string(&dstr_error));
+               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_FRAMEWORK_INIT, error.c_str());
                return nullptr;
             }
          }
          if (!client_cert_path.empty()) {
             new_handle->ssl_client_context.reset(ocs::uti::OpenSSL::OpenSSLContext::create(
-                    false, client_cert_path, client_key_path, &dstr_error, false));
+                    false, client_cert_path, client_key_path, error, false));
             if (new_handle->ssl_client_context == nullptr && cl_com_ssl_setup_config->needs_client_cert) {
                ocs::uti::destroy(new_handle);
                handle_list_lock.unlock();
@@ -1444,8 +1444,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
                   *commlib_error = CL_RETVAL_SSL_COULD_NOT_CREATE_CONTEXT;
                }
                ssl_setup_lock.unlock();
-               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_FRAMEWORK_INIT,
-                                                 sge_dstring_get_string(&dstr_error));
+               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_FRAMEWORK_INIT, error.c_str());
                return nullptr;
             }
          }
@@ -1822,7 +1821,7 @@ bool cl_commlib_handle_ssl_client_context_refreshed(cl_com_handle_t *handle) {
 int cl_commlib_handle_update_ssl_client_context(cl_com_handle_t *handle) {
    int return_value = CL_RETVAL_OK;
 
-   DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
+   std::string error;
    // we have an updated client cert file in the ssl setup
    std::string client_cert_path{cl_com_ssl_setup_config->ssl_client_cert_file.value_or("")};
    std::string client_key_path{}; // we don't need a client key file
@@ -1830,10 +1829,10 @@ int cl_commlib_handle_update_ssl_client_context(cl_com_handle_t *handle) {
    // create a new client context
    ocs::uti::OpenSSL::OpenSSLContext *new_context = nullptr;
    if (!client_cert_path.empty()) {
-      new_context = ocs::uti::OpenSSL::OpenSSLContext::create(false, client_cert_path, client_key_path, &dstr_error, false);
+      new_context = ocs::uti::OpenSSL::OpenSSLContext::create(false, client_cert_path, client_key_path, error, false);
 
       if (new_context == nullptr) {
-         cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_FRAMEWORK_INIT, sge_dstring_get_string(&dstr_error));
+         cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_FRAMEWORK_INIT, error.c_str());
       } else {
          // if we have a new context, replace the old one by it; the old one goes to
          // OpenSSLContext::mark_context_for_deletion(), as it may still be used by open connections
@@ -4811,10 +4810,10 @@ int cl_com_application_debug(cl_com_handle_t *handle, const char *message) {
  *
  * @param handle the handle
  * @param was_renewed set true when the context was rebuilt
- * @param error_dstr receives the reason when it could not be
+ * @param error receives the reason when it could not be; may also hold a diagnostic on success
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_commlib_check_refresh_server_context(cl_com_handle_t *handle, bool &was_renewed, dstring *error_dstr) {
+int cl_commlib_check_refresh_server_context(cl_com_handle_t *handle, bool &was_renewed, std::string &error) {
    DENTER(TOP_LAYER);
    int ret_val = CL_RETVAL_OK;
    was_renewed = false;
@@ -4831,7 +4830,7 @@ int cl_commlib_check_refresh_server_context(cl_com_handle_t *handle, bool &was_r
          DPRINTF("===> context needs to be recreated\n");
          // Create a copy of the context with a new certificate
          ocs::uti::OpenSSL::OpenSSLContext *new_ssl_server_context =
-                 ocs::uti::OpenSSL::OpenSSLContext::create(handle->ssl_server_context.get(), error_dstr, true);
+                 ocs::uti::OpenSSL::OpenSSLContext::create(handle->ssl_server_context.get(), error, true);
          if (new_ssl_server_context != nullptr) {
             // Make sure that the context will be deleted once the last connection using it has been closed:
             // replacing it hands the old one to OpenSSLContext::mark_context_for_deletion()
@@ -4841,16 +4840,15 @@ int cl_commlib_check_refresh_server_context(cl_com_handle_t *handle, bool &was_r
             was_renewed = true;
          } else {
             ret_val = CL_RETVAL_SSL_CERTIFICATE_ERROR;
-            DPRINTF_LAYER(COMMD_LAYER, "failed to create new OpenSSLContext for certificate refresh %s",
-                          ocs::uti::or_null(sge_dstring_get_string(error_dstr)));
+            DPRINTF_LAYER(COMMD_LAYER, "failed to create new OpenSSLContext for certificate refresh %s", error.c_str());
             // we keep the old context with a certificate which will probably expire soon - try again later
          }
       }
    } else {
       if (handle == nullptr) {
-         sge_dstring_sprintf(error_dstr, "cl_commlib_check_refresh_server_context: nullptr passed as commlib handle");
+         error = "cl_commlib_check_refresh_server_context: nullptr passed as commlib handle";
       } else {
-         sge_dstring_sprintf(error_dstr, "cl_commlib_check_refresh_server_context: ssl_server_context is nullptr");
+         error = "cl_commlib_check_refresh_server_context: ssl_server_context is nullptr";
       }
       ret_val = CL_RETVAL_PARAMS;
    }

@@ -48,6 +48,7 @@
 #include <fcntl.h>
 #include <netdb.h>
 #include <cstring>
+#include <string>
 
 #include <netinet/tcp.h>
 #include <sys/types.h>
@@ -231,8 +232,8 @@ static void cl_dump_tcp_private(cl_com_connection_t* connection) {
  */
 static int cl_com_tcp_ssl_connect_failed(cl_com_tcp_private_t *private_com, int retval,
                                          const char *error_text) {
-   DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
-   private_com->ssl_connection->set_fd(-1, &dstr_error);
+   std::string error;
+   private_com->ssl_connection->set_fd(-1, error);
    shutdown(private_com->sockfd, 2);
    close(private_com->sockfd);
    private_com->sockfd = -1;
@@ -494,31 +495,27 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
 #if defined(OCS_WITH_OPENSSL)
       if (private_com->ssl_connection != nullptr) {
          bool ssl_ok = true;
-         DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
+         std::string error;
 
          // register the client socket with the OpenSSL object
          if (ssl_ok) {
-            if (!private_com->ssl_connection->set_fd(private_com->sockfd, &dstr_error)) {
-               DPRINTF_LAYER(COMMT_LAYER, "could not set ssl fd %s",
-                             ocs::uti::or_null(sge_dstring_get_string(&dstr_error)));
+            if (!private_com->ssl_connection->set_fd(private_com->sockfd, error)) {
+               DPRINTF_LAYER(COMMT_LAYER, "could not set ssl fd %s", error.c_str());
                ssl_ok = false;
             }
          }
 
          /* Set hostname for SNI */
          if (ssl_ok) {
-            if (!private_com->ssl_connection->set_server_name_for_sni(connection->remote->comp_host.c_str(),
-                                                                      &dstr_error)) {
-               DPRINTF_LAYER(COMMT_LAYER, "could not set ssl server name for sni %s",
-                             ocs::uti::or_null(sge_dstring_get_string(&dstr_error)));
+            if (!private_com->ssl_connection->set_server_name_for_sni(connection->remote->comp_host.c_str(), error)) {
+               DPRINTF_LAYER(COMMT_LAYER, "could not set ssl server name for sni %s", error.c_str());
                ssl_ok = false;
             }
          }
 
          // if there was an error, report it and return error
          if (!ssl_ok) {
-            return cl_com_tcp_ssl_connect_failed(private_com, CL_RETVAL_SSL_CONNECT_ERROR,
-                                                 sge_dstring_get_string(&dstr_error));
+            return cl_com_tcp_ssl_connect_failed(private_com, CL_RETVAL_SSL_CONNECT_ERROR, error.c_str());
          }
 
          // the TLS handshake runs step by step from the poll loop, like the TCP connect above
@@ -538,8 +535,8 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
    if (connection->connection_sub_state == CL_COM_OPEN_SSL_CONNECT) {
       DPRINTF_LAYER(COMMT_LAYER, "connection_sub_state is CL_COM_OPEN_SSL_CONNECT");
 
-      DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
-      auto result = private_com->ssl_connection->handshake(&dstr_error);
+      std::string error;
+      auto result = private_com->ssl_connection->handshake(error);
       switch (result) {
          case ocs::uti::OpenSSL::HandshakeResult::DONE:
             DPRINTF_LAYER(COMMT_LAYER, "ssl connect done");
@@ -565,10 +562,8 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
             return CL_RETVAL_UNCOMPLETE_WRITE;
          }
          case ocs::uti::OpenSSL::HandshakeResult::FAILED:
-            DPRINTF_LAYER(COMMT_LAYER, "could not ssl connect %s",
-                          ocs::uti::or_null(sge_dstring_get_string(&dstr_error)));
-            return cl_com_tcp_ssl_connect_failed(private_com, CL_RETVAL_SSL_CONNECT_ERROR,
-                                                 sge_dstring_get_string(&dstr_error));
+            DPRINTF_LAYER(COMMT_LAYER, "could not ssl connect %s", error.c_str());
+            return cl_com_tcp_ssl_connect_failed(private_com, CL_RETVAL_SSL_CONNECT_ERROR, error.c_str());
       }
    }
 #endif
@@ -669,13 +664,12 @@ int cl_com_tcp_setup_connection(cl_com_handle_t *handle,
       }
    }
    if (ssl_context != nullptr) {
-      DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
+      std::string error;
       DPRINTF_LAYER(COMMT_LAYER, "creating SSL connection with certificate: %s",
                     ocs::uti::or_null(ssl_context->get_cert_file()));
-      com_private->ssl_connection.reset(ocs::uti::OpenSSL::OpenSSLConnection::create(ssl_context, &dstr_error));
+      com_private->ssl_connection.reset(ocs::uti::OpenSSL::OpenSSLConnection::create(ssl_context, error));
       if (com_private->ssl_connection == nullptr) {
-         DPRINTF_LAYER(COMMT_LAYER, "error creating SSL connection: %s",
-                       ocs::uti::or_null(sge_dstring_get_string(&dstr_error)));
+         DPRINTF_LAYER(COMMT_LAYER, "error creating SSL connection: %s", error.c_str());
          cl_com_close_connection(connection);
          return CL_RETVAL_MALLOC;
       }
@@ -841,10 +835,10 @@ int cl_com_tcp_write(cl_com_connection_t *connection, cl_byte_t *message, ssize_
    // or we do a write() directly on the socket.
 #if defined(OCS_WITH_OPENSSL)
    if (private_com->ssl_connection != nullptr) {
-      DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
-      data_written = private_com->ssl_connection->write((char *)message, size, &dstr_error);
+      std::string error;
+      data_written = private_com->ssl_connection->write((char *)message, size, error);
       if (data_written < 0) {
-         DPRINTF_LAYER(COMMT_LAYER, "ssl write error: %s", ocs::uti::or_null(sge_dstring_get_string(&dstr_error)));
+         DPRINTF_LAYER(COMMT_LAYER, "ssl write error: %s", error.c_str());
          return CL_RETVAL_SEND_ERROR;
       }
    } else
@@ -935,10 +929,10 @@ cl_com_tcp_read(cl_com_connection_t *connection, cl_byte_t *message, ssize_t siz
 
 #if defined(OCS_WITH_OPENSSL)
    if (private_com->ssl_connection != nullptr) {
-      DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
-      data_read = private_com->ssl_connection->read((char *)message, size, &dstr_error);
+      std::string error;
+      data_read = private_com->ssl_connection->read((char *)message, size, error);
       if (data_read < 0) {
-         DPRINTF_LAYER(COMMT_LAYER, "ssl read error: %s", ocs::uti::or_null(sge_dstring_get_string(&dstr_error)));
+         DPRINTF_LAYER(COMMT_LAYER, "ssl read error: %s", error.c_str());
          return CL_RETVAL_READ_ERROR;
       }
       // Data read > 0 means OK: We read some data.
@@ -1416,14 +1410,13 @@ int cl_com_tcp_connection_request_handler(cl_com_connection_t *connection, cl_co
 #if defined(OCS_WITH_OPENSSL)
       if (tmp_private->ssl_connection != nullptr) {
          bool ssl_ok = true;
-         DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
+         std::string error;
 
          // register the client socket with the OpenSSL object, the TLS handshake follows in
          // the CL_ACCEPTING state, see cl_com_tcp_connection_complete_accept()
          if (ssl_ok) {
-            if (!tmp_private->ssl_connection->set_fd(new_sfd, &dstr_error)) {
-               DPRINTF_LAYER(COMMT_LAYER, "could not set ssl fd %s",
-                             ocs::uti::or_null(sge_dstring_get_string(&dstr_error)));
+            if (!tmp_private->ssl_connection->set_fd(new_sfd, error)) {
+               DPRINTF_LAYER(COMMT_LAYER, "could not set ssl fd %s", error.c_str());
                ssl_ok = false;
             }
          }
@@ -1499,8 +1492,8 @@ int cl_com_tcp_connection_complete_accept(cl_com_connection_t *connection) {
    if (private_com->ssl_connection != nullptr) {
       connection->connection_sub_state = CL_COM_ACCEPT;
 
-      DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
-      auto result = private_com->ssl_connection->handshake(&dstr_error);
+      std::string error;
+      auto result = private_com->ssl_connection->handshake(error);
       switch (result) {
          case ocs::uti::OpenSSL::HandshakeResult::DONE:
             DPRINTF_LAYER(COMMT_LAYER, "ssl accept done");
@@ -1523,7 +1516,7 @@ int cl_com_tcp_connection_complete_accept(cl_com_connection_t *connection) {
             return CL_RETVAL_UNCOMPLETE_READ;
          }
          case ocs::uti::OpenSSL::HandshakeResult::FAILED:
-            DPRINTF_LAYER(COMMT_LAYER, "ssl accept error: %s", ocs::uti::or_null(sge_dstring_get_string(&dstr_error)));
+            DPRINTF_LAYER(COMMT_LAYER, "ssl accept error: %s", error.c_str());
             return CL_RETVAL_SSL_ACCEPT_ERROR;
       }
    }

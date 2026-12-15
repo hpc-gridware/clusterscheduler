@@ -269,10 +269,9 @@ test_id_strings_and_keys() {
    std::string out = "job ";
    CHECK(32, "ocs_job_id_string_append() keeps the content",
          ocs_job_id_string_append(out, 4294967295U, 1, nullptr) == "job 4294967295.1");
-   DSTRING_STATIC(buffer, 64);
-   const char *bridge = job_get_id_string(0, 0, nullptr, &buffer);
-   CHECK(33, "the bridge job_get_id_string() gives an empty text, not nullptr, for job id 0",
-         bridge != nullptr && *bridge == '\0');
+   std::string unchanged = "job ";
+   CHECK(33, "ocs_job_id_string_append() appends nothing for job id 0",
+         ocs_job_id_string_append(unchanged, 0, 3, "x") == "job ");
 
    CHECK(34, "key of a job", ocs_job_key(5, 0, "ignored") == "5" && ocs_job_job_key(5) == "5");
    CHECK(35, "key of an array task and of a pe task",

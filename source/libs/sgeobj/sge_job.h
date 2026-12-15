@@ -46,7 +46,6 @@
 
 #include "uti/ocs_Bits.h"
 #include "uti/ocs_Ternary.h"
-#include "uti/sge_dstring.h"
 
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
@@ -450,10 +449,6 @@ std::string ocs_job_key(uint32_t job_id, uint32_t ja_task_id, const char *pe_tas
 
 std::string &ocs_jobscript_key_append(std::string &out, ocs::tom::ConstElement<ocs::tom::JB> jep);
 std::string ocs_jobscript_key(ocs::tom::ConstElement<ocs::tom::JB> jep);
-
-// bridge for clients/qsh, which waits for CS-3262 (CS-3463)
-const char *job_get_id_string(uint32_t job_id, uint32_t ja_task_id,
-                              const char *pe_task_id, dstring *buffer);
 
 char *jobscript_parse_key(char *key,const char **exec_file);
 

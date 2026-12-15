@@ -35,9 +35,6 @@
 #include <string>
 #include <vector>
 
-#include "uti/sge_dstring.h"
-
-
 /** @file
  * @brief Dynamically loaded TLS, built on OpenSSL 3 or 4
  *
@@ -228,33 +225,6 @@ namespace ocs::uti {
    public:
       // static methods
       static bool initialize(std::string &error);
-      /**
-       * @brief Bridge over #initialize(std::string&) for the IJS caller that still passes a dstring (CS-3463)
-       * @param error_dstr receives the error text if one was written, may be nullptr
-       * @return the result of #initialize(std::string&)
-       */
-      static bool initialize(dstring *error_dstr) {
-         std::string error;
-         const bool ret = initialize(error);
-         bridge_error(error, error_dstr);
-         return ret;
-      }
-
-      /**
-       * @brief Hand an error text to a caller that still passes a dstring (CS-3463)
-       *
-       * The dstring is written only if a text was set, so it stays untouched otherwise, as with the former
-       * sge_dstring_sprintf() calls on it; a static dstring cuts the text as before.
-       *
-       * @param error the error text of the std::string form
-       * @param error_dstr the caller's dstring, may be nullptr
-       * @return nothing
-       */
-      static void bridge_error(const std::string &error, dstring *error_dstr) {
-         if (error_dstr != nullptr && !error.empty()) {
-            sge_dstring_copy_string(error_dstr, error.c_str());
-         }
-      }
       static void cleanup();
 
       /**
@@ -325,50 +295,6 @@ namespace ocs::uti {
          static OpenSSLContext *create(bool is_server, const std::string &cert_path, const std::string &key_path,
                                        std::string &error, bool is_recreate);
 
-         // Bridges for the callers in libs/comm that still pass a dstring (CS-3463), see bridge_error().
-
-         /**
-          * @brief Bridge over #create(std::string&)
-          * @param error_dstr receives the error text if one was written, may be nullptr
-          * @return the new context, nullptr on error
-          */
-         static OpenSSLContext *create(dstring *error_dstr) {
-            std::string error;
-            OpenSSLContext *ret = create(error);
-            bridge_error(error, error_dstr);
-            return ret;
-         }
-
-         /**
-          * @brief Bridge over #create(const OpenSSLContext*, std::string&, bool)
-          * @param source the context whose kind and paths are taken over
-          * @param error_dstr receives the error text if one was written, may be nullptr
-          * @param is_recreate is this the re-creation of an existing certificate?
-          * @return the new context, nullptr on error
-          */
-         static OpenSSLContext *create(const OpenSSLContext *source, dstring *error_dstr, bool is_recreate) {
-            std::string error;
-            OpenSSLContext *ret = create(source, error, is_recreate);
-            bridge_error(error, error_dstr);
-            return ret;
-         }
-
-         /**
-          * @brief Bridge over #create(bool, const std::string&, const std::string&, std::string&, bool)
-          * @param is_server create a server context?
-          * @param cert_path the certificate file, empty for a certificate in memory
-          * @param key_path the key file, empty for a key in memory
-          * @param error_dstr receives the error text if one was written, may be nullptr
-          * @param is_recreate is this the re-creation of an existing certificate?
-          * @return the new context, nullptr on error
-          */
-         static OpenSSLContext *create(bool is_server, const std::string &cert_path, const std::string &key_path,
-                                       dstring *error_dstr, bool is_recreate) {
-            std::string error;
-            OpenSSLContext *ret = create(is_server, cert_path, key_path, error, is_recreate);
-            bridge_error(error, error_dstr);
-            return ret;
-         }
          static void mark_context_for_deletion(OpenSSLContext *context);
 
          ~OpenSSLContext();
@@ -470,18 +396,6 @@ namespace ocs::uti {
       public:
          static OpenSSLConnection *create(OpenSSLContext *context, std::string &error);
 
-         /**
-          * @brief Bridge over #create(OpenSSLContext*, std::string&) for libs/comm (CS-3463), see bridge_error()
-          * @param context the context the connection is made from
-          * @param error_dstr receives the error text if one was written, may be nullptr
-          * @return the new connection, nullptr on error
-          */
-         static OpenSSLConnection *create(OpenSSLContext *context, dstring *error_dstr) {
-            std::string error;
-            OpenSSLConnection *ret = create(context, error);
-            bridge_error(error, error_dstr);
-            return ret;
-         }
          ~OpenSSLConnection();
 
          /**
@@ -496,73 +410,6 @@ namespace ocs::uti {
          int read(char *buffer, size_t max_len, std::string &error);
          int write(char *buffer, size_t len, std::string &error);
 
-         // Bridges for the callers in libs/comm that still pass a dstring (CS-3463), see bridge_error().
-
-         /**
-          * @brief Bridge over #set_fd(int, std::string&)
-          * @param new_fd the connected socket, -1 to detach it
-          * @param error_dstr receives the error text if one was written, may be nullptr
-          * @return the result of #set_fd(int, std::string&)
-          */
-         bool set_fd(int new_fd, dstring *error_dstr) {
-            std::string error;
-            const bool ret = set_fd(new_fd, error);
-            bridge_error(error, error_dstr);
-            return ret;
-         }
-
-         /**
-          * @brief Bridge over #set_server_name_for_sni(const char*, std::string&) const
-          * @param server_name the name the server certificate must carry
-          * @param error_dstr receives the error text if one was written, may be nullptr
-          * @return the result of #set_server_name_for_sni(const char*, std::string&) const
-          */
-         bool set_server_name_for_sni(const char *server_name, dstring *error_dstr) const {
-            std::string error;
-            const bool ret = set_server_name_for_sni(server_name, error);
-            bridge_error(error, error_dstr);
-            return ret;
-         }
-
-         /**
-          * @brief Bridge over #handshake(std::string&)
-          * @param error_dstr receives the error text if one was written, may be nullptr
-          * @return the result of #handshake(std::string&)
-          */
-         HandshakeResult handshake(dstring *error_dstr) {
-            std::string error;
-            const HandshakeResult ret = handshake(error);
-            bridge_error(error, error_dstr);
-            return ret;
-         }
-
-         /**
-          * @brief Bridge over #read(char*, size_t, std::string&)
-          * @param buffer receives the data
-          * @param max_len the size of @p buffer
-          * @param error_dstr receives the error text if one was written, may be nullptr
-          * @return the result of #read(char*, size_t, std::string&)
-          */
-         int read(char *buffer, size_t max_len, dstring *error_dstr) {
-            std::string error;
-            const int ret = read(buffer, max_len, error);
-            bridge_error(error, error_dstr);
-            return ret;
-         }
-
-         /**
-          * @brief Bridge over #write(char*, size_t, std::string&)
-          * @param buffer the data to write
-          * @param len the number of bytes in @p buffer
-          * @param error_dstr receives the error text if one was written, may be nullptr
-          * @return the result of #write(char*, size_t, std::string&)
-          */
-         int write(char *buffer, size_t len, dstring *error_dstr) {
-            std::string error;
-            const int ret = write(buffer, len, error);
-            bridge_error(error, error_dstr);
-            return ret;
-         }
          /**
           * @brief Must the last #write be retried?
           *
