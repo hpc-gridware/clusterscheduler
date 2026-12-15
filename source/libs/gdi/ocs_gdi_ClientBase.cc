@@ -82,6 +82,7 @@
 #include "sgeobj/sge_utility.h"
 #include "sgeobj/tom/ocs_tom_model.h"
 #include "tom/msg_tom.h"
+#include "tom/ocs_PackBuffer.h"
 
 
 static void gdi_default_exit_func(int i) {
@@ -666,10 +667,11 @@ int ocs::gdi::ClientBase::prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer
    DRETURN(cl_ret);
 }
 
-// * setup gdi for an application or thread
-// * does not enroll. commlib setup has to be done separately or ocs::gdi::ClientBase::setup_and_enroll()
 /**
  * @brief Set the GDI up for the calling thread, without connecting
+ *
+ * The commlib setup is done separately or through ocs::gdi::ClientBase::setup_and_enroll(). The user and group
+ * of the effective ids must resolve; the names are taken in full, up to MAX_USER_GROUP (CS-3576).
  *
  * @param component_id which program this is
  * @param thread_id which thread of it
@@ -700,13 +702,13 @@ ocs::gdi::ClientBase::setup(ProgName component_id, ThreadName thread_id, ocs::to
       DRETURN(AE_ERROR);
    }
 
-   char user[128] = "";
+   char user[MAX_USER_GROUP] = "";   // CS-3576: not cut to 127 characters
    if (sge_uid2user(geteuid(), user, sizeof(user), MAX_NIS_RETRIES)) {
       answer_list_add_sprintf(answer_list, STATUS_ESEMANTIC, ANSWER_QUALITY_CRITICAL, MSG_SYSTEM_RESOLVEUSER);
       DRETURN(AE_ERROR);
    }
 
-   char group[128] = "";
+   char group[MAX_USER_GROUP] = "";
    if (sge_gid2group(getegid(), group, sizeof(group), MAX_NIS_RETRIES)) {
       answer_list_add_sprintf(answer_list, STATUS_ESEMANTIC, ANSWER_QUALITY_CRITICAL, MSG_SYSTEM_RESOLVEGROUP);
       DRETURN(AE_ERROR);
