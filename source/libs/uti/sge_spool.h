@@ -194,11 +194,9 @@ uint32_t sge_get_ja_tasks_per_file();
 uint32_t
 ocs_spool_tasks_from_env(const char *name, const char *value, uint32_t default_value);
 
-char *sge_get_file_path(char *buffer, size_t buffer_size, sge_file_path_id_t,
-                        sge_file_path_format_t format_flags,
-                        sge_spool_flags_t spool_flags,
-                        uint32_t ulong_val1, uint32_t ulong_val2,
-                        const char *string_val1);
+std::string sge_get_file_path(sge_file_path_id_t id, sge_file_path_format_t format_flags,
+                              sge_spool_flags_t spool_flags, uint32_t ulong_val1, uint32_t ulong_val2,
+                              const char *string_val1);
 
 int sge_spoolmsg_write(FILE *file, char comment_char, const char *version);
 int sge_spoolmsg_write(std::ofstream &stream, char comment_char, const char *version);

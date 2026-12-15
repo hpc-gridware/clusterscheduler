@@ -1051,7 +1051,7 @@ static bool read_CF_value(const ocs::tom::Element<ocs::tom::CF> cf, const char *
    DENTER(TOP_LAYER);
 
    const char *name = cf.get<CF_name>();
-   char message[MAX_STRING_SIZE];
+   std::string message;
 
    // the rest of the line entries end at a newline only, every other one at blanks and tabs as well
    const bool rest_of_line = ocs_conf_is_rest_of_line(name);
@@ -1074,21 +1074,21 @@ static bool read_CF_value(const ocs::tom::Element<ocs::tom::CF> cf, const char *
    bool ret = true;
    if (value == nullptr) {
       // an empty value gives no token; the tokenizer splits at white space, so a token has no blank (CS-3165)
-      snprintf(message, sizeof(message), MSG_CONFIG_CONF_NOVALUEFORCONFIGATTRIB_S, name);
-      ret = ocs_cf_refuse_value(alp, message);
+      ocs::uti::sprintf_assign(message, MSG_CONFIG_CONF_NOVALUEFORCONFIGATTRIB_S, name);
+      ret = ocs_cf_refuse_value(alp, message.c_str());
    } else if (!strcmp(name, "gid_range") && strcasecmp(value, NONE_STR) != 0) {
       ocs::tom::ListPtr<ocs::tom::RN> rlp;
 
       range_list_parse_from_string(rlp, alp, value, false, false, INF_NOT_ALLOWED);
       if (!rlp) {
-         snprintf(message, sizeof(message), MSG_CONFIG_CONF_INCORRECTVALUEFORCONFIGATTRIB_SS, value, name);
-         ret = ocs_cf_refuse_value(alp, message);
+         ocs::uti::sprintf_assign(message, MSG_CONFIG_CONF_INCORRECTVALUEFORCONFIGATTRIB_SS, value, name);
+         ret = ocs_cf_refuse_value(alp, message.c_str());
       } else {
          for (const ocs::tom::ConstElement<ocs::tom::RN> rep : *rlp) {
             if (rep.get<RN_min>() < GID_RANGE_NOT_ALLOWED_ID) {
-               snprintf(message, sizeof(message), MSG_CONFIG_CONF_GIDRANGELESSTHANNOTALLOWED_I,
-                        GID_RANGE_NOT_ALLOWED_ID);
-               ret = ocs_cf_refuse_value(alp, message);
+               ocs::uti::sprintf_assign(message, MSG_CONFIG_CONF_GIDRANGELESSTHANNOTALLOWED_I,
+                                        GID_RANGE_NOT_ALLOWED_ID);
+               ret = ocs_cf_refuse_value(alp, message.c_str());
                break;
             }
          }
@@ -1106,8 +1106,8 @@ static bool read_CF_value(const ocs::tom::Element<ocs::tom::CF> cf, const char *
    // allows only one value
    if (ret && !rest_of_line && strcmp(name, "gid_range") != 0 && strcmp(name, "admin_user") != 0 &&
        tok.next(" \t\n").has_value()) {
-      snprintf(message, sizeof(message), MSG_CONFIG_CONF_ONLYSINGLEVALUEFORCONFIGATTRIB_S, name);
-      ret = ocs_cf_refuse_value(alp, message);
+      ocs::uti::sprintf_assign(message, MSG_CONFIG_CONF_ONLYSINGLEVALUEFORCONFIGATTRIB_S, name);
+      ret = ocs_cf_refuse_value(alp, message.c_str());
    }
 
    if (ret) {

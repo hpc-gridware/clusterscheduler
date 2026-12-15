@@ -218,10 +218,9 @@ int job_initialize_job(ocs::tom::ElementData *job_raw) {
       if (ja_task.get<JAT_status>() == JRUNNING ||
           ja_task.get<JAT_status>() == JWAITING4OSJID) {
          SGE_STRUCT_STAT stat_buffer;
-         stringT active_dir = "";
-
-         sge_get_file_path(active_dir, sizeof(active_dir), JOB_ACTIVE_DIR, FORMAT_DEFAULT, SPOOL_WITHIN_EXECD, job_id, ja_task_id, nullptr);
-         if (SGE_STAT(active_dir, &stat_buffer)) {
+         const auto active_dir = sge_get_file_path(JOB_ACTIVE_DIR, FORMAT_DEFAULT, SPOOL_WITHIN_EXECD, job_id,
+                                                   ja_task_id, nullptr);
+         if (SGE_STAT(active_dir.c_str(), &stat_buffer)) {
             /* lost active directory - initiate cleanup for job */
             execd_job_run_failure(job, ja_task, nullptr,
                                   "lost active dir of running " "job", GFSTATE_HOST);

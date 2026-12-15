@@ -161,37 +161,35 @@ uint32_t sge_get_ja_tasks_per_file() {
 }
 
 /**
- * @brief Return SGE/EE specific file/pathname
+ * @brief Return the path of a file or directory of the job spool area
  *
- * ???
+ * Builds the relative path of a job spool file or directory, of the job script or of the active job directory
+ * of the execution daemon. The path is returned in full, it is never cut.
  *
- * @param buffer buffer receiving the path
- * @param buffer_size size of @p buffer in bytes
  * @param id which file or directory to build, see #sge_file_path_id_t
  * @param format_flags how much of the path to return, see #sge_file_path_format_t
  * @param spool_flags context the name is needed in, see #sge_spool_flags_t
- * @param ulong_val1 1st ulong
- * @param ulong_val2 2nd ulong
- * @param string_val1 1st string
+ * @param ulong_val1 1st ulong (job id)
+ * @param ulong_val2 2nd ulong (array task id)
+ * @param string_val1 1st string (pe task id)
  *
- * @return equivalent with 'buffer'
+ * @return the path; an empty string for an unknown @p id and for #JOB_ACTIVE_DIR outside of the execd
  *
  * @note MT-NOTE: sge_get_file_path() is not MT safe due to get_spool_dir_range()
  */
-char *sge_get_file_path(char *buffer, size_t buffer_size, sge_file_path_id_t id,
-                        sge_file_path_format_t format_flags,
-                        sge_spool_flags_t spool_flags,
-                        uint32_t ulong_val1, uint32_t ulong_val2,
-                        const char *string_val1) {
-   int first_part = format_flags & FORMAT_FIRST_PART;
-   int second_part = format_flags & FORMAT_SECOND_PART;
-   int third_part = format_flags & FORMAT_THIRD_PART;
-   int insert_dot = format_flags & FORMAT_DOT_FILENAME;
-   int in_execd = spool_flags & SPOOL_WITHIN_EXECD;
+std::string sge_get_file_path(const sge_file_path_id_t id, const sge_file_path_format_t format_flags,
+                              const sge_spool_flags_t spool_flags, const uint32_t ulong_val1,
+                              const uint32_t ulong_val2, const char *const string_val1) {
+   const int first_part = format_flags & FORMAT_FIRST_PART;
+   const int second_part = format_flags & FORMAT_SECOND_PART;
+   const int third_part = format_flags & FORMAT_THIRD_PART;
+   const int insert_dot = format_flags & FORMAT_DOT_FILENAME;
+   const int in_execd = spool_flags & SPOOL_WITHIN_EXECD;
    const char *spool_dir = JOB_DIR;
+   std::string path;
 
    if (id == JOBS_SPOOL_DIR) {
-      snprintf(buffer, buffer_size, SFN, spool_dir);
+      ocs::uti::sprintf_assign(path, SFN, spool_dir);
    } else if (id == JOB_SPOOL_DIR || id == JOB_SPOOL_FILE ||
               id == TASKS_SPOOL_DIR || id == TASK_SPOOL_DIR_AS_FILE ||
               id == TASK_SPOOL_DIR || id == JOB_SPOOL_DIR_AS_FILE ||
@@ -199,7 +197,7 @@ char *sge_get_file_path(char *buffer, size_t buffer_size, sge_file_path_id_t id,
       std::string job_dir_buffer;
       const char *job_dir;
       const char *file_prefix = "";
-      char id_range[SGE_PATH_MAX] = "";
+      std::string id_range;
       char job_dir_first[SGE_PATH_MAX] = "";
       char job_dir_second[SGE_PATH_MAX] = "";
       char job_dir_third[SGE_PATH_MAX] = "";
@@ -241,32 +239,33 @@ char *sge_get_file_path(char *buffer, size_t buffer_size, sge_file_path_id_t id,
           id == PE_TASK_SPOOL_FILE) {
          uint32_t start, end;
          get_spool_dir_range(ulong_val2, &start, &end);
-         snprintf(id_range, sizeof(id_range), sge_u32"-" sge_u32, start, end);
+         ocs::uti::sprintf_assign(id_range, sge_u32 "-" sge_u32, start, end);
       }
       if (id == JOB_SPOOL_DIR || id == JOB_SPOOL_DIR_AS_FILE) {
-         snprintf(buffer, buffer_size, "%s/%s", spool_dir, job_dir);
+         ocs::uti::sprintf_assign(path, "%s/%s", spool_dir, job_dir);
       } else if (id == JOB_SPOOL_FILE) {
-         snprintf(buffer, buffer_size, "%s/%s/%s%s", spool_dir, job_dir, file_prefix, "common");
+         ocs::uti::sprintf_assign(path, "%s/%s/%s%s", spool_dir, job_dir, file_prefix, "common");
       } else if (id == TASKS_SPOOL_DIR) {
-         snprintf(buffer, buffer_size, "%s/%s/%s", spool_dir, job_dir, id_range);
+         ocs::uti::sprintf_assign(path, "%s/%s/%s", spool_dir, job_dir, id_range.c_str());
       } else if (id == TASK_SPOOL_DIR_AS_FILE || id == TASK_SPOOL_DIR) {
-         snprintf(buffer, buffer_size, "%s/%s/%s/%s" sge_u32, spool_dir, job_dir, id_range, file_prefix, ulong_val2);
+         ocs::uti::sprintf_assign(path, "%s/%s/%s/%s" sge_u32, spool_dir, job_dir, id_range.c_str(), file_prefix,
+                                  ulong_val2);
       } else if (id == TASK_SPOOL_FILE) {
-         snprintf(buffer, buffer_size, "%s/%s/%s/" sge_u32 "/%s%s", spool_dir, job_dir, id_range, ulong_val2, file_prefix, "common");
+         ocs::uti::sprintf_assign(path, "%s/%s/%s/" sge_u32 "/%s%s", spool_dir, job_dir, id_range.c_str(),
+                                  ulong_val2, file_prefix, "common");
       } else if (id == PE_TASK_SPOOL_FILE) {
-         snprintf(buffer, buffer_size, "%s/%s/%s/" sge_u32 "/%s%s", spool_dir, job_dir, id_range, ulong_val2, file_prefix, string_val1);
+         ocs::uti::sprintf_assign(path, "%s/%s/%s/" sge_u32 "/%s%s", spool_dir, job_dir, id_range.c_str(),
+                                  ulong_val2, file_prefix, string_val1);
       }
    } else if (id == JOB_SCRIPT_DIR) {
-      snprintf(buffer, buffer_size, "%s", EXEC_DIR);
+      path = EXEC_DIR;
    } else if (id == JOB_SCRIPT_FILE) {
-      snprintf(buffer, buffer_size, "%s/" sge_u32, EXEC_DIR, ulong_val1);
+      ocs::uti::sprintf_assign(path, "%s/" sge_u32, EXEC_DIR, ulong_val1);
    } else if (id == JOB_ACTIVE_DIR && in_execd) {
-      snprintf(buffer, buffer_size, ACTIVE_DIR "/" sge_u32 "." sge_u32, ulong_val1, ulong_val2);
-   } else {
-      buffer[0] = '\0';
+      ocs::uti::sprintf_assign(path, ACTIVE_DIR "/" sge_u32 "." sge_u32, ulong_val1, ulong_val2);
    }
 
-   return buffer;
+   return path;
 }
 
 /**

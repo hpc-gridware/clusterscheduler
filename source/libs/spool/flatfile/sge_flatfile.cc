@@ -576,21 +576,20 @@ output_delimiter(const char c) {
    return c == '\0' ? std::string{} : std::string(1, c);
 }
 
-static char *get_end_token(char *buffer, int size, const char *end_token,
-                           const char new_end_token) {
-   char new_buffer[2] = { '\0', '\0' };
-
-   if (end_token != nullptr) {
-      sge_strlcpy(buffer, end_token, size);
-   } else {
-      *buffer = '\0';
-   }
+/**
+ * @brief The end token of a nested level: the end token of the outer level plus a character
+ *
+ * @param end_token the end token of the outer level, nullptr for none
+ * @param new_end_token the character to append, `'\0'` appends nothing
+ * @return the end token, never cut
+ */
+[[nodiscard]] static std::string
+get_end_token(const char *const end_token, const char new_end_token) {
+   std::string buffer = end_token != nullptr ? end_token : "";
 
    if (new_end_token != '\0') {
-      new_buffer[0] = new_end_token;
+      buffer += new_end_token;
    }
-
-   sge_strlcat(buffer, new_buffer, size);
 
    return buffer;
 }
@@ -2441,10 +2440,7 @@ FF_DEBUG("empty list");
 
             /* read sublist */
             {
-               char new_end_token[MAX_STRING_SIZE];
-
-               get_end_token(new_end_token, MAX_STRING_SIZE, end_token,
-                             instr->field_delimiter);
+               const auto new_end_token = get_end_token(end_token, instr->field_delimiter);
                /* We're passing in nullptr for the fields_out parameter
                 * because we don't care about the fields read from sub
                 * lists. */
@@ -2452,7 +2448,7 @@ FF_DEBUG("empty list");
                                                                      sub_instr,
                                                                      fields[field_index].sub_fields,
                                                                      nullptr, token,
-                                                                     new_end_token, parse_values,
+                                                                     new_end_token.c_str(), parse_values,
                                                                      fields[field_index].name);
                // the list stays reachable through the handle once the element holds it
                const ocs::tom::RawList read_list = list.get();
@@ -2609,7 +2605,8 @@ spool_flatfile_read_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs
    const spooling_field *fields = fields_in;
    spooling_field *my_fields = nullptr;
    const char *end_token = nullptr;
-   char new_end_token[MAX_STRING_SIZE];
+   // declared before the FCLOSE() calls: their jump to FCLOSE_ERROR must not cross an initialization
+   std::string new_end_token;
 
    SGE_CHECK_POINTER_NULL(descr, answer_list);
    SGE_CHECK_POINTER_NULL(instr, answer_list);
@@ -2717,11 +2714,10 @@ spool_flatfile_read_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs
       fields = my_fields;
    }
 
-   get_end_token(new_end_token, MAX_STRING_SIZE, end_token,
-                 instr->record_end);
+   new_end_token = get_end_token(end_token, instr->record_end);
 
    list = _spool_flatfile_read_list(answer_list, descr, instr, 
-                                    fields, fields_out, &token, new_end_token,
+                                    fields, fields_out, &token, new_end_token.c_str(),
                                     parse_values, nullptr);
    spool_scanner_shutdown();
 
@@ -2768,7 +2764,7 @@ _spool_flatfile_read_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const oc
    bool stop = false;
    bool first_record = true;
    bool end_token_detected = false;
-   char new_end_token[MAX_STRING_SIZE];
+   std::string new_end_token;
    ocs::tom::RawListPtr list;
 
    try {
@@ -2784,14 +2780,12 @@ _spool_flatfile_read_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const oc
    }
 
    if (instr->record_end == '\0') {
-      get_end_token(new_end_token, MAX_STRING_SIZE, end_token,
-                    instr->record_delimiter);
+      new_end_token = get_end_token(end_token, instr->record_delimiter);
    } else {
       /* we need no end token, as record_end character is 
        * an explicit end criterium 
        */
-      new_end_token[0] = instr->record_end; 
-      new_end_token[1] = '\0';
+      new_end_token = instr->record_end;
    }
 
 FF_DEBUG("read list");
@@ -2853,7 +2847,7 @@ FF_DEBUG("detected record_start");
       /* read an object */
       ocs::tom::RawElementPtr object = _spool_flatfile_read_object(answer_list, descr, nullptr, instr,
                                                                    fields, fields_out, token,
-                                                                   new_end_token, parse_values);
+                                                                   new_end_token.c_str(), parse_values);
 
       /* store object */
       if (object) {

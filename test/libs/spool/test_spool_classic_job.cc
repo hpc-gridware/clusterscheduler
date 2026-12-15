@@ -192,13 +192,14 @@ ocs_test_file_bytes(const char *path) {
 /**
  * @brief The paths of the common file of a job and of the file of its task 1
  * @param job_id the job
- * @param common receives the path of the common file, SGE_PATH_MAX bytes
- * @param task receives the path of the file of task 1, SGE_PATH_MAX bytes
+ * @param common receives the path of the common file
+ * @param task receives the path of the file of task 1
+ * @return nothing
  */
 static void
-ocs_test_spool_paths(const uint32_t job_id, char *common, char *task) {
-   sge_get_file_path(common, SGE_PATH_MAX, JOB_SPOOL_FILE, FORMAT_DEFAULT, SPOOL_DEFAULT, job_id, 0, nullptr);
-   sge_get_file_path(task, SGE_PATH_MAX, TASK_SPOOL_DIR_AS_FILE, FORMAT_DEFAULT, SPOOL_DEFAULT, job_id, 1, nullptr);
+ocs_test_spool_paths(const uint32_t job_id, std::string &common, std::string &task) {
+   common = sge_get_file_path(JOB_SPOOL_FILE, FORMAT_DEFAULT, SPOOL_DEFAULT, job_id, 0, nullptr);
+   task = sge_get_file_path(TASK_SPOOL_DIR_AS_FILE, FORMAT_DEFAULT, SPOOL_DEFAULT, job_id, 1, nullptr);
 }
 
 // ---------------------------------------------------------------------------
@@ -243,8 +244,8 @@ static void
 test_volatile_fields_not_spooled() {
    printf("\n--- classic job spooling: volatile sub-objects ---\n");
 
-   char common[SGE_PATH_MAX];
-   char task[SGE_PATH_MAX];
+   std::string common;
+   std::string task;
    ocs_test_spool_paths(VOLATILE_JOB_ID, common, task);
 
    auto job = make_array_job(VOLATILE_JOB_ID);
@@ -253,14 +254,14 @@ test_volatile_fields_not_spooled() {
 
    // the files of the job without the sub-objects
    const int written_plain = job_write_spool_file(*job, 0, nullptr, SPOOL_DEFAULT);
-   const std::string common_plain = ocs_test_file_bytes(common);
-   const std::string task_plain = ocs_test_file_bytes(task);
+   const std::string common_plain = ocs_test_file_bytes(common.c_str());
+   const std::string task_plain = ocs_test_file_bytes(task.c_str());
 
    // the files of the job with them
    ocs_test_set_volatile(*job, true);
    const int written = job_write_spool_file(*job, 0, nullptr, SPOOL_DEFAULT);
-   const std::string common_volatile = ocs_test_file_bytes(common);
-   const std::string task_volatile = ocs_test_file_bytes(task);
+   const std::string common_volatile = ocs_test_file_bytes(common.c_str());
+   const std::string task_volatile = ocs_test_file_bytes(task.c_str());
    printf("      common file %zu bytes, task file %zu bytes, with and without the sub-objects\n",
           common_volatile.size(), task_volatile.size());
    CHECK(8, "the job is spooled with and without the sub-objects", written_plain == 0 && written == 0);
@@ -375,13 +376,11 @@ test_leftover_dot_file() {
    CHECK(1, "the job with its tasks is spooled", written == 0);
 
    // the dot file of task 2, as a failed rename or a crash before it leaves it
-   char task_file[SGE_PATH_MAX];
-   char dot_file[SGE_PATH_MAX];
-   sge_get_file_path(task_file, sizeof(task_file), TASK_SPOOL_DIR_AS_FILE, FORMAT_DEFAULT, SPOOL_DEFAULT,
-                     JOB_ID, 2, nullptr);
-   sge_get_file_path(dot_file, sizeof(dot_file), TASK_SPOOL_DIR_AS_FILE, FORMAT_DOT_FILENAME, SPOOL_DEFAULT,
-                     JOB_ID, 2, nullptr);
-   CHECK(2, "the dot file is created", copy_file(task_file, dot_file));
+   const auto task_file = sge_get_file_path(TASK_SPOOL_DIR_AS_FILE, FORMAT_DEFAULT, SPOOL_DEFAULT, JOB_ID, 2,
+                                            nullptr);
+   const auto dot_file = sge_get_file_path(TASK_SPOOL_DIR_AS_FILE, FORMAT_DOT_FILENAME, SPOOL_DEFAULT, JOB_ID, 2,
+                                           nullptr);
+   CHECK(2, "the dot file is created", copy_file(task_file.c_str(), dot_file.c_str()));
 
    ocs::tom::ListData *jobs_raw = nullptr;
    job_list_read_from_disk(&jobs_raw, "jobs", 0, SPOOL_DEFAULT, nullptr);
@@ -402,8 +401,7 @@ static void
 test_foreign_entries_are_skipped() {
    printf("\n--- classic job spooling: foreign entries in the job spool directory ---\n");
 
-   char job_dir[SGE_PATH_MAX];
-   sge_get_file_path(job_dir, sizeof(job_dir), JOB_SPOOL_DIR, FORMAT_DEFAULT, SPOOL_DEFAULT, JOB_ID, 0, nullptr);
+   const auto job_dir = sge_get_file_path(JOB_SPOOL_DIR, FORMAT_DEFAULT, SPOOL_DEFAULT, JOB_ID, 0, nullptr);
    const std::filesystem::path third_level = std::filesystem::path(job_dir).parent_path();
    const std::filesystem::path first_level = third_level.parent_path().parent_path();
    std::error_code error;
@@ -433,12 +431,11 @@ static void
 test_failed_rename_is_reported() {
    printf("\n--- classic job spooling: failed rename ---\n");
 
-   char task_file[SGE_PATH_MAX];
-   sge_get_file_path(task_file, sizeof(task_file), TASK_SPOOL_DIR_AS_FILE, FORMAT_DEFAULT, SPOOL_DEFAULT,
-                     BLOCKED_JOB_ID, 2, nullptr);
+   const auto task_file = sge_get_file_path(TASK_SPOOL_DIR_AS_FILE, FORMAT_DEFAULT, SPOOL_DEFAULT, BLOCKED_JOB_ID,
+                                            2, nullptr);
    std::error_code error;
    std::filesystem::create_directories(task_file, error);
-   std::ofstream(std::string(task_file) + "/blocker") << "x";
+   std::ofstream(task_file + "/blocker") << "x";
 
    auto job = make_array_job(BLOCKED_JOB_ID);
    const int written = job_write_spool_file(*job, 0, nullptr, SPOOL_DEFAULT);

@@ -114,7 +114,7 @@ static int job_remove_script_file(uint32_t job_id);
 /* Here we cache the path of the last task spool dir that has been created.
    In case a task spool dir is removed the cache is no longer a proof of the
    existence of the task spool dir and is reinitialized */
-static char old_task_spool_dir[SGE_PATH_MAX] = "";
+static std::string old_task_spool_dir;
 
 /**
  * @brief Read a job from the spool area
@@ -138,16 +138,12 @@ job_create_from_file(const uint32_t job_id, const uint32_t ja_task_id, const sge
    DENTER(TOP_LAYER);
 
    ocs::tom::ElementPtr<ocs::tom::JB> job;
-   char spool_path[SGE_PATH_MAX] = "";
+   const auto spool_path = sge_get_file_path(JOB_SPOOL_DIR, FORMAT_DEFAULT, flags, job_id, ja_task_id, nullptr);
 
-   sge_get_file_path(spool_path, sizeof(spool_path), JOB_SPOOL_DIR, FORMAT_DEFAULT, flags, job_id, ja_task_id, nullptr);
-
-   if (sge_is_directory(spool_path)) {
-      char spool_path_common[SGE_PATH_MAX];
-
-      sge_get_file_path(spool_path_common, sizeof(spool_path_common), JOB_SPOOL_FILE, FORMAT_DEFAULT,
-                        flags, job_id, ja_task_id, nullptr);
-      job = ocs::spool::classic::ocs_spool_read_elem<ocs::tom::JB>(nullptr, spool_path_common, "job");
+   if (sge_is_directory(spool_path.c_str())) {
+      const auto spool_path_common = sge_get_file_path(JOB_SPOOL_FILE, FORMAT_DEFAULT, flags, job_id, ja_task_id,
+                                                       nullptr);
+      job = ocs::spool::classic::ocs_spool_read_elem<ocs::tom::JB>(nullptr, spool_path_common.c_str(), "job");
       if (job) {
          auto ja_tasks = ja_task_list_create_from_file(job_id, ja_task_id, flags);
          if (ja_tasks) {
@@ -169,7 +165,7 @@ job_create_from_file(const uint32_t job_id, const uint32_t ja_task_id, const sge
          }
       }
    } else {
-      job = ocs::spool::classic::ocs_spool_read_elem<ocs::tom::JB>(nullptr, spool_path, "job");
+      job = ocs::spool::classic::ocs_spool_read_elem<ocs::tom::JB>(nullptr, spool_path.c_str(), "job");
    }
    DRETURN(job);
 }
@@ -194,25 +190,20 @@ static ocs::tom::ListPtr<ocs::tom::JAT>
 ja_task_list_create_from_file(const uint32_t job_id, const uint32_t ja_task_id, const sge_spool_flags_t flags) {
    DENTER(TOP_LAYER);
 
-   char spool_dir_job[SGE_PATH_MAX];
-
    auto ja_tasks = ocs::tom::ListPtr<ocs::tom::JAT>::create("ja_tasks");
-   sge_get_file_path(spool_dir_job, sizeof(spool_dir_job), JOB_SPOOL_DIR, FORMAT_DEFAULT, flags, job_id, ja_task_id,
-                     nullptr);
-   const auto dir_entries = ocs_get_dirents(spool_dir_job);
+   const auto spool_dir_job = sge_get_file_path(JOB_SPOOL_DIR, FORMAT_DEFAULT, flags, job_id, ja_task_id, nullptr);
+   const auto dir_entries = ocs_get_dirents(spool_dir_job.c_str());
    for (const ocs::tom::ConstElement<ocs::tom::ST> dir_entry : *dir_entries) {
       const char *entry = dir_entry.get<ST_name>();
       // dot entries are ".", ".." and the dot files a write leaves behind when its rename failed or the
       // daemon died before it (CS-3120): none of them is a task directory
       if (entry[0] != '.' && strcmp(entry, "common")) {
-         char spool_dir_tasks[SGE_PATH_MAX];
-
-         snprintf(spool_dir_tasks, sizeof(spool_dir_tasks), SFN "/" SFN, spool_dir_job, entry);
-         const auto ja_task_entries = ocs_get_dirents(spool_dir_tasks);
+         std::string spool_dir_tasks;
+         ocs::uti::sprintf_assign(spool_dir_tasks, SFN "/" SFN, spool_dir_job.c_str(), entry);
+         const auto ja_task_entries = ocs_get_dirents(spool_dir_tasks.c_str());
          for (const ocs::tom::ConstElement<ocs::tom::ST> ja_task_entry : *ja_task_entries) {
             const char *ja_task_string = ja_task_entry.get<ST_name>();
             if (ja_task_string[0] != '.') {
-               char spool_dir_pe_tasks[SGE_PATH_MAX];
                ocs::tom::ElementPtr<ocs::tom::JAT> ja_task;
 
                // strict (CS-3438): a task directory is named by a whole task id, "12x" is an error as "x" was
@@ -221,17 +212,18 @@ ja_task_list_create_from_file(const uint32_t job_id, const uint32_t ja_task_id, 
                   DTRACE;
                   DRETURN(nullptr);
                }
-               snprintf(spool_dir_pe_tasks, sizeof(spool_dir_pe_tasks), SFN "/" SFN, spool_dir_tasks, ja_task_string);
+               std::string spool_dir_pe_tasks;
+               ocs::uti::sprintf_assign(spool_dir_pe_tasks, SFN "/" SFN, spool_dir_tasks.c_str(), ja_task_string);
 
-               if (sge_is_directory(spool_dir_pe_tasks)) {
-                  char spool_path_ja_task[SGE_PATH_MAX];
+               if (sge_is_directory(spool_dir_pe_tasks.c_str())) {
                   ocs::tom::ListPtr<ocs::tom::PET> pe_tasks;
 
-                  sge_get_file_path(spool_path_ja_task, sizeof(spool_path_ja_task), TASK_SPOOL_FILE,
-                                    FORMAT_DEFAULT, flags, job_id, ja_task_id, nullptr);
-                  ja_task = ocs::spool::classic::ocs_spool_read_elem<ocs::tom::JAT>(nullptr, spool_path_ja_task,
+                  const auto spool_path_ja_task = sge_get_file_path(TASK_SPOOL_FILE, FORMAT_DEFAULT, flags, job_id,
+                                                                    ja_task_id, nullptr);
+                  ja_task = ocs::spool::classic::ocs_spool_read_elem<ocs::tom::JAT>(nullptr,
+                                                                                    spool_path_ja_task.c_str(),
                                                                                     "ja_task");
-                  const auto pe_task_entries = ocs_get_dirents(spool_dir_pe_tasks);
+                  const auto pe_task_entries = ocs_get_dirents(spool_dir_pe_tasks.c_str());
                   for (const ocs::tom::ConstElement<ocs::tom::ST> pe_task_entry : *pe_task_entries) {
                      const char *pe_task_string = pe_task_entry.get<ST_name>();
                      if (pe_task_string[0] != '.' && strcmp(pe_task_string, "common")) {
@@ -288,11 +280,9 @@ ja_task_list_create_from_file(const uint32_t job_id, const uint32_t ja_task_id, 
 static ocs::tom::ElementPtr<ocs::tom::JAT>
 ja_task_create_from_file(const uint32_t job_id, const uint32_t ja_task_id, [[maybe_unused]] const char *pe_task_id,
                          const sge_spool_flags_t flags) {
-   char spool_path_ja_task[SGE_PATH_MAX];
-
-   sge_get_file_path(spool_path_ja_task, sizeof(spool_path_ja_task), TASK_SPOOL_DIR_AS_FILE,
-                     FORMAT_DEFAULT, flags, job_id, ja_task_id, nullptr);
-   return ocs::spool::classic::ocs_spool_read_elem<ocs::tom::JAT>(nullptr, spool_path_ja_task, "ja_task");
+   const auto spool_path_ja_task = sge_get_file_path(TASK_SPOOL_DIR_AS_FILE, FORMAT_DEFAULT, flags, job_id,
+                                                     ja_task_id, nullptr);
+   return ocs::spool::classic::ocs_spool_read_elem<ocs::tom::JAT>(nullptr, spool_path_ja_task.c_str(), "ja_task");
 }
 
 /**
@@ -311,11 +301,9 @@ ja_task_create_from_file(const uint32_t job_id, const uint32_t ja_task_id, [[may
 static ocs::tom::ElementPtr<ocs::tom::PET>
 pe_task_create_from_file(const uint32_t job_id, const uint32_t ja_task_id, const char *pe_task_id,
                          const sge_spool_flags_t flags) {
-   char spool_path_pe_task[SGE_PATH_MAX];
-
-   sge_get_file_path(spool_path_pe_task, sizeof(spool_path_pe_task), PE_TASK_SPOOL_FILE,
-                     FORMAT_DEFAULT, flags, job_id, ja_task_id, pe_task_id);
-   return ocs::spool::classic::ocs_spool_read_elem<ocs::tom::PET>(nullptr, spool_path_pe_task, "pe_task");
+   const auto spool_path_pe_task = sge_get_file_path(PE_TASK_SPOOL_FILE, FORMAT_DEFAULT, flags, job_id, ja_task_id,
+                                                     pe_task_id);
+   return ocs::spool::classic::ocs_spool_read_elem<ocs::tom::PET>(nullptr, spool_path_pe_task.c_str(), "pe_task");
 }
 
 /**
@@ -443,13 +431,11 @@ static int job_is_spooled_as_one_file(const ocs::tom::ConstElement<ocs::tom::JB>
       DRETURN(1);
    }
 
-   char spool_path[SGE_PATH_MAX];
-   sge_get_file_path(spool_path, sizeof(spool_path), JOB_SPOOL_DIR, FORMAT_DEFAULT, flags, job_id,
-                     ja_task_id, nullptr);
-   if (sge_is_directory(spool_path) != 0) {
+   const auto spool_path = sge_get_file_path(JOB_SPOOL_DIR, FORMAT_DEFAULT, flags, job_id, ja_task_id, nullptr);
+   if (sge_is_directory(spool_path.c_str()) != 0) {
       DRETURN(0);
    }
-   if (sge_is_file(spool_path) != 0) {
+   if (sge_is_file(spool_path.c_str()) != 0) {
       DRETURN(1);
    }
 
@@ -472,26 +458,21 @@ static int job_write_as_single_file(const ocs::tom::ConstElement<ocs::tom::JB> j
    DENTER(TOP_LAYER);
 
    int ret = 0;
-   char job_dir_third[SGE_PATH_MAX] = "";
-   char spool_file[SGE_PATH_MAX] = "";
-   char tmp_spool_file[SGE_PATH_MAX] = "";
-
    const uint32_t job_id = job.get<JB_job_number>();
 
-   sge_get_file_path(job_dir_third, sizeof(job_dir_third), JOB_SPOOL_DIR, FORMAT_THIRD_PART, flags, job_id, ja_task_id,
-                     nullptr);
-   sge_mkdir(job_dir_third, 0755, false, false);
-   sge_get_file_path(spool_file, sizeof(spool_file), JOB_SPOOL_DIR_AS_FILE, FORMAT_DEFAULT, flags, job_id, ja_task_id,
-                     nullptr);
-   sge_get_file_path(tmp_spool_file, sizeof(tmp_spool_file), JOB_SPOOL_DIR_AS_FILE, FORMAT_DOT_FILENAME, flags, job_id,
-                     ja_task_id, nullptr);
-   ret = ocs::spool::classic::ocs_spool_write_elem<ocs::tom::JB>(job, tmp_spool_file, nullptr, "job");
-   if (!ret && (rename(tmp_spool_file, spool_file) == -1)) {
+   const auto job_dir_third = sge_get_file_path(JOB_SPOOL_DIR, FORMAT_THIRD_PART, flags, job_id, ja_task_id, nullptr);
+   sge_mkdir(job_dir_third.c_str(), 0755, false, false);
+   const auto spool_file = sge_get_file_path(JOB_SPOOL_DIR_AS_FILE, FORMAT_DEFAULT, flags, job_id, ja_task_id,
+                                             nullptr);
+   const auto tmp_spool_file = sge_get_file_path(JOB_SPOOL_DIR_AS_FILE, FORMAT_DOT_FILENAME, flags, job_id,
+                                                 ja_task_id, nullptr);
+   ret = ocs::spool::classic::ocs_spool_write_elem<ocs::tom::JB>(job, tmp_spool_file.c_str(), nullptr, "job");
+   if (!ret && (rename(tmp_spool_file.c_str(), spool_file.c_str()) == -1)) {
       ret = 1;
    }
    if (ret != 0) {
       // do not leave the temporary file behind
-      unlink(tmp_spool_file);
+      unlink(tmp_spool_file.c_str());
    }
    DRETURN(ret);
 }
@@ -557,28 +538,26 @@ int job_write_common_part(const ocs::tom::Element<ocs::tom::JB> job, const uint3
    DENTER(TOP_LAYER);
 
    int ret = 0;
-   char spool_dir[SGE_PATH_MAX];
-   char spoolpath_common[SGE_PATH_MAX], tmp_spoolpath_common[SGE_PATH_MAX];
 
    const uint32_t job_id = job.get<JB_job_number>();
-   sge_get_file_path(spool_dir, sizeof(spool_dir), JOB_SPOOL_DIR, FORMAT_DEFAULT, flags, job_id, ja_task_id, nullptr);
-   sge_mkdir(spool_dir, 0755, false, false);
-   sge_get_file_path(spoolpath_common, sizeof(spoolpath_common), JOB_SPOOL_FILE, FORMAT_DEFAULT, flags, job_id,
-                     ja_task_id, nullptr);
-   sge_get_file_path(tmp_spoolpath_common, sizeof(tmp_spoolpath_common), JOB_SPOOL_FILE, FORMAT_DOT_FILENAME, flags,
-                     job_id, ja_task_id, nullptr);
+   const auto spool_dir = sge_get_file_path(JOB_SPOOL_DIR, FORMAT_DEFAULT, flags, job_id, ja_task_id, nullptr);
+   sge_mkdir(spool_dir.c_str(), 0755, false, false);
+   const auto spoolpath_common = sge_get_file_path(JOB_SPOOL_FILE, FORMAT_DEFAULT, flags, job_id, ja_task_id,
+                                                   nullptr);
+   const auto tmp_spoolpath_common = sge_get_file_path(JOB_SPOOL_FILE, FORMAT_DOT_FILENAME, flags, job_id,
+                                                       ja_task_id, nullptr);
 
    auto ja_tasks = job.exchange<JB_ja_tasks>(nullptr);
-   ret = ocs::spool::classic::ocs_spool_write_elem<ocs::tom::JB>(job, tmp_spoolpath_common, nullptr, "job");
+   ret = ocs::spool::classic::ocs_spool_write_elem<ocs::tom::JB>(job, tmp_spoolpath_common.c_str(), nullptr, "job");
    static_cast<void>(job.exchange<JB_ja_tasks>(std::move(ja_tasks)));
 
-   if (!ret && (rename(tmp_spoolpath_common, spoolpath_common) == -1)) {
+   if (!ret && (rename(tmp_spoolpath_common.c_str(), spoolpath_common.c_str()) == -1)) {
       DTRACE;
       ret = 1;
    }
    if (ret != 0) {
       // do not leave the temporary file behind
-      unlink(tmp_spoolpath_common);
+      unlink(tmp_spoolpath_common.c_str());
    }
 
    DRETURN(ret);
@@ -607,23 +586,19 @@ static int ja_task_write_to_disk(const ocs::tom::Element<ocs::tom::JAT> ja_task,
    int ret = 0;
    /* this is a tightly integrated parallel job */
    if (handle_pe_tasks) {
-      char task_spool_dir[SGE_PATH_MAX];
-      char task_spool_file[SGE_PATH_MAX];
-      char tmp_task_spool_file[SGE_PATH_MAX];
       const uint32_t ja_task_id = ja_task.get<JAT_task_number>();
 
-      sge_get_file_path(task_spool_dir, sizeof(task_spool_dir), TASK_SPOOL_DIR, FORMAT_DEFAULT, flags, job_id,
-                        ja_task_id, nullptr);
-      sge_get_file_path(task_spool_file, sizeof(task_spool_file), TASK_SPOOL_FILE, FORMAT_DEFAULT, flags, job_id,
-                        ja_task_id, nullptr);
-      sge_get_file_path(tmp_task_spool_file, sizeof(tmp_task_spool_file), TASK_SPOOL_FILE, FORMAT_DOT_FILENAME, flags,
-                        job_id, ja_task_id, nullptr);
+      const auto task_spool_dir = sge_get_file_path(TASK_SPOOL_DIR, FORMAT_DEFAULT, flags, job_id, ja_task_id,
+                                                    nullptr);
+      const auto task_spool_file = sge_get_file_path(TASK_SPOOL_FILE, FORMAT_DEFAULT, flags, job_id, ja_task_id,
+                                                     nullptr);
+      const auto tmp_task_spool_file = sge_get_file_path(TASK_SPOOL_FILE, FORMAT_DOT_FILENAME, flags, job_id,
+                                                         ja_task_id, nullptr);
 
       /* create task spool directory if necessary */
-      if (ocs::uti::has_all(flags, SPOOL_WITHIN_EXECD) ||
-          strcmp(old_task_spool_dir, task_spool_dir)) {
-         sge_strlcpy(old_task_spool_dir, task_spool_dir, sizeof(old_task_spool_dir));
-         sge_mkdir(task_spool_dir, 0755, false, false);
+      if (ocs::uti::has_all(flags, SPOOL_WITHIN_EXECD) || old_task_spool_dir != task_spool_dir) {
+         old_task_spool_dir = task_spool_dir;
+         sge_mkdir(task_spool_dir.c_str(), 0755, false, false);
       }
 
       /* spool ja_task */
@@ -631,11 +606,11 @@ static int ja_task_write_to_disk(const ocs::tom::Element<ocs::tom::JAT> ja_task,
          /* we do *not* want to spool the pe_tasks together with the ja_task */
          auto tmp_task_list = ja_task.exchange<JAT_task_list>(nullptr);
          /* spool ja_task to temporary file */
-         ret = ocs::spool::classic::ocs_spool_write_elem<ocs::tom::JAT>(ja_task, tmp_task_spool_file, nullptr,
-                                                                        "ja_task");
+         ret = ocs::spool::classic::ocs_spool_write_elem<ocs::tom::JAT>(ja_task, tmp_task_spool_file.c_str(),
+                                                                        nullptr, "ja_task");
          static_cast<void>(ja_task.exchange<JAT_task_list>(std::move(tmp_task_list)));
          /* make spooling permanent = COMMIT */
-         if (!ret && (rename(tmp_task_spool_file, task_spool_file) == -1)) {
+         if (!ret && (rename(tmp_task_spool_file.c_str(), task_spool_file.c_str()) == -1)) {
             DTRACE;
             ret = 1;    // the task is not spooled: report it (CS-3120)
             goto error;
@@ -652,8 +627,6 @@ static int ja_task_write_to_disk(const ocs::tom::Element<ocs::tom::JAT> ja_task,
          auto next_pe_task = pe_task_id != nullptr ? pe_task_list.find_first<PET_id>(pe_task_id)
                                                    : pe_task_list.front();
          while (const auto pe_task = next_pe_task) {
-            char pe_task_spool_file[SGE_PATH_MAX];
-            char tmp_pe_task_spool_file[SGE_PATH_MAX];
             const char* pe_task_id_string = pe_task.get<PET_id>();
 
             if (pe_task_id != nullptr) {
@@ -662,16 +635,16 @@ static int ja_task_write_to_disk(const ocs::tom::Element<ocs::tom::JAT> ja_task,
                next_pe_task = pe_task.next();
             }
 
-            sge_get_file_path(pe_task_spool_file, sizeof(pe_task_spool_file), PE_TASK_SPOOL_FILE, FORMAT_DEFAULT,
-                              flags, job_id, ja_task_id, pe_task_id_string);
-            sge_get_file_path(tmp_pe_task_spool_file, sizeof(tmp_pe_task_spool_file), PE_TASK_SPOOL_FILE,
-                              FORMAT_DOT_FILENAME, flags, job_id, ja_task_id, pe_task_id_string);
+            const auto pe_task_spool_file = sge_get_file_path(PE_TASK_SPOOL_FILE, FORMAT_DEFAULT, flags, job_id,
+                                                              ja_task_id, pe_task_id_string);
+            const auto tmp_pe_task_spool_file = sge_get_file_path(PE_TASK_SPOOL_FILE, FORMAT_DOT_FILENAME, flags,
+                                                                  job_id, ja_task_id, pe_task_id_string);
 
             /* spool pe_task to temporary file */
-            ret = ocs::spool::classic::ocs_spool_write_elem<ocs::tom::PET>(pe_task, tmp_pe_task_spool_file, nullptr,
-                                                                           "pe_task");
+            ret = ocs::spool::classic::ocs_spool_write_elem<ocs::tom::PET>(pe_task, tmp_pe_task_spool_file.c_str(),
+                                                                           nullptr, "pe_task");
             /* make spooling permanent = COMMIT */
-            if (!ret && (rename(tmp_pe_task_spool_file, pe_task_spool_file) == -1)) {
+            if (!ret && (rename(tmp_pe_task_spool_file.c_str(), pe_task_spool_file.c_str()) == -1)) {
                DTRACE;
                ret = 1;    // the pe task is not spooled: report it (CS-3120)
                goto error;
@@ -686,29 +659,26 @@ static int ja_task_write_to_disk(const ocs::tom::Element<ocs::tom::JAT> ja_task,
       }
    } else {
       /* this is a non tightly parallel array task */
-      char task_spool_dir[SGE_PATH_MAX];
-      char task_spool_file[SGE_PATH_MAX];
-      char tmp_task_spool_file[SGE_PATH_MAX];
       const uint32_t ja_task_id = ja_task.get<JAT_task_number>();
 
-      sge_get_file_path(task_spool_dir, sizeof(task_spool_dir), TASKS_SPOOL_DIR, FORMAT_DEFAULT, flags,
-                        job_id, ja_task_id, nullptr);
-      sge_get_file_path(task_spool_file, sizeof(task_spool_file), TASK_SPOOL_DIR_AS_FILE,
-                        FORMAT_DEFAULT, flags, job_id, ja_task_id, nullptr);
-      sge_get_file_path(tmp_task_spool_file, sizeof(tmp_task_spool_file), TASK_SPOOL_DIR_AS_FILE,
-                        FORMAT_DOT_FILENAME, flags, job_id, ja_task_id, nullptr);
+      const auto task_spool_dir = sge_get_file_path(TASKS_SPOOL_DIR, FORMAT_DEFAULT, flags, job_id, ja_task_id,
+                                                    nullptr);
+      const auto task_spool_file = sge_get_file_path(TASK_SPOOL_DIR_AS_FILE, FORMAT_DEFAULT, flags, job_id,
+                                                     ja_task_id, nullptr);
+      const auto tmp_task_spool_file = sge_get_file_path(TASK_SPOOL_DIR_AS_FILE, FORMAT_DOT_FILENAME, flags, job_id,
+                                                         ja_task_id, nullptr);
 
       /* create task spool directory if necessary */
-      if (ocs::uti::has_all(flags, SPOOL_WITHIN_EXECD) || strcmp(old_task_spool_dir, task_spool_dir)) {
-         sge_strlcpy(old_task_spool_dir, task_spool_dir, sizeof(old_task_spool_dir));
-         sge_mkdir(task_spool_dir, 0755, false, false);
+      if (ocs::uti::has_all(flags, SPOOL_WITHIN_EXECD) || old_task_spool_dir != task_spool_dir) {
+         old_task_spool_dir = task_spool_dir;
+         sge_mkdir(task_spool_dir.c_str(), 0755, false, false);
       }
 
       /* spool ja_task to temporary file */
-      ret = ocs::spool::classic::ocs_spool_write_elem<ocs::tom::JAT>(ja_task, tmp_task_spool_file, nullptr,
+      ret = ocs::spool::classic::ocs_spool_write_elem<ocs::tom::JAT>(ja_task, tmp_task_spool_file.c_str(), nullptr,
                                                                      "ja_task");
       /* make spooling permanent = COMMIT */
-      if (!ret && (rename(tmp_task_spool_file, task_spool_file) == -1)) {
+      if (!ret && (rename(tmp_task_spool_file.c_str(), task_spool_file.c_str()) == -1)) {
          DTRACE;
          ret = 1;    // the task is not spooled: report it (CS-3120)
          goto error;
@@ -738,10 +708,6 @@ int job_remove_spool_file(uint32_t jobid, uint32_t ja_taskid,
                           sge_spool_flags_t flags) {
    DENTER(TOP_LAYER);
 
-   char spool_dir[SGE_PATH_MAX] = "";
-   char spool_dir_second[SGE_PATH_MAX] = "";
-   char spool_dir_third[SGE_PATH_MAX] = "";
-   char spoolpath_common[SGE_PATH_MAX] = "";
    const bool within_execd = ocs::uti::has_all(flags, SPOOL_WITHIN_EXECD);
    int one_file;
    const auto job = ocs::DataStore::master_list<SGE_TYPE_JOB>()
@@ -752,24 +718,22 @@ int job_remove_spool_file(uint32_t jobid, uint32_t ja_taskid,
    const auto master_pe_list = ocs::DataStore::master_list<SGE_TYPE_PE>();
    one_file = job_is_spooled_as_one_file(job, jobid, ja_taskid, master_pe_list, flags);
    if (ja_taskid != 0 && pe_task_id != nullptr && !one_file) {
-       char pe_task_spool_file[SGE_PATH_MAX];
+       const auto pe_task_spool_file = sge_get_file_path(PE_TASK_SPOOL_FILE, FORMAT_DEFAULT, flags, jobid,
+                                                         ja_taskid, pe_task_id);
 
-       sge_get_file_path(pe_task_spool_file, sizeof(pe_task_spool_file), PE_TASK_SPOOL_FILE,
-                         FORMAT_DEFAULT, flags, jobid, ja_taskid, pe_task_id);
-      
-       DPRINTF("try to remove (1) " SFN "\n", pe_task_spool_file);
-       if (sge_is_file(pe_task_spool_file) && !sge_unlink(nullptr, pe_task_spool_file)) {
-          ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_PE_TASK_SPOOL_FILE, pe_task_spool_file);
+       DPRINTF("try to remove (1) " SFN "\n", pe_task_spool_file.c_str());
+       if (sge_is_file(pe_task_spool_file.c_str()) && !sge_unlink(nullptr, pe_task_spool_file.c_str())) {
+          ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_PE_TASK_SPOOL_FILE, pe_task_spool_file.c_str());
       }
    }
 
    if (ja_taskid != 0 && pe_task_id == nullptr && !one_file) {
-      char task_spool_dir[SGE_PATH_MAX];
-      char task_spool_file[SGE_PATH_MAX];
       int remove_task_spool_file = 0;
 
-      sge_get_file_path(task_spool_dir, sizeof(task_spool_dir), TASKS_SPOOL_DIR, FORMAT_DEFAULT, flags, jobid, ja_taskid, nullptr);
-      sge_get_file_path(task_spool_file, sizeof(task_spool_file), TASK_SPOOL_DIR_AS_FILE, FORMAT_DEFAULT, flags, jobid, ja_taskid, nullptr);
+      const auto task_spool_dir = sge_get_file_path(TASKS_SPOOL_DIR, FORMAT_DEFAULT, flags, jobid, ja_taskid,
+                                                    nullptr);
+      const auto task_spool_file = sge_get_file_path(TASK_SPOOL_DIR_AS_FILE, FORMAT_DEFAULT, flags, jobid,
+                                                     ja_taskid, nullptr);
 
       if (within_execd) {
          remove_task_spool_file = 1;
@@ -779,14 +743,14 @@ int job_remove_spool_file(uint32_t jobid, uint32_t ja_taskid,
       DPRINTF("remove_task_spool_file = %d\n", remove_task_spool_file);;
 
       if (remove_task_spool_file) {
-         DPRINTF("removing " SFN "\n", task_spool_file);
-         if (sge_is_directory(task_spool_file)) {
-            if (ocs_rmdir(task_spool_file, error_msg)) {
+         DPRINTF("removing " SFN "\n", task_spool_file.c_str());
+         if (sge_is_directory(task_spool_file.c_str())) {
+            if (ocs_rmdir(task_spool_file.c_str(), error_msg)) {
                ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_TASK_SPOOL_FILE, error_msg.c_str());
             } 
          } else {
-            if (!sge_unlink(nullptr, task_spool_file)) {
-               ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_TASK_SPOOL_FILE, task_spool_file);
+            if (!sge_unlink(nullptr, task_spool_file.c_str())) {
+               ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_TASK_SPOOL_FILE, task_spool_file.c_str());
             }
          }
 
@@ -795,8 +759,8 @@ int job_remove_spool_file(uint32_t jobid, uint32_t ja_taskid,
           * This is only an indicator that another task is running that has
           * been spooled in the directory.
           */  
-         DPRINTF("try to remove (2) " SFN "\n", task_spool_dir);
-         if (ocs_rmdir(task_spool_dir, error_msg, false, true) != 0) {
+         DPRINTF("try to remove (2) " SFN "\n", task_spool_dir.c_str());
+         if (ocs_rmdir(task_spool_dir.c_str(), error_msg, false, true) != 0) {
             ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_TASK_SPOOL_FILE, error_msg.c_str());
          } 
 
@@ -804,31 +768,32 @@ int job_remove_spool_file(uint32_t jobid, uint32_t ja_taskid,
           * a task spool directory has been removed: reinit 
           * old_task_spool_dir to ensure mkdir() is performed 
           */
-         old_task_spool_dir[0] = '\0';
+         old_task_spool_dir.clear();
       }
    }
 
-   sge_get_file_path(spool_dir, sizeof(spool_dir), JOB_SPOOL_DIR, FORMAT_DEFAULT, flags, jobid, ja_taskid, nullptr);
-   sge_get_file_path(spool_dir_third, sizeof(spool_dir_third), JOB_SPOOL_DIR, FORMAT_THIRD_PART, flags, jobid, ja_taskid, nullptr);
-   sge_get_file_path(spool_dir_second, sizeof(spool_dir_second), JOB_SPOOL_DIR, FORMAT_SECOND_PART, flags, jobid, ja_taskid, nullptr);
-   sge_get_file_path(spoolpath_common, sizeof(spoolpath_common), JOB_SPOOL_FILE, FORMAT_DEFAULT, flags, jobid, ja_taskid, nullptr);
+   const auto spool_dir = sge_get_file_path(JOB_SPOOL_DIR, FORMAT_DEFAULT, flags, jobid, ja_taskid, nullptr);
+   const auto spool_dir_third = sge_get_file_path(JOB_SPOOL_DIR, FORMAT_THIRD_PART, flags, jobid, ja_taskid, nullptr);
+   const auto spool_dir_second = sge_get_file_path(JOB_SPOOL_DIR, FORMAT_SECOND_PART, flags, jobid, ja_taskid,
+                                                   nullptr);
+   const auto spoolpath_common = sge_get_file_path(JOB_SPOOL_FILE, FORMAT_DEFAULT, flags, jobid, ja_taskid, nullptr);
    try_to_remove_sub_dirs = 0;
    if (!one_file) {
       if (ja_taskid == 0) { 
-         DPRINTF("removing " SFN "\n", spoolpath_common);
-         if (!sge_unlink(nullptr, spoolpath_common)) {
-            ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_JOB_SPOOL_FILE, spoolpath_common);
+         DPRINTF("removing " SFN "\n", spoolpath_common.c_str());
+         if (!sge_unlink(nullptr, spoolpath_common.c_str())) {
+            ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_JOB_SPOOL_FILE, spoolpath_common.c_str());
          }
-         DPRINTF("removing " SFN "\n", spool_dir);
-         if (ocs_rmdir(spool_dir)) {
-            ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_JOB_SPOOL_DIRECTORY, spool_dir);
+         DPRINTF("removing " SFN "\n", spool_dir.c_str());
+         if (ocs_rmdir(spool_dir.c_str())) {
+            ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_JOB_SPOOL_DIRECTORY, spool_dir.c_str());
          }
          try_to_remove_sub_dirs = 1;
       }
    } else {
-      DPRINTF("removing " SFN "\n", spool_dir);
-      if (!sge_unlink(nullptr, spool_dir)) {
-         ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_JOB_SPOOL_FILE, spool_dir);
+      DPRINTF("removing " SFN "\n", spool_dir.c_str());
+      if (!sge_unlink(nullptr, spool_dir.c_str())) {
+         ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_JOB_SPOOL_FILE, spool_dir.c_str());
       }
       try_to_remove_sub_dirs = 1;
    }
@@ -839,13 +804,13 @@ int job_remove_spool_file(uint32_t jobid, uint32_t ja_taskid,
     * spooled in the same directory.
     */
    if (try_to_remove_sub_dirs) {
-      DPRINTF("try to remove (3) " SFN "\n", spool_dir_third);
+      DPRINTF("try to remove (3) " SFN "\n", spool_dir_third.c_str());
       // the error text, not the empty buffer of the former code, which passed no buffer to the removal
-      if (ocs_rmdir(spool_dir_third, error_msg, false, true) != 0) {
+      if (ocs_rmdir(spool_dir_third.c_str(), error_msg, false, true) != 0) {
          ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_JOB_SPOOL_DIRECTORY, error_msg.c_str());
       } else {
-         DPRINTF("try to remove (4) " SFN "\n", spool_dir_second);
-         if (ocs_rmdir(spool_dir_second, error_msg, false, true) != 0) {
+         DPRINTF("try to remove (4) " SFN "\n", spool_dir_second.c_str());
+         if (ocs_rmdir(spool_dir_second.c_str(), error_msg, false, true) != 0) {
             ERROR(MSG_JOB_CANNOT_REMOVE_SS, MSG_JOB_JOB_SPOOL_DIRECTORY, error_msg.c_str());
          }
       }
@@ -854,21 +819,27 @@ int job_remove_spool_file(uint32_t jobid, uint32_t ja_taskid,
    DRETURN(0);
 }
 
-static int job_remove_script_file(uint32_t job_id) {
+/**
+ * @brief Remove the script file of a job that could not be read from the spool area
+ *
+ * @param job_id the job
+ *
+ * @return 0 on success or if the file does not exist, else 1
+ */
+static int job_remove_script_file(const uint32_t job_id) {
    DENTER(TOP_LAYER);
 
-   char script_file[SGE_PATH_MAX] = "";
    int ret = 0;
    PROF_START_MEASUREMENT(SGE_PROF_JOBSCRIPT);
-   sge_get_file_path(script_file, sizeof(script_file), JOB_SCRIPT_FILE, FORMAT_DEFAULT, SPOOL_DEFAULT, job_id, 0, nullptr);
-   if (sge_unlink(nullptr, script_file)) {
+   const auto script_file = sge_get_file_path(JOB_SCRIPT_FILE, FORMAT_DEFAULT, SPOOL_DEFAULT, job_id, 0, nullptr);
+   if (sge_unlink(nullptr, script_file.c_str())) {
       if (errno!=ENOENT) {
-         ERROR(MSG_CONFIG_FAILEDREMOVINGSCRIPT_SS, ocs_strerror(errno), script_file);
+         ERROR(MSG_CONFIG_FAILEDREMOVINGSCRIPT_SS, ocs_strerror(errno), script_file.c_str());
          DTRACE;
          ret = 1;
       }
    } else {
-      INFO(MSG_CONFIG_REMOVEDSCRIPTOFBADJOBFILEX_S, script_file);
+      INFO(MSG_CONFIG_REMOVEDSCRIPTOFBADJOBFILEX_S, script_file.c_str());
    }
    PROF_STOP_MEASUREMENT(SGE_PROF_JOBSCRIPT);
    DRETURN(ret);
@@ -896,13 +867,12 @@ int job_list_read_from_disk(ocs::tom::ListData **job_list, const char *list_name
                             int (*init_function)(ocs::tom::ElementData *)) {
    DENTER(TOP_LAYER); 
 
-   char first_dir[SGE_PATH_MAX] = "";
    // the path of the directory level being checked, reused for every entry
    std::string str_path;
 
    // the directory entries (ST) of the three directory levels; each list is freed when its level is done
-   sge_get_file_path(first_dir, sizeof(first_dir), JOBS_SPOOL_DIR, FORMAT_FIRST_PART, flags, 0, 0, nullptr);
-   const auto first_direnties = ocs_get_dirents(first_dir);
+   const auto first_dir = sge_get_file_path(JOBS_SPOOL_DIR, FORMAT_FIRST_PART, flags, 0, 0, nullptr);
+   const auto first_direnties = ocs_get_dirents(first_dir.c_str());
 
    if (first_direnties && !sge_silent_get()) {
       printf(MSG_CONFIG_READINGIN_S, list_name);
@@ -911,42 +881,41 @@ int job_list_read_from_disk(ocs::tom::ListData **job_list, const char *list_name
 
    sge_status_set_type(STATUS_DOTS);
    for (const ocs::tom::ConstElement<ocs::tom::ST> first_direntry : *first_direnties) {
-      char second_dir[SGE_PATH_MAX] = "";
       const char *first_entry_string = first_direntry.get<ST_name>();
 
       str_path.clear();
-      ocs::uti::sprintf_append(str_path, "%s/%s", first_dir, first_entry_string);
+      ocs::uti::sprintf_append(str_path, "%s/%s", first_dir.c_str(), first_entry_string);
       if (!sge_is_directory(str_path.c_str())) {
          ERROR(MSG_CONFIG_NODIRECTORY_S, str_path.c_str());
          break;
       }
    
-      snprintf(second_dir, sizeof(second_dir), SFN "/" SFN, first_dir, first_entry_string);
-      const auto second_direnties = ocs_get_dirents(second_dir);
+      std::string second_dir;
+      ocs::uti::sprintf_assign(second_dir, SFN "/" SFN, first_dir.c_str(), first_entry_string);
+      const auto second_direnties = ocs_get_dirents(second_dir.c_str());
       for (const ocs::tom::ConstElement<ocs::tom::ST> second_direntry : *second_direnties) {
-         char third_dir[SGE_PATH_MAX] = "";
          const char *second_entry_string = second_direntry.get<ST_name>();
 
          str_path.clear();
-         ocs::uti::sprintf_append(str_path, "%s/%s/%s", first_dir, first_entry_string, second_entry_string);
+         ocs::uti::sprintf_append(str_path, "%s/%s/%s", first_dir.c_str(), first_entry_string, second_entry_string);
          if (!sge_is_directory(str_path.c_str())) {
             ERROR(MSG_CONFIG_NODIRECTORY_S, str_path.c_str());
             break;
          } 
 
-         snprintf(third_dir, sizeof(third_dir), SFN "/" SFN, second_dir, second_entry_string);
-         const auto third_direnties = ocs_get_dirents(third_dir);
+         std::string third_dir;
+         ocs::uti::sprintf_assign(third_dir, SFN "/" SFN, second_dir.c_str(), second_entry_string);
+         const auto third_direnties = ocs_get_dirents(third_dir.c_str());
          for (const ocs::tom::ConstElement<ocs::tom::ST> third_direntry : *third_direnties) {
-            char job_dir[SGE_PATH_MAX] = "";
-            char fourth_dir[SGE_PATH_MAX] = "";
-            char job_id_string[SGE_PATH_MAX] = "";
+            std::string fourth_dir;
+            std::string job_id_string;
             uint32_t job_id, ja_task_id;
             int all_finished;
 
             sge_status_next_turn();
-            snprintf(fourth_dir, sizeof(fourth_dir), SFN "/" SFN, third_dir, third_direntry.get<ST_name>());
-            snprintf(job_id_string, sizeof(job_id_string), SFN SFN SFN, first_direntry.get<ST_name>(),
-                     second_direntry.get<ST_name>(), third_direntry.get<ST_name>());
+            ocs::uti::sprintf_assign(fourth_dir, SFN "/" SFN, third_dir.c_str(), third_direntry.get<ST_name>());
+            ocs::uti::sprintf_assign(job_id_string, SFN SFN SFN, first_direntry.get<ST_name>(),
+                                     second_direntry.get<ST_name>(), third_direntry.get<ST_name>());
             // the array task id follows the job id after a '.'
             // strict (CS-3464): an entry whose job id part is no number is skipped with a warning; strtol() made it
             // job 0 or cut an overflow to another job's id, and from_chars() took "5x" as task 5 - such an entry
@@ -955,7 +924,7 @@ int job_list_read_from_disk(ocs::tom::ListData **job_list, const char *list_name
             const auto job_id_token = tok.next();
             job_id = 0;
             if (!job_id_token || !ocs::uti::parse_number(*job_id_token, job_id)) {
-               WARNING(MSG_SPOOLCLASSIC_NOJOBDIR_S, fourth_dir);
+               WARNING(MSG_SPOOLCLASSIC_NOJOBDIR_S, fourth_dir.c_str());
                continue;
             }
             ja_task_id = 0;
@@ -963,12 +932,12 @@ int job_list_read_from_disk(ocs::tom::ListData **job_list, const char *list_name
                // a task id that is no number stays 0, the entry then differs from the job's directory below
                std::ignore = ocs::uti::parse_number(*ja_task_id_token, ja_task_id);
             }
-            sge_get_file_path(job_dir, sizeof(job_dir), JOB_SPOOL_DIR, FORMAT_DEFAULT, flags, job_id, ja_task_id, nullptr);
+            const auto job_dir = sge_get_file_path(JOB_SPOOL_DIR, FORMAT_DEFAULT, flags, job_id, ja_task_id, nullptr);
 
             /* check directory name */
-            if (strcmp(fourth_dir, job_dir)) {
-               fprintf(stderr, "%s %s\n", fourth_dir, job_dir);
-               DPRINTF("Invalid directory " SFN "\n", fourth_dir);
+            if (fourth_dir != job_dir) {
+               fprintf(stderr, "%s %s\n", fourth_dir.c_str(), job_dir.c_str());
+               DPRINTF("Invalid directory " SFN "\n", fourth_dir.c_str());
                continue;
             }
 
@@ -988,11 +957,10 @@ int job_list_read_from_disk(ocs::tom::ListData **job_list, const char *list_name
                }
             }
             if (check && !all_finished && job->get<JB_script_file>()) {
-               char script_file[SGE_PATH_MAX];
                SGE_STRUCT_STAT stat_buffer;
 
-               sge_get_file_path(script_file, sizeof(script_file), JOB_SCRIPT_FILE, FORMAT_DEFAULT, flags, job_id, 0, nullptr);
-               if (SGE_STAT(script_file, &stat_buffer)) {
+               const auto script_file = sge_get_file_path(JOB_SCRIPT_FILE, FORMAT_DEFAULT, flags, job_id, 0, nullptr);
+               if (SGE_STAT(script_file.c_str(), &stat_buffer)) {
                   ERROR(MSG_CONFIG_CANTFINDSCRIPTFILE_U, job->get<JB_job_number>());
                   // job_remove_spool_file() looks the job up in the master job list, so it is put there for the call
                   const auto added_job = job.get();
