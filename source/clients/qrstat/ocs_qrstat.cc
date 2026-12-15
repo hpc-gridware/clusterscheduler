@@ -65,6 +65,13 @@ extern char **environ;
 static bool
 sge_parse_from_file_qrstat(const char *file, lList **ppcmdline, lList **alpp);
 
+/**
+ * @brief Evaluate the parsed command line of qrstat into the qrstat environment
+ * @param answer_list receives the errors
+ * @param qrstat_env the qrstat environment to fill
+ * @param cmdline the parsed command line options, consumed
+ * @return true on success, false on an error
+ */
 static bool
 sge_parse_qrstat(lList **answer_list, qrstat_env_t *qrstat_env, lList **cmdline)
 {

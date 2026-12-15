@@ -555,6 +555,18 @@ ocs_xml_parse_endpoint(const unsigned char *const buffer, const unsigned long be
    return CL_RETVAL_OK;
 }
 
+/**
+ * @brief Parse a client's connect message out of a buffer
+ *
+ * The buffer is modified: a NUL is written over every '>' of a tag.
+ *
+ * @param buffer the received bytes
+ * @param buffer_length how many
+ * @param message receives the parsed message, *message must be nullptr; the caller frees it with
+ *        cl_com_free_cm_message(), also on error
+ * @return CL_RETVAL_OK, CL_RETVAL_UNKNOWN if the message is malformed or a field too long, or another CL_RETVAL_XXXX
+ *         error value
+ */
 int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_CM_t **message) {
 
    unsigned long buf_pointer = 0;
@@ -790,6 +802,17 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, cl_com_C
    return CL_RETVAL_OK;
 }
 
+/**
+ * @brief Parse a service's connect response message out of a buffer
+ *
+ * The buffer is modified: a NUL is written over every '>' of a tag.
+ *
+ * @param buffer the received bytes
+ * @param buffer_length how many
+ * @param message receives the parsed message, *message must be nullptr; the caller frees it with
+ *        cl_com_free_crm_message(), also on error
+ * @return CL_RETVAL_OK, CL_RETVAL_UNKNOWN if a field is too long, or another CL_RETVAL_XXXX error value
+ */
 int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, cl_com_CRM_t **message) {
 
    unsigned long buf_pointer = 0;
