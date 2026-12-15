@@ -403,7 +403,7 @@ static void test_compress() {
 }
 
 /**
- * @brief uni_print_list() into a stream, a C buffer, a file and an ocs::OutputBuffer [T18-T27, T44-T45]
+ * @brief uni_print_list() into a stream, a C buffer, a file and an ocs::OutputBuffer [T18-T27, T44-T45, T47]
  * @return nothing; CHECK records the results
  */
 static void test_uni_print_list() {
@@ -505,6 +505,18 @@ static void test_uni_print_list() {
       const int ret_os = uni_print_list(os, *list, late_foreign, delis, 0);
       CHECK(45, "an error keeps what was appended before it, in the buffer as in the stream",
             ret == -19 && ret_os == -19 && out.view() == "a" && os.str() == "a");
+   }
+   {
+      // CS-3567: callers print the buffer also after an error, it must hold a terminated (empty) text then
+      char small[4];
+      memset(small, 'X', sizeof(small));
+      const int ret_small = uni_print_list(nullptr, small, sizeof(small), *list, fields, delis, 0);
+      char foreign[64];
+      memset(foreign, 'X', sizeof(foreign));
+      int late_foreign[] = {CE_name, ST_name, 0};
+      const int ret_foreign = uni_print_list(nullptr, foreign, sizeof(foreign), *list, late_foreign, delis, 0);
+      CHECK(47, "the buffer form leaves an empty text on an error, for a buffer too small and for a print error",
+            ret_small == -1 && small[0] == '\0' && ret_foreign == -19 && foreign[0] == '\0');
    }
 }
 
@@ -851,9 +863,10 @@ int main(int argc, char *argv[]) {
        "uni_print_list() gives the former text for strings, hosts and numbers with every flag, into a stream, a "
        "buffer, a file and an output buffer",
        {"print a typed and a raw list", "print with every flag", "print fields of another type",
-        "print into a buffer and into a file", "print into an output buffer, also up to an error"},
+        "print into a buffer and into a file", "print into an output buffer, also up to an error",
+        "print into a buffer that is too small or up to an error (CS-3567)"},
        "the texts are the former ones, the errors give -1, -2 and -19",
-       {}, {18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 44, 45}, test_uni_print_list},
+       {}, {18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 44, 45, 47}, test_uni_print_list},
       {"PARSE-04", "writing an element of any type as XML",
        "the generic field walk of lWriteElemXMLTo() writes every field type in descriptor order byte for byte as "
        "before",
