@@ -444,9 +444,16 @@ int qlogin_starter(const char *cwd, char *daemon, char **env) {
       return 9;
    }
   
-   // a fixed stack buffer: this runs in the shepherd's child, between fork() and the exec() of the daemon
-   snprintf(buffer, sizeof(buffer), "0:%d:%s/utilbin/%s:%s:%s",
-            port, sge_root, arch, cwd, get_conf_val("host"));
+   // a fixed stack buffer: this runs in the shepherd's child, between fork() and the exec() of the daemon;
+   // CS-3568: a message that does not fit is not sent, a cut one names a wrong directory or host
+   const int msg_len = snprintf(buffer, sizeof(buffer), "0:%d:%s/utilbin/%s:%s:%s",
+                                port, sge_root, arch, cwd, get_conf_val("host"));
+   if (msg_len < 0 || static_cast<size_t>(msg_len) >= sizeof(buffer)) {
+      shepherd_trace("the message to qrsh does not fit into %zu bytes", sizeof(buffer));
+      shutdown(sockfd, 2);
+      close(sockfd);
+      return 9;
+   }
 
    if (write_to_qrsh(buffer) != 0) {
       shepherd_trace("communication with qrsh failed");
