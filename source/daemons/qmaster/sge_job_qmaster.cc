@@ -37,6 +37,7 @@
 #include <cstring>
 #include <cerrno>
 #include <cctype>
+#include <string>
 
 #include "uti/ocs_Pattern.h"
 #include "uti/sge_bitfield.h"
@@ -2585,13 +2586,13 @@ mod_job_attributes(const ocs::gdi::Packet *packet, lListElem *new_job, lListElem
       /* preform checks only if job name _really_ changes */
       if (strcmp(new_name, lGetString(new_job, JB_job_name))) {
          char job_descr[100];
-         const char *job_name;
 
          snprintf(job_descr, sizeof(job_descr), "job " sge_u32, jobid);
-         job_name = lGetString(new_job, JB_job_name);
+         // CS-3566: a copy, storing the new name frees the old one
+         const std::string old_name = lGetString(new_job, JB_job_name);
          lSetString(new_job, JB_job_name, new_name);
          if (object_verify_name(new_job, alpp, JB_job_name)) {
-            lSetString(new_job, JB_job_name, job_name);
+            lSetString(new_job, JB_job_name, old_name.c_str());
             DRETURN(STATUS_EUNKNOWN);
          }
       }
