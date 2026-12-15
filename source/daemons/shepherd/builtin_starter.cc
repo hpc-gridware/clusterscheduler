@@ -161,6 +161,7 @@ file_name_of(const std::string &path) {
  * @param script_file the script or command to start, or a job type word of an interactive job
  * @param truncate_stderr_out non-zero to truncate the output files instead of appending to them
  * @param is_interactive_job whether the job is an interactive one
+ * @return nothing, it does not return
  */
 void son(const char *childname, char *script_file, int truncate_stderr_out, bool is_interactive_job) {
    int   in, out, err;          /* hold fds */
@@ -813,12 +814,8 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
          }
       }
    }
-   if (use_login_shell) {
-      strcpy(argv0, "-");
-      strcat(argv0, shell_basename);
-   } else {
-      strcpy(argv0, shell_basename);
-   }
+   // child between fork() and exec(): a fixed buffer, no allocation; a basename too long for it is cut
+   snprintf(argv0, sizeof(argv0), "%s%s", use_login_shell ? "-" : "", shell_basename);
 
    sge_set_def_sig_mask(nullptr, nullptr);
    sge_unblock_all_signals();

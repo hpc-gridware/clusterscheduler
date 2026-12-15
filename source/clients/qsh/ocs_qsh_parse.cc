@@ -43,6 +43,7 @@
 #include <optional>
 #include <string>
 
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
@@ -674,17 +675,17 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_qsh_parameter(const uint32_t prog_numb
    }
 
    
+   // the argument of an unknown switch comes from the user and has no length limit
+   std::string unknown_text;
    for (const auto unknown : cmdline) {
-      char str[1024];
-
-      snprintf(str, sizeof(str), MSG_ANSWER_UNKNOWNOPTIONX_S, unknown.get<SPA_switch_val>());
+      ocs::uti::sprintf_assign(unknown_text, MSG_ANSWER_UNKNOWNOPTIONX_S, unknown.get<SPA_switch_val>());
       cp = unknown.get<SPA_switch_arg>();
       if (cp) {
-         strcat(str, " ");
-         strcat(str, cp);
+         unknown_text += ' ';
+         unknown_text += cp;
       }
-      answer_list_add(&answer, str, STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
-   } 
+      answer_list_add(&answer, unknown_text.c_str(), STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
+   }
 
    /* if DISPLAY not set from -display or -v option,
     * try to read it from the environment

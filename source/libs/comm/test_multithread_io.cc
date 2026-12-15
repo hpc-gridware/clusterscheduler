@@ -222,7 +222,7 @@ void *my_multi_thread(void *t_conf) {
 
       DPRINTF_LAYER(COMMD_LAYER, "thread running: %d", thread_config->thread_id);
 
-      sprintf(message, "This message is from %s", thread_config->thread_name.c_str());
+      snprintf(message, sizeof(message), "This message is from %s", thread_config->thread_name.c_str());
       message_length = strlen(message) + 1;
       ret_val = cl_commlib_send_message(handle, "es-ergb01-01", "server", 1, CL_MIH_MAT_ACK,
                                         ocs::ByteBuffer::copy_of(message, message_length), &mid, 0, 0, true);

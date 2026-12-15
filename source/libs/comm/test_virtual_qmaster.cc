@@ -85,11 +85,10 @@ cl_com_endpoint_t *event_client_array[MAX_EVENT_CLIENTS];   ///< The event clien
  */
 void *my_message_thread(void *t_conf);
 
-/** @brief Placeholder callback that does nothing */
+/** @brief Placeholder callback that does nothing
+ * @return nothing
+ */
 void do_nothing() {
-   char help[255];
-
-   sprintf(help, "hallo");
 }
 
 /** @brief Pushes events, standing in for the event master
@@ -385,7 +384,7 @@ void *my_event_thread(void *t_conf) {
                   event_nr++;
                   first = 1;
                }
-               sprintf(help, "event nr.: %d", event_nr);
+               snprintf(help, sizeof(help), "event nr.: %d", event_nr);
 #if 0
                printf(" \"%s\" -> sending event to %s/%s/%ld\n", thread_config->thread_name.c_str(),
                       client->comp_host.c_str(), client->comp_name.c_str(), client->comp_id);

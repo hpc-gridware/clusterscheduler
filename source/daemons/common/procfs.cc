@@ -351,7 +351,7 @@ void procfs_kill_addgrpid(gid_t add_grp_id, int sig, tShepherd_trace shepherd_tr
          continue;
 
 #if defined(SOLARIS)
-      sprintf(procnam, "%s/%s", PROC_DIR, dent->d_name);
+      snprintf(procnam, sizeof(procnam), "%s/%s", PROC_DIR, dent->d_name);
       if ((fd = open(procnam, O_RDONLY, 0)) == -1) {
          DPRINTF("open(%s) failed: %s\n", procnam, ocs_strerror(errno));
          continue;
@@ -360,7 +360,7 @@ void procfs_kill_addgrpid(gid_t add_grp_id, int sig, tShepherd_trace shepherd_tr
       if (!strcmp(dent->d_name, "self"))
          continue;
 
-      sprintf(procnam, PROC_DIR "/%s/status", dent->d_name);
+      snprintf(procnam, sizeof(procnam), PROC_DIR "/%s/status", dent->d_name);
       if (!(fp = fopen(procnam, "r")))
          continue;
 #endif
@@ -458,7 +458,7 @@ void procfs_kill_addgrpid(gid_t add_grp_id, int sig, tShepherd_trace shepherd_tr
                if (shepherd_trace) {
                   char err_str[256];
 
-                  sprintf(err_str, MSG_SGE_KILLINGPIDXY_PI, pid, groups);
+                  snprintf(err_str, sizeof(err_str), MSG_SGE_KILLINGPIDXY_PI, pid, groups);
                   shepherd_trace("%s", err_str);
                }
 
@@ -468,7 +468,7 @@ void procfs_kill_addgrpid(gid_t add_grp_id, int sig, tShepherd_trace shepherd_tr
                if (shepherd_trace) {
                   char err_str[256];
 
-                  sprintf(err_str, MSG_SGE_DONOTKILLROOTPROCESSXY_PI, dir_pid, groups);
+                  snprintf(err_str, sizeof(err_str), MSG_SGE_DONOTKILLROOTPROCESSXY_PI, dir_pid, groups);
                   shepherd_trace("%s", err_str);
                }
             }
@@ -673,7 +673,7 @@ int pt_dispatch_proc_to_job(lnk_link_t *job_list, int time_stamp, time_t last_ti
 
       // read the stat file
       // we get stime and utime, vmem and rss from it
-      sprintf(procnam, PROC_DIR "/%s/stat", dent->d_name);
+      snprintf(procnam, sizeof(procnam), PROC_DIR "/%s/stat", dent->d_name);
       if (SGE_STAT(procnam, &fst)) {
          if (errno != ENOENT) {
             touch_time_stamp(dent->d_name, time_stamp, job_list);
@@ -687,7 +687,7 @@ int pt_dispatch_proc_to_job(lnk_link_t *job_list, int time_stamp, time_t last_ti
       /*if (pr == nullptr || fst.st_mtime > last_time)*/
       {
 #else
-         sprintf(procnam, "%s/%s", PROC_DIR, dent->d_name);
+         snprintf(procnam, sizeof(procnam), "%s/%s", PROC_DIR, dent->d_name);
 #endif
          if ((fd = open(procnam, O_RDONLY, 0)) == -1) {
             if (errno != ENOENT) {
@@ -749,7 +749,7 @@ int pt_dispatch_proc_to_job(lnk_link_t *job_list, int time_stamp, time_t last_ti
          char procnam[1024];
          const auto groupTable = pr.get<PRO_groups>();
 
-         sprintf(procnam, PROC_DIR "/%s/status", dent->d_name);
+         snprintf(procnam, sizeof(procnam), PROC_DIR "/%s/status", dent->d_name);
          if (SGE_STAT(procnam, &fst) != 0) {
             if (errno != ENOENT) {
                touch_time_stamp(dent->d_name, time_stamp, job_list);
@@ -915,7 +915,7 @@ int pt_dispatch_proc_to_job(lnk_link_t *job_list, int time_stamp, time_t last_ti
       uint64 new_iochars{};
       uint64 new_ioops{};
 
-      sprintf(procnam, PROC_DIR "/%s/io", dent->d_name);
+      snprintf(procnam, sizeof(procnam), PROC_DIR "/%s/io", dent->d_name);
 
       /* This io processing needs to be enabled in the kernel */
       if (SGE_STAT(procnam, &fst) == 0) {

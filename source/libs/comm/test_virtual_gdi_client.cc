@@ -194,14 +194,14 @@ extern int main(int argc, char **argv) {
          if (snd_data.empty()) {
 #ifdef PACKAGE_COUNTER
             snd_data.resize(DATA_SIZE);
-            sprintf(snd_data.data(), "%d\n", snd_messages);
+            snprintf(snd_data.data(), snd_data.size(), "%d\n", snd_messages);
 #else
             snd_data = ocs::ByteBuffer::copy_of(data, DATA_SIZE);
 #endif
          }
 #ifdef PACKAGE_COUNTER
          else {
-            sprintf(snd_data.data(), "%d\n", snd_messages);
+            snprintf(snd_data.data(), snd_data.size(), "%d\n", snd_messages);
          }
 #endif
 

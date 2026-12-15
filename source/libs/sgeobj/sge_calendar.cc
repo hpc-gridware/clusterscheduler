@@ -117,7 +117,7 @@ static token_set_t statev[] = {
  */
 using cmp_func_t = int (*)(ocs::tom::ConstElement<ocs::tom::TM> t1, ocs::tom::ConstElement<ocs::tom::TM> t2);
 
-static char old_error[1000];
+static char old_error[MAX_STRING_SIZE];   // as large as parse_error, which is copied into it
 static char store[1000];
 static int number;
 static int token_is_valid = 0;
@@ -2111,8 +2111,14 @@ static char *get_string() {
 static int get_number() {
    return number;
 }
+
+/**
+ * @brief Keep the current parse error, so a following parse step cannot overwrite it
+ *
+ * @return the saved error text, valid until the next call
+ */
 static char *save_error() {
-   strcpy(old_error, parse_error);
+   sge_strlcpy(old_error, parse_error, sizeof(old_error));
    return old_error;
 }
 

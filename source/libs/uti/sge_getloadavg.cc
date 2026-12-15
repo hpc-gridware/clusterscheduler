@@ -463,11 +463,15 @@ static char *skip_token(char *p) {
    return p;
 }
 
+/**
+ * @brief The CPU usage since the previous call, from the first line of `/proc/stat`
+ *
+ * @return the share of user, nice and system time in percent, -1 if `/proc/stat` cannot be read
+ */
 static double get_cpu_load() {
    int fd = -1;
    int len, i;
    char buffer[4096];
-   char filename[4096];
    char *p;
    double cpu_load;
    static long cpu_new[CPUSTATES];
@@ -475,13 +479,16 @@ static double get_cpu_load() {
    static long cpu_diff[CPUSTATES];
    static double cpu_states[CPUSTATES];
 
-   sprintf(filename, "%s/stat", PROCFS);
-   fd = open(filename, O_RDONLY);
+   fd = open(PROCFS "/stat", O_RDONLY);
    if (fd == -1) {
       return -1;
    }
    len = read(fd, buffer, sizeof(buffer) - 1);
    close(fd);
+   if (len < 0) {
+      // a failed read() would have put the terminator in front of the buffer
+      return -1;
+   }
    buffer[len] = '\0';
    p = skip_token(buffer);
    for (i = 0; i < CPUSTATES; i++) {

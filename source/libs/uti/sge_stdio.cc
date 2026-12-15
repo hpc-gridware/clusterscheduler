@@ -79,18 +79,16 @@ static void addenv(const char *, const char *);
  *
  * @param key the name of the variable
  * @param value its value
+ * @return nothing
  */
 static void addenv(const char *key, const char *value) {
-   char *str;
-
-   str = ocs::uti::c_alloc_uninit<char>(strlen(key) + strlen(value) + 2);
+   const size_t size = strlen(key) + strlen(value) + 2;
+   char *str = ocs::uti::c_alloc_uninit<char>(size);
    if (!str) {
       return;
    }
 
-   strcpy(str, key);
-   strcat(str, "=");
-   strcat(str, value);
+   snprintf(str, size, "%s=%s", key, value);
 
    putenv(str);
    /* there is intentionally no ocs::uti::c_free(str) */

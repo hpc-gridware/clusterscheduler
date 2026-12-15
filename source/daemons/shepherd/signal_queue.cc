@@ -66,9 +66,10 @@ static int free_sig = 0;
 /** @brief Write the queue's contents to the trace file
  *
  * Debug builds only.
+ *
+ * @return nothing
  */
 void report_signal_queue() {
-   char str[256];
    int n, i;
  
    if (n_sigs==0) {
@@ -79,8 +80,7 @@ void report_signal_queue() {
    i=next_sig;
 
    for (n=n_sigs; n; n--) {
-      sprintf(str, "%d. %d", i, sig_queue[i]); 
-      shepherd_trace("%s", str);
+      shepherd_trace("%d. %d", i, sig_queue[i]);
       i = NEXT_INDEX(i);
    }
 

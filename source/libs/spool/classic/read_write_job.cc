@@ -48,6 +48,7 @@
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_string_format.h"
 #include "uti/ocs_Tokenizer.h"
+#include "uti/sge_string.h"
 #include "uti/sge_log.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_rmon_macros.h"
@@ -621,7 +622,7 @@ static int ja_task_write_to_disk(const ocs::tom::Element<ocs::tom::JAT> ja_task,
       /* create task spool directory if necessary */
       if (ocs::uti::has_all(flags, SPOOL_WITHIN_EXECD) ||
           strcmp(old_task_spool_dir, task_spool_dir)) {
-         strcpy(old_task_spool_dir, task_spool_dir);
+         sge_strlcpy(old_task_spool_dir, task_spool_dir, sizeof(old_task_spool_dir));
          sge_mkdir(task_spool_dir, 0755, false, false);
       }
 
@@ -699,7 +700,7 @@ static int ja_task_write_to_disk(const ocs::tom::Element<ocs::tom::JAT> ja_task,
 
       /* create task spool directory if necessary */
       if (ocs::uti::has_all(flags, SPOOL_WITHIN_EXECD) || strcmp(old_task_spool_dir, task_spool_dir)) {
-         strcpy(old_task_spool_dir, task_spool_dir);
+         sge_strlcpy(old_task_spool_dir, task_spool_dir, sizeof(old_task_spool_dir));
          sge_mkdir(task_spool_dir, 0755, false, false);
       }
 

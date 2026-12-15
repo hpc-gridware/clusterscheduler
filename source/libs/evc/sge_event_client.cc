@@ -41,6 +41,7 @@
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_cond.h"
 #include "uti/sge_log.h"
+#include "uti/sge_string.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_rmon_macros.h"
@@ -1103,8 +1104,9 @@ ec2_register_local(sge_evc_class_t *thiz, [[maybe_unused]] bool exit_on_qmaster_
          // for internal request we create a pseudo packet just containing
          // information required for potential error message
          ocs::gdi::Packet pseudo_packet;
-         strcpy(pseudo_packet.user, ocs::Bootstrap::get_admin_user());
-         strcpy(pseudo_packet.host, ocs::gdi::ClientBase::gdi_get_act_master_host(false));
+         sge_strlcpy(pseudo_packet.user, ocs::Bootstrap::get_admin_user(), sizeof(pseudo_packet.user));
+         sge_strlcpy(pseudo_packet.host, ocs::gdi::ClientBase::gdi_get_act_master_host(false),
+                     sizeof(pseudo_packet.host));
 
          /*
          ** set busy handling, sets EV_changed to true if it is really changed

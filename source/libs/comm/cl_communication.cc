@@ -4132,16 +4132,19 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
          }
 
-         sprintf((char *) connection->data_write_buffer.get(), CL_GMSH_MESSAGE, connect_response_message_size);
+         // the sizes were checked against data_buffer_size above, so nothing is cut
+         snprintf((char *) connection->data_write_buffer.get(), connection->data_buffer_size, CL_GMSH_MESSAGE,
+                  connect_response_message_size);
 
-         sprintf((char *) &((connection->data_write_buffer.get())[gmsh_message_size]), CL_CONNECT_RESPONSE_MESSAGE,
-                 CL_CONNECT_RESPONSE_MESSAGE_VERSION,
-                 connection_status,
-                 connection_status_text,
-                 connection->remote->comp_host.c_str(),
-                 connection->remote->comp_name.c_str(),
-                 connection->remote->comp_id,
-                 params.c_str());
+         snprintf((char *) &((connection->data_write_buffer.get())[gmsh_message_size]),
+                  connection->data_buffer_size - gmsh_message_size, CL_CONNECT_RESPONSE_MESSAGE,
+                  CL_CONNECT_RESPONSE_MESSAGE_VERSION,
+                  connection_status,
+                  connection_status_text,
+                  connection->remote->comp_host.c_str(),
+                  connection->remote->comp_name.c_str(),
+                  connection->remote->comp_id,
+                  params.c_str());
          connection->data_write_buffer_pos = 0;
          connection->data_write_buffer_processed = 0;
          connection->data_write_buffer_to_send = gmsh_message_size + connect_response_message_size;

@@ -50,6 +50,7 @@
 #include "uti/ocs_Bits.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/sge_rmon_macros.h"
+#include "uti/sge_string.h"
 #include "uti/sge_time.h"
 #include "uti/sge_uidgid.h"
 #include "uti/ocs_Alloc.h"
@@ -365,7 +366,7 @@ static int rcv_from_execd(int options, ocs::gdi::ClientServerBase::ClientServerB
    from_id = 1;
    do {
       char component_name[1024];
-      strcpy(component_name, to_cstr(EXECD));
+      sge_strlcpy(component_name, to_cstr(EXECD), sizeof(component_name));
 
       ret = ocs::gdi::ClientServerBase::gdi_receive_message(component_name, &from_id, host,
                                                         &tag, &msg, ocs::uti::has_all(options, OPT_SYNCHRON) ? 1 : 0);

@@ -43,6 +43,7 @@
 
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdio.h"
+#include "uti/sge_string.h"
 #include "uti/sge_bootstrap_files.h"
 #include "uti/sge_time.h"
 #include "uti/ocs_strerror.h"
@@ -161,6 +162,7 @@ FCLOSE_ERROR:
  * @param[in] monitor_next_run whether to append to the run log file
  * @param[in] logstr           prefix put in front of every line
  * @param[in] lp               the list of items to print
+ * @return nothing
  */
 template <typename T, auto F>
 static void
@@ -183,7 +185,7 @@ log_list_impl(const bool monitor_next_run, const char *logstr, const ocs::tom::C
       if (lp_part->size() == NUM_ITEMS_ON_LINE || ep.next() == nullptr) {
          char log_string[2048];
 
-         strcpy(log_string, logstr);
+         sge_strlcpy(log_string, logstr, sizeof(log_string));
          uni_print_list(nullptr,
                         log_string + strlen(log_string),
                         sizeof(log_string) - strlen(log_string) - 1,

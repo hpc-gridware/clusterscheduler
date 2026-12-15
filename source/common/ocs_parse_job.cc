@@ -53,6 +53,7 @@
 #include "uti/sge_stdio.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge_string.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_unistd.h"
 #include "uti/ocs_strerror.h"
 
@@ -145,7 +146,6 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_job_parameter([[maybe_unused]] const u
    const char *cp;
    ocs::tom::Element<ocs::tom::SPA> ep;
    ocs::tom::ListPtr<ocs::tom::AN> answer;
-   char error_string[MAX_STRING_SIZE];
 
    if (sync_options == nullptr) {
       answer_list_add(&answer,  MSG_PARSE_NULLPOINTERRECEIVED, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
@@ -801,17 +801,18 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_job_parameter([[maybe_unused]] const u
 
    // if there are any elements left in cmdline it is unknown options
    // which we didn't handle above
+   // the argument of an unknown switch comes from the user and has no length limit
+   std::string unknown_text;
    for (const auto unknown : cmdline) {
-      snprintf(error_string, sizeof(error_string), MSG_ANSWER_UNKNOWNOPTIONX_S,
-               unknown.get<SPA_switch_val>());
+      ocs::uti::sprintf_assign(unknown_text, MSG_ANSWER_UNKNOWNOPTIONX_S, unknown.get<SPA_switch_val>());
       cp = unknown.get<SPA_switch_arg>();
       if (cp) {
-         strcat(error_string, " ");
-         strcat(error_string, cp);
+         unknown_text += ' ';
+         unknown_text += cp;
       }
-      strcat(error_string, "\n");
-      answer_list_add(&answer, error_string, STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
-   } 
+      unknown_text += '\n';
+      answer_list_add(&answer, unknown_text.c_str(), STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
+   }
 
    cp = pjob->get<JB_script_file>();
    

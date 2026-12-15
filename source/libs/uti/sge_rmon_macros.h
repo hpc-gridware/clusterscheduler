@@ -158,7 +158,9 @@
          const char *__thread_name = component_get_thread_name(); \
          int __thread_id = component_get_thread_id(); \
          if (__thread_name != nullptr) { \
-            strcpy(helper->thread_name, __thread_name); \
+            const size_t __len = strnlen(__thread_name, sizeof(helper->thread_name) - 1); \
+            memcpy(helper->thread_name, __thread_name, __len); \
+            helper->thread_name[__len] = '\0'; \
             helper->thread_id = __thread_id; \
          } \
       } \

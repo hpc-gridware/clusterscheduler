@@ -49,6 +49,7 @@
 #include "uti/sge_component.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_unistd.h"
 #include "uti/sge_stdlib.h"
 
@@ -922,20 +923,16 @@ static ocs::tom::ListPtr<ocs::tom::AN> qalter_parse_job_parameter(const uint32_t
       select_field(JB_type);
    }
 
-   /* complain about unused options */
+   // complain about unused options; the argument of an unknown switch comes from the user and has no length limit
+   std::string unknown_text;
    for (const auto unknown : cmdline) {
-      const char *cp;
-      char str[1024];
-
-      snprintf(str, sizeof(str), MSG_ANSWER_UNKNOWNOPTIONX_S,
-         unknown.get<SPA_switch_val>());
-      cp = unknown.get<SPA_switch_arg>();
-      if (cp) {
-         strcat(str, " ");
-         strcat(str, cp);
+      ocs::uti::sprintf_assign(unknown_text, MSG_ANSWER_UNKNOWNOPTIONX_S, unknown.get<SPA_switch_val>());
+      if (const char *cp = unknown.get<SPA_switch_arg>(); cp != nullptr) {
+         unknown_text += ' ';
+         unknown_text += cp;
       }
-      strcat(str, "\n");
-      answer_list_add(&answer, str, STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
+      unknown_text += '\n';
+      answer_list_add(&answer, unknown_text.c_str(), STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
    }
 
    // job number and name are always selected, so this never holds; kept as the old test of the second slot

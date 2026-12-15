@@ -59,6 +59,7 @@
 #include "uti/ocs_Alloc.h"
 #include "uti/ocs_string_format.h"
 #include "uti/sge_rmon_macros.h"
+#include "uti/sge_string.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
 #include "uti/ocs_strerror.h"
@@ -69,38 +70,32 @@
 int g_newpgrp = -1;
 
 #if not defined(FREEBSD)
-/****** uti/pty/ptym_open() ****************************************************
-*  NAME
-*     ptym_open() -- Opens a pty master device
-*
-*  SYNOPSIS
-*     int ptym_open(char *pts_name)
-*
-*  FUNCTION
-*     Searches for a free pty master device and opens it.
-*
-*  INPUTS
-*     char *pts_name - A buffer that is to receive the name of the
-*                      pty master device. Must be at least 12 bytes large.
-*
-*  RESULT
-*     int - The file descriptor of the pty master device.
-*           -1 in case of error.
-*
-*  NOTES
-*     MT-NOTE: ptym_open() is not MT safe
-*
-*  SEE ALSO
-*     pty/ptys_open()
-*******************************************************************************/
 #if defined(DARWIN)
+/**
+ * @brief Open a pty master device
+ *
+ * Searches the BSD style devices `/dev/ptyXY` for a free pty master and opens it.
+ *
+ * @param pts_name receives the name of the matching pty slave device (`/dev/ttyXY`)
+ * @param pts_name_size the size of @p pts_name in bytes, at least 11
+ * @param uid the user the pty is meant for (not used here)
+ * @return the file descriptor of the pty master device, -1 in case of error
+ *         (also if @p pts_name is too small, errno is ENAMETOOLONG then)
+ *
+ * @note MT-NOTE: ptym_open() is not MT safe
+ * @see ptys_open()
+ */
 static int
-ptym_open(char *pts_name, uid_t uid) {
+ptym_open(char *pts_name, const size_t pts_name_size, [[maybe_unused]] uid_t uid) {
    char ptr1[] = "pqrstuvwxyzPQRST";
    char ptr2[] = "0123456789abcdef";
    int  fdm, i, j;
 
-   strcpy(pts_name, "/dev/ptyXY");
+   // the name is patched in place below, it must fit completely
+   if (sge_strlcpy(pts_name, "/dev/ptyXY", pts_name_size) >= pts_name_size) {
+      errno = ENAMETOOLONG;
+      return -1;
+   }
 
    /*
     * iterate over all possible pty names: /dev/ptyXY
@@ -127,8 +122,23 @@ ptym_open(char *pts_name, uid_t uid) {
    return -1;  /* out of pty devices */
 }
 #else
+/**
+ * @brief Open a pty master device
+ *
+ * Opens a new pty master with posix_openpt(), hands the slave device to @p uid and unlocks it.
+ *
+ * @param pts_name receives the name of the pty slave device
+ * @param pts_name_size the size of @p pts_name in bytes
+ * @param uid the user the pty slave device is given to; 0 leaves its owner unchanged
+ * @return the file descriptor of the pty master device; -1 if posix_openpt() failed, -2 if ptsname() failed or
+ *         the slave name does not fit into @p pts_name (errno is ENAMETOOLONG then), -3 if grantpt() or chown()
+ *         failed, -4 if unlockpt() failed
+ *
+ * @note MT-NOTE: ptym_open() is not MT safe
+ * @see ptys_open()
+ */
 static int
-ptym_open(char *pts_name, uid_t uid) {
+ptym_open(char *pts_name, const size_t pts_name_size, uid_t uid) {
    // Flags:
    //    O_RDWR   Open the device for both reading and writing.  It is usual to specify this flag.
    //    O_NOCTTY Do not make this device the controlling terminal for the process.
@@ -150,7 +160,13 @@ ptym_open(char *pts_name, uid_t uid) {
       return -2;
    }
 
-   strcpy(pts_name, ptr);  /* return name of slave */
+   // return name of slave; a cut name would chown() and open() another device
+   if (sge_strlcpy(pts_name, ptr, pts_name_size) >= pts_name_size) {
+      shepherd_trace("ptsname() returned a name longer than %zu characters", pts_name_size - 1);
+      close(fdm);
+      errno = ENAMETOOLONG;
+      return -2;
+   }
 
    // We now want to use grantpt() to set ownership and permissions of the slave pseudo device.
    // BUT: For grantpt() the real user id needs to be set to the uid of the job user,
@@ -326,7 +342,7 @@ pid_t fork_pty(int *ptrfdm, int *fd_pipe_err, std::string &err_msg) {
       return -1;
    }
 #else
-   if ((fdm = ptym_open(pts_name, old_euid)) < 0) {
+   if ((fdm = ptym_open(pts_name, sizeof(pts_name), old_euid)) < 0) {
       err_msg.clear();
       ocs::uti::sprintf_append(err_msg, "can't open master pty \"%s\": %d, %s", pts_name, errno, ocs_strerror(errno));
       if (changed_uid) {

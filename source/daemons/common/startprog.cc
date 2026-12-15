@@ -83,7 +83,6 @@ int startprog(int out, int err,
    char prog_path[SGE_PATH_MAX];
    pid_t pid;
    int ret;
-   char *ptr;
    va_list argnp;
    char *argv[256];
    int i;
@@ -107,17 +106,22 @@ int startprog(int out, int err,
 
  /* Check with $SGE_ROOT/bin/arch if argv0 == nullptr */
  if (argv0) {
-   strcpy(prog_path, argv0);
-   if ((ptr = strrchr(prog_path, '/'))) {
-       ptr++;
-       *ptr = '\0';
-       strcat(prog_path, name);
-       if (SGE_STAT(prog_path, &sb)) {
-          ERROR(MSG_FILE_STATFAILED_SS, prog_path, ocs_strerror(errno));
-          DRETURN(-2);
-       }
+   // the directory part of argv0 (up to and including the last '/') followed by the program name
+   const char *const slash = strrchr(argv0, '/');
+   int len;
+   if (slash != nullptr) {
+      len = snprintf(prog_path, sizeof(prog_path), "%.*s%s", static_cast<int>(slash - argv0 + 1), argv0, name);
    } else {
-      strcpy(prog_path, name);
+      len = snprintf(prog_path, sizeof(prog_path), "%s", name);
+   }
+   // a cut path would stat() and exec() a different file
+   if (len < 0 || static_cast<size_t>(len) >= sizeof(prog_path)) {
+      ERROR(MSG_FILE_STATFAILED_SS, prog_path, ocs_strerror(ENAMETOOLONG));
+      DRETURN(-2);
+   }
+   if (slash != nullptr && SGE_STAT(prog_path, &sb)) {
+      ERROR(MSG_FILE_STATFAILED_SS, prog_path, ocs_strerror(errno));
+      DRETURN(-2);
    }
  } else {
     if (!path) {

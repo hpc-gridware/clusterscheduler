@@ -352,7 +352,7 @@ extern int main(int argc, char **argv) {
          memset(data.data(), 0, data.size());
          printf("malloced %.2f MB\n", (double) (data_size * sizeof(char)) / (1024 * 1024));
 
-         sprintf(data.data(), "hallo du");
+         snprintf(data.data(), data.size(), "hallo du");
 
          cl_commlib_send_message(handle, com_host, "server", 1,
                                  CL_MIH_MAT_NAK,

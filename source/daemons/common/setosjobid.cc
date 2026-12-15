@@ -62,6 +62,7 @@
  * @param[in,out] add_grp_id_ptr the additional group id to use; receives the
  *        one that was actually taken
  * @param pw the job owner
+ * @return nothing
  */
 void setosjobid(pid_t sid, gid_t *add_grp_id_ptr, struct passwd *pw) {
    shepherd_trace("setosjobid: uid = " pid_t_fmt ", euid = " pid_t_fmt, getuid(), geteuid());
@@ -93,11 +94,11 @@ void setosjobid(pid_t sid, gid_t *add_grp_id_ptr, struct passwd *pw) {
 
       if(sge_switch2start_user() == 0) {
          /* write a default os-jobid to file */
-         sprintf(osjobid, pid_t_fmt, sid);
+         snprintf(osjobid, sizeof(osjobid), pid_t_fmt, sid);
          sge_switch2admin_user();
       } 
       else /* not running as super user --> we want a default os-jobid */
-         sprintf(osjobid, "0");
+         snprintf(osjobid, sizeof(osjobid), "0");
       
       if(fprintf(fp, "%s\n", osjobid) < 0)
          shepherd_trace("error writing osjobid file");

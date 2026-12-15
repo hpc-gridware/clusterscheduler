@@ -551,7 +551,7 @@ int sge_resolve_hostname(const char *hostname, char *unique, const int nm) {
          if (strcmp(hostname, SGE_UNKNOWN_NAME) != 0) {
             ret = getuniquehostname(hostname, unique, 0);
          } else {
-            strcpy(unique, hostname);
+            sge_strlcpy(unique, hostname, CL_MAXHOSTNAMELEN);   // the length was checked above
          }
 
          break;
@@ -561,7 +561,7 @@ int sge_resolve_hostname(const char *hostname, char *unique, const int nm) {
              (strcmp(hostname, SGE_TEMPLATE_NAME) != 0)) {
             ret = getuniquehostname(hostname, unique, 0);
          } else {
-            strcpy(unique, hostname);
+            sge_strlcpy(unique, hostname, CL_MAXHOSTNAMELEN);   // the length was checked above
          }
          break;
       default:

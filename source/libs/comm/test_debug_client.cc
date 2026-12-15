@@ -169,11 +169,6 @@ void convert_time(const char *buffer, char *dest, const size_t dest_size) {
       return;
    }
 
-#if 0
-   sprintf(dest, "%04d%02d%02d%02d%02d.%02d",
-           tm->tm_year+1900, tm->tm_mon + 1, tm->tm_mday,
-           tm->tm_hour, tm->tm_min, tm->tm_sec);
-#endif
    snprintf(dest, dest_size, "%02d:%02d:%02d.%.*s", tm->tm_hour, tm->tm_min, tm->tm_sec,
             static_cast<int>(help2.size()), help2.data());
 }

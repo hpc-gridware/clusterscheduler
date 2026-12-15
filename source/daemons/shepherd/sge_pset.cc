@@ -73,16 +73,19 @@
 
 #if defined(SOLARIS64) || defined(SOLARISAMD64)
 static int free_processor_set(char *err_str);
-static int set_processor_range(char *crange, int proc_set_num, char *err_str);
+static int set_processor_range(char *crange, int proc_set_num, char *err_str, size_t err_size);
 #endif
 
 /** @brief Put the job into a processor set of its own
  *
  * Solaris only. Elsewhere core binding does the same job through hwloc.
+ *
+ * @return nothing
  */
 void sge_pset_create_processor_set() {
 #if defined(SOLARIS64) || defined(SOLARISAMD64)
-   char err_str[2*SGE_PATH_MAX+128];
+   // not every error path of set_processor_range() writes it
+   char err_str[2*SGE_PATH_MAX+128]{};
 
    /* processor set stuff */
    if (strcasecmp("UNDEFINED",get_conf_val("processors"))) {
@@ -94,7 +97,7 @@ void sge_pset_create_processor_set() {
       const auto job_id = static_cast<int>(get_conf_number<uint32_t>("job_id"));
 
       sge_switch2start_user();
-      if ((ret=set_processor_range(get_conf_val("processors"), job_id, err_str)) != PROC_SET_OK) {
+      if ((ret=set_processor_range(get_conf_val("processors"), job_id, err_str, sizeof(err_str))) != PROC_SET_OK) {
          sge_switch2admin_user();
          if (ret == PROC_SET_WARNING) /* not critical - e.g. not root */
             shepherd_trace("warning: processor set not set in set_processor_range");
@@ -110,12 +113,18 @@ void sge_pset_create_processor_set() {
 #endif
 }
 
-/** @brief Give the job's processors back when it ends */
+/** @brief Give the job's processors back when it ends
+ *
+ * Solaris only.
+ *
+ * @return nothing
+ */
 void sge_pset_free_processor_set() {
 #if defined(SOLARIS64) || defined(SOLARISAMD64)
    /* processor set stuff */
    if (strcasecmp("UNDEFINED",get_conf_val("processors"))) {
-      char err_str[2*SGE_PATH_MAX+128];
+      // free_processor_set() never writes it, but its error cases print it
+      char err_str[2*SGE_PATH_MAX+128]{};
       int ret;
 
       sge_switch2start_user();
@@ -137,8 +146,7 @@ void sge_pset_free_processor_set() {
             shepherd_error(1, "%s", err_str);
             break;
          default: /* should not occur */
-            sprintf(err_str,
-               "internal error after free_processor_set - ret=%d", ret);
+            snprintf(err_str, sizeof(err_str), "internal error after free_processor_set - ret=%d", ret);
             shepherd_state = SSTATE_PROCSET_NOTFREED;
             shepherd_error(1, "%s", err_str);
             break;
@@ -162,10 +170,11 @@ void sge_pset_free_processor_set() {
  * @param proc_set_num the base of a unique processor set number, already unique for the job (the job id);
  *                     made unique here
  * @param err_str      receives the error message when the result is not PROC_SET_OK; also used for traces
+ * @param err_size     the size of @p err_str in bytes
  * @return PROC_SET_OK, PROC_SET_ERROR on a critical error (system call or range2proc_vec()), or
  *         PROC_SET_WARNING on a non-critical one (e.g. run as an unprivileged user)
  */
-static int set_processor_range(char *crange, int proc_set_num, char *err_str) {
+static int set_processor_range(char *crange, int proc_set_num, char *err_str, const size_t err_size) {
    FILE *fp;
 
 #if defined(SOLARIS64) || defined(SOLARISAMD64)
@@ -181,7 +190,7 @@ static int set_processor_range(char *crange, int proc_set_num, char *err_str) {
          char *next;
          proc_set_num = (int) strtol(tok, &next, 10);
          if (next == tok) {
-            sprintf(err_str, "wrong processor set id format: %20.20s", crange);
+            snprintf(err_str, err_size, "wrong processor set id format: %20.20s", crange);
             shepherd_trace("%s", err_str);
             return PROC_SET_ERROR;
          }
@@ -202,7 +211,7 @@ static int set_processor_range(char *crange, int proc_set_num, char *err_str) {
    if (proc_set_num) {
       int local_ret;
 
-      sprintf(err_str,"pset_bind: try to use processorset %d", proc_set_num);
+      snprintf(err_str, err_size, "pset_bind: try to use processorset %d", proc_set_num);
       shepherd_trace("%s", err_str);
       if (pset_bind(proc_set_num, P_PID, P_MYID, nullptr)) {
          switch (errno) {
@@ -221,7 +230,7 @@ static int set_processor_range(char *crange, int proc_set_num, char *err_str) {
             local_ret = PROC_SET_ERROR;
             break;
          default:
-            sprintf(err_str,"pset_bind: unexpected error - errno=%d", errno);
+            snprintf(err_str, err_size, "pset_bind: unexpected error - errno=%d", errno);
             shepherd_trace("%s", err_str);
             local_ret = PROC_SET_ERROR;
             break;

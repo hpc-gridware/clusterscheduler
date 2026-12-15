@@ -73,7 +73,7 @@ monitoring_level RMON_DEBUG_ON = {{0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L}};
 /// saved copy of #RMON_DEBUG_ON, used while tracing is temporarily suppressed
 monitoring_level RMON_DEBUG_ON_STORAGE = {{0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L}};
 
-static const char *empty = "    ";
+static constexpr char empty[] = "    ";
 
 u_long rmon_mtype = RMON_NONE;
 static FILE *rmon_fp;
@@ -300,12 +300,13 @@ void rmon_mexit(const char *func, const char *file, int line, const char *thread
  * @param line source line of the call
  * @param thread_name name of the calling thread
  * @param thread_id id of the calling thread
+ * @return nothing
  *
  * @note MT-NOTE: 'rmon_mtrace()' is MT safe with exceptions. See introduction!
  */
 void rmon_mtrace(const char *func, const char *file, int line, const char *thread_name, int thread_id) {
     char msgbuf[RMON_BUF_SIZE];
-    strcpy(msgbuf, empty);
+    memcpy(msgbuf, empty, sizeof(empty));
     snprintf(&msgbuf[4], sizeof(msgbuf) - 4, "%s:%s:%d\n", func, file, line);
     mwrite(msgbuf, thread_name, thread_id);
 }
@@ -407,11 +408,12 @@ void rmon_enable_layer(const int layer, const u_long debug_classes) {
  *
  * @param fmt printf style format string
  * @param args the arguments of @p fmt
+ * @return nothing
  */
 static void rmon_mprintf_va(const char *fmt, va_list args) {
    char msgbuf[RMON_BUF_SIZE];
    const rmon_helper_t *helper = rmon_get_helper();
-   strcpy(msgbuf, empty);
+   memcpy(msgbuf, empty, sizeof(empty));
    vsnprintf(&msgbuf[4], (RMON_BUF_SIZE) -10, fmt, args);
    if (helper != nullptr && strlen(helper->thread_name) > 0) {
       mwrite(msgbuf, helper->thread_name, helper->thread_id);
