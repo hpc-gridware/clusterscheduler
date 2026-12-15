@@ -145,7 +145,6 @@
 #define MSG_EXECD_NOSGID               _MESSAGE(29101, _("supplementary group ids could not be found in /proc"))
 #define MSG_EXECD_NOPARSEGIDRANGE      _MESSAGE(29102, _("can not parse gid_range"))
 #define MSG_EXECD_NOADDGID             _MESSAGE(29103, _("can not find an unused add_grp_id"))
-#define MSG_MAIL_MAILLISTTOOLONG_U     _MESSAGE(29104, _("maillist for job " sge_u32 " too long"))
 #define MSG_EXECD_NOXTERM              _MESSAGE(29105, _("unable to find xterm executable for interactive job, not configured"))
 
 #define MSG_EXECD_NOSHEPHERD_SSS       _MESSAGE(29108, _("unable to find shepherd executable neither in architecture directory " PFNMAX " nor in " SFN ": " SFN))
