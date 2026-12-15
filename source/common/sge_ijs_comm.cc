@@ -476,7 +476,7 @@ int comm_open_connection(bool b_server,
    /* Check validity of parameters */
    if (*handle != nullptr) {
       sge_dstring_sprintf(err_msg, "Invalid parameter: *handle is not nullptr");
-      DPRINTF(sge_dstring_get_string(err_msg));
+      DPRINTF("%s\n", sge_dstring_get_string(err_msg));
       DRETURN(COMM_INVALID_PARAMETER);
    }
 
@@ -788,7 +788,7 @@ int comm_wait_for_connection(COMM_HANDLE *handle,
       }
 
       if (received_signal != 0) {
-         DPRINTF("Received signal %d while waiting for client connection\n", received_signal);
+         DPRINTF("Received signal %d while waiting for client connection\n", static_cast<int>(received_signal));
       }
       // Allow pressing CTRL-C while waiting for a client connection.
       if (received_signal == SIGINT) {
@@ -997,7 +997,7 @@ int comm_recv_message(COMM_HANDLE *handle, recv_message_t *recv_mess, dstring *e
       } else {
          sge_dstring_sprintf(err_msg, "Invalid parameter: recv_mess == nullptr");
       }
-      DPRINTF(sge_dstring_get_string(err_msg));
+      DPRINTF("%s\n", sge_dstring_get_string(err_msg));
       DRETURN(COMM_INVALID_PARAMETER);
    }
 
