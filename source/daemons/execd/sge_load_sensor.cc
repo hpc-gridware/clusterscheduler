@@ -45,6 +45,7 @@
 #include <utility>
 
 #include "uti/ocs_Tokenizer.h"
+#include "uti/ocs_string_format.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/sge.h"
 #include "uti/sge_arch.h"
@@ -140,15 +141,15 @@ static pid_t sge_ls_get_pid(const ocs::tom::ConstElement<ocs::tom::LS> this_ls) 
  *
  * @param this_ls the load sensor
  * @param pid pid of the loadsensor process or -1
+ * @return nothing
  *
  * @note [this_ls] - LS_pid entry of the element will be modified
  */
 static void sge_ls_set_pid(const ocs::tom::Element<ocs::tom::LS> this_ls, const pid_t pid) {
    DENTER(TOP_LAYER);
-   char pid_buffer[256];
-
-   snprintf(pid_buffer, sizeof(pid_buffer), pid_t_fmt, pid);
-   this_ls.set<LS_pid>(pid_buffer);
+   std::string pid_buffer;
+   ocs::uti::sprintf_assign(pid_buffer, pid_t_fmt, pid);
+   this_ls.set<LS_pid>(pid_buffer.c_str());
    DRETURN_VOID;
 }
 
@@ -602,7 +603,8 @@ sge_ls_expand_variables(const char *qualified_hostname, const char *scriptfile,
 static int sge_ls_start(const char *qualified_hostname, const char *binary_path, const char *scriptfiles) {
    DENTER(TOP_LAYER);
 
-   char scriptfiles_buffer[MAX_STRING_SIZE];
+   // the path of an internal load sensor; no longer cut at MAX_STRING_SIZE - 1
+   std::string scriptfiles_buffer;
    SGE_STRUCT_STAT stat_buffer;
 
    /* tag all elements */
@@ -647,18 +649,15 @@ static int sge_ls_start(const char *qualified_hostname, const char *binary_path,
 
    /* QIDLE loadsensor */
    if (has_to_use_qidle) {
-      snprintf(scriptfiles_buffer, MAX_STRING_SIZE, "%s/%s/%s",
-               binary_path, sge_get_arch(),
-               IDLE_LOADSENSOR_NAME);
-      
-      if (SGE_STAT(scriptfiles_buffer, &stat_buffer) != 0) {
-         snprintf(scriptfiles_buffer, MAX_STRING_SIZE, "%s/%s",
-                  binary_path, IDLE_LOADSENSOR_NAME);
+      ocs::uti::sprintf_assign(scriptfiles_buffer, "%s/%s/%s", binary_path, sge_get_arch(), IDLE_LOADSENSOR_NAME);
+
+      if (SGE_STAT(scriptfiles_buffer.c_str(), &stat_buffer) != 0) {
+         ocs::uti::sprintf_assign(scriptfiles_buffer, "%s/%s", binary_path, IDLE_LOADSENSOR_NAME);
       }
-      
-      auto ls_elem = ocs::tom::List<ocs::tom::LS>(ls_list).find_first<LS_command>(scriptfiles_buffer);
+
+      auto ls_elem = ocs::tom::List<ocs::tom::LS>(ls_list).find_first<LS_command>(scriptfiles_buffer.c_str());
       if (!ls_elem) {
-         auto new_ls = sge_ls_create_ls(qualified_hostname, IDLE_LOADSENSOR_NAME, scriptfiles_buffer);
+         auto new_ls = sge_ls_create_ls(qualified_hostname, IDLE_LOADSENSOR_NAME, scriptfiles_buffer.c_str());
 
          if (ls_list == nullptr) {
             ls_list = ocs::tom::ListPtr<ocs::tom::LS>::create("").release();
@@ -674,18 +673,15 @@ static int sge_ls_start(const char *qualified_hostname, const char *binary_path,
 
    /* GNU loadsensor */
    if (has_to_use_gnu_load_sensor) {
-      snprintf(scriptfiles_buffer, MAX_STRING_SIZE, "%s/%s/%s",
-               binary_path, sge_get_arch(),
-               GNU_LOADSENSOR_NAME);
-      
-      if (SGE_STAT(scriptfiles_buffer, &stat_buffer) != 0) {
-         snprintf(scriptfiles_buffer, MAX_STRING_SIZE, "%s/%s",
-                  binary_path, GNU_LOADSENSOR_NAME);
+      ocs::uti::sprintf_assign(scriptfiles_buffer, "%s/%s/%s", binary_path, sge_get_arch(), GNU_LOADSENSOR_NAME);
+
+      if (SGE_STAT(scriptfiles_buffer.c_str(), &stat_buffer) != 0) {
+         ocs::uti::sprintf_assign(scriptfiles_buffer, "%s/%s", binary_path, GNU_LOADSENSOR_NAME);
       }
-      
-      auto ls_elem = ocs::tom::List<ocs::tom::LS>(ls_list).find_first<LS_command>(scriptfiles_buffer);
+
+      auto ls_elem = ocs::tom::List<ocs::tom::LS>(ls_list).find_first<LS_command>(scriptfiles_buffer.c_str());
       if (!ls_elem) {
-         auto new_ls = sge_ls_create_ls(qualified_hostname, GNU_LOADSENSOR_NAME, scriptfiles_buffer);
+         auto new_ls = sge_ls_create_ls(qualified_hostname, GNU_LOADSENSOR_NAME, scriptfiles_buffer.c_str());
 
          if (ls_list == nullptr) {
             ls_list = ocs::tom::ListPtr<ocs::tom::LS>::create("").release();

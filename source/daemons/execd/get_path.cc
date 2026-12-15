@@ -104,8 +104,8 @@ getHomeDir(std::string &exp_path, const char *user, const char *log_name = nullp
 /**
  * @brief Resolve one of a job's paths into a concrete filename
  *
- * Picks the entry that applies to this host, expands the pseudo variables, and
- * appends the job's own name when what the user gave is a directory.
+ * Picks the entry that applies to this host and expands the pseudo variables. A directory is
+ * returned as it is; the shepherd (build_path()) appends the file name of the job to it.
  *
  * @param qualified_hostname this host, as the cluster knows it
  * @param lp the path list the user submitted, or an empty handle
@@ -115,21 +115,16 @@ getHomeDir(std::string &exp_path, const char *user, const char *log_name = nullp
  * @param job_number the job id
  * @param ja_task_number the array task id
  * @param type which path this is, an `SGE_STD*` value
- * @param[out] pathstr receives the result
- * @param pathstr_len size of that buffer
- * @return 0 on success
+ * @return the path; empty for a shell without a configured path. It is not cut at SGE_PATH_MAX - 1 any more.
  */
-int sge_get_path(const char *qualified_hostname, const ocs::tom::ConstList<ocs::tom::PN> lp, const char *cwd,
-                 const char *owner, const char *job_name, const uint32_t job_number,
-                 const uint32_t ja_task_number, const int type,
-                 char *pathstr, const size_t pathstr_len) {
+std::string
+sge_get_path(const char *qualified_hostname, const ocs::tom::ConstList<ocs::tom::PN> lp, const char *cwd,
+             const char *owner, const char *job_name, const uint32_t job_number, const uint32_t ja_task_number,
+             const int type) {
    DENTER(TOP_LAYER);
    const char *path = nullptr, *host = nullptr;
-   // the expanded path is no longer cut at SGE_PATH_MAX - 1, it is cut below at pathstr_len, which gives the
-   // same result for the buffers of SGE_PATH_MAX bytes the callers pass
    std::string exp_path;
-
-   *pathstr = '\0';
+   std::string pathstr;
 
    /*
     * check if there's a path for this host
@@ -158,18 +153,21 @@ int sge_get_path(const char *qualified_hostname, const ocs::tom::ConstList<ocs::
     */
    if (path && path[0]!='\0' && path[0] != '/') {
       /* got relative path from -e/-o */
-      snprintf(pathstr, pathstr_len, "%s/%s", cwd, path);
+      // cwd may be nullptr (job without cwd, owner without home directory): keep the text glibc printed for it
+      ocs::uti::sprintf_assign(pathstr, "%s/%s", cwd != nullptr ? cwd : "(null)", path);
    } else if (path && path[0]!='\0' ) { 
       /* got absolute path from -e/-o */
-      sge_strlcpy(pathstr, path, pathstr_len);
+      pathstr = path;
    } else if (type == SGE_STDIN) {
-      sge_strlcpy(pathstr, "/dev/null", pathstr_len);
+      pathstr = "/dev/null";
    } else if (type != SGE_SHELL) {
       /* no -e/-o directive (but not for shells) */
-      sge_strlcpy(pathstr, cwd, pathstr_len);
+      if (cwd != nullptr) {
+         pathstr = cwd;
+      }
    }
 
-   DRETURN(0);
+   DRETURN(pathstr);
 }
 
 /**

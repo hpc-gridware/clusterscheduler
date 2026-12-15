@@ -1605,10 +1605,10 @@ static std::vector<adopted_shepherd_t> &adopted_shepherds = *new std::vector<ado
 static bool
 adopted_shepherd_still_running(pid_t pid, uint32_t job_id) {
 #if defined(LINUX)
-   char path[SGE_PATH_MAX];
-   snprintf(path, sizeof(path), "/proc/" pid_t_fmt "/cmdline", pid);
+   std::string path;
+   ocs::uti::sprintf_assign(path, "/proc/" pid_t_fmt "/cmdline", pid);
 
-   FILE *fp = fopen(path, "r");
+   FILE *fp = fopen(path.c_str(), "r");
    if (fp == nullptr) {
       // Process gone -- or no /proc at all. Answering "gone" only marks the
       // reconciliation as due, and that one re-reads the process table and
@@ -1623,9 +1623,9 @@ adopted_shepherd_still_running(pid_t pid, uint32_t job_id) {
    fclose(fp);
    cmdline[len] = '\0';
 
-   char expected[SGE_PATH_MAX];
-   snprintf(expected, sizeof(expected), "%s-" sge_u32, SGE_SHEPHERD, job_id);
-   return strcmp(cmdline, expected) == 0;
+   std::string expected;
+   ocs::uti::sprintf_assign(expected, "%s-" sge_u32, SGE_SHEPHERD, job_id);
+   return strcmp(cmdline, expected.c_str()) == 0;
 #else
    // ESRCH is the only answer that means "gone"; EPERM means it exists and is
    // owned by someone else. The job is not part of the question here -- keep the
@@ -2418,8 +2418,6 @@ reaper_sendmail(const ocs::tom::ConstElement<ocs::tom::JB> jep, const ocs::tom::
 
    if ((ocs::uti::has_all(mail_options, MAIL_AT_ABORT) || ocs::uti::has_all(mail_options, MAIL_AT_EXIT)) &&
        (failed || jr.get<JR_general_failure>()==GFSTATE_JOB)) {
-      // a decimal int, far below the 256 bytes of the buffer
-      char exitstr[256];
       const char *err_str;
       const char *action, *comment = "";
 
@@ -2446,21 +2444,24 @@ reaper_sendmail(const ocs::tom::ConstElement<ocs::tom::JB> jep, const ocs::tom::
       sge_mail_subj.clear();
       sge_mail_body.clear();
       DPRINTF("MAIL VALID at ABORT\n");
-      snprintf(exitstr, sizeof(exitstr), "%d", exit_status);
+      std::string exitstr;
+      ocs::uti::append_number(exitstr, exit_status);
       if (pe_task_id_str == nullptr) {
          if (job_is_array(jep)) {
             ocs::uti::sprintf_append(sge_mail_subj, MSG_MAIL_SUBJECT_JA_TASK_STATE_UUSS, jobid,
                                      taskid, job_name, action);
-            ocs::uti::sprintf_append(sge_mail_body, MSG_MAIL_BODY_STATE_SSSSSSSSSSSSS, sge_mail_subj.c_str(), exitstr,
-                                     sge_sig2str(signo), u, q, h, sge_mail_start.c_str(), sge_mail_end.c_str(),
+            ocs::uti::sprintf_append(sge_mail_body, MSG_MAIL_BODY_STATE_SSSSSSSSSSSSS, sge_mail_subj.c_str(),
+                                     exitstr.c_str(), sge_sig2str(signo), u, q, h, sge_mail_start.c_str(),
+                                     sge_mail_end.c_str(),
                                      (ru_cpu     == 0.0) ? "NA":cpu_string.c_str(),
                                      (ru_maxvmem == 0.0) ? "NA":maxvmem_string.c_str(),
                                      get_sstate_description(failed), err_str, comment);
          } else {
             ocs::uti::sprintf_append(sge_mail_subj, MSG_MAIL_SUBJECT_JOB_STATE_USS,
                                      jobid, job_name, action);
-            ocs::uti::sprintf_append(sge_mail_body, MSG_MAIL_BODY_STATE_SSSSSSSSSSSSS, sge_mail_subj.c_str(), exitstr,
-                                     sge_sig2str(signo), u, q, h, sge_mail_start.c_str(), sge_mail_end.c_str(),
+            ocs::uti::sprintf_append(sge_mail_body, MSG_MAIL_BODY_STATE_SSSSSSSSSSSSS, sge_mail_subj.c_str(),
+                                     exitstr.c_str(), sge_sig2str(signo), u, q, h, sge_mail_start.c_str(),
+                                     sge_mail_end.c_str(),
                                      (ru_cpu     == 0.0) ? "NA":cpu_string.c_str(),
                                      (ru_maxvmem == 0.0) ? "NA":maxvmem_string.c_str(),
                                      get_sstate_description(failed), err_str, comment);

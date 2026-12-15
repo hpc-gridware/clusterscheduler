@@ -64,9 +64,9 @@
 #define SGE_PAR_STDERR      0x40000000   ///< Standard error of a PE task
 /** @} */
 
-int sge_get_path(const char *qualified_hostname, ocs::tom::ConstList<ocs::tom::PN> lp, const char *cwd,
-                 const char *owner, const char *job_name, uint32_t job_number,
-                 uint32_t task_number, int type, char *path, size_t path_len);
+[[nodiscard]] std::string
+sge_get_path(const char *qualified_hostname, ocs::tom::ConstList<ocs::tom::PN> lp, const char *cwd,
+             const char *owner, const char *job_name, uint32_t job_number, uint32_t task_number, int type);
                  
 bool sge_get_fs_path(ocs::tom::ConstList<ocs::tom::PN> lp, char *fs_host, size_t fs_host_len,
                      char *fs_path, size_t fs_path_len);

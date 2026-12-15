@@ -155,7 +155,7 @@ static std::string      g_x11_pending[X11_MAX_CONNS];    ///< per-conn_id bytes 
 /// at both ends, created and closed by parent_loop() (CS-3406)
 static int              g_x11_wakeup_pipe[2]             = {-1, -1};
 static char             g_x11_socket_path[108]           = "";   ///< path to /tmp/.X11-unix/XN (for cleanup); 108 = sizeof(sockaddr_un.sun_path), not a general path buffer
-static char             g_x11_xauth_path[SGE_PATH_MAX]   = "";   ///< path to ~/.Xauthority (for cleanup)
+static std::string      g_x11_xauth_path;                         ///< path to ~/.Xauthority (for cleanup)
 static uint8_t          g_x11_cookie[16]                 = {};   ///< this session's cookie -- identifies our own Xau record
 static bool             g_x11_cookie_written             = false; ///< true once the record is in ~/.Xauthority
 static uid_t            g_x11_xauth_uid                  = (uid_t)-1; ///< euid that wrote the record -- the cleanup needs the same one
@@ -200,19 +200,16 @@ static int trace_buf(const char *buffer, int length, const char *format, ...) {
    int         ret;
    va_list     ap;
    std::string message;
-   char        tmpbuf[100];
-
-   if (length > 0) {
-      snprintf(tmpbuf, std::min(99,length), "%s", buffer);
-   } else {
-      tmpbuf[0] = '\0';
-   }
 
    va_start(ap, format);
 
    ocs::uti::vsprintf_append(message, format, ap);
    message.append("\"");
-   message.append(tmpbuf);
+   if (length > 1) {
+      // at most 98 characters, as many as the former snprintf() into a 100 byte buffer kept, up to a NUL
+      const auto max_chars = static_cast<size_t>(std::min(99, length) - 1);
+      message.append(buffer, strnlen(buffer, max_chars));
+   }
    message.append("\"");
    ret = shepherd_trace("%s", message.c_str());
 
@@ -530,8 +527,8 @@ static bool setup_x11_forwarding(const char *cookie_hex) {
    // Use euid (job owner), not uid (which is root in the shepherd parent process).
    struct passwd *pw = getpwuid(geteuid());
    const char *home = (pw != nullptr) ? pw->pw_dir : "/tmp";
-   char xauth_path[SGE_PATH_MAX];
-   snprintf(xauth_path, sizeof(xauth_path), "%s/.Xauthority", home);
+   std::string xauth_path{home};
+   xauth_path.append("/.Xauthority");
    // Whether the record went into the file; published below for cleanup_x11_xauth_entry()
    bool cookie_written = false;
 
@@ -555,21 +552,17 @@ static bool setup_x11_forwarding(const char *cookie_hex) {
       //
       // Failing to take the lock is not a reason to skip the entry - without it there
       // is no forwarding at all. That case degrades to the previous behaviour.
-      // + suffix: xauth_path itself may use the full SGE_PATH_MAX, so a plain
-      // SGE_PATH_MAX buffer would silently truncate the lock path (and two jobs
-      // would then share one lock file name).
-      char xauth_lock_path[SGE_PATH_MAX + sizeof("-shepherd.lock")];
-      snprintf(xauth_lock_path, sizeof(xauth_lock_path), "%s-shepherd.lock", xauth_path);
-      int xauth_lock_fd = open(xauth_lock_path, O_CREAT | O_RDWR, 0600);
+      const std::string xauth_lock_path = xauth_path + "-shepherd.lock";
+      int xauth_lock_fd = open(xauth_lock_path.c_str(), O_CREAT | O_RDWR, 0600);
       if (xauth_lock_fd >= 0 && flock(xauth_lock_fd, LOCK_EX) != 0) {
          shepherd_trace("setup_x11_forwarding: cannot acquire lock %s: %s",
-                        xauth_lock_path, ocs_strerror(errno));
+                        xauth_lock_path.c_str(), ocs_strerror(errno));
          close(xauth_lock_fd);
          xauth_lock_fd = -1;
       }
 
       // Append a FamilyWild Xau record — matches any host/display for this cookie.
-      FILE *xaf = fopen(xauth_path, "ab");
+      FILE *xaf = fopen(xauth_path.c_str(), "ab");
       if (xaf != nullptr) {
          const char *auth_name = "MIT-MAGIC-COOKIE-1";
          char display_str[16];
@@ -592,10 +585,10 @@ static bool setup_x11_forwarding(const char *cookie_hex) {
          fclose(xaf);
          cookie_written = true;
          shepherd_trace("setup_x11_forwarding: wrote Xau entry to %s for display :%d",
-                        xauth_path, g_x11_display_num);
+                        xauth_path.c_str(), g_x11_display_num);
       } else {
          shepherd_trace("setup_x11_forwarding: cannot open %s for writing: %s",
-                        xauth_path, ocs_strerror(errno));
+                        xauth_path.c_str(), ocs_strerror(errno));
       }
       if (xauth_lock_fd >= 0) {
          flock(xauth_lock_fd, LOCK_UN);
@@ -610,7 +603,7 @@ static bool setup_x11_forwarding(const char *cookie_hex) {
       // of the cleanup, which may run in pty_to_commlib as soon as the listen fd is set (CS-3365); taken only
       // after the per-user file lock was released, because the cleanup takes the two in the other order.
       ocs::uti::ScopedMutex xauth_guard("x11_xauth_mutex", &g_x11_xauth_mutex);
-      snprintf(g_x11_xauth_path, sizeof(g_x11_xauth_path), "%s", xauth_path);
+      g_x11_xauth_path = xauth_path;
       memcpy(g_x11_cookie, cookie_bin, sizeof(g_x11_cookie));
       g_x11_xauth_uid = geteuid();
       g_x11_cookie_written = true;
@@ -620,7 +613,7 @@ static bool setup_x11_forwarding(const char *cookie_hex) {
    FILE *fp = fopen("./environment", "a");
    if (fp != nullptr) {
       fprintf(fp, "DISPLAY=:%d.0\n", g_x11_display_num);
-      fprintf(fp, "XAUTHORITY=%s\n", xauth_path);
+      fprintf(fp, "XAUTHORITY=%s\n", xauth_path.c_str());
       fclose(fp);
       shepherd_trace("setup_x11_forwarding: appended DISPLAY=:%d.0 to ./environment",
                      g_x11_display_num);
@@ -671,21 +664,21 @@ static void restore_euid_after_xauth(const uid_t prev_euid) {
  *
  * Called without g_x11_mutex: the cleanup does file I/O, possibly on NFS, and switches the euid. It holds
  * g_x11_xauth_mutex, which guards the xauth globals against setup_x11_forwarding() (CS-3365).
+ *
+ * @return nothing
  */
 static void cleanup_x11_xauth_entry() {
    ocs::uti::ScopedMutex xauth_guard("x11_xauth_mutex", &g_x11_xauth_mutex);
    // Nothing of ours in the file means nothing to remove -- and without a cookie
    // there is no way to tell our record from anybody else's, so rewriting the file
    // could only do harm.
-   if (g_x11_xauth_path[0] == '\0' || !g_x11_cookie_written) {
+   if (g_x11_xauth_path.empty() || !g_x11_cookie_written) {
       return;
    }
 
    // Per-user flock so concurrent shepherd add/remove on the same
    // .Xauthority don't lose each other's edits.
-   // + suffix, see setup_x11_forwarding()
-   char lock_path[SGE_PATH_MAX + sizeof("-shepherd.lock")];
-   snprintf(lock_path, sizeof(lock_path), "%s-shepherd.lock", g_x11_xauth_path);
+   const std::string lock_path = g_x11_xauth_path + "-shepherd.lock";
    // Do the file work as the user who wrote the entry, not as root.
    //
    // setup_x11_forwarding() runs with euid = job owner, which is why appending
@@ -695,7 +688,7 @@ static void cleanup_x11_xauth_entry() {
    // fails silently and leaves one Xau record behind per session (CS-2498).
    struct stat xauth_st;
    uid_t owner_uid = g_x11_xauth_uid;
-   if (stat(g_x11_xauth_path, &xauth_st) == 0) {
+   if (stat(g_x11_xauth_path.c_str(), &xauth_st) == 0) {
       owner_uid = xauth_st.st_uid;
    }
    uid_t prev_euid = geteuid();
@@ -715,18 +708,18 @@ static void cleanup_x11_xauth_entry() {
    // gets EACCES on the job owner's 0600 lock file. Returning here then leaks one
    // Xau record per session, forever (CS-2498). Serialising is the better case,
    // cleaning up unserialised is still much better than not cleaning up.
-   int lock_fd = open(lock_path, O_CREAT | O_RDWR, 0600);
+   int lock_fd = open(lock_path.c_str(), O_CREAT | O_RDWR, 0600);
    if (lock_fd < 0) {
       shepherd_trace("cleanup_x11_xauth_entry: cannot open lock %s: %s -- continuing unserialised",
-                     lock_path, ocs_strerror(errno));
+                     lock_path.c_str(), ocs_strerror(errno));
    } else if (flock(lock_fd, LOCK_EX) != 0) {
       shepherd_trace("cleanup_x11_xauth_entry: cannot acquire lock %s: %s -- continuing unserialised",
-                     lock_path, ocs_strerror(errno));
+                     lock_path.c_str(), ocs_strerror(errno));
       close(lock_fd);
       lock_fd = -1;
    }
 
-   FILE *src = fopen(g_x11_xauth_path, "rb");
+   FILE *src = fopen(g_x11_xauth_path.c_str(), "rb");
    if (src == nullptr) {
       // No xauth file: nothing to clean.
       if (lock_fd >= 0) { flock(lock_fd, LOCK_UN); close(lock_fd); }
@@ -832,10 +825,10 @@ static void cleanup_x11_xauth_entry() {
       shepherd_trace("cleanup_x11_xauth_entry: no entry of this session found (display :%d)",
                      g_x11_display_num);
    } else {
-      int fd = open(g_x11_xauth_path, O_WRONLY);
+      int fd = open(g_x11_xauth_path.c_str(), O_WRONLY);
       if (fd < 0) {
          shepherd_trace("cleanup_x11_xauth_entry: cannot open %s for writing: %s",
-                        g_x11_xauth_path, ocs_strerror(errno));
+                        g_x11_xauth_path.c_str(), ocs_strerror(errno));
       } else {
          bool ok = true;
          size_t off = 0;
@@ -854,7 +847,7 @@ static void cleanup_x11_xauth_entry() {
                            removed, g_x11_display_num);
          } else {
             shepherd_trace("cleanup_x11_xauth_entry: writing %s failed: %s",
-                           g_x11_xauth_path, ocs_strerror(errno));
+                           g_x11_xauth_path.c_str(), ocs_strerror(errno));
          }
       }
    }
@@ -2149,7 +2142,7 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
    g_x11_next_conn_id = 0;
    g_x11_next_gen = 0;
    g_x11_socket_path[0] = '\0';
-   g_x11_xauth_path[0]  = '\0';
+   g_x11_xauth_path.clear();
    for (int xi = 0; xi < X11_MAX_CONNS; xi++) {
       g_x11_client_fds[xi] = -1;
       g_x11_client_closing[xi] = false;

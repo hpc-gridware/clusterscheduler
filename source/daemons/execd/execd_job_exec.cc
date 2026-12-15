@@ -704,7 +704,7 @@ static int handle_task(const ocs::tom::ConstElement<ocs::tom::PETR> petrep, char
    ocs::tom::ElementPtr<ocs::tom::PET> new_petep;
    ocs::tom::Element<ocs::tom::PET> petep;
    const char *requested_queue;
-   char new_task_id[1024];
+   std::string new_task_id;
    ocs::tom::List<ocs::tom::JG> gdil;
    int tid = 0;
    const char *qualified_hostname = component_get_qualified_hostname();
@@ -748,11 +748,11 @@ static int handle_task(const ocs::tom::ConstElement<ocs::tom::PETR> petrep, char
 
    /* generate unique task id by combining consecutive number 1-max(uint32_t) */
    tid = std::max(1u, jatep.get<JAT_next_pe_task_id>());
-   snprintf(new_task_id, sizeof(new_task_id), "%d.%s", tid, unqualified_hostname);
-   DPRINTF("using pe_task_id_str %s for job " sge_u32 "." sge_u32"\n", new_task_id, jobid, jataskid);
+   ocs::uti::sprintf_assign(new_task_id, "%d.%s", tid, unqualified_hostname);
+   DPRINTF("using pe_task_id_str %s for job " sge_u32 "." sge_u32"\n", new_task_id.c_str(), jobid, jataskid);
    new_petep = ocs::tom::ElementPtr<ocs::tom::PET>::create();
    petep = new_petep.get();
-   petep.set<PET_id>(new_task_id);
+   petep.set<PET_id>(new_task_id.c_str());
 
    /* set taskid for next task to be started */
    jatep.set<JAT_next_pe_task_id>(tid + 1);
@@ -770,7 +770,7 @@ static int handle_task(const ocs::tom::ConstElement<ocs::tom::PETR> petrep, char
    requested_queue = petrep.get<PETR_queuename>();
 
    DPRINTF("got task (" sge_u32 "/%s) from (%s/%s/%d) %s queue selection\n",
-           jobid, new_task_id,
+           jobid, new_task_id.c_str(),
            commproc, host, id, requested_queue != nullptr ? "with" : "without");
 
    gdil = job_get_queue_for_task(jobid, jataskid, jatep, petep, qualified_hostname, requested_queue);
@@ -813,7 +813,7 @@ static int handle_task(const ocs::tom::ConstElement<ocs::tom::PETR> petrep, char
     */
    {
       // the job reports belong to job_report_execd.cc
-      const auto jr = add_job_report(jobid, jataskid, new_task_id, jep);
+      const auto jr = add_job_report(jobid, jataskid, new_task_id.c_str(), jep);
 
       add_usage(jr, "submission_time", nullptr, petep.get<PET_submission_time>());
 
@@ -831,8 +831,8 @@ static int handle_task(const ocs::tom::ConstElement<ocs::tom::PETR> petrep, char
 
    /* send ack to sender of task */
    if (tid) {
-      DPRINTF("sending tid %s\n", new_task_id);
-      ocs::tom::try_put_str(apb, new_task_id);
+      DPRINTF("sending tid %s\n", new_task_id.c_str());
+      ocs::tom::try_put_str(apb, new_task_id.c_str());
    }
 
    DRETURN(0);
@@ -930,41 +930,29 @@ bool job_verify_execd_job(const ocs::tom::ConstElement<ocs::tom::JB> job, ocs::t
     * except, when it is "/dev/null".
     */
    if (ret) {
-      char stdin_path[SGE_PATH_MAX];
-      char stdout_path[SGE_PATH_MAX];
-      char stderr_path[SGE_PATH_MAX];
-      uint32_t job_id = job.get<JB_job_number>();
-      uint32_t ja_task_id = job.get<JB_ja_tasks>().front().get<JAT_task_number>();
+      const uint32_t job_id = job.get<JB_job_number>();
+      const uint32_t ja_task_id = job.get<JB_ja_tasks>().front().get<JAT_task_number>();
+      const uint32_t path_task_id = job_is_array(job) ? ja_task_id : 0;
 
-      sge_get_path(qualified_hostname,
-                   job.get<JB_stdin_path_list>(), "",
-                   job.get<JB_owner>(),
-                   job.get<JB_job_name>(),
-                   job_id,
-                   job_is_array(job) ? ja_task_id : 0,
-                   SGE_STDIN, stdin_path, SGE_PATH_MAX);
-      sge_get_path(qualified_hostname,
-                   job.get<JB_stdout_path_list>(), "",
-                   job.get<JB_owner>(),
-                   job.get<JB_job_name>(),
-                   job_id,
-                   job_is_array(job) ? ja_task_id : 0,
-                   SGE_STDOUT, stdout_path, SGE_PATH_MAX);
-      sge_get_path(qualified_hostname,
-                   job.get<JB_stderr_path_list>(), "",
-                   job.get<JB_owner>(),
-                   job.get<JB_job_name>(),
-                   job_id,
-                   job_is_array(job) ? ja_task_id : 0,
-                   SGE_STDERR, stderr_path, SGE_PATH_MAX);
-      if (strcmp(stdin_path, "/dev/null") != 0) {
-         if (strcmp(stdin_path, stdout_path) == 0) {
+      const std::string stdin_path = sge_get_path(qualified_hostname, job.get<JB_stdin_path_list>(), "",
+                                                  job.get<JB_owner>(), job.get<JB_job_name>(), job_id,
+                                                  path_task_id, SGE_STDIN);
+      const std::string stdout_path = sge_get_path(qualified_hostname, job.get<JB_stdout_path_list>(), "",
+                                                   job.get<JB_owner>(), job.get<JB_job_name>(), job_id,
+                                                   path_task_id, SGE_STDOUT);
+      const std::string stderr_path = sge_get_path(qualified_hostname, job.get<JB_stderr_path_list>(), "",
+                                                   job.get<JB_owner>(), job.get<JB_job_name>(), job_id,
+                                                   path_task_id, SGE_STDERR);
+      if (stdin_path != "/dev/null") {
+         if (stdin_path == stdout_path) {
             answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
-                              MSG_JOB_SAMEPATHSFORINPUTANDOUTPUT_SSS, stdin_path, "stdout", stdout_path);
+                              MSG_JOB_SAMEPATHSFORINPUTANDOUTPUT_SSS, stdin_path.c_str(), "stdout",
+                              stdout_path.c_str());
             ret = false;
-         } else if (strcmp(stdin_path, stderr_path) == 0) {
+         } else if (stdin_path == stderr_path) {
             answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
-                              MSG_JOB_SAMEPATHSFORINPUTANDOUTPUT_SSS, stdin_path, "stderr", stderr_path);
+                              MSG_JOB_SAMEPATHSFORINPUTANDOUTPUT_SSS, stdin_path.c_str(), "stderr",
+                              stderr_path.c_str());
             ret = false;
          }
       }

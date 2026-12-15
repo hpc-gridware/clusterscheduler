@@ -150,7 +150,7 @@
 /** @brief Name of the file the job's configuration is written to */
 #define CONFIG_FILE "config"
 
-static int ck_login_sh(char *shell);
+static int ck_login_sh(const char *shell);
 
 static int get_nhosts(ocs::tom::ConstList<ocs::tom::JG> gdil_orig);
 
@@ -696,7 +696,6 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    // allocated once and never destroyed, so that no destructor runs at exit(), also in a forked child (CS-3105)
    static ocs::tom::ListPtr<ocs::tom::RN> &processor_set = *new ocs::tom::ListPtr<ocs::tom::RN>;
    const char *cp;
-   char *shell;
    const char *cwd = nullptr;
    // holds the text cwd points to once it is mapped; no longer cut at SGE_PATH_MAX - 1 (CS-3463)
    std::string cwd_out;
@@ -725,15 +724,8 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 #endif
 #endif
 
-   char shepherd_path[SGE_PATH_MAX] = "",
-           tmpdir[SGE_PATH_MAX] = "",
+   char tmpdir[SGE_PATH_MAX] = "",
            active_dir_buffer[SGE_PATH_MAX] = "",
-           shell_path[SGE_PATH_MAX] = "",
-           stdout_path[SGE_PATH_MAX] = "",
-           stderr_path[SGE_PATH_MAX] = "",
-           stdin_path[SGE_PATH_MAX] = "",
-           pe_stdout_path[SGE_PATH_MAX] = "",
-           pe_stderr_path[SGE_PATH_MAX] = "",
            fs_stdin_host[SGE_PATH_MAX] = "\"\"",
            fs_stdin_path[SGE_PATH_MAX] = "",
            fs_stdout_host[SGE_PATH_MAX] = "\"\"",
@@ -745,6 +737,15 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    std::string fname;
    // the script file of the job, empty if there is none; no longer cut at SGE_PATH_MAX - 1 (CS-3463)
    std::string script_file;
+   // the paths below are no longer cut at SGE_PATH_MAX - 1; declared up here, the FCLOSE() gotos must not
+   // cross their initialization
+   std::string shepherd_path;
+   std::string shell_path;
+   std::string stdout_path;
+   std::string stderr_path;
+   std::string stdin_path;
+   // the base name of the shell, points into shell_path
+   const char *shell;
 
    char mail_str[1024];
    const char *shepherd_name;
@@ -1257,17 +1258,14 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    }
 #endif
 
-   sge_get_path(qualified_hostname, jep.get<JB_shell_list>(), cwd,
-                jep.get<JB_owner>(),
-                petep == nullptr ? jep.get<JB_job_name>() : petep.get<PET_name>(),
-                job_id,
-                job_is_array(jep) ? ja_task_id : 0,
-                SGE_SHELL, shell_path, SGE_PATH_MAX);
+   shell_path = sge_get_path(qualified_hostname, jep.get<JB_shell_list>(), cwd, jep.get<JB_owner>(),
+                             petep == nullptr ? jep.get<JB_job_name>() : petep.get<PET_name>(), job_id,
+                             job_is_array(jep) ? ja_task_id : 0, SGE_SHELL);
 
-   if (shell_path[0] == 0) {
-      sge_strlcpy(shell_path, master_q.get<QU_shell>(), sizeof(shell_path));
+   if (shell_path.empty() && master_q.get<QU_shell>() != nullptr) {
+      shell_path = master_q.get<QU_shell>();
    }
-   var_list_set_string(environmentList, "SHELL", shell_path);
+   var_list_set_string(environmentList, "SHELL", shell_path.c_str());
 
    /* forward name of pe to job */
    if (jatep.get<JAT_granted_pe>() != nullptr) {
@@ -1464,12 +1462,12 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    // write add_grp_id to config file and to the job-structure
    fprintf(fp, "add_grp_id=" gid_t_fmt "\n", last_addgrpid);
    {
-      char str_id[256];
-      snprintf(str_id, sizeof(str_id), gid_t_fmt, last_addgrpid);
+      std::string str_id;
+      ocs::uti::sprintf_assign(str_id, gid_t_fmt, last_addgrpid);
       if (petep == nullptr) {
-         jatep.set<JAT_osjobid>(str_id);
+         jatep.set<JAT_osjobid>(str_id.c_str());
       } else {
-         petep.set<PET_osjobid>(str_id);
+         petep.set<PET_osjobid>(str_id.c_str());
       }
    }
 
@@ -1507,27 +1505,12 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
     * in the shepherd. But we need the 'standard' stdin_path (like it is without
     * file staging) later anyway, so we generate it here. */
 
-   sge_get_path(qualified_hostname,
-                jep.get<JB_stdout_path_list>(), cwd,
-                jep.get<JB_owner>(),
-                jep.get<JB_job_name>(),
-                job_id,
-                job_is_array(jep) ? ja_task_id : 0,
-                SGE_STDOUT, stdout_path, SGE_PATH_MAX);
-   sge_get_path(qualified_hostname,
-                jep.get<JB_stderr_path_list>(), cwd,
-                jep.get<JB_owner>(),
-                jep.get<JB_job_name>(),
-                job_id,
-                job_is_array(jep) ? ja_task_id : 0,
-                SGE_STDERR, stderr_path, SGE_PATH_MAX);
-   sge_get_path(qualified_hostname,
-                jep.get<JB_stdin_path_list>(), cwd,
-                jep.get<JB_owner>(),
-                jep.get<JB_job_name>(),
-                job_id,
-                job_is_array(jep) ? ja_task_id : 0,
-                SGE_STDIN, stdin_path, SGE_PATH_MAX);
+   stdout_path = sge_get_path(qualified_hostname, jep.get<JB_stdout_path_list>(), cwd, jep.get<JB_owner>(),
+                              jep.get<JB_job_name>(), job_id, job_is_array(jep) ? ja_task_id : 0, SGE_STDOUT);
+   stderr_path = sge_get_path(qualified_hostname, jep.get<JB_stderr_path_list>(), cwd, jep.get<JB_owner>(),
+                              jep.get<JB_job_name>(), job_id, job_is_array(jep) ? ja_task_id : 0, SGE_STDERR);
+   stdin_path = sge_get_path(qualified_hostname, jep.get<JB_stdin_path_list>(), cwd, jep.get<JB_owner>(),
+                             jep.get<JB_job_name>(), job_id, job_is_array(jep) ? ja_task_id : 0, SGE_STDIN);
 
    DPRINTF("fs_stdin_host=%s\n", fs_stdin_host);
    DPRINTF("fs_stdin_path=%s\n", fs_stdin_path);
@@ -1559,16 +1542,16 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    fprintf(fp, "fs_stderr_tmp_path=%s/%s\n", tmpdir, fs_stderr_file ? fs_stderr_file : "");
    fprintf(fp, "fs_stderr_file_staging=%d\n", bErrorFileStaging);
 
-   fprintf(fp, "stdout_path=%s\n", stdout_path);
-   fprintf(fp, "stderr_path=%s\n", stderr_path);
-   fprintf(fp, "stdin_path=%s\n", stdin_path);
+   fprintf(fp, "stdout_path=%s\n", stdout_path.c_str());
+   fprintf(fp, "stderr_path=%s\n", stderr_path.c_str());
+   fprintf(fp, "stdin_path=%s\n", stdin_path.c_str());
    fprintf(fp, "merge_stderr=%d\n", (int) jep.get<JB_merge_stderr>());
 
    fprintf(fp, "tmpdir=%s\n", tmpdir);
 
-   DPRINTF("stdout_path=%s\n", stdout_path);
-   DPRINTF("stderr_path=%s\n", stderr_path);
-   DPRINTF("stdin_path=%s\n", stdin_path);
+   DPRINTF("stdout_path=%s\n", stdout_path.c_str());
+   DPRINTF("stderr_path=%s\n", stderr_path.c_str());
+   DPRINTF("stdin_path=%s\n", stdin_path.c_str());
    DPRINTF("merge_stderr=%d\n", (int) jep.get<JB_merge_stderr>());
 
    {
@@ -1665,7 +1648,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    }
 
    fprintf(fp, "priority=%s\n", master_q.get<QU_priority>());
-   fprintf(fp, "shell_path=%s\n", shell_path);
+   fprintf(fp, "shell_path=%s\n", shell_path.c_str());
    fprintf(fp, "script_file=%s\n", script_file.c_str());
    fprintf(fp, "job_owner=%s\n", jep.get<JB_owner>());
    fprintf(fp, "min_gid=" sge_u32 "\n", mconf_get_min_gid());
@@ -1726,24 +1709,14 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
                                   pep.get<PE_stop_proc_args>() : "none");
 
       /* build path for stdout of pe scripts */
-      sge_get_path(qualified_hostname,
-                   jep.get<JB_stdout_path_list>(), cwd,
-                   jep.get<JB_owner>(),
-                   jep.get<JB_job_name>(),
-                   job_id,
-                   job_is_array(jep) ? ja_task_id : 0,
-                   SGE_PAR_STDOUT, pe_stdout_path, SGE_PATH_MAX);
-      fprintf(fp, "pe_stdout_path=%s\n", pe_stdout_path);
+      fprintf(fp, "pe_stdout_path=%s\n",
+              sge_get_path(qualified_hostname, jep.get<JB_stdout_path_list>(), cwd, jep.get<JB_owner>(),
+                           jep.get<JB_job_name>(), job_id, job_is_array(jep) ? ja_task_id : 0, SGE_PAR_STDOUT).c_str());
 
       /* build path for stderr of pe scripts */
-      sge_get_path(qualified_hostname,
-                   jep.get<JB_stderr_path_list>(), cwd,
-                   jep.get<JB_owner>(),
-                   jep.get<JB_job_name>(),
-                   job_id,
-                   job_is_array(jep) ? ja_task_id : 0,
-                   SGE_PAR_STDERR, pe_stderr_path, SGE_PATH_MAX);
-      fprintf(fp, "pe_stderr_path=%s\n", pe_stderr_path);
+      fprintf(fp, "pe_stderr_path=%s\n",
+              sge_get_path(qualified_hostname, jep.get<JB_stderr_path_list>(), cwd, jep.get<JB_owner>(),
+                           jep.get<JB_job_name>(), job_id, job_is_array(jep) ? ja_task_id : 0, SGE_PAR_STDERR).c_str());
    }
 
    shell_start_mode = mconf_get_shell_start_mode();
@@ -1752,9 +1725,9 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    shell_start_mode.reset();
 
    /* we need the basename for loginshell test */
-   shell = strrchr(shell_path, '/');
+   shell = strrchr(shell_path.c_str(), '/');
    if (shell == nullptr) {
-      shell = shell_path;
+      shell = shell_path.c_str();
    } else {
       shell++;
    }
@@ -2048,7 +2021,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       if (JOB_TYPE_IS_QLOGIN(jb_now) || JOB_TYPE_IS_QRSH(jb_now)
           || JOB_TYPE_IS_QRLOGIN(jb_now)) {
          ocs::tom::ConstElement<ocs::tom::VA> elem;
-         char daemon[SGE_PATH_MAX];
+         std::string daemon;
 
          fprintf(fp, "master_host=%s\n", masterhost);
          fprintf(fp, "commd_port=-1\n");  /* commd_port not used for GE > 6.0 */
@@ -2059,7 +2032,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 
          fprintf(fp, "ijs_reconnect_timeout=%d\n", mconf_get_ijs_reconnect_timeout());
 
-         snprintf(daemon, sizeof(daemon), "%s/utilbin/%s/", sge_root, arch);
+         ocs::uti::sprintf_assign(daemon, "%s/utilbin/%s/", sge_root, arch);
 
          if(JOB_TYPE_IS_QLOGIN(jb_now)) {
             const std::optional<std::string> qlogin_daemon = mconf_get_qlogin_daemon();
@@ -2070,14 +2043,14 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
             if (JOB_TYPE_IS_QRSH(jb_now)) {
                const std::optional<std::string> rsh_daemon_conf = mconf_get_rsh_daemon();
                const char *rsh_daemon = ocs_conf_c_str(rsh_daemon_conf);
-               sge_strlcat(daemon, "rshd", sizeof(daemon));
+               daemon += "rshd";
                if (strcasecmp(rsh_daemon, NONE_STR) == 0) {
-                  sge_strlcat(daemon, " -l", sizeof(daemon));
-                  fprintf(fp, "rsh_daemon=%s\n", daemon);
+                  daemon += " -l";
+                  fprintf(fp, "rsh_daemon=%s\n", daemon.c_str());
                   write_osjob_id = 0; /* will be done by our rshd */
                } else {
                   fprintf(fp, "rsh_daemon=%s\n", rsh_daemon);
-                  if (strncmp(daemon, rsh_daemon, strlen(daemon)) == 0) {
+                  if (strncmp(daemon.c_str(), rsh_daemon, daemon.size()) == 0) {
                      write_osjob_id = 0; /* will be done by our rshd */
                   }
                }
@@ -2093,14 +2066,14 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
                if (JOB_TYPE_IS_QRLOGIN(jb_now)) {
                   const std::optional<std::string> rlogin_daemon_conf = mconf_get_rlogin_daemon();
                   const char *rlogin_daemon = ocs_conf_c_str(rlogin_daemon_conf);
-                  sge_strlcat(daemon, "rlogind", sizeof(daemon));
+                  daemon += "rlogind";
                   if (strcasecmp(rlogin_daemon, NONE_STR) == 0) {
-                     sge_strlcat(daemon, " -l", sizeof(daemon));
-                     fprintf(fp, "rlogin_daemon=%s\n", daemon);
+                     daemon += " -l";
+                     fprintf(fp, "rlogin_daemon=%s\n", daemon.c_str());
                      write_osjob_id = 0; /* will be done by our rlogind */
                   } else {
                      fprintf(fp, "rlogin_daemon=%s\n", rlogin_daemon);
-                     if (strncmp(daemon, rlogin_daemon, strlen(daemon)) == 0) {
+                     if (strncmp(daemon.c_str(), rlogin_daemon, daemon.size()) == 0) {
                         write_osjob_id = 0; /* will be done by our rlogind */
                      }
                   }
@@ -2172,13 +2145,14 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    }
 
    shepherd_name = SGE_SHEPHERD;
-   snprintf(shepherd_path, sizeof(shepherd_path), "%s/%s/%s", binary_path, arch, shepherd_name);
+   // an over-long path is rejected by stat() with ENAMETOOLONG on the error path below
+   ocs::uti::sprintf_assign(shepherd_path, "%s/%s/%s", binary_path, arch, shepherd_name);
 
-   if (SGE_STAT(shepherd_path, &buf)) {
+   if (SGE_STAT(shepherd_path.c_str(), &buf)) {
       /* second chance: without architecture */
-      snprintf(shepherd_path, sizeof(shepherd_path), "%s/%s", binary_path, shepherd_name);
-      if (SGE_STAT(shepherd_path, &buf)) {
-         err_str = ocs_sprintf(MSG_EXECD_NOSHEPHERD_SSS, arch, shepherd_path, ocs_strerror(errno));
+      ocs::uti::sprintf_assign(shepherd_path, "%s/%s", binary_path, shepherd_name);
+      if (SGE_STAT(shepherd_path.c_str(), &buf)) {
+         err_str = ocs_sprintf(MSG_EXECD_NOSHEPHERD_SSS, arch, shepherd_path.c_str(), ocs_strerror(errno));
          DRETURN(-2);
       }
    }
@@ -2410,7 +2384,7 @@ FCLOSE_ERROR:
  * @param shell the base name of the shell
  * @return 1 if a name in `login_shells` starts with shell, 0 otherwise or when `login_shells` is not set
  */
-static int ck_login_sh(char *shell) {
+static int ck_login_sh(const char *shell) {
    DENTER(TOP_LAYER);
 
    int ret;

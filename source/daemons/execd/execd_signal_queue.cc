@@ -38,8 +38,10 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <string>
 
 #include "uti/ocs_Bits.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_signal.h"
@@ -335,10 +337,8 @@ void sge_send_suspend_mail(const uint32_t signal, const ocs::tom::ConstElement<o
        uint64_t job_sub_time  = 0;
        uint64_t job_exec_time = 0;
 
-       char mail_subject[MAX_STRING_SIZE];
+       std::string mail_subject;
        char mail_body[MAX_STRING_SIZE];
-       char job_sub_time_str[256];
-       char job_exec_time_str[256];
 
        const char *job_name = nullptr;
        const char *job_master_queue = nullptr;
@@ -372,24 +372,20 @@ void sge_send_suspend_mail(const uint32_t signal, const ocs::tom::ConstElement<o
        }
 
 
-       /* make human readable time format */
-       ocs_ctime64_to(job_sub_time_str, sizeof(job_sub_time_str), job_sub_time);
-       ocs_ctime64_to(job_exec_time_str, sizeof(job_exec_time_str), job_exec_time);
-
        if (signal == SGE_SIGSTOP) {
           /* suspended */
           if (job_is_array(jep)) {
-              snprintf(mail_subject, sizeof(mail_subject), MSG_MAIL_SUBJECT_JA_TASK_SUSP_UUS, jobid, taskid, job_name);
+              ocs::uti::sprintf_assign(mail_subject, MSG_MAIL_SUBJECT_JA_TASK_SUSP_UUS, jobid, taskid, job_name);
           } else {
-              snprintf(mail_subject, sizeof(mail_subject), MSG_MAIL_SUBJECT_JOB_SUSP_US, jobid, job_name);
+              ocs::uti::sprintf_assign(mail_subject, MSG_MAIL_SUBJECT_JOB_SUSP_US, jobid, job_name);
           }
           mail_type = MSG_MAIL_TYPE_SUSP;
        } else if (signal == SGE_SIGCONT ) {
           /* continued */
           if (job_is_array(jep)) {
-              snprintf(mail_subject, sizeof(mail_subject), MSG_MAIL_SUBJECT_JA_TASK_CONT_UUS, jobid, taskid, job_name);
+              ocs::uti::sprintf_assign(mail_subject, MSG_MAIL_SUBJECT_JA_TASK_CONT_UUS, jobid, taskid, job_name);
           } else {
-              snprintf(mail_subject, sizeof(mail_subject), MSG_MAIL_SUBJECT_JOB_CONT_US, jobid, job_name);
+              ocs::uti::sprintf_assign(mail_subject, MSG_MAIL_SUBJECT_JOB_CONT_US, jobid, job_name);
           }
           mail_type = MSG_MAIL_TYPE_CONT;
        } else {
@@ -398,10 +394,11 @@ void sge_send_suspend_mail(const uint32_t signal, const ocs::tom::ConstElement<o
        }
 
        /* create mail body */
-       snprintf(mail_body, sizeof(mail_body), MSG_MAIL_BODY_SSSSS, mail_subject, job_master_queue, job_owner, job_sub_time_str, job_exec_time_str);
+       snprintf(mail_body, sizeof(mail_body), MSG_MAIL_BODY_SSSSS, mail_subject.c_str(), job_master_queue, job_owner,
+                ocs_ctime64(job_sub_time).c_str(), ocs_ctime64(job_exec_time).c_str());
        snprintf(mail_body, sizeof(mail_body), "\n");
 
-       mail_to_users(EXECD, mail_users, mail_subject, mail_body, mail_type );
+       mail_to_users(EXECD, mail_users, mail_subject.c_str(), mail_body, mail_type);
    }
    DRETURN_VOID;
 }

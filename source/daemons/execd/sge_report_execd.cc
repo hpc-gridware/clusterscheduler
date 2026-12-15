@@ -36,7 +36,9 @@
  * @brief Assembling and sending the daemon's periodic reports
  */
 #include <cstring>
+#include <string>
 
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
@@ -144,11 +146,6 @@ int sge_send_all_reports(uint64_t now, int which, report_source *report_sources)
    DRETURN(ret);
 }
 
-/* ----------------------------------------
- 
-   add a double value to the load report list lpp 
- 
-*/
 /** @brief Add one floating point load value to a report
  * @param[in,out] lpp the report being assembled
  * @param name the load value's name
@@ -161,19 +158,13 @@ int sge_add_double2load_report(ocs::tom::ListPtr<ocs::tom::LR> &lpp, const char 
                                const char *host, const char *units) {
    DENTER(BASIS_LAYER);
 
-   char load_string[255];
- 
-   snprintf(load_string, sizeof(load_string), "%f%s", value, units?units:"");
-   sge_add_str2load_report(lpp, name, load_string, host);
+   std::string load_string;
+   ocs::uti::sprintf_assign(load_string, "%f%s", value, units != nullptr ? units : "");
+   sge_add_str2load_report(lpp, name, load_string.c_str(), host);
 
    DRETURN(0);
 }
 
-/* ----------------------------------------
-
-   add an integer value to the load report list lpp
-
-*/
 /** @brief Add one integer load value to a report
  * @param[in,out] lpp the report being assembled
  * @param name the load value's name
@@ -185,11 +176,9 @@ int sge_add_int2load_report(ocs::tom::ListPtr<ocs::tom::LR> &lpp, const char *na
                             const char *host) {
    DENTER(BASIS_LAYER);
 
-   char load_string[255];
-   int ret;
-
-   snprintf(load_string, sizeof(load_string), "%d", value);
-   ret = sge_add_str2load_report(lpp, name, load_string, host);
+   std::string load_string;
+   ocs::uti::append_number(load_string, value);
+   const int ret = sge_add_str2load_report(lpp, name, load_string.c_str(), host);
 
    DRETURN(ret);
 }
