@@ -388,7 +388,9 @@ void sge_send_suspend_mail(u_long32 signal, lListElem *master_q, lListElem *jep,
 
        /* create mail body */
        snprintf(mail_body, sizeof(mail_body), MSG_MAIL_BODY_SSSSS, mail_subject, job_master_queue, job_owner, job_sub_time_str, job_exec_time_str);
-       snprintf(mail_body, sizeof(mail_body), "\n");
+       // CS-3561: the newline is appended, it used to replace the body
+       const size_t body_len = strlen(mail_body);
+       snprintf(mail_body + body_len, sizeof(mail_body) - body_len, "\n");
 
        cull_mail(EXECD, mail_users, mail_subject, mail_body, mail_type );
    }
