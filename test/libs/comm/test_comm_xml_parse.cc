@@ -39,6 +39,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <string>
 #include <unistd.h>
 #include <sys/mman.h>
 
@@ -147,6 +148,121 @@ test_am_mid() {
 }
 
 /**
+ * @brief Format a CM as the commlib writes it and parse it
+ * @param dst_host the host of the destination
+ * @param rdata_host the host of the client
+ * @param rdata_comp the component name of the client
+ * @param[out] msg the parsed message, empty if the parse failed
+ * @return the cl_xml_parse_CM() return value
+ */
+static int
+ocs_test_cm_parse(const std::string &dst_host, const std::string &rdata_host, const std::string &rdata_comp,
+                  std::unique_ptr<cl_com_CM_t> &msg) {
+   const char *fmt = CL_CONNECT_MESSAGE;
+   const int length = snprintf(nullptr, 0, fmt, CL_CONNECT_MESSAGE_VERSION, CL_CONNECT_MESSAGE_DATA_FORMAT_BIN,
+                               CL_CONNECT_MESSAGE_DATA_FLOW_MESSAGE, dst_host.c_str(), "qmaster", 1L,
+                               rdata_host.c_str(), rdata_comp.c_str(), 4711L, 6444L,
+                               CL_CONNECT_MESSAGE_AUTOCLOSE_DISABLED);
+   std::string buffer(static_cast<std::size_t>(length) + 1, '\0');
+   snprintf(buffer.data(), buffer.size(), fmt, CL_CONNECT_MESSAGE_VERSION, CL_CONNECT_MESSAGE_DATA_FORMAT_BIN,
+            CL_CONNECT_MESSAGE_DATA_FLOW_MESSAGE, dst_host.c_str(), "qmaster", 1L, rdata_host.c_str(),
+            rdata_comp.c_str(), 4711L, 6444L, CL_CONNECT_MESSAGE_AUTOCLOSE_DISABLED);
+   msg.reset();
+   const int ret = cl_xml_parse_CM(reinterpret_cast<unsigned char *>(buffer.data()),
+                                   static_cast<unsigned long>(length), msg);
+   if (ret != CL_RETVAL_OK) {
+      msg.reset();
+   }
+   return ret;
+}
+
+/**
+ * @brief Format a CRM as the commlib writes it and parse it
+ * @param rdata_host the host of the service
+ * @param params the parameters of the service
+ * @param[out] msg the parsed message, empty if the parse failed
+ * @return the cl_xml_parse_CRM() return value
+ */
+static int
+ocs_test_crm_parse(const std::string &rdata_host, const std::string &params, std::unique_ptr<cl_com_CRM_t> &msg) {
+   const char *fmt = CL_CONNECT_RESPONSE_MESSAGE;
+   const int length = snprintf(nullptr, 0, fmt, CL_CONNECT_RESPONSE_MESSAGE_VERSION,
+                               CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, "ok", rdata_host.c_str(), "qmaster",
+                               1L, params.c_str());
+   std::string buffer(static_cast<std::size_t>(length) + 1, '\0');
+   snprintf(buffer.data(), buffer.size(), fmt, CL_CONNECT_RESPONSE_MESSAGE_VERSION,
+            CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, "ok", rdata_host.c_str(), "qmaster", 1L,
+            params.c_str());
+   msg.reset();
+   const int ret = cl_xml_parse_CRM(reinterpret_cast<unsigned char *>(buffer.data()),
+                                    static_cast<unsigned long>(length), msg);
+   if (ret != CL_RETVAL_OK) {
+      msg.reset();
+   }
+   return ret;
+}
+
+/**
+ * @brief The endpoint fields of a CM are read exactly, an over-long one is refused [T08-T11]
+ *
+ * Until CS-3574 the parser copied at most 254 characters of a field and left the rest with its closing quote in the
+ * buffer; the next field then started at that quote, so comp_name and comp_id were read from the wrong text.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_cm_field_length() {
+   printf("\n--- COMM-XML: endpoint fields of a CM (CS-3574) ---\n");
+   std::unique_ptr<cl_com_CM_t> msg;
+
+   int ret = ocs_test_cm_parse("dsthost", "clienthost", "qsub", msg);
+   CHECK(8, "COMM-XML: a CM is parsed into its endpoint fields",
+         ret == CL_RETVAL_OK && msg != nullptr && msg->dst && msg->rdata && msg->dst->comp_host == "dsthost" &&
+         msg->dst->comp_name == "qmaster" && msg->dst->comp_id == 1 && msg->rdata->comp_host == "clienthost" &&
+         msg->rdata->comp_name == "qsub" && msg->rdata->comp_id == 4711);
+
+   const std::string longest_host(CL_MAXHOSTNAMELEN - 1, 'h');
+   ret = ocs_test_cm_parse("dsthost", longest_host, "qsub", msg);
+   CHECK(9, "COMM-XML: a host name of CL_MAXHOSTNAMELEN - 1 characters is read in full",
+         ret == CL_RETVAL_OK && msg != nullptr && msg->rdata && msg->rdata->comp_host == longest_host &&
+         msg->rdata->comp_name == "qsub" && msg->rdata->comp_id == 4711);
+
+   const std::string long_host(300, 'h');
+   ret = ocs_test_cm_parse("dsthost", long_host, "qsub", msg);
+   CHECK(10, "COMM-XML: a CM with a host name of 300 characters is refused", ret != CL_RETVAL_OK);
+
+   const std::string long_comp(300, 'c');
+   ret = ocs_test_cm_parse("dsthost", "clienthost", long_comp, msg);
+   CHECK(11, "COMM-XML: a CM with a component name of 300 characters is refused", ret != CL_RETVAL_OK);
+}
+
+/**
+ * @brief The fields of a CRM are read exactly, an over-long host is refused, the params are kept in full [T12-T13]
+ *
+ * Until CS-3574 the parameters were cut at 254 characters and an over-long host shifted the following fields.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_crm_field_length() {
+   printf("\n--- COMM-XML: fields of a CRM (CS-3574) ---\n");
+   std::unique_ptr<cl_com_CRM_t> msg;
+
+   std::string params;
+   for (int i = 0; i < 40; i++) {
+      params += "param_" + std::to_string(i) + "=value:";
+   }
+   int ret = ocs_test_crm_parse("servicehost", params, msg);
+   CHECK(12, "COMM-XML: the params of a CRM longer than 254 characters are read in full",
+         ret == CL_RETVAL_OK && msg != nullptr && msg->params && *msg->params == params && msg->rdata &&
+         msg->rdata->comp_host == "servicehost" && msg->rdata->comp_name == "qmaster" && msg->rdata->comp_id == 1);
+
+   const std::string long_host(300, 'h');
+   ret = ocs_test_crm_parse(long_host, "", msg);
+   CHECK(13, "COMM-XML: a CRM with a host name of 300 characters is refused", ret != CL_RETVAL_OK);
+}
+
+/**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
  * @param argv argument vector
@@ -173,6 +289,19 @@ int main(int argc, char *argv[]) {
        {"format AMs for the ids 1, 47, 4711 and 4294967295 as the commlib sends them", "parse them"},
        "every parsed id equals the id that was formatted",
        {}, {4, 5, 6, 7}, test_am_mid},
+      {"XML-04", "endpoint fields of a connect message (CS-3574)",
+       "cl_xml_parse_CM() reads host, component name and id of both endpoints exactly and refuses a field longer "
+       "than a host name may be",
+       {"format CMs as the commlib sends them: short names, a host of CL_MAXHOSTNAMELEN - 1 characters, a host and "
+        "a component name of 300 characters", "parse them"},
+       "the short and the longest host are read exactly, the CMs with a 300 character field are refused",
+       {}, {8, 9, 10, 11}, test_cm_field_length},
+      {"XML-05", "fields of a connect response (CS-3574)",
+       "cl_xml_parse_CRM() keeps parameters of any length and refuses a host longer than a host name may be",
+       {"format a CRM with parameters of more than 254 characters", "format a CRM with a host of 300 characters",
+        "parse them"},
+       "the parameters and the endpoint come back exactly, the CRM with the long host is refused",
+       {}, {12, 13}, test_crm_field_length},
    });
 
    cl_com_cleanup_commlib();
