@@ -41,6 +41,7 @@
 #include <cerrno>
 #include <string>
 
+#include "uti/ocs_string_format.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_string.h"
@@ -58,7 +59,8 @@
 #include "schedd_monitor.h"
 #include "msg_common.h"
 
-static char schedd_log_file[SGE_PATH_MAX + 1] = "";
+/// Path of the scheduler run log, set once by schedd_set_schedd_log_file()
+static std::string schedd_log_file;
 
 /// The run log while a monitored run writes it; opened by the first line, closed by schedd_log_close()
 static thread_local FILE *schedd_log_fp = nullptr;
@@ -68,13 +70,15 @@ static thread_local FILE *schedd_log_fp = nullptr;
  *
  * Composes `<cell root>/common/` #SCHED_LOG_NAME once; a second call does
  * nothing, so the path stays stable for the lifetime of the process.
+ *
+ * @return nothing
  */
 void schedd_set_schedd_log_file() {
    DENTER(TOP_LAYER);
 
-   if (!*schedd_log_file) {
+   if (schedd_log_file.empty()) {
       const char *cell_root = bootstrap_get_cell_root();
-      snprintf(schedd_log_file, sizeof(schedd_log_file), "%s/%s/%s", cell_root, "common", SCHED_LOG_NAME);
+      ocs::uti::sprintf_assign(schedd_log_file, "%s/%s/%s", cell_root, "common", SCHED_LOG_NAME);
    }
 
    DRETURN_VOID;
@@ -106,9 +110,9 @@ int schedd_log(const char *logstr, ocs::tom::ListPtr<ocs::tom::AN> *monitor_alpp
       // do logging (-tsm): the file stays open for the run, a monitored run writes a line per decision and
       // opening and closing it per line costs several round trips each on a network file system
       if (schedd_log_fp == nullptr) {
-         schedd_log_fp = fopen(schedd_log_file, "a");
+         schedd_log_fp = fopen(schedd_log_file.c_str(), "a");
          if (schedd_log_fp == nullptr) {
-            DPRINTF("could not open schedd_log_file " SFQ "\n", schedd_log_file);
+            DPRINTF("could not open schedd_log_file " SFQ "\n", schedd_log_file.c_str());
             DRETURN(-1);
          }
       }
@@ -141,7 +145,7 @@ int schedd_log_close() {
    FCLOSE(fp);
    DRETURN(0);
 FCLOSE_ERROR:
-   DPRINTF(MSG_FILE_ERRORCLOSEINGXY_SS, schedd_log_file, ocs_strerror(errno));
+   DPRINTF(MSG_FILE_ERRORCLOSEINGXY_SS, schedd_log_file.c_str(), ocs_strerror(errno));
    DRETURN(-1);
 }
 

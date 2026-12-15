@@ -443,7 +443,7 @@ static bool get_queue_resource(const ocs::tom::Element<ocs::tom::CE> queue_elem,
    const char *value=nullptr;
    // CS-3185: an attribute without a value (or of a type not rendered below) is stored as an empty string,
    // not as whatever the stack held
-   char as_str[100] = "";
+   std::string as_str;
    ocs::CEntry::Type type;
    int field;
 
@@ -463,7 +463,7 @@ static bool get_queue_resource(const ocs::tom::Element<ocs::tom::CE> queue_elem,
    case ocs::CEntry::Type::INT: {
       const auto ulong_value = queue.get<std::uint32_t>(field);
       dval = (double)ulong_value;
-      snprintf(as_str, 100, sge_u32, ulong_value);
+      ocs::uti::sprintf_assign(as_str, sge_u32, ulong_value);
       break;
    }
 
@@ -478,7 +478,7 @@ static bool get_queue_resource(const ocs::tom::Element<ocs::tom::CE> queue_elem,
    case ocs::CEntry::Type::BOOL: {
       const auto bool_value = queue.get<bool>(field);
       dval = (double)bool_value;
-      snprintf(as_str, 100, "%d", (int)bool_value);
+      ocs::uti::sprintf_assign(as_str, "%d", (int)bool_value);
       break;
    }
 
@@ -505,7 +505,7 @@ static bool get_queue_resource(const ocs::tom::Element<ocs::tom::CE> queue_elem,
          queue_elem.set<CE_stringval>(value);
       } 
       else{
-         queue_elem.set<CE_stringval>(as_str);
+         queue_elem.set<CE_stringval>(as_str.c_str());
       }
    }
 

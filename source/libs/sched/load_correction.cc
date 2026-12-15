@@ -37,7 +37,9 @@
  */
 #include <cstdio>
 #include <cstring>
+#include <string>
 
+#include "uti/ocs_string_format.h"
 #include "uti/sge.h"
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_rmon_macros.h"
@@ -104,6 +106,7 @@ int correct_load(const ocs::tom::ConstList<ocs::tom::JB> running_jobs,
 
    const auto global_host = ocs::tom::Element<ocs::tom::EH>::from_typed(host_list_locate(host_list, SGE_GLOBAL_NAME));
    uint64_t now = sge_get_gmt64();
+   std::string log_string; // run log line, reused for every granted queue
 
    for (const auto job : running_jobs) {
       uint32_t job_id = job.get<JB_job_number>();
@@ -170,12 +173,11 @@ int correct_load(const ocs::tom::ConstList<ocs::tom::JB> running_jobs,
                     (uint32_t)(100*host_lcf), hep.get<EH_load_correction_factor>());
 #endif
             if (monitor_next_run) {
-               char log_string[2048 + 1];
-               snprintf(log_string, sizeof(log_string), "JOB " sge_u32"." sge_u32" [" sge_u32"] in queue " SFN
-                          " increased absolute lc of host " SFN " by " sge_u32" to "
-                          sge_u32"", job_id, ja_task_id, slots, qnm, hnm,
-                          (uint32_t)(host_lcf*100), hep.get<EH_load_correction_factor>());
-               schedd_log(log_string, nullptr, true);
+               ocs::uti::sprintf_assign(log_string, "JOB " sge_u32"." sge_u32" [" sge_u32"] in queue " SFN
+                                        " increased absolute lc of host " SFN " by " sge_u32" to " sge_u32"",
+                                        job_id, ja_task_id, slots, qnm, hnm, (uint32_t)(host_lcf*100),
+                                        hep.get<EH_load_correction_factor>());
+               schedd_log(log_string.c_str(), nullptr, true);
             }
          }
       }
