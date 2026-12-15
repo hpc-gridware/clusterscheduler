@@ -144,6 +144,8 @@ namespace ocs::gdi {
       bool execute_external(lList **answer_list);
       void wait_for_result_external(lList **malpp);
 
+      void take_auth_info(sge_pack_buffer *pb);
+
       u_long32 get_pb_size();
       bool unpack(lList **answer_list, sge_pack_buffer *pb);
       bool unpack_header(lList **answer_list, sge_pack_buffer *pb);
