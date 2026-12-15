@@ -155,12 +155,15 @@ int do_signal_queue(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, sge_pack_buf
                      if (signal == SGE_SIGSTOP) {
                         qinstance_state_set_manual_suspended(master_q, true);
                         if (!ocs::uti::has_all(jatep.get<JAT_state>(), JSUSPENDED)) {
+                           // only this job migrates instead of being suspended, the further jobs of the
+                           // queue still get the suspend
+                           uint32_t job_signal = signal;
                            if (ocs::uti::has_all(jep.get<JB_checkpoint_attr>(), CHECKPOINT_SUSPEND)) {
                               INFO(MSG_JOB_INITMIGRSUSPQ_U, jep.get<JB_job_number>());
-                              signal = SGE_MIGRATE;
+                              job_signal = SGE_MIGRATE;
                            }
-                           if (sge_execd_deliver_signal(signal, jep, jatep, signal == SGE_MIGRATE) == 0) {
-                              sge_send_suspend_mail(signal,master_q, jep, jatep);
+                           if (sge_execd_deliver_signal(job_signal, jep, jatep, job_signal == SGE_MIGRATE) == 0) {
+                              sge_send_suspend_mail(job_signal, master_q, jep, jatep);
                            }
                         }
                      } else {
