@@ -414,6 +414,9 @@ version returned before it, and it did not find the configuration files
 - **Both modes:** *max_advance_reservations* is added with the value 0 only to a global configuration that does
   not have it; a configured value is kept.
 
+Values with the characters `&`, `\` or `|` now arrive in the configuration as they were entered
+([CS-3558](https://hpc-gridware.atlassian.net/browse/CS-3558)).
+
 [//]: # (Each file has to end with two empty lines)
 
 
