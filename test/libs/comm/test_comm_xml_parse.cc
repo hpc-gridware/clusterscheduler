@@ -147,6 +147,30 @@ test_am_mid() {
    CHECK(7, "COMM-XML: the ACK of message 4294967295 names it", ocs_test_am_round_trip(4294967295UL) == 4294967295UL);
 }
 
+/** @brief Run cl_xml_parse_CRM() with @p payload placed flush against a guard page
+ * @param payload  message body bytes (not NUL-terminated on the wire)
+ * @param len      number of bytes in @p payload
+ * @param msg_out  out: parsed CRM message, or none
+ * @return the cl_xml_parse_CRM() return value
+ */
+static int parse_crm_at_guard(const char *payload, size_t len, std::unique_ptr<cl_com_CRM_t> &msg_out) {
+   const long ps = sysconf(_SC_PAGESIZE);
+   char *region = static_cast<char *>(mmap(nullptr, 2 * ps, PROT_READ | PROT_WRITE,
+                                           MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+   msg_out.reset();
+   if (region == MAP_FAILED) {
+      return CL_RETVAL_MALLOC;
+   }
+   mprotect(region + ps, ps, PROT_NONE);            // trailing guard page
+
+   char *const buf = region + ps - len;             // last payload byte ends at the boundary
+   memcpy(buf, payload, len);
+
+   const int ret = cl_xml_parse_CRM(reinterpret_cast<unsigned char *>(buf), len, msg_out);
+   munmap(region, 2 * ps);
+   return ret;
+}
+
 /**
  * @brief Format a CM as the commlib writes it and parse it
  * @param dst_host the host of the destination
@@ -221,9 +245,9 @@ test_cm_field_length() {
          msg->dst->comp_name == "qmaster" && msg->dst->comp_id == 1 && msg->rdata->comp_host == "clienthost" &&
          msg->rdata->comp_name == "qsub" && msg->rdata->comp_id == 4711);
 
-   const std::string longest_host(CL_MAXHOSTNAMELEN - 1, 'h');
+   const std::string longest_host(ocs::comm::ENDPOINT_MAX_NAME_LENGTH, 'h');
    ret = ocs_test_cm_parse("dsthost", longest_host, "qsub", msg);
-   CHECK(9, "COMM-XML: a host name of CL_MAXHOSTNAMELEN - 1 characters is read in full",
+   CHECK(9, "COMM-XML: a host name of ENDPOINT_MAX_NAME_LENGTH characters is read in full",
          ret == CL_RETVAL_OK && msg != nullptr && msg->rdata && msg->rdata->comp_host == longest_host &&
          msg->rdata->comp_name == "qsub" && msg->rdata->comp_id == 4711);
 
@@ -237,7 +261,7 @@ test_cm_field_length() {
 }
 
 /**
- * @brief The fields of a CRM are read exactly, an over-long host is refused, the params are kept in full [T12-T13]
+ * @brief The fields of a CRM are read exactly, an over-long host is refused, the params are kept in full [T12-T14]
  *
  * Until CS-3574 the parameters were cut at 254 characters and an over-long host shifted the following fields.
  *
@@ -260,6 +284,13 @@ test_crm_field_length() {
    const std::string long_host(300, 'h');
    ret = ocs_test_crm_parse(long_host, "", msg);
    CHECK(13, "COMM-XML: a CRM with a host name of 300 characters is refused", ret != CL_RETVAL_OK);
+
+   // a closing tag at the start of the buffer made the end of the field wrap around; the parser then read past the
+   // buffer end - here into the guard page
+   const char closing_first[] = "</params><params>gdi_timeout=60";
+   ret = parse_crm_at_guard(closing_first, sizeof(closing_first) - 1, msg);
+   CHECK(14, "COMM-XML: a CRM starting with a closing tag is parsed without reading past the buffer",
+         msg == nullptr || !msg->params || msg->params->size() < sizeof(closing_first));
 }
 
 /**
@@ -292,16 +323,17 @@ int main(int argc, char *argv[]) {
       {"XML-04", "endpoint fields of a connect message (CS-3574)",
        "cl_xml_parse_CM() reads host, component name and id of both endpoints exactly and refuses a field longer "
        "than a host name may be",
-       {"format CMs as the commlib sends them: short names, a host of CL_MAXHOSTNAMELEN - 1 characters, a host and "
+       {"format CMs as the commlib sends them: short names, a host of ENDPOINT_MAX_NAME_LENGTH characters, a host and "
         "a component name of 300 characters", "parse them"},
        "the short and the longest host are read exactly, the CMs with a 300 character field are refused",
        {}, {8, 9, 10, 11}, test_cm_field_length},
       {"XML-05", "fields of a connect response (CS-3574)",
        "cl_xml_parse_CRM() keeps parameters of any length and refuses a host longer than a host name may be",
        {"format a CRM with parameters of more than 254 characters", "format a CRM with a host of 300 characters",
-        "parse them"},
-       "the parameters and the endpoint come back exactly, the CRM with the long host is refused",
-       {}, {12, 13}, test_crm_field_length},
+        "parse them", "parse a CRM starting with </params> flush against an unmapped guard page"},
+       "the parameters and the endpoint come back exactly, the CRM with the long host is refused, a CRM starting "
+       "with a closing tag is parsed without reading past its end",
+       {}, {12, 13, 14}, test_crm_field_length},
    });
 
    cl_com_cleanup_commlib();

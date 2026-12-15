@@ -40,6 +40,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 #include "comm/cl_commlib.h"
 #include "comm/lists/cl_lists.h"
@@ -385,6 +386,84 @@ int cl_xml_parse_GMSH(unsigned char *buffer, unsigned long buffer_length, cl_com
    return CL_RETVAL_OK;
 }
 
+/**
+ * @brief The text of a range of the message, up to the first NUL in it
+ *
+ * @param buffer the message
+ * @param begin the first position of the text
+ * @param end the last position of the text, not before @p begin
+ * @return the text
+ */
+static std::string
+ocs_xml_text_until_nul(const unsigned char *const buffer, const unsigned long begin, const unsigned long end) {
+   const char *const text = reinterpret_cast<const char *>(&buffer[begin]);
+   return {text, strnlen(text, end - begin + 1)};
+}
+
+/**
+ * @brief Read the next quoted value of an endpoint tag
+ *
+ * Skips the text up to the next `"`, then reads up to the closing `"`, which is consumed. A value without its
+ * closing quote ends at @p end. Like the C strings it replaces, a value ends at a NUL in it.
+ *
+ * @param buffer the message
+ * @param[in,out] i the position to start at; set behind the value
+ * @param end the last position that belongs to the tag
+ * @param[out] value the value
+ * @return true if a value was read, false if it is longer than ocs::comm::ENDPOINT_MAX_NAME_LENGTH characters
+ */
+static bool
+ocs_xml_parse_quoted_value(const unsigned char *const buffer, unsigned long &i, const unsigned long end,
+                           std::string &value) {
+   value.clear();
+   bool in_value = false;
+   while (i <= end) {
+      const char c = static_cast<char>(buffer[i]);
+      i++;
+      if (c == '\"') {
+         if (in_value) {
+            break;
+         }
+         in_value = true;
+         continue;
+      }
+      if (in_value) {
+         if (value.size() >= ocs::comm::ENDPOINT_MAX_NAME_LENGTH) {
+            return false;
+         }
+         value.push_back(c);
+      }
+   }
+   // the value ends at a NUL in it, the parser writes one over every '>' it passes
+   value.resize(strnlen(value.c_str(), value.size()));
+   return true;
+}
+
+/**
+ * @brief Read the host, the component name and the component id of an endpoint tag
+ *
+ * Until CS-3574 a value was cut at 254 characters and its rest shifted the following values.
+ *
+ * @param buffer the message
+ * @param begin the first position of the tag's attributes
+ * @param end the last position of the tag's attributes
+ * @param[out] endpoint receives host, name and id
+ * @return true on success, false if a value is longer than ocs::comm::ENDPOINT_MAX_NAME_LENGTH characters
+ */
+static bool
+ocs_xml_parse_endpoint(const unsigned char *const buffer, const unsigned long begin, const unsigned long end,
+                       cl_com_endpoint_t &endpoint) {
+   unsigned long i = begin;
+   std::string id;
+   if (!ocs_xml_parse_quoted_value(buffer, i, end, endpoint.comp_host) ||
+       !ocs_xml_parse_quoted_value(buffer, i, end, endpoint.comp_name) ||
+       !ocs_xml_parse_quoted_value(buffer, i, end, id)) {
+      return false;
+   }
+   endpoint.comp_id = cl_util_get_ulong_value(id.c_str());
+   return true;
+}
+
 /** @brief Parse a client's connect message out of a buffer
  * @param buffer the received bytes
  * @param buffer_length how many
@@ -393,9 +472,6 @@ int cl_xml_parse_GMSH(unsigned char *buffer, unsigned long buffer_length, cl_com
  */
 int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_CM_t> &message) {
 
-   unsigned long i;
-   char help_buf[256];
-   unsigned long help_buf_pointer = 0;
    unsigned long buf_pointer = 0;
    int in_tag = 0;
    unsigned long tag_begin = 0;
@@ -565,134 +641,19 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, std::uni
    /* get rdata */
    if (rdata_begin > 0 && rdata_end >= rdata_begin) {
       message->rdata.emplace();
-      i = rdata_begin;
-
-      tag_begin = 0;
-      help_buf_pointer = 0;
-      while (i <= rdata_end && help_buf_pointer < 254) {
-         if (buffer[i] == '\"') {
-            if (tag_begin == 1) {
-               i++;
-               break;
-            }
-            tag_begin = 1;
-            i++;
-            continue;
-         }
-         if (tag_begin == 1) {
-            help_buf[help_buf_pointer++] = buffer[i];
-         }
-         i++;
+      if (!ocs_xml_parse_endpoint(buffer, rdata_begin, rdata_end, *message->rdata)) {
+         DPRINTF_LAYER(COMMD_LAYER, "rdata value too long");
+         return CL_RETVAL_UNKNOWN;
       }
-      help_buf[help_buf_pointer] = '\0';
-      message->rdata->comp_host = help_buf;
-      tag_begin = 0;
-      help_buf_pointer = 0;
-      while (i <= rdata_end && help_buf_pointer < 254) {
-
-         if (buffer[i] == '\"') {
-            if (tag_begin == 1) {
-               i++;
-               break;
-            }
-            tag_begin = 1;
-            i++;
-            continue;
-         }
-         if (tag_begin == 1) {
-            help_buf[help_buf_pointer++] = buffer[i];
-         }
-         i++;
-      }
-      help_buf[help_buf_pointer] = 0;
-      message->rdata->comp_name = help_buf;
-      tag_begin = 0;
-      help_buf_pointer = 0;
-      while (i <= rdata_end && help_buf_pointer < 254) {
-
-         if (buffer[i] == '\"') {
-            if (tag_begin == 1) {
-               i++;
-               break;
-            }
-            tag_begin = 1;
-            i++;
-            continue;
-         }
-         if (tag_begin == 1) {
-            help_buf[help_buf_pointer++] = buffer[i];
-         }
-         i++;
-      }
-      help_buf[help_buf_pointer] = 0;
-      message->rdata->comp_id = cl_util_get_ulong_value(help_buf);
    }
 
    /* get dst data */
    if (dst_begin > 0 && dst_end >= dst_begin) {
       message->dst.emplace();
-
-      i = dst_begin;
-
-      tag_begin = 0;
-      help_buf_pointer = 0;
-      while (i <= dst_end && help_buf_pointer < 254) {
-         if (buffer[i] == '\"') {
-            if (tag_begin == 1) {
-               i++;
-               break;
-            }
-            tag_begin = 1;
-            i++;
-            continue;
-         }
-         if (tag_begin == 1) {
-            help_buf[help_buf_pointer++] = buffer[i];
-         }
-         i++;
+      if (!ocs_xml_parse_endpoint(buffer, dst_begin, dst_end, *message->dst)) {
+         DPRINTF_LAYER(COMMD_LAYER, "dst value too long");
+         return CL_RETVAL_UNKNOWN;
       }
-      help_buf[help_buf_pointer] = '\0';
-      message->dst->comp_host = help_buf;
-      tag_begin = 0;
-      help_buf_pointer = 0;
-      while (i <= dst_end && help_buf_pointer < 254) {
-
-         if (buffer[i] == '\"') {
-            if (tag_begin == 1) {
-               i++;
-               break;
-            }
-            tag_begin = 1;
-            i++;
-            continue;
-         }
-         if (tag_begin == 1) {
-            help_buf[help_buf_pointer++] = buffer[i];
-         }
-         i++;
-      }
-      help_buf[help_buf_pointer] = 0;
-      message->dst->comp_name = help_buf;
-      tag_begin = 0;
-      help_buf_pointer = 0;
-      while (i <= dst_end && help_buf_pointer < 254) {
-
-         if (buffer[i] == '\"') {
-            if (tag_begin == 1) {
-               i++;
-               break;
-            }
-            tag_begin = 1;
-            i++;
-            continue;
-         }
-         if (tag_begin == 1) {
-            help_buf[help_buf_pointer++] = buffer[i];
-         }
-         i++;
-      }
-      help_buf[help_buf_pointer] = 0;
-      message->dst->comp_id = cl_util_get_ulong_value(help_buf);
    }
 
    /* check complete return structure of dst and rdata */
@@ -716,9 +677,6 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, std::uni
  */
 int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_CRM_t> &message) {
 
-   unsigned long i;
-   char help_buf[256];
-   unsigned long help_buf_pointer = 0;
    unsigned long buf_pointer = 0;
    int in_tag = 0;
    unsigned long tag_begin = 0;
@@ -775,7 +733,8 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, std::un
                      if (cs_begin == 0) {
                         cs_begin = tag_begin + 3;
                      }
-                  } else {
+                  } else if (buf_pointer >= 5) {
+                     // a closing tag at the start of the buffer has no text before it (CS-3574)
                      cs_end = buf_pointer - 5;
                   }
                } else if (strncmp(charptr, "rdata", 5) == 0) {
@@ -783,7 +742,8 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, std::un
                      if (rdata_begin == 0) {
                         rdata_begin = tag_begin + 6;
                      }
-                  } else {
+                  } else if (buf_pointer >= 8) {
+                     // a closing tag at the start of the buffer has no text before it (CS-3574)
                      rdata_end = buf_pointer - 8;
                   }
                } else if (strncmp(charptr, "params", 6) == 0) {
@@ -791,7 +751,8 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, std::un
                      if (params_begin == 0) {
                         params_begin = tag_begin + 7;
                      }
-                  } else {
+                  } else if (buf_pointer >= 9) {
+                     // a closing tag at the start of the buffer has no text before it (CS-3574)
                      params_end = buf_pointer - 9;
                   }
                }
@@ -807,123 +768,41 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, std::un
 
    /* get cs_condition */
    if (cs_begin > 0 && cs_end >= cs_begin) {
-      i = cs_begin;
-      tag_begin = 0;
-      help_buf_pointer = 0;
-      while (i <= cs_end && help_buf_pointer < 254) {
-         if (buffer[i] == '\"') {
-            if (tag_begin == 1) {
-               i++;
-               break;
-            }
-            tag_begin = 1;
-            i++;
-            continue;
-         }
-         if (tag_begin == 1) {
-            help_buf[help_buf_pointer++] = buffer[i];
-         }
-         i++;
+      unsigned long i = cs_begin;
+      std::string condition;
+      if (!ocs_xml_parse_quoted_value(buffer, i, cs_end, condition)) {
+         DPRINTF_LAYER(COMMD_LAYER, "cs condition too long");
+         return CL_RETVAL_UNKNOWN;
       }
-      help_buf[help_buf_pointer] = '\0';
 
-      if (strcmp(CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, help_buf) == 0) {
+      if (condition == CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK) {
          message->cs_condition = CL_CRM_CS_CONNECTED;
-      } else if (strcmp(CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED, help_buf) == 0) {
+      } else if (condition == CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED) {
          message->cs_condition = CL_CRM_CS_DENIED;
-      } else if (strcmp(CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_UNSUP_DATA_FORMAT, help_buf) == 0) {
+      } else if (condition == CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_UNSUP_DATA_FORMAT) {
          message->cs_condition = CL_CRM_CS_UNSUPPORTED;
-      } else if (strcmp(CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_UNIQUE, help_buf) == 0) {
+      } else if (condition == CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_UNIQUE) {
          message->cs_condition = CL_CRM_CS_ENDPOINT_NOT_UNIQUE;
       }
+      // the text follows the '>' of the opening tag, it is kept in full (CS-3574)
       i++;
-      help_buf_pointer = '\0';
-      while (i <= cs_end && help_buf_pointer < 254) {
-         help_buf[help_buf_pointer++] = buffer[i];
-         i++;
-      }
-      help_buf[help_buf_pointer] = 0;
-      message->cs_text = help_buf;
+      // up to the first NUL, the parser writes one over every '>' it passes
+      message->cs_text = i <= cs_end ? ocs_xml_text_until_nul(buffer, i, cs_end) : std::string();
    }
 
    /* get rdata */
    if (rdata_begin > 0 && rdata_end >= rdata_begin) {
       message->rdata.emplace();
-      i = rdata_begin;
-
-      tag_begin = 0;
-      help_buf_pointer = 0;
-      while (i <= rdata_end && help_buf_pointer < 254) {
-         if (buffer[i] == '\"') {
-            if (tag_begin == 1) {
-               i++;
-               break;
-            }
-            tag_begin = 1;
-            i++;
-            continue;
-         }
-         if (tag_begin == 1) {
-            help_buf[help_buf_pointer++] = buffer[i];
-         }
-         i++;
+      if (!ocs_xml_parse_endpoint(buffer, rdata_begin, rdata_end, *message->rdata)) {
+         DPRINTF_LAYER(COMMD_LAYER, "rdata value too long");
+         return CL_RETVAL_UNKNOWN;
       }
-      help_buf[help_buf_pointer] = '\0';
-      message->rdata->comp_host = help_buf;
-
-      tag_begin = 0;
-      help_buf_pointer = 0;
-      while (i <= rdata_end && help_buf_pointer < 254) {
-
-         if (buffer[i] == '\"') {
-            if (tag_begin == 1) {
-               i++;
-               break;
-            }
-            tag_begin = 1;
-            i++;
-            continue;
-         }
-         if (tag_begin == 1) {
-            help_buf[help_buf_pointer++] = buffer[i];
-         }
-         i++;
-      }
-      help_buf[help_buf_pointer] = '\0';
-      message->rdata->comp_name = help_buf;
-
-      tag_begin = 0;
-      help_buf_pointer = 0;
-      while (i <= rdata_end && help_buf_pointer < 254) {
-
-         if (buffer[i] == '\"') {
-            if (tag_begin == 1) {
-               i++;
-               break;
-            }
-            tag_begin = 1;
-            i++;
-            continue;
-         }
-         if (tag_begin == 1) {
-            help_buf[help_buf_pointer++] = buffer[i];
-         }
-         i++;
-      }
-      help_buf[help_buf_pointer] = '\0';
-      message->rdata->comp_id = cl_util_get_ulong_value(help_buf);
    }
 
    /* get env params */
    if (params_begin > 0 && params_end >= params_begin) {
-      i = params_begin;
-      help_buf_pointer = 0;
-      while (i <= params_end && help_buf_pointer < 254) {
-         help_buf[help_buf_pointer++] = buffer[i];
-         i++;
-      }
-      help_buf[help_buf_pointer] = '\0';
-      message->params = help_buf;
+      // kept in full, it was cut at 254 characters before CS-3574
+      message->params = ocs_xml_text_until_nul(buffer, params_begin, params_end);
    }
 
    message->formats = "not supported";
