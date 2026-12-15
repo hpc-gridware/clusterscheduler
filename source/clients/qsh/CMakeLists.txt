@@ -23,6 +23,7 @@ add_executable(
       qsh
         ocs_qsh.cc
         ocs_qsh_parse.cc
+        ocs_qsh_socket.cc
       sge_client_ijs.cc
       ../../common/ocs_parse_job.cc
       ../../common/parse_qsub.cc

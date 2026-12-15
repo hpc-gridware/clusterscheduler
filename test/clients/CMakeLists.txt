@@ -27,6 +27,15 @@ target_include_directories(test_clients_qacct_fields PRIVATE "./" ${SGE_INCLUDES
 target_link_libraries(test_clients_qacct_fields PRIVATE uti commlists ${SGE_LIBS})
 add_test(NAME test_clients_qacct_fields COMMAND test_clients_qacct_fields)
 
+# the upper bound of the message qrsh reads from its socket (CS-3555); the reader is compiled in, uti for logging
+add_executable(test_clients_qrsh_socket test_clients_qrsh_socket.cc
+               "${CMAKE_SOURCE_DIR}/source/clients/qsh/ocs_qsh_socket.cc")
+target_include_directories(test_clients_qrsh_socket PRIVATE "./" ${SGE_INCLUDES}
+                           "${CMAKE_SOURCE_DIR}/source/clients/qsh")
+target_link_libraries(test_clients_qrsh_socket PRIVATE uti commlists ${SGE_LIBS})
+add_test(NAME test_clients_qrsh_socket COMMAND test_clients_qrsh_socket)
+
 if (INSTALL_SGE_TEST)
    install(TARGETS test_clients_qacct_fields DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_clients_qrsh_socket DESTINATION testbin/${SGE_ARCH})
 endif ()

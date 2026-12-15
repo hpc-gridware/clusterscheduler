@@ -86,6 +86,7 @@
 #include "usage.h"
 #include "parse_qsub.h"
 #include "ocs_qsh_parse.h"
+#include "ocs_qsh_socket.h"
 #include "ocs_client_parse.h"
 #include "msg_clients_common.h"
 #include "msg_qsh.h"
@@ -136,7 +137,6 @@ static bool g_new_interactive_job_support = false;
 
 static int open_qrsh_socket(int *port, ocs::tom::ConstList<ocs::tom::RN> port_range);
 static int wait_for_qrsh_socket(int sock, int timeout);
-[[nodiscard]] static bool read_from_qrsh_socket(int msgsock, std::string &message);
 static int get_remote_exit_code(int sock);
 static const char *quote_argument(const char *arg);
 static int parse_result_list(ocs::tom::ConstList<ocs::tom::AN> alp, int *alp_error);
@@ -453,46 +453,6 @@ static int wait_for_qrsh_socket(int sock, int timeout) {
 }
 
 /**
- * @brief Read a message from socket
- *
- * Tries to read characters from the socket msgsock until a null byte
- * is received, and closes the socket then.
- *
- * Before CS-3555 the message was read into a function-static buffer of 1024 bytes, without a bound check: a
- * longer message overran it. It is read into the caller's string now and has no length limit.
- *
- * @param msgsock file/socket descriptor to read from
- * @param[out] message receives the message without the null byte; its content is replaced
- *
- * @return true if a message was read, false if an error occurred (the socket stays open then, as before)
- */
-[[nodiscard]] static bool
-read_from_qrsh_socket(const int msgsock, std::string &message) {
-   DENTER(TOP_LAYER);
-
-   message.clear();
-   while (true) {
-      char c;
-      const ssize_t rval = read(msgsock, &c, 1);
-      if (rval == -1) {
-         ERROR(MSG_QSH_ERRORREADINGSTREAMMESSAGE_S, ocs_strerror(errno));
-         DRETURN(false);
-      }
-      if (rval == 0) {
-         ERROR(SFNMAX, MSG_QSH_ERRORENDINGCONNECTION);
-         DRETURN(false);
-      }
-      if (c == '\0') {
-         break;
-      }
-      message += c;
-   }
-
-   close(msgsock);
-   DRETURN(true);
-}
-
-/**
  * @brief Read returncode from socket
  *
  * Reads the returncode of the client program from a socket connection
@@ -507,7 +467,7 @@ read_from_qrsh_socket(const int msgsock, std::string &message) {
  *
  * @return the returncode of the client program, -1, if the read failed
  *
- * @see #wait_for_qrsh_socket, #read_from_qrsh_socket
+ * @see #wait_for_qrsh_socket, ocs::qsh::read_qrsh_socket_message()
  */
 static int get_remote_exit_code(int sock) {
    DENTER(TOP_LAYER);
@@ -518,7 +478,7 @@ static int get_remote_exit_code(int sock) {
 
    msgsock = wait_for_qrsh_socket(sock, QSH_SOCKET_FINAL_TIMEOUT);
    if (msgsock != -1) {
-      if (std::string s_ret; read_from_qrsh_socket(msgsock, s_ret) && !s_ret.empty()) {
+      if (std::string s_ret; ocs::qsh::read_qrsh_socket_message(msgsock, s_ret) && !s_ret.empty()) {
          if (const auto colon = s_ret.find(':'); colon != std::string::npos) {
             fprintf(stderr, "%s\n", s_ret.c_str() + colon + 1);
             s_ret.resize(colon);
@@ -799,13 +759,13 @@ static int start_client_program(const char *client_name,
  *
  * @return 1, if everything ok, 0, if the required parameters are not found
  *
- * @see #read_from_qrsh_socket
+ * @see ocs::qsh::read_qrsh_socket_message()
  */
 static int get_client_server_context(int msgsock, QloginContext &context) {
    DENTER(TOP_LAYER);
 
    std::string data;
-   if (!read_from_qrsh_socket(msgsock, data) || data.empty()) {
+   if (!ocs::qsh::read_qrsh_socket_message(msgsock, data) || data.empty()) {
       ERROR(MSG_QSH_ERRORREADINGCONTEXTFROMQLOGIN_STARTER_S,"qlogin_starter");
       DRETURN(0);
    }
