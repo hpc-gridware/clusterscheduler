@@ -665,34 +665,20 @@ sge_ls_expand_variables(const char *qualified_hostname, const char *scriptfile,
    DRETURN(true);
 }
 
-/****** execd/loadsensor/sge_ls_start() ***************************************
-*  NAME
-*     sge_ls_start -- start/stop/restart loadsensors 
-*
-*  SYNOPSIS
-*     int sge_ls_start(const char *scriptfiles)
-*
-*  FUNCTION
-*     The 'scriptfiles' parameter will be parsed. Each
-*     loadsensor not contained in the global list 
-*     'ls_list' (LS_Type) will be added and the process 
-*     will be started. 
-*
-*     Loadsensors wich are contained in the global list
-*     but not in 'scriptfiles' will be stopped and 
-*     removed.
-*
-*     Depending on global variables additional internal
-*     loadsensors will be started:
-*      'has_to_use_gnu_load_sensor' == 1  => start qloadsensor
-*      'has_to_use_qidle' == 1            => start qidle
-*     
-*  INPUTS
-*     scriptfiles - comma separated list of scriptfiles
-*
-*  RESULT
-*     LS_OK
-******************************************************************************/
+/**
+ * @brief Start, stop and restart the load sensors
+ *
+ * The comma separated list 'scriptfiles' is parsed. Each load sensor not contained in the global list 'ls_list'
+ * (LS_Type) is added and its process is started. Load sensors which are contained in the global list but not in
+ * 'scriptfiles' are stopped and removed. Depending on global variables additional internal load sensors are started:
+ * 'has_to_use_gnu_load_sensor' starts qloadsensor, 'has_to_use_qidle' starts qidle.
+ *
+ * @param qualified_hostname the name of this host, for the special variables in a path
+ * @param binary_path where to find the load sensor binaries
+ * @param scriptfiles comma separated list of scriptfiles
+ *
+ * @return LS_OK; the list of scriptfiles has no length limit any more (CS-3565)
+ */
 static int sge_ls_start(const char *qualified_hostname, const char *binary_path, char *scriptfiles)
 {
    lListElem *ls_elem = nullptr;        /* LS_Type */
@@ -711,15 +697,13 @@ static int sge_ls_start(const char *qualified_hostname, const char *binary_path,
    if ((scriptfiles != nullptr) && (strcasecmp(scriptfiles, "NONE") != 0)) {
       char *scriptfile = nullptr;
 
-       if (strlen(scriptfiles) > MAX_STRING_SIZE - 1) {
-          DRETURN(LS_NOT_STARTED);
-       }
-   
-      strcpy(scriptfiles_buffer, scriptfiles);
+      // CS-3565: a copy of any length to tokenize; a list longer than MAX_STRING_SIZE - 1 used to start no
+      // load sensor at all
+      std::string scriptfiles_copy{scriptfiles};
       /* add new load sensors if necessary 
        * and remove tags from the existing load sensors 
        * contained in 'scriptfiles' */
-      scriptfile = strtok(scriptfiles_buffer, ",\n");
+      scriptfile = strtok(scriptfiles_copy.data(), ",\n");
       while (scriptfile) {
          // the load sensor is known by its path with the special variables expanded
          std::string expanded;
