@@ -2749,34 +2749,31 @@ int sge_load_alarm(char *reason, const size_t reason_size, const ocs::tom::Const
 
 
 /**
- * @brief Renders the reasons a queue is in load alarm
+ * @brief Appends the reasons a queue is in load alarm
  *
  * Same checks as sge_load_alarm(), but it reports every exceeded threshold
  * rather than stopping at the first - this is what `qstat -explain a` prints.
+ * The reasons are separated by a newline and a tab.
  *
- * @param[in]  qep            the queue instance
- * @param[in]  threshold      the thresholds to check
- * @param[in]  exechost_list  the execution hosts, for the load values
- * @param[in]  centry_list    the system wide attribute configuration
- * @param[in]  load_adjustments the job load adjustments of the scheduler
- *                            configuration; an empty handle fetches them
- *                            from the data store of the calling thread
- * @param[out] reason         buffer receiving the reasons
- * @param[in]  reason_size    size of the `reason` buffer
- * @param[in]  threshold_type name of the threshold kind, used in the text
+ * @param[in,out] out            the reasons are appended to this string
+ * @param[in]     qep            the queue instance
+ * @param[in]     threshold      the thresholds to check
+ * @param[in]     exechost_list  the execution hosts, for the load values
+ * @param[in]     centry_list    the system wide attribute configuration
+ * @param[in]     load_adjustments the job load adjustments of the scheduler
+ *                               configuration; an empty handle fetches them
+ *                               from the data store of the calling thread
+ * @param[in]     threshold_type name of the threshold kind, used in the text
  *
- * @return `reason`
+ * @return `out`
  */
-
-char *sge_load_alarm_reason(const ocs::tom::Element<ocs::tom::QU> qep,
-                            const ocs::tom::ConstList<ocs::tom::CE> threshold,
-                            const ocs::tom::ConstList<ocs::tom::EH> exechost_list,
-                            const ocs::tom::ConstList<ocs::tom::CE> centry_list,
-                            const ocs::tom::ConstList<ocs::tom::CE> load_adjustments, char *reason,
-                            const int reason_size, const char *threshold_type) {
+std::string &
+ocs_load_alarm_reason_append(std::string &out, const ocs::tom::Element<ocs::tom::QU> qep,
+                             const ocs::tom::ConstList<ocs::tom::CE> threshold,
+                             const ocs::tom::ConstList<ocs::tom::EH> exechost_list,
+                             const ocs::tom::ConstList<ocs::tom::CE> centry_list,
+                             const ocs::tom::ConstList<ocs::tom::CE> load_adjustments, const char *threshold_type) {
    DENTER(TOP_LAYER);
-
-   *reason = 0;
 
    /* no threshold -> no alarm */
    if (threshold) {
@@ -2787,36 +2784,30 @@ char *sge_load_alarm_reason(const ocs::tom::Element<ocs::tom::QU> qep,
 
       /* check all thresholds */
       for (auto tep : threshold) {
-         const char *name;             /* complex attrib name */
-         ocs::tom::ConstElement<ocs::tom::CE> cep;         /* actual complex attribute */
-         char dom_str[5];              /* dominance as string */
-         uint32_t dom_val;             /* dominance as u_long */
-         char buffer[MAX_STRING_SIZE]; /* buffer for one line */
-         const char *load_value;       /* actual load value */
-         const char *limit_value;      /* limit defined by threshold */
-
-         name = tep.get<CE_name>();
+         const char *name = tep.get<CE_name>(); /* complex attrib name */
 
          if (first) {
             first = false;
          } else {
-            strncat(reason, "\n\t", reason_size);
+            out.append("\n\t");
          }
 
          /* find actual complex attribute */
-         if (!(cep = rlp->find_first<CE_name>(name))) {
+         const auto cep = rlp->find_first<CE_name>(name); /* actual complex attribute */
+         if (!cep) {
             /* no complex attribute for threshold -> ERROR */
             if (qinstance_state_is_unknown(qep)) {
-               snprintf(buffer, MAX_STRING_SIZE, MSG_QINSTANCE_VALUEMISSINGMASTERDOWN_S, name);
+               ocs::uti::sprintf_append(out, MSG_QINSTANCE_VALUEMISSINGMASTERDOWN_S, name);
             } else {
-               snprintf(buffer, MAX_STRING_SIZE, MSG_SCHEDD_NOCOMPLEXATTRIBUTEFORTHRESHOLD_S, name);
+               ocs::uti::sprintf_append(out, MSG_SCHEDD_NOCOMPLEXATTRIBUTEFORTHRESHOLD_S, name);
             }
-            strncat(reason, buffer, reason_size);
             DTRACE;
             continue;
          }
 
-         limit_value = tep.get<CE_stringval>();
+         const char *limit_value = tep.get<CE_stringval>(); /* limit defined by threshold */
+         uint32_t dom_val;        /* dominance as u_long */
+         const char *load_value;  /* actual load value */
 
          if (!ocs::uti::has_all(cep.get<CE_pj_dominant>(), DOMINANT_TYPE_VALUE)) {
             dom_val = cep.get<CE_pj_dominant>();
@@ -2826,22 +2817,16 @@ char *sge_load_alarm_reason(const ocs::tom::Element<ocs::tom::QU> qep,
             load_value = cep.get<CE_stringval>();
          }
 
+         char dom_str[5]; /* dominance as string */
          monitor_dominance(dom_str, dom_val);
 
-         snprintf(buffer, MAX_STRING_SIZE, "alarm %s:%s=%s %s-threshold=%s",
-                 dom_str,
-                 name,
-                 load_value,
-                 threshold_type,
-                 limit_value
-                );
-
+         ocs::uti::sprintf_append(out, "alarm %s:%s=%s %s-threshold=%s", dom_str, name, load_value, threshold_type,
+                                  limit_value);
          DTRACE;
-         strncat(reason, buffer, reason_size);
       }
    }
 
-   DRETURN(reason);
+   DRETURN(out);
 }
 
 /**

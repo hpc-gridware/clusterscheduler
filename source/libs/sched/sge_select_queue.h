@@ -123,11 +123,12 @@ bool sge_load_list_alarm(bool monitor_next_run, ocs::tom::ConstList<ocs::tom::LD
 void sge_remove_queue_from_load_list(ocs::tom::ListPtr<ocs::tom::LDR> &load_list,
                                      ocs::tom::ConstList<ocs::tom::QU> queue_list);
 
-char *sge_load_alarm_reason(ocs::tom::Element<ocs::tom::QU> queue, ocs::tom::ConstList<ocs::tom::CE> threshold,
-                            ocs::tom::ConstList<ocs::tom::EH> exechost_list,
-                            ocs::tom::ConstList<ocs::tom::CE> complex_list,
-                            ocs::tom::ConstList<ocs::tom::CE> load_adjustments, char *reason, int reason_size,
-                            const char *type);
+std::string &
+ocs_load_alarm_reason_append(std::string &out, ocs::tom::Element<ocs::tom::QU> queue,
+                             ocs::tom::ConstList<ocs::tom::CE> threshold,
+                             ocs::tom::ConstList<ocs::tom::EH> exechost_list,
+                             ocs::tom::ConstList<ocs::tom::CE> complex_list,
+                             ocs::tom::ConstList<ocs::tom::CE> load_adjustments, const char *type);
 
 int sge_split_queue_load(bool monitor_next_run, ocs::tom::List<ocs::tom::QU> unloaded,
                          ocs::tom::ListPtr<ocs::tom::QU> *overloaded, ocs::tom::ConstList<ocs::tom::EH> exechost_list,

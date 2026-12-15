@@ -1359,18 +1359,18 @@ ocs::QStatDefaultController::process_queue(OutputBuffer &out, const ocs::tom::El
                                                  model.get_job_load_adjustments(),
                                                  &summary.has_load_value_from_object) == 0;
 
-   char load_alarm_reason[MAX_STRING_SIZE] {};
+   std::string load_alarm_reason;
    if (sge_load_alarm(nullptr, 0, queue, queue.get<QU_load_thresholds>(), model.get_exechost_list(),
                       model.get_centry_list(), ocs::tom::ConstList<ocs::tom::CE>(), model.get_job_load_adjustments(),
                       true)) {
       qinstance_state_set_alarm(queue, true);
 
-      sge_load_alarm_reason(queue, queue.get<QU_load_thresholds>(), model.get_exechost_list(),
-                            model.get_centry_list(), model.get_job_load_adjustments(), load_alarm_reason,
-                            MAX_STRING_SIZE - 1, "load");
+      ocs_load_alarm_reason_append(load_alarm_reason, queue, queue.get<QU_load_thresholds>(),
+                                   model.get_exechost_list(), model.get_centry_list(),
+                                   model.get_job_load_adjustments(), "load");
    }
 
-   char suspend_alarm_reason[MAX_STRING_SIZE] {};
+   std::string suspend_alarm_reason;
    uint32_t interval;
    parse_ulong_val(nullptr, &interval, CEntry::Type::TIME, queue.get<QU_suspend_interval>());
    if (queue.get<QU_nsuspend>() != 0 && interval != 0 &&
@@ -1378,9 +1378,9 @@ ocs::QStatDefaultController::process_queue(OutputBuffer &out, const ocs::tom::El
                       model.get_centry_list(), ocs::tom::ConstList<ocs::tom::CE>(), model.get_job_load_adjustments(),
                       false)) {
       qinstance_state_set_suspend_alarm(queue, true);
-      sge_load_alarm_reason(queue, queue.get<QU_suspend_thresholds>(), model.get_exechost_list(),
-                            model.get_centry_list(), model.get_job_load_adjustments(), suspend_alarm_reason,
-                            MAX_STRING_SIZE - 1, "suspend");
+      ocs_load_alarm_reason_append(suspend_alarm_reason, queue, queue.get<QU_suspend_thresholds>(),
+                                   model.get_exechost_list(), model.get_centry_list(),
+                                   model.get_job_load_adjustments(), "suspend");
    }
 
    summary.queue_type.clear();
@@ -1410,22 +1410,22 @@ ocs::QStatDefaultController::process_queue(OutputBuffer &out, const ocs::tom::El
    view.report_queue_summary(out, queue_name, &summary, parameter);
 
    if (ocs::uti::has_all(parameter.show_, QSTAT_DISPLAY_ALARMREASON)) {
-      if (*load_alarm_reason) {
-         view.report_queue_load_alarm(out, queue_name, load_alarm_reason);
+      if (!load_alarm_reason.empty()) {
+         view.report_queue_load_alarm(out, queue_name, load_alarm_reason.c_str());
       }
-      if (*suspend_alarm_reason) {
-         view.report_queue_suspend_alarm(out,queue_name, suspend_alarm_reason);
+      if (!suspend_alarm_reason.empty()) {
+         view.report_queue_suspend_alarm(out,queue_name, suspend_alarm_reason.c_str());
       }
    }
 
    if (ocs::uti::has_all(parameter.explain_bits_, QI_ALARM)) {
-      if (*load_alarm_reason) {
-         view.report_queue_load_alarm(out,queue_name, load_alarm_reason);
+      if (!load_alarm_reason.empty()) {
+         view.report_queue_load_alarm(out,queue_name, load_alarm_reason.c_str());
       }
    }
    if (ocs::uti::has_all(parameter.explain_bits_, QI_SUSPEND_ALARM)) {
-      if (*suspend_alarm_reason) {
-         view.report_queue_suspend_alarm(out, queue_name, suspend_alarm_reason);
+      if (!suspend_alarm_reason.empty()) {
+         view.report_queue_suspend_alarm(out, queue_name, suspend_alarm_reason.c_str());
       }
    }
    if (parameter.explain_bits_ != QI_DEFAULT) {
