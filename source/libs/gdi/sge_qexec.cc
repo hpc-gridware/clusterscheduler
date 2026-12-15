@@ -46,6 +46,7 @@
 
 #include "tom/ocs_Types.h"
 #include "tom/ocs_PackCore.h"
+#include "tom/ocs_PackBuffer.h"
 
 #include "uti/ocs_Bits.h"
 #include "uti/ocs_parse_number.h"
@@ -129,7 +130,7 @@ sge_qexecve(const char *hostname, const char *queuename, const char *cwd,
             const char *cert) {
    DENTER(TOP_LAYER);
 
-   char myname[256];
+   char myname[MAX_USER_GROUP];
    const char *s;
    int ret;
    sge_pack_buffer pb;
@@ -144,7 +145,7 @@ sge_qexecve(const char *hostname, const char *queuename, const char *cwd,
 
    /* resolve user */
    uid_t uid = getuid();
-   if (sge_uid2user(uid, myname, sizeof(myname) - 1, MAX_NIS_RETRIES)) {
+   if (sge_uid2user(uid, myname, sizeof(myname), MAX_NIS_RETRIES)) {
       snprintf(lasterror, sizeof(lasterror), MSG_GDI_RESOLVINGUIDTOUSERNAMEFAILED_IS, uid, ocs_strerror(errno));
       DRETURN(nullptr);
    }

@@ -37,6 +37,7 @@
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/tom/ocs_tom_MA.h"
 #include "tom/ocs_List.h"
+#include "tom/ocs_PackBuffer.h"
 
 /// Queue the worker threads take GDI packets from
 extern sge_tq_queue_t *GlobalRequestQueue;
@@ -121,8 +122,8 @@ namespace ocs::gdi {
        */
       uid_t uid;                                     ///< user id of the caller, used for the permission check in qmaster
       gid_t gid;                                     ///< primary group id of the caller
-      char user[128];                                ///< user name of the caller
-      char group[128];                               ///< primary group name of the caller
+      char user[MAX_USER_GROUP];                     ///< user name of the caller, as long as the pack buffer holds it
+      char group[MAX_USER_GROUP];                    ///< primary group name of the caller
       int amount;                                    ///< number of supplementary groups in #grp_array
       ocs_grp_elem_t *grp_array;                     ///< supplementary groups of the caller
 

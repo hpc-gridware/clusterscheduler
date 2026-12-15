@@ -29,6 +29,7 @@
 #include "sgeobj/tom/ocs_tom_ULNG.h"
 
 #include "procedure/ocs_ProcedureParameter.h"
+#include "tom/ocs_PackBuffer.h"
 
 namespace ocs {
    /** @brief Everything one `qrstat` call was asked to report
@@ -62,7 +63,7 @@ namespace ocs {
       ocs::tom::ListPtr<ocs::tom::ULNG> ar_id_list_;  ///< -ar ar_id
       bool is_explain_ = false; ///< -explain
       bool is_summary_ = false; ///< show summary of selected ar's or all details of one or multiple ar's
-      char user_[128] = ""; ///< executing user on client side
+      char user_[MAX_USER_GROUP] = ""; ///< executing user on client side, as long as a pack buffer holds it
 
    public:
       void transform_user_list();
