@@ -33,11 +33,46 @@
 /*___INFO__MARK_END__*/
 
 #include <cstdio>
+#include <cstring>
 
 #include "sgeobj/sge_answer.h"
+#include "sgeobj/sge_mailrec.h"
 #include "sgeobj/sge_utility.h"
 
 #include "basis_types.h"
+
+/**
+ * @brief The mail list of a job is written for the shepherd within the given buffer (CS-3560) [T49-T50]
+ *
+ * The size check of mailrec_unparse() never counted what was already written, so a list longer than the buffer
+ * overflowed it. Every address fits on its own, the list as a whole does not; nothing may be written behind the
+ * given size, and the addresses that fit are kept, as the size check intends.
+ *
+ * @return the number of failed checks
+ */
+static int
+test_mailrec_unparse() {
+   int failed = 0;
+   lList *many = nullptr;
+   const int rc_many = mailrec_parse(&many, "aaaa@h,bbbb@h,cccc@h");
+   char guarded[64];
+   memset(guarded, 'X', sizeof(guarded));
+   const int rc_short = mailrec_unparse(many, guarded, 12);
+   bool guard_intact = true;
+   for (size_t i = 12; i < sizeof(guarded); i++) {
+      guard_intact = guard_intact && guarded[i] == 'X';
+   }
+   if (!(rc_many == 0 && rc_short == 1 && guard_intact)) {
+      printf("[T49] a list longer than the buffer is not reported or written behind it (CS-3560)\n");
+      failed++;
+   }
+   if (strncmp(guarded, "aaaa@h", sizeof("aaaa@h")) != 0) {
+      printf("[T50] the addresses that fit are not kept (CS-3560)\n");
+      failed++;
+   }
+   lFreeList(&many);
+   return failed;
+}
 
 int main(int argc, char *argv[])
 {
@@ -79,6 +114,8 @@ int main(int argc, char *argv[])
          ret++;
       }
    }
+
+   ret += test_mailrec_unparse();
 
    if (ret == 0) {
       printf("PASS: test solved!\n");

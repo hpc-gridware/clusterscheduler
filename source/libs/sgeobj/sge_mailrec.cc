@@ -138,30 +138,20 @@ int mailrec_parse(lList **lpp, const char *mail_str)
    DRETURN(0);
 }
 
-/****** sgeobj/mailrec/mailrec_unparse() **************************************
-*  NAME
-*     mailrec_unparse() -- Build a string of mail reipients 
-*
-*  SYNOPSIS
-*     int mailrec_unparse(lList *head, char *mail_str, 
-*                         unsigned int mail_str_len) 
-*
-*  FUNCTION
-*     Build a string of mail reipients ("user@host,user,...") 
-*
-*  INPUTS
-*     lList *head               - MR_Type list
-*     char *mail_str            - buffer to be filled 
-*     unsigned int mail_str_len - size of buffer 
-*
-*  RESULT
-*     int - error state
-*        0 - success
-*       >0 - error
-*
-*  SEE ALSO
-*     sgeobj/mailrec/mailrec_parse() 
-*******************************************************************************/
+/**
+ * @brief Build a string of mail recipients
+ *
+ * Build a string of mail recipients ("user@host,user,..."). Only whole addresses
+ * are written; the first one that does not fit ends the list.
+ *
+ * @param head MR_Type list
+ * @param mail_str buffer to be filled
+ * @param mail_str_len size of the buffer
+ *
+ * @return error state: 0 - success, 1 - the list did not fit into the buffer
+ *
+ * @see mailrec_parse()
+ */
 int mailrec_unparse(const lList *head, char *mail_str, unsigned int mail_str_len)
 {
    int len=0;
@@ -196,6 +186,7 @@ int mailrec_unparse(const lList *head, char *mail_str, unsigned int mail_str_len
          comma_needed = 1;      /* need comma after first mailaddress */
 
       strcat(mail_str, tmpstr);
+      len = static_cast<int>(strlen(mail_str));   // the size check above needs what is already written (CS-3560)
    }
    return 0;
 }
