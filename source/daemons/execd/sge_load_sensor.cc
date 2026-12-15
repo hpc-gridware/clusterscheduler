@@ -598,7 +598,7 @@ sge_ls_expand_variables(const char *qualified_hostname, const char *scriptfile,
  * @param binary_path where to find the load sensor binaries
  * @param scriptfiles comma separated list of scriptfiles
  *
- * @return LS_OK, LS_NOT_STARTED if the list of scriptfiles is too long
+ * @return LS_OK; the list of scriptfiles has no length limit any more (CS-3565)
  */
 static int sge_ls_start(const char *qualified_hostname, const char *binary_path, const char *scriptfiles) {
    DENTER(TOP_LAYER);
@@ -614,10 +614,6 @@ static int sge_ls_start(const char *qualified_hostname, const char *binary_path,
 
    /* add / remove load sensors */
    if ((scriptfiles != nullptr) && (strcasecmp(scriptfiles, NONE_STR) != 0)) {
-       if (strlen(scriptfiles) > MAX_STRING_SIZE - 1) {
-          DRETURN(LS_NOT_STARTED);
-       }
-
       /* add new load sensors if necessary 
        * and remove tags from the existing load sensors 
        * contained in 'scriptfiles' */
