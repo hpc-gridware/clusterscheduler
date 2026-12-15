@@ -66,6 +66,7 @@
 #include "uti/config_file.h"
 #include "uti/sge_arch.h"
 #include "uti/ocs_strerror.h"
+#include "uti/ocs_string_format.h"
 
 #include "err_trace.h"
 #include "qlogin_starter.h"
@@ -202,18 +203,17 @@ int write_to_qrsh(const char *data) {
  * `$TMPDIR/qrsh_exit_code` instead.
  *
  * @param exit_code status of the calling process
+ * @return nothing
  * @see write_to_qrsh()
  */
 void write_exit_code_to_qrsh(int exit_code) {
-   char buffer[1024];
-   *buffer = 0;
-
    /* rshd exited with OK: try to get returncode from qrsh_starter file */
    shepherd_trace("write_exit_code_to_qrsh(%d)", exit_code);
 
    /* write exit code as string number to qrsh */
-   snprintf(buffer, sizeof(buffer), "%d", exit_code);
-   if (write_to_qrsh(buffer) != 0) {
+   std::string text;
+   ocs::uti::append_number(text, exit_code);
+   if (write_to_qrsh(text.c_str()) != 0) {
       shepherd_trace("writing exit code to qrsh failed");
    }
 }
@@ -228,11 +228,11 @@ void write_exit_code_to_qrsh(int exit_code) {
  * @return 0 on success, 1 if an error occurred while trying to get the exit code
  */
 int get_exit_code_of_qrsh_starter(int *exit_code) {
-   char buffer[1024];
+   // the path of the exit code file; it was a buffer of 1024 bytes that cut a longer path silently
+   std::string buffer;
    int ret = 1;
 
    *exit_code = 1;
-   *buffer = 0;
 
    /* rshd exited with OK: try to get returncode from qrsh_starter file */
 
@@ -249,12 +249,12 @@ int get_exit_code_of_qrsh_starter(int *exit_code) {
                      tmpdir ? tmpdir : "0", taskid ? taskid : "0");
       if (tmpdir != nullptr) {
          if (taskid != nullptr) {
-            snprintf(buffer, sizeof(buffer), "%s/qrsh_exit_code.%s", tmpdir, taskid);
+            ocs::uti::sprintf_assign(buffer, "%s/qrsh_exit_code.%s", tmpdir, taskid);
          } else {
-            snprintf(buffer, sizeof(buffer), "%s/qrsh_exit_code", tmpdir);
+            ocs::uti::sprintf_assign(buffer, "%s/qrsh_exit_code", tmpdir);
          }
 
-         errorfile = fopen(buffer, "r");
+         errorfile = fopen(buffer.c_str(), "r");
          if (errorfile != nullptr) {
             ret = 0;
             // strict since CS-3409: text after the exit code leaves *exit_code unchanged
@@ -262,11 +262,11 @@ int get_exit_code_of_qrsh_starter(int *exit_code) {
                shepherd_trace("error code from remote command is %d", *exit_code);
             }
             FCLOSE(errorfile);
-            if (unlink(buffer) != 0) {
-               shepherd_trace("can't delete %s", buffer);
+            if (unlink(buffer.c_str()) != 0) {
+               shepherd_trace("can't delete %s", buffer.c_str());
             }
          } else {
-            shepherd_trace("can't open file %s: %s", buffer, ocs_strerror(errno));
+            shepherd_trace("can't open file %s: %s", buffer.c_str(), ocs_strerror(errno));
          }
       } else {
         shepherd_trace("unable to get qrsh_tmpdir");
@@ -274,7 +274,7 @@ int get_exit_code_of_qrsh_starter(int *exit_code) {
    }
    return ret;        
 FCLOSE_ERROR:
-   shepherd_trace(MSG_FILE_NOCLOSE_SS, buffer, ocs_strerror(errno));
+   shepherd_trace(MSG_FILE_NOCLOSE_SS, buffer.c_str(), ocs_strerror(errno));
    return ret;
 }
 
@@ -292,10 +292,9 @@ FCLOSE_ERROR:
  *         generated - the job started up without problems
  */
 std::optional<std::string> get_error_of_qrsh_starter() {
-   char buffer[SGE_PATH_MAX];
+   // the path of the error file; it was a buffer of SGE_PATH_MAX bytes that cut a longer path silently
+   std::string buffer;
    std::optional<std::string> ret;
-   
-   *buffer = 0;
 
    /* rshd exited with OK: try to get error messages from qrsh_starter file */
    shepherd_trace("get_error_of_qrsh_starter()"); 
@@ -308,12 +307,12 @@ std::optional<std::string> get_error_of_qrsh_starter() {
                      tmpdir ? tmpdir : "0", taskid ? taskid : "0");
       if (tmpdir != nullptr) {
          if (taskid != nullptr) {
-            snprintf(buffer, sizeof(buffer), "%s/qrsh_error.%s", tmpdir, taskid);
+            ocs::uti::sprintf_assign(buffer, "%s/qrsh_error.%s", tmpdir, taskid);
          } else {
-            snprintf(buffer, sizeof(buffer), "%s/qrsh_error", tmpdir);
+            ocs::uti::sprintf_assign(buffer, "%s/qrsh_error", tmpdir);
          }
 
-         FILE *errorfile = fopen(buffer, "r");
+         FILE *errorfile = fopen(buffer.c_str(), "r");
          if (errorfile != nullptr) {
             // the line got its own name: it shadowed the file name, so the error string was unlinked
             if (std::string line; ocs_read_line(errorfile, line)) {
@@ -321,15 +320,15 @@ std::optional<std::string> get_error_of_qrsh_starter() {
                ret = std::move(line);
             }
             FCLOSE(errorfile);
-            if (unlink(buffer) != 0) {
-               shepherd_trace("can't delete %s", buffer);
+            if (unlink(buffer.c_str()) != 0) {
+               shepherd_trace("can't delete %s", buffer.c_str());
             }
          }
       }
    }
    return ret;  
 FCLOSE_ERROR:
-   shepherd_trace(MSG_FILE_NOCLOSE_SS, buffer, ocs_strerror(errno));
+   shepherd_trace(MSG_FILE_NOCLOSE_SS, buffer.c_str(), ocs_strerror(errno));
    return ret;
 }
 
@@ -445,7 +444,8 @@ int qlogin_starter(const char *cwd, char *daemon, char **env) {
       return 9;
    }
   
-   snprintf(buffer, 2048, "0:%d:%s/utilbin/%s:%s:%s",
+   // a fixed stack buffer: this runs in the shepherd's child, between fork() and the exec() of the daemon
+   snprintf(buffer, sizeof(buffer), "0:%d:%s/utilbin/%s:%s:%s",
             port, sge_root, arch, cwd, get_conf_val("host"));
 
    if (write_to_qrsh(buffer) != 0) {

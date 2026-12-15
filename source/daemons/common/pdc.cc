@@ -222,6 +222,7 @@ int sup_grp_in_proc;     ///< Whether /proc lists supplementary groups; see sup_
  * @param add_grp_id the job's additional group id
  * @param sig the signal to send
  * @param shepherd_trace called to record what was signalled; may be nullptr
+ * @return nothing
  */
    void pdc_kill_addgrpid(gid_t add_grp_id, int sig,
                           tShepherd_trace shepherd_trace) {
@@ -252,18 +253,17 @@ int sup_grp_in_proc;     ///< Whether /proc lists supplementary groups; see sup_
       for (; nprocs > 0; nprocs--, procs++) {
          for (i = 0; i < procs->ki_ngroups; i++) {
             if (procs->ki_groups[i] == add_grp_id) {
-               char err_str[256];
-
+               // the message goes straight to the trace function, it was cut at 255 characters in a buffer before
                if (procs->ki_uid != 0 && procs->ki_ruid != 0 &&
                    procs->ki_svuid != 0 &&
                    procs->ki_rgid != 0 && procs->ki_svgid != 0) {
                   kill(procs->ki_pid, sig);
-                  snprintf(err_str, sizeof(err_str), MSG_SGE_KILLINGPIDXY_PI, procs->ki_pid, add_grp_id);
-               } else {
-                  snprintf(err_str, sizeof(err_str), MSG_SGE_DONOTKILLROOTPROCESSXY_PI, procs->ki_pid, add_grp_id);
+                  if (shepherd_trace) {
+                     shepherd_trace(MSG_SGE_KILLINGPIDXY_PI, procs->ki_pid, add_grp_id);
+                  }
+               } else if (shepherd_trace) {
+                  shepherd_trace(MSG_SGE_DONOTKILLROOTPROCESSXY_PI, procs->ki_pid, add_grp_id);
                }
-               if (shepherd_trace)
-                  shepherd_trace("%s", err_str);
             }
          }
       }
@@ -290,19 +290,16 @@ int sup_grp_in_proc;     ///< Whether /proc lists supplementary groups; see sup_
       for (; nprocs > 0; nprocs--, procs++) {
          for (i = 0; i < procs->kp_eproc.e_ucred.cr_ngroups; i++) {
             if (procs->kp_eproc.e_ucred.cr_groups[i] == add_grp_id) {
-               char err_str[256];
-
+               // the message goes straight to the trace function, it was cut at 255 characters in a buffer before
                if (procs->kp_eproc.e_ucred.cr_uid != 0 && procs->kp_eproc.e_pcred.p_ruid != 0 &&
                    procs->kp_eproc.e_pcred.p_svuid != 0 &&
                    procs->kp_eproc.e_pcred.p_rgid != 0 && procs->kp_eproc.e_pcred.p_svgid != 0) {
                   kill(procs->kp_proc.p_pid, sig);
-                  snprintf(err_str, sizeof(err_str), MSG_SGE_KILLINGPIDXY_PI, procs->kp_proc.p_pid, add_grp_id);
-               } else {
-                  snprintf(err_str, sizeof(err_str), MSG_SGE_DONOTKILLROOTPROCESSXY_PI, procs->kp_proc.p_pid,
-                           add_grp_id);
-               }
-               if (shepherd_trace) {
-                  shepherd_trace("%s", err_str);
+                  if (shepherd_trace) {
+                     shepherd_trace(MSG_SGE_KILLINGPIDXY_PI, procs->kp_proc.p_pid, add_grp_id);
+                  }
+               } else if (shepherd_trace) {
+                  shepherd_trace(MSG_SGE_DONOTKILLROOTPROCESSXY_PI, procs->kp_proc.p_pid, add_grp_id);
                }
             }
          }

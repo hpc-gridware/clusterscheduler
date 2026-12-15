@@ -127,9 +127,15 @@ int startprog(int out, int err,
     if (!path) {
        DRETURN(-2);
     }
-    snprintf(prog_path, sizeof(prog_path), "%s/%s/%s", path, sge_get_arch(), name);
-    if (SGE_STAT(prog_path, &sb)) {
-       snprintf(prog_path, sizeof(prog_path), "%s/%s", path, name);
+    // prog_path stays a fixed buffer: the child execs it after fork(); a cut path would stat() and exec() a
+    // different file, so a path that does not fit is rejected like in the argv0 branch above
+    int len = snprintf(prog_path, sizeof(prog_path), "%s/%s/%s", path, sge_get_arch(), name);
+    if (len < 0 || static_cast<size_t>(len) >= sizeof(prog_path) || SGE_STAT(prog_path, &sb)) {
+       len = snprintf(prog_path, sizeof(prog_path), "%s/%s", path, name);
+       if (len < 0 || static_cast<size_t>(len) >= sizeof(prog_path)) {
+          ERROR(MSG_FILE_STATFAILED_SS, prog_path, ocs_strerror(ENAMETOOLONG));
+          DRETURN(-2);
+       }
        if (SGE_STAT(prog_path, &sb)) {
           ERROR(MSG_FILE_STATFAILED_SS, prog_path, ocs_strerror(errno));
           DRETURN(-2);

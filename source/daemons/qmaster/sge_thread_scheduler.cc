@@ -62,6 +62,7 @@
 #include "uti/sge_stdio.h"
 #include "uti/sge_time.h"
 #include "uti/ocs_strerror.h"
+#include "uti/ocs_string_format.h"
 
 #include "evm/sge_event_master.h"
 #include "mir/msg_mirlib.h"
@@ -126,7 +127,7 @@
  */
 static constexpr uint64_t SCHEDULER_MIN_REPRIORITIZE_WAIT_US = 1'000'000;
 
-static char schedule_log_path[SGE_PATH_MAX + 1] = "";
+static std::string schedule_log_path;
 static const char *schedule_log_file = "schedule";
 static int SGE_TEST_DELAY_SCHEDULING = 0;
 
@@ -154,16 +155,21 @@ ocs_scheduler_join_ended_thread() {
    }
 }
 
-
+/**
+ * @brief Set the path of the schedule file of the scheduler (schedd_serf) once, `<cell root>/common/schedule`
+ *
+ * @return nothing
+ *
+ * @note MT-NOTE: schedd_set_serf_log_file() is not MT safe
+ */
 static void
 schedd_set_serf_log_file() {
    DENTER(TOP_LAYER);
 
-   const char *cell_root = bootstrap_get_cell_root();
-
-   if (!*schedule_log_path) {
-      snprintf(schedule_log_path, sizeof(schedule_log_path), "%s/%s/%s", cell_root, "common", schedule_log_file);
-      DPRINTF("schedule log path >>%s<<\n", schedule_log_path);
+   if (schedule_log_path.empty()) {
+      const char *cell_root = bootstrap_get_cell_root();
+      ocs::uti::sprintf_assign(schedule_log_path, "%s/%s/%s", cell_root, "common", schedule_log_file);
+      DPRINTF("schedule log path >>%s<<\n", schedule_log_path.c_str());
    }
 
    DRETURN_VOID;
@@ -182,6 +188,8 @@ schedd_set_serf_log_file() {
  * @param name        name of the resource
  * @param utilization amount of the resource
  *
+ * @return nothing
+ *
  * @note MT-NOTE: schedd_serf_record_func() is not MT safe
  */
 static void
@@ -191,7 +199,7 @@ schedd_serf_record_func(uint32_t job_id, uint32_t ja_taskid, const char *state, 
 
    FILE *fp;
 
-   if (!(fp = fopen(schedule_log_path, "a"))) {
+   if (!(fp = fopen(schedule_log_path.c_str(), "a"))) {
       DRETURN_VOID;
    }
 
@@ -203,12 +211,14 @@ schedd_serf_record_func(uint32_t job_id, uint32_t ja_taskid, const char *state, 
 
    DRETURN_VOID;
 FCLOSE_ERROR:
-   DPRINTF(MSG_FILE_ERRORCLOSEINGXY_SS, schedule_log_path, ocs_strerror(errno));
+   DPRINTF(MSG_FILE_ERRORCLOSEINGXY_SS, schedule_log_path.c_str(), ocs_strerror(errno));
    DRETURN_VOID;
 }
 
 /**
  * @brief Append the separator line of a new scheduling run to the schedule file
+ *
+ * @return nothing
  *
  * @note MT-NOTE: schedd_serf_newline() is not MT safe
  */
@@ -218,7 +228,7 @@ schedd_serf_newline() {
 
    FILE *fp;
 
-   fp = fopen(schedule_log_path, "a");
+   fp = fopen(schedule_log_path.c_str(), "a");
    if (fp) {
       /* well, some kind of new line indicating a new schedule run */
       fprintf(fp, "::::::::\n");
@@ -226,7 +236,7 @@ schedd_serf_newline() {
    }
    DRETURN_VOID;
    FCLOSE_ERROR:
-   DPRINTF(MSG_FILE_ERRORCLOSEINGXY_SS, schedule_log_path, ocs_strerror(errno));
+   DPRINTF(MSG_FILE_ERRORCLOSEINGXY_SS, schedule_log_path.c_str(), ocs_strerror(errno));
    DRETURN_VOID;
 }
 

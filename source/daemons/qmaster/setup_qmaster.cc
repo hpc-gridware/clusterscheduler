@@ -631,7 +631,9 @@ communication_setup() {
  *
  * Check, whether there is running qmaster already.
  *
- * @return running qmaster detected. false - otherwise
+ * @param qmaster_spool_dir the spool directory of qmaster that holds the PID file
+ *
+ * @return true if a running qmaster was detected, false otherwise
  *
  * @note MT-NOTE: is_qmaster_already_running() is not MT safe
  *
@@ -647,11 +649,10 @@ is_qmaster_already_running(const char *qmaster_spool_dir) {
    enum {
       NULL_SIGNAL = 0
    };
-   char pidfile[SGE_PATH_MAX] = {'\0'};
+   std::string pidfile;
+   ocs::uti::sprintf_assign(pidfile, "%s/%s", qmaster_spool_dir, QMASTER_PID_FILE);
 
-   snprintf(pidfile, sizeof(pidfile), "%s/%s", qmaster_spool_dir, QMASTER_PID_FILE);
-
-   pid_t pid = sge_readpid(pidfile);
+   const pid_t pid = sge_readpid(pidfile.c_str());
    if (pid == 0) {
       DRETURN(false);
    }

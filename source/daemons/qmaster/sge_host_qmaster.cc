@@ -1536,6 +1536,8 @@ master_kill_execds(ocs::gdi::Packet *packet, ocs::gdi::Task *task) {
  * @param task the GDI task being answered
  * @param kill_jobs whether the jobs on the host are killed too
  * @param force whether to try even when the execd is not known to be alive
+ *
+ * @return nothing
  */
 static void
 notify(const ocs::tom::Element<ocs::tom::EH> lel, ocs::gdi::Packet *packet, ocs::gdi::Task *task,
@@ -1566,8 +1568,9 @@ notify(const ocs::tom::Element<ocs::tom::EH> lel, ocs::gdi::Packet *packet, ocs:
    }
 
    if (kill_jobs) {
-      char sge_mail_subj[1024];
-      char sge_mail_body[1024];
+      // reused for every mail
+      std::string sge_mail_subj;
+      std::string sge_mail_body;
 
       /* mark killed jobs as deleted */
       const auto master_job_list = ocs::DataStore::master_list_rw<SGE_TYPE_JOB>();
@@ -1588,11 +1591,12 @@ notify(const ocs::tom::Element<ocs::tom::EH> lel, ocs::gdi::Packet *packet, ocs:
                      jep_JB_job_number = jep.get<JB_job_number>();
                      jep_JB_job_name = jep.get<JB_job_name>();
 
-                     snprintf(sge_mail_subj, sizeof(sge_mail_subj), MSG_MAIL_JOBKILLEDSUBJ_US,
-                              jep_JB_job_number, jep_JB_job_name);
-                     snprintf(sge_mail_body, sizeof(sge_mail_body), MSG_MAIL_JOBKILLEDBODY_USS,
-                              jep_JB_job_number, jep_JB_job_name, hostname);
-                     mail_to_users(QMASTER, mail_users, sge_mail_subj, sge_mail_body, "job abortion");
+                     ocs::uti::sprintf_assign(sge_mail_subj, MSG_MAIL_JOBKILLEDSUBJ_US, jep_JB_job_number,
+                                              jep_JB_job_name);
+                     ocs::uti::sprintf_assign(sge_mail_body, MSG_MAIL_JOBKILLEDBODY_USS, jep_JB_job_number,
+                                              jep_JB_job_name, hostname);
+                     mail_to_users(QMASTER, mail_users, sge_mail_subj.c_str(), sge_mail_body.c_str(),
+                                   "job abortion");
                   }
 
                   /* this job has the killed exechost as master host */
@@ -1810,6 +1814,8 @@ host_has_running_jobs(const char *hostname) {
  *
  * @param anEvent the timed event that fired
  * @param monitor for monitoring qmaster threads
+ *
+ * @return nothing
  */
 void
 sge_automatic_host_cleanup_handler(te_event_t anEvent, monitoring_t *monitor) {
@@ -1878,12 +1884,10 @@ sge_automatic_host_cleanup_handler(te_event_t anEvent, monitoring_t *monitor) {
       bool removed = false;
       if (host_remove_from_hgroups(&packet, &task, hostname, monitor)) {
          char ruser[] = "qmaster";
-         char rhost[CL_MAXHOSTNAMELEN];
-         strncpy(rhost, component_get_qualified_hostname(), sizeof(rhost) - 1);
-         rhost[sizeof(rhost) - 1] = '\0';
+         std::string rhost(component_get_qualified_hostname());
 
          const auto master_hgroup_list = ocs::DataStore::master_list<SGE_TYPE_HGROUP>();
-         removed = sge_del_host(&packet, &task, hep, &answer_list, ruser, rhost,
+         removed = sge_del_host(&packet, &task, hep, &answer_list, ruser, rhost.data(),
                                 ocs::gdi::Target::EH_LIST, master_hgroup_list,
                                 monitor) == STATUS_OK;
       }

@@ -154,6 +154,8 @@ qmod_job_reschedule(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::El
  * @param packet the client request
  * @param task the GDI task being answered
  * @param monitor for monitoring qmaster threads
+ *
+ * @return nothing
  */
 void
 sge_gdi_qmod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monitor) {
@@ -192,10 +194,10 @@ sge_gdi_qmod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monit
       // -suspend_remote value.
       if (ocs::uti::clear_bits(id_action, JOB_DO_ACTION) == QI_DO_RECONNECT) {
          const char *spec = dep.get<ID_str>();
-         char spec_copy[1024];
-         snprintf(spec_copy, sizeof(spec_copy), "%s", spec != nullptr ? spec : "");
+         // a copy that is split in place, in full: a cut spec could have ended in a shorter, wrong port
+         std::string spec_copy(spec != nullptr ? spec : "");
 
-         char *job_id_str = spec_copy;
+         char *job_id_str = spec_copy.data();
          char *host_str = strchr(job_id_str, ':');
          char *port_str = nullptr;
          char *suspend_remote_str = nullptr;

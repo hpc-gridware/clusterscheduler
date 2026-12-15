@@ -180,7 +180,7 @@ void job_related_adminmail(const uint32_t progid, const ocs::tom::ConstElement<o
    struct {
       int exists;
       SGE_STRUCT_STAT statbuf;
-      char filepath[SGE_PATH_MAX];
+      std::string filepath;   ///< was a fixed buffer of SGE_PATH_MAX bytes
    } shepherd_files[3];
    int i;
    std::string sge_mail_body_total;
@@ -312,9 +312,9 @@ void job_related_adminmail(const uint32_t progid, const ocs::tom::ConstElement<o
       }
       for (i=0; i<num_files; i++) {
          /* JG: TODO (254): use function creating path */
-         snprintf(shepherd_files[i].filepath, SGE_PATH_MAX, "%s/" sge_u32 "." sge_u32 "/%s", ACTIVE_DIR, jobid,
-                  jataskid, shepherd_filenames[i]);
-         if (!SGE_STAT(shepherd_files[i].filepath, &shepherd_files[i].statbuf) &&
+         ocs::uti::sprintf_assign(shepherd_files[i].filepath, "%s/" sge_u32 "." sge_u32 "/%s", ACTIVE_DIR, jobid,
+                                  jataskid, shepherd_filenames[i]);
+         if (!SGE_STAT(shepherd_files[i].filepath.c_str(), &shepherd_files[i].statbuf) &&
              (shepherd_files[i].statbuf.st_size > 0)) {
             shepherd_files[i].exists = 1;
             max_shepherd_files_size = std::max(max_shepherd_files_size,
@@ -329,7 +329,7 @@ void job_related_adminmail(const uint32_t progid, const ocs::tom::ConstElement<o
             if (shepherd_files[i].exists) {
                FILE *fp;
                ocs::uti::sprintf_append(sge_mail_body_total, "\nShepherd %s:\n", shepherd_filenames[i]);
-               if ((fp = fopen(shepherd_files[i].filepath, "r"))) {
+               if ((fp = fopen(shepherd_files[i].filepath.c_str(), "r"))) {
                   size_t n;
 
                   n = fread(shepherd_file_buf.data(), 1, max_shepherd_files_size, fp);
@@ -345,7 +345,7 @@ void job_related_adminmail(const uint32_t progid, const ocs::tom::ConstElement<o
    }
    DRETURN_VOID;
 FCLOSE_ERROR:
-   DPRINTF(MSG_FILE_ERRORCLOSEINGXY_SS, shepherd_files[i].filepath, ocs_strerror(errno));
+   DPRINTF(MSG_FILE_ERRORCLOSEINGXY_SS, shepherd_files[i].filepath.c_str(), ocs_strerror(errno));
 
    DRETURN_VOID;
 }

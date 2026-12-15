@@ -298,6 +298,7 @@ static void touch_time_stamp(const char *const d_name, const int time_stamp, lnk
  * @param add_grp_id the job's additional group id
  * @param sig the signal to send
  * @param shepherd_trace called to record what was signalled; may be nullptr
+ * @return nothing
  */
 void procfs_kill_addgrpid(gid_t add_grp_id, int sig, tShepherd_trace shepherd_trace) {
    DENTER(TOP_LAYER);
@@ -456,20 +457,14 @@ void procfs_kill_addgrpid(gid_t add_grp_id, int sig, tShepherd_trace shepherd_tr
 #endif
 
                if (shepherd_trace) {
-                  char err_str[256];
-
-                  snprintf(err_str, sizeof(err_str), MSG_SGE_KILLINGPIDXY_PI, pid, groups);
-                  shepherd_trace("%s", err_str);
+                  shepherd_trace(MSG_SGE_KILLINGPIDXY_PI, pid, groups);
                }
 
                kill(pid, sig);
 
             } else {
                if (shepherd_trace) {
-                  char err_str[256];
-
-                  snprintf(err_str, sizeof(err_str), MSG_SGE_DONOTKILLROOTPROCESSXY_PI, dir_pid, groups);
-                  shepherd_trace("%s", err_str);
+                  shepherd_trace(MSG_SGE_DONOTKILLROOTPROCESSXY_PI, dir_pid, groups);
                }
             }
 

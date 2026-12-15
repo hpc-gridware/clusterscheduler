@@ -348,8 +348,8 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
    const ocs::tom::Element<ocs::tom::JAT> jatep(raw_jatep);
    ocs::tom::Element<ocs::tom::EH> hep;
    ocs::tom::Element<ocs::tom::JAT> next_jatep;
-   char mail_ids[256];
-   char mail_type[256];
+   std::string mail_ids;
+   std::string mail_type;
    uint32_t job_number;
    uint32_t job_now;
    const char *hostname;
@@ -414,11 +414,11 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
       task_number = this_jatep.get<JAT_task_number>();
 
       if (job_is_array(jep)) {
-         snprintf(mail_ids, sizeof(mail_ids), sge_u32"." sge_u32, job_number, task_number);
-         sge_strlcpy(mail_type, MSG_RU_TYPEJOBARRAY, sizeof(mail_type));
+         ocs::uti::sprintf_assign(mail_ids, sge_u32 "." sge_u32, job_number, task_number);
+         mail_type = MSG_RU_TYPEJOBARRAY;
       } else {
-         snprintf(mail_ids, sizeof(mail_ids), sge_u32, job_number);
-         sge_strlcpy(mail_type, MSG_RU_TYPEJOB, sizeof(mail_type));
+         ocs::uti::sprintf_assign(mail_ids, sge_u32, job_number);
+         mail_type = MSG_RU_TYPEJOB;
       }
 
       if (by_queue) {
@@ -473,12 +473,12 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
        */
       if (!force && jep.get<JB_restart>() == 2) {
          if (mconf_get_enable_reschedule_kill()) {
-            INFO(MSG_RU_REAPING_NOT_RESTARTABLE_SS, mail_type, mail_ids);
+            INFO(MSG_RU_REAPING_NOT_RESTARTABLE_SS, mail_type.c_str(), mail_ids.c_str());
             sge_commit_job(jep, this_jatep, nullptr, COMMIT_ST_FINISHED_FAILED_EE,
                            COMMIT_DEFAULT | COMMIT_NEVER_RAN, monitor, gdi_session);
             continue;
          } else {
-            INFO(MSG_RU_NOT_RESTARTABLE_SS, mail_type, mail_ids);
+            INFO(MSG_RU_NOT_RESTARTABLE_SS, mail_type.c_str(), mail_ids.c_str());
             answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
          }
          continue;
@@ -491,7 +491,7 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
       job_now = jep.get<JB_type>();
       if (JOB_TYPE_IS_QSH(job_now) || JOB_TYPE_IS_QLOGIN(job_now)
           || JOB_TYPE_IS_QRSH(job_now) || JOB_TYPE_IS_QRLOGIN(job_now)) {
-         INFO(MSG_RU_INTERACTIVEJOB_SSS, mail_ids, mail_type, mail_type);
+         INFO(MSG_RU_INTERACTIVEJOB_SSS, mail_ids.c_str(), mail_type.c_str(), mail_type.c_str());
          answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
          continue;
       }
@@ -511,12 +511,12 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
                flags = sge_parse_checkpoint_attr(ckpt_ep.get<CK_when>());
             }
             if (!ocs::uti::has_all(flags, CHECKPOINT_AT_AUTO_RES)) {
-               INFO(MSG_RU_CKPTNOTVALID_SSS, mail_ids, ckpt_ep.get<CK_name>(), mail_type);
+               INFO(MSG_RU_CKPTNOTVALID_SSS, mail_ids.c_str(), ckpt_ep.get<CK_name>(), mail_type.c_str());
                answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
                continue;
             }
          } else {
-            INFO(MSG_RU_CKPTEXIST_SS, mail_ids, ckpt_ep.get<CK_name>());
+            INFO(MSG_RU_CKPTEXIST_SS, mail_ids.c_str(), ckpt_ep.get<CK_name>());
             answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
             continue;
          }
@@ -527,7 +527,7 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
        * not be automatically rescheduled (exception: forced flag)
        */
       if (!force && ocs::uti::has_all(this_jatep.get<JAT_state>(), JDELETED)) {
-         INFO(MSG_RU_INDELETEDSTATE_SS, mail_type, mail_ids);
+         INFO(MSG_RU_INDELETEDSTATE_SS, mail_type.c_str(), mail_ids.c_str());
          answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
          continue;
       }
@@ -541,13 +541,14 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
             ocs::DataStore::master_list<SGE_TYPE_CQUEUE>(), first_granted_queue.get<JG_qname>());
          if (!queue || !queue.get<QU_rerun>()) {
             if (mconf_get_enable_reschedule_kill()) {
-               INFO(MSG_RU_REAPING_NOT_RESTARTABLE_SS, mail_type, mail_ids);
+               INFO(MSG_RU_REAPING_NOT_RESTARTABLE_SS, mail_type.c_str(), mail_ids.c_str());
                sge_commit_job(jep, this_jatep, nullptr, COMMIT_ST_FINISHED_FAILED_EE,
                               COMMIT_DEFAULT | COMMIT_NEVER_RAN, monitor, gdi_session);
                continue;
 
             } else {
-               INFO(MSG_RU_NORERUNQUEUE_SSS, mail_type, mail_ids, queue ? queue.get<QU_full_name>() : "none");
+               INFO(MSG_RU_NORERUNQUEUE_SSS, mail_type.c_str(), mail_ids.c_str(),
+                    queue ? queue.get<QU_full_name>() : "none");
                answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
                continue;
             }
@@ -584,27 +585,21 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
        * Mails and messages
        */
       if (!found) {
-         uint32_t mail_options;
-         char mail_action[256];
-
-         mail_options = jep.get<JB_mail_options>();
-         if (force) {
-            sge_strlcpy(mail_action, MSG_RU_FORCEDR, sizeof(mail_action));
-         } else {
-            sge_strlcpy(mail_action, MSG_RU_PUSHEDR, sizeof(mail_action));
-         }
+         const uint32_t mail_options = jep.get<JB_mail_options>();
+         const std::string mail_action(force ? MSG_RU_FORCEDR : MSG_RU_PUSHEDR);
          if (ocs::uti::has_all(mail_options, MAIL_AT_ABORT)) {
-            char mail_subject[1024];
-            char mail_body[1024];
+            std::string mail_subject;
+            std::string mail_body;
 
             ocs::tom::ConstList<ocs::tom::MR> mail_users = jep.get<JB_mail_list>();
-            snprintf(mail_subject, sizeof(mail_subject), MSG_RU_MAILSUB_SS, mail_type, mail_ids);
-            snprintf(mail_body, sizeof(mail_body), MSG_RU_MAILBODY_SSSS, mail_type, mail_ids, hostname, mail_action,
-                     mail_type);
-            mail_to_users(QMASTER, mail_users, mail_subject, mail_body, MSG_RU_MAILTYPE);
+            ocs::uti::sprintf_assign(mail_subject, MSG_RU_MAILSUB_SS, mail_type.c_str(), mail_ids.c_str());
+            ocs::uti::sprintf_assign(mail_body, MSG_RU_MAILBODY_SSSS, mail_type.c_str(), mail_ids.c_str(), hostname,
+                                     mail_action.c_str(), mail_type.c_str());
+            mail_to_users(QMASTER, mail_users, mail_subject.c_str(), mail_body.c_str(), MSG_RU_MAILTYPE);
          }
 
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_RU_MSGFILEINFO, mail_action, mail_type, mail_ids, hostname);
+         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_RU_MSGFILEINFO, mail_action.c_str(), mail_type.c_str(),
+                  mail_ids.c_str(), hostname);
 
          answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
       }
