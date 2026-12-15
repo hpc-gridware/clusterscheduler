@@ -5079,6 +5079,18 @@ PropertiesGetValue()
    FileGetValue "$1" "${2}=" "="
 }
 
+## @brief Replace every line of a file that matches an expression
+#
+# The replacement is taken verbatim: "&", "\" and the sed delimiter in it are escaped before
+# it is handed to sed (CS-3558). Without that an administrator mail like ops&admins@example.com
+# came back as ops<matched text>admins@example.com and a backslash was lost. The expression
+# is a basic regular expression and is used as it is.
+#
+# @param $1 the file
+# @param $2 basic regular expression that selects the lines to replace
+# @param $3 the text each matching part of a line is replaced with
+# @param $4 permissions of the file afterwards, default 644
+# @return nothing, exits the script if the expression contains all of the delimiters | % ?
 ReplaceLineWithMatch()
 {
    repFile="${1:?Need the file name to operate}"
@@ -5100,28 +5112,39 @@ ReplaceLineWithMatch()
    ExecuteAsAdmin touch ${repFile}.tmp
    ExecuteAsAdmin chmod 666 ${repFile}.tmp
 
+   # the delimiter must not occur in the expression, the replacement is escaped below
    SEP="|"
-   echo "$repExpr $replace" | grep "|" >/dev/null 2>&1
+   printf '%s\n' "$repExpr" | grep "|" >/dev/null 2>&1
    if [ $? -eq 0 ]; then
-      echo "$repExpr $replace" | grep "%" >/dev/null 2>&1
+      printf '%s\n' "$repExpr" | grep "%" >/dev/null 2>&1
       if [ $? -ne 0 ]; then
          SEP="%"
       else
-         echo "$repExpr $replace" | grep "?" >/dev/null 2>&1
+         printf '%s\n' "$repExpr" | grep "?" >/dev/null 2>&1
          if [ $? -ne 0 ]; then
             SEP="?"
          else
-            $INFOTEXT "repExpr $replace contains |,% and ? characters: cannot use sed"
+            $INFOTEXT "repExpr $repExpr contains |,% and ? characters: cannot use sed"
             exit 1
          fi
       fi
    fi
+   # "\" and "&" have a meaning in the replacement of sed, the delimiter ends it
+   repText=$(printf '%s\n' "$replace" | sed -e 's/[\\&]/\\&/g' -e "s/[$SEP]/\\\\&/g")
+
    #We need to change the file
-   sed -e "s${SEP}${repExpr}${SEP}${replace}${SEP}g" "$repFile" >> "${repFile}.tmp"
+   sed -e "s${SEP}${repExpr}${SEP}${repText}${SEP}g" "$repFile" >> "${repFile}.tmp"
    ExecuteAsAdmin mv -f "${repFile}.tmp"  "${repFile}"
    ExecuteAsAdmin chmod "${filePerms}" "${repFile}"
 }
 
+## @brief Replace the lines of a file that match an expression, or append a line
+#
+# @param $1 the file
+# @param $2 basic regular expression that selects the lines to replace
+# @param $3 the replacement, or the line to append if no line matches; taken verbatim
+# @param $4 permissions of the file afterwards, default 644
+# @return nothing
 ReplaceOrAddLine()
 {
    repFile="${1:?Need the file name to operate}"
@@ -5139,8 +5162,8 @@ ReplaceOrAddLine()
    if [ $? -eq 0 ]; then #match
       ReplaceLineWithMatch "$repFile" "$repExpr" "$replace" "$filePerms"
    else                  #line does not exist
-      #copy tmp, add, replace
-      echo "$replace" >> "$repFile"
+      # printf, not echo: the echo of some shells expands backslash sequences such as \c
+      printf '%s\n' "$replace" >> "$repFile"
    fi
 }
 
