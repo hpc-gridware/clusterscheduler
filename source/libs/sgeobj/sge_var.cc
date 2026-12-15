@@ -295,6 +295,8 @@ const char *var_list_get_string(const ocs::tom::ConstList<ocs::tom::VA> varl, co
  * @param prefix prefix string (e.g. VAR_PREFIX)
  * @param new_prefix new prefix string (e.g. "SGE_")
  *
+ * @return nothing
+ *
  * @see #var_list_remove_prefix_vars
  */
 void var_list_copy_prefix_vars(ocs::tom::ListPtr<ocs::tom::VA> &varl, const ocs::tom::ConstList<ocs::tom::VA> src_varl,
@@ -307,12 +309,9 @@ void var_list_copy_prefix_vars(ocs::tom::ListPtr<ocs::tom::VA> &varl, const ocs:
       const char *prefix_name = var_elem.get<VA_variable>();
 
       if (strncmp(prefix_name, prefix, prefix_len) == 0) {
-         char name[MAX_STRING_SIZE];
-         const char *name_without_prefix = &prefix_name[prefix_len];
-         const char *value = var_elem.get<VA_value>();
-
-         snprintf(name, sizeof(name), "%s%s", new_prefix, name_without_prefix);
-         var_list_set_string(var_list2, name, value);
+         // the whole name, it was cut at 2047 characters before CS-3577
+         const std::string name = std::string(new_prefix) + &prefix_name[prefix_len];
+         var_list_set_string(var_list2, name.c_str(), var_elem.get<VA_value>());
       }
    }
    if (!varl) {
@@ -341,6 +340,8 @@ void var_list_copy_prefix_vars(ocs::tom::ListPtr<ocs::tom::VA> &varl, const ocs:
  * @param prefix prefix string (e.g. VAR_PREFIX_NR)
  * @param new_prefix new prefix string (e.g. "SGE_")
  *
+ * @return nothing
+ *
  * @see #var_list_remove_prefix_vars
  */
 void var_list_copy_prefix_vars_undef(ocs::tom::ListPtr<ocs::tom::VA> &varl,
@@ -354,13 +355,10 @@ void var_list_copy_prefix_vars_undef(ocs::tom::ListPtr<ocs::tom::VA> &varl,
       const char *prefix_name = var_elem.get<VA_variable>();
 
       if (!strncmp(prefix_name, prefix, prefix_len)) {
-         char name[MAX_STRING_SIZE];
-         const char *value = var_elem.get<VA_value>();
-         const char *name_without_prefix = &prefix_name[prefix_len];
-
-         snprintf(name, sizeof(name), "%s%s", new_prefix, name_without_prefix);
-         if (!varl.get().find_first<VA_variable>(name)) {
-            var_list_set_string(var_list2, name, value);
+         // the whole name, it was cut at 2047 characters before CS-3577
+         const std::string name = std::string(new_prefix) + &prefix_name[prefix_len];
+         if (!varl.get().find_first<VA_variable>(name.c_str())) {
+            var_list_set_string(var_list2, name.c_str(), var_elem.get<VA_value>());
          }
       }
    }

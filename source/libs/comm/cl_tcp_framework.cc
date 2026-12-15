@@ -364,13 +364,9 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
          DPRINTF_LAYER(COMMT_LAYER, "could not get hostname");
          private_com->sockfd = -1;
 
+         // connection and its remote endpoint were checked at the start of the function (CS-3577)
          std::string error_text;
-         if (connection != nullptr && connection->remote != nullptr) {
-            ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_CANT_RESOLVE_HOST_S,
-                                     connection->remote->comp_host.c_str());
-         } else {
-            error_text = cl_get_error_text(tmp_error);
-         }
+         ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_CANT_RESOLVE_HOST_S, connection->remote->comp_host.c_str());
          cl_commlib_push_application_error(CL_LOG_ERROR, tmp_error, error_text.c_str());
          return tmp_error;
       }
