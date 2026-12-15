@@ -207,13 +207,15 @@ ocs::QRStatController::process_request(QRStatParameter &parameter, QRStatModelBa
             view.report_ar_node_string(out_, "allocation_rule", ar.get<AR_allocation_rule>());
          }
          if (ar.get<AR_master_queue_list>() != nullptr) {
-            char tmp_buffer[MAX_STRING_SIZE];
             int fields[] = {QR_name, 0 };
             const char *delis[] = {" ", ",", ""};
-            uni_print_list(nullptr, tmp_buffer, sizeof(tmp_buffer),
-                           ar.get<AR_master_queue_list>(), fields, delis,
-                           FLG_NO_DELIS_STRINGS);
-            view.report_ar_node_string(out_, "master hard queue_list", tmp_buffer);
+            // of any length; an empty text if the list cannot be printed, as the fixed size buffer held before
+            ocs::OutputBuffer list_text;
+            std::string queue_list;
+            if (uni_print_list(list_text, ar.get<AR_master_queue_list>(), fields, delis, FLG_NO_DELIS_STRINGS) == 0) {
+               queue_list = list_text.view();
+            }
+            view.report_ar_node_string(out_, "master hard queue_list", queue_list.c_str());
          }
 
          if (ar.get<AR_checkpoint_name>() != nullptr) {

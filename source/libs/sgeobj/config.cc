@@ -194,9 +194,7 @@ const char *get_conf_value(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom
    const auto ep = config.find_first<CF_name>(key);
    if (ep == nullptr) {
       if (alpp) {
-         char error[1000];
-         snprintf(error, sizeof(error), MSG_GDI_CONFIGMISSINGARGUMENT_S, key);
-         answer_list_add(alpp, error, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(alpp, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR, MSG_GDI_CONFIGMISSINGARGUMENT_S, key);
       }
       DRETURN(nullptr);
    }

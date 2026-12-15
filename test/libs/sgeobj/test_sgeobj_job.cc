@@ -128,40 +128,44 @@ test_unenrolled_extremes() {
 }
 
 /**
- * @brief The mail list of a job is written for the shepherd without a false "too long"
+ * @brief The mail list of a job is written for the shepherd in full
  *
- * mailrec_unparse() returned 1 for every list after an unbraced if got a DRETURN,
- * whose expansion ends in an unconditional return: the execd then logged "maillist
- * for job ... too long" for every job and wrote an empty mail list.
- * The size check also never counted what was already written, so a list longer
- * than the buffer overflowed it (CS-3560).
+ * The former mailrec_unparse() wrote into a buffer of the caller: an unbraced if with a DRETURN made it report
+ * every list as too long, and its size check never counted what was already written, so a list longer than the
+ * buffer overflowed it (CS-3560). ocs_mailrec_append() appends to a std::string and has no length limit
+ * (CS-3559).
  *
  * @return nothing
  */
 static void
-test_mailrec_unparse() {
-   printf("\n--- mailrec_unparse ---\n");
+test_mailrec_append() {
+   printf("\n--- ocs_mailrec_append ---\n");
 
    auto [rc, list] = mailrec_parse("user@host.example.com,other");
-   char buf[1024];
    CHECK(8, "two recipients are parsed", rc == 0 && list->size() == 2);
-   CHECK(9, "they fit into the buffer", mailrec_unparse(*list, buf, sizeof(buf)) == 0);
-   CHECK(10, "and are written comma separated", strcmp(buf, "user@host.example.com,other") == 0);
-   CHECK(11, "a buffer too small is reported", mailrec_unparse(*list, buf, 10) == 1);
+   std::string text = "> ";
+   CHECK(9, "the content of the string is kept",
+         ocs_mailrec_append(text, *list) == "> user@host.example.com,other");
+   std::string plain;
+   CHECK(10, "the recipients are written comma separated",
+         ocs_mailrec_append(plain, *list) == "user@host.example.com,other");
+   std::string none;
+   CHECK(11, "an empty handle is written as none (MSG_NONE)",
+         ocs_mailrec_append(none, ocs::tom::ConstList<ocs::tom::MR>()) == "none");
 
-   // CS-3560: every address fits on its own, the list as a whole does not; nothing may be written behind the
-   // given size, and the addresses that fit are kept, as the size check intends
-   auto [rc_many, many] = mailrec_parse("aaaa@h,bbbb@h,cccc@h");
-   char guarded[64];
-   memset(guarded, 'X', sizeof(guarded));
-   const int rc_short = mailrec_unparse(*many, guarded, 12);
-   bool guard_intact = true;
-   for (size_t i = 12; i < sizeof(guarded); i++) {
-      guard_intact = guard_intact && guarded[i] == 'X';
+   // a list longer than the 1024 bytes the execution daemon had for it comes back complete
+   std::string long_list;
+   for (int i = 0; i < 100; i++) {
+      if (i > 0) {
+         long_list.push_back(',');
+      }
+      long_list += "user" + std::to_string(i) + "@host.example.com";
    }
-   CHECK(49, "a list longer than the buffer is reported and not written behind it",
-         rc_many == 0 && rc_short == 1 && guard_intact);
-   CHECK(50, "the addresses that fit are kept", strcmp(guarded, "aaaa@h") == 0);
+   auto [rc_many, many] = mailrec_parse(long_list.c_str());
+   std::string many_text;
+   ocs_mailrec_append(many_text, *many);
+   CHECK(49, "a list of more than 1024 bytes is parsed", rc_many == 0 && long_list.size() > 1024);
+   CHECK(50, "and written complete", many_text == long_list);
 }
 
 /**
@@ -410,7 +414,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    ocs::module_test::install_gcs_model();
 
    test_unenrolled_extremes();
-   test_mailrec_unparse();
+   test_mailrec_append();
    test_parse_jobtasks();
    test_exec_file_is_valid();
    test_suspend_remote();

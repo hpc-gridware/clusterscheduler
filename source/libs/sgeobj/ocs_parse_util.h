@@ -90,8 +90,6 @@ int uni_print_list(ocs::OutputBuffer &out, ocs::tom::ConstRawList lp, const int 
                    const char *pdelis[], unsigned long flags);
 int uni_print_list(std::ostream &os, ocs::tom::ConstRawList lp, const int *which_elements_rule, const char *pdelis[],
                    unsigned long flags);
-int uni_print_list(FILE *fp, char *buff, uint32_t buff_size, ocs::tom::ConstRawList lp, const int *which_elements_rule,
-                   const char *pdelis[], unsigned long flags);
 
 namespace ocs::detail {
    /**

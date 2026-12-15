@@ -43,6 +43,7 @@
  * @see ocs_object_xml.h
  */
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -323,8 +324,6 @@ void xml_addAttribute(const ocs::tom::Element<ocs::tom::XMLE> xml_elem, const ch
 static void lWriteListXML_(const ocs::tom::ConstRawList lp, const int nesting_level,
                            ocs::OutputBuffer &out, const char *entry_name) {
    DENTER(TOM_LAYER);
-   char indent[128];
-   int i;
    bool is_XML_elem = false;
    // one buffer for all entries, it keeps its capacity
    std::string attr;
@@ -335,15 +334,8 @@ static void lWriteListXML_(const ocs::tom::ConstRawList lp, const int nesting_le
       DRETURN_VOID;
    }
 
-   {
-      int max = nesting_level * 2;
-      // one byte stays for the terminating NUL
-      if (max > 127)
-      max = 127;
-      for (i = 0; i < max; i++)
-         indent[i] = ' ';
-      indent[i] = '\0';
-   }
+   // two blanks per nesting level, no longer cut at 127 blanks
+   const std::string indent(static_cast<size_t>(std::max(nesting_level, 0)) * 2, ' ');
 
    // the list holds elements of any type; one holding the attribute list of an XML element is written as such
    for (const auto ep : lp) {
@@ -548,23 +540,12 @@ static void ocs_xml_write_field_value(const ocs::tom::ConstRawElement ep, const 
 static void lWriteElemXML_(const ocs::tom::ConstRawElement ep, const int nesting_level, ocs::OutputBuffer &out) {
    DENTER(TOM_LAYER);
 
-   int i;
-   char space[128];
-   int max = nesting_level *2;
-
    if (!ep) {
       DRETURN_VOID;
    }
 
-   // one byte stays for the terminating NUL
-   if (max > 127) {
-      max = 127;
-   }
-
-   for (i = 0; i < max; i++) {
-      space[i] = ' ';
-   }
-   space[i] = '\0';
+   // two blanks per nesting level, no longer cut at 127 blanks
+   const std::string space(static_cast<size_t>(std::max(nesting_level, 0)) * 2, ' ');
 
    // ep is of any type; an element holding the fields of an XML head or element is written as such
    if (ocs::tom::has<XMLH_Version>(ep.raw())) {
@@ -602,7 +583,7 @@ static void lWriteElemXML_(const ocs::tom::ConstRawElement ep, const int nesting
          // a name of the model is a constant, so it outlives the nested writes below
          const char *attr_name = ocs::tom::field_name(nm);
          out.append(space).append('<').append(attr_name).append('>');
-         ocs_xml_write_field_value(ep, nm, type, attr_name, nesting_level, space, out);
+         ocs_xml_write_field_value(ep, nm, type, attr_name, nesting_level, space.c_str(), out);
          out.append("</").append(attr_name).append(">\n");
       }
    }

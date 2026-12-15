@@ -5585,13 +5585,14 @@ sequential_queue_time(uint64_t *start, sge_assignment_t *a, int *violations,
                                                DOMINANT_LAYER_QUEUE, 0, QUEUE_TAG);
       }
    } else {
-      char buff[1024 + 1];
-      centry_list_append_to_string(hard_requests, buff, sizeof(buff) - 1);
-      if (*buff && (buff[strlen(buff) - 1] == '\n')) {
-         buff[strlen(buff) - 1] = 0;
+      // of any length, it was cut to an empty text at 1024 bytes before (CS-3559)
+      std::string requests;
+      ocs_centry_list_sorted_append(requests, hard_requests);
+      if (!requests.empty() && requests.back() == '\n') {
+         requests.pop_back();
       }
       schedd_mes_add(a->monitor_alpp, a->monitor_next_run, a->job_id,
-                     SCHEDD_INFO_CANNOTRUNINQUEUE_SSS, buff, qname, reason.c_str());
+                     SCHEDD_INFO_CANNOTRUNINQUEUE_SSS, requests.c_str(), qname, reason.c_str());
    }
 
    if (a->is_reservation && result == DISPATCH_OK) {
@@ -5687,12 +5688,14 @@ sequential_host_time(uint64_t *start, sge_assignment_t *a, int *violations,
                                                DOMINANT_LAYER_HOST, 0, HOST_TAG);
       }
    } else {
-      char buff[1024 + 1];
-      centry_list_append_to_string(hard_requests, buff, sizeof(buff) - 1);
-      if (*buff && (buff[strlen(buff) - 1] == '\n'))
-         buff[strlen(buff) - 1] = 0;
+      // of any length, it was cut to an empty text at 1024 bytes before (CS-3559)
+      std::string requests;
+      ocs_centry_list_sorted_append(requests, hard_requests);
+      if (!requests.empty() && requests.back() == '\n') {
+         requests.pop_back();
+      }
       schedd_mes_add(a->monitor_alpp, a->monitor_next_run, a->job_id,
-                     SCHEDD_INFO_CANNOTRUNATHOST_SSS, buff, eh_name, reason.c_str());
+                     SCHEDD_INFO_CANNOTRUNATHOST_SSS, requests.c_str(), eh_name, reason.c_str());
    }
 
    if (a->is_reservation && (result == DISPATCH_OK || result == DISPATCH_MISSING_ATTR)) {
@@ -5760,13 +5763,14 @@ sequential_global_time(uint64_t *start, sge_assignment_t *a, int *violations) {
                                                actual_attr, DOMINANT_LAYER_GLOBAL, 0, GLOBAL_TAG);
       }
    } else {
-      char buff[1024 + 1];
-      centry_list_append_to_string(hard_request, buff, sizeof(buff) - 1);
-      if (*buff && (buff[strlen(buff) - 1] == '\n')) {
-         buff[strlen(buff) - 1] = 0;
+      // of any length, it was cut to an empty text at 1024 bytes before (CS-3559)
+      std::string requests;
+      ocs_centry_list_sorted_append(requests, hard_request);
+      if (!requests.empty() && requests.back() == '\n') {
+         requests.pop_back();
       }
       schedd_mes_add(a->monitor_alpp, a->monitor_next_run, a->job_id,
-                     SCHEDD_INFO_CANNOTRUNGLOBALLY_SS, buff, reason.c_str());
+                     SCHEDD_INFO_CANNOTRUNGLOBALLY_SS, requests.c_str(), reason.c_str());
    }
 
    if (a->is_reservation && (result == DISPATCH_OK || result == DISPATCH_MISSING_ATTR)) {

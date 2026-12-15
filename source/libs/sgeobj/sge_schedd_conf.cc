@@ -54,7 +54,6 @@
 #include <pthread.h>
 #include <limits>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -378,20 +377,53 @@ int load_adjustment_fields[] = { CE_name, CE_stringval, 0 };
 int usage_fields[] = { UA_name, UA_value, 0 };
 /// Delimiters of the `name=value,name=value` lists parsed here
 const char *delis[] = {"=", ",", ""};
+/// The longest text of `usage_weight_list` and `job_load_adjustments` the validation accepts
+static constexpr std::size_t OCS_SCONF_LIST_MAX_TEXT = 1023;
 
 /**
  * @brief The text form of a list attribute of the scheduler configuration, of any length
  *
- * Used for error messages about a list that did not fit into the fixed size buffer of the validation.
+ * Used for error messages about a list that could not be printed; the text printed before the error is kept.
  *
  * @param lp the list, e.g. the job load adjustments (`CE`) or the usage weights (`UA`)
  * @param fields the fields to print, ended by 0
  * @return the list as `name=value,...`; `NONE` for a nullptr list, as uni_print_list() prints it
  */
 static std::string ocs_sconf_list_string(const ocs::tom::ConstRawList lp, const int *fields) {
-   std::ostringstream ss;
-   uni_print_list(ss, lp, fields, delis, 0);
-   return ss.str();
+   ocs::OutputBuffer out;
+   uni_print_list(out, lp, fields, delis, 0);
+   return std::string(out.view());
+}
+
+/**
+ * @brief The text form of a list attribute of the scheduler configuration for the log, of any length
+ *
+ * @param lp the list, e.g. the job load adjustments (`CE`) or the usage weights (`UA`)
+ * @param fields the fields to print, ended by 0
+ * @return the list as `name=value,...`; `NONE` for a nullptr list; an empty text if the list cannot be printed,
+ *         as the fixed size buffer held before (CS-3559)
+ */
+static std::string ocs_sconf_list_text(const ocs::tom::ConstRawList lp, const int *fields) {
+   ocs::OutputBuffer out;
+   if (uni_print_list(out, lp, fields, delis, 0) != 0) {
+      return {};
+   }
+   return std::string(out.view());
+}
+
+/**
+ * @brief Whether a list attribute of the scheduler configuration is valid for the validation
+ *
+ * A list is refused if it cannot be printed or if its text is longer than #OCS_SCONF_LIST_MAX_TEXT bytes, the
+ * limit the validation has always applied.
+ *
+ * @param lp the list, e.g. the job load adjustments (`CE`) or the usage weights (`UA`)
+ * @param fields the fields to print, ended by 0
+ * @return true if the list can be printed and its text is within the limit
+ */
+static bool ocs_sconf_list_fits(const ocs::tom::ConstRawList lp, const int *fields) {
+   ocs::OutputBuffer out;
+   return uni_print_list(out, lp, fields, delis, 0) == 0 && out.view().size() <= OCS_SCONF_LIST_MAX_TEXT;
 }
 
 /**
@@ -1781,11 +1813,15 @@ ocs::tom::ListPtr<ocs::tom::SC> sconf_get_config_list() {
 
 /**
  * @brief Prints the current configuration to the INFO stream
+ *
+ * The usage weight list and the job load adjustments are printed in full, they are no longer cut at 1023 bytes
+ * (an empty text was printed for a longer list).
+ *
+ * @return nothing
  */
 void sconf_print_config(){
    DENTER(TOP_LAYER);
 
-   char tmp_buffer[1024];
    uint32_t uval;
    const char *s;
    double dval;
@@ -1826,8 +1862,8 @@ void sconf_print_config(){
    INFO(MSG_ATTRIB_USINGXFORY_SS, s, "reprioritize_interval");
 
    /* --- SC_usage_weight_list */
-   uni_print_list(nullptr, tmp_buffer, sizeof(tmp_buffer), get_usage_weight_list(), usage_fields, delis, 0);
-   INFO(MSG_ATTRIB_USINGXFORY_SS, tmp_buffer, "usage_weight_list");
+   INFO(MSG_ATTRIB_USINGXFORY_SS, ocs_sconf_list_text(get_usage_weight_list(), usage_fields).c_str(),
+        "usage_weight_list");
 
    /* --- SC_halflife_decay_list_str */
    s = get_halflife_decay_list_str();
@@ -1838,9 +1874,8 @@ void sconf_print_config(){
    INFO(MSG_ATTRIB_USINGXFORY_SS, s, "policy_hierarchy");
 
    /* --- SC_job_load_adjustments */
-   uni_print_list(nullptr, tmp_buffer, sizeof(tmp_buffer), get_job_load_adjustments(), load_adjustment_fields, delis,
-                  0);
-   INFO(MSG_ATTRIB_USINGXFORY_SS, tmp_buffer, "job_load_adjustments");
+   INFO(MSG_ATTRIB_USINGXFORY_SS, ocs_sconf_list_text(get_job_load_adjustments(), load_adjustment_fields).c_str(),
+        "job_load_adjustments");
 
    guard.unlock();
 
@@ -1989,7 +2024,6 @@ void sconf_reset_new_config() {
 bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    DENTER(TOP_LAYER);
 
-   char tmp_buffer[1024];
    std::string tmp_error; // a std::string since CS-3424
    uint32_t uval;
    const char *s;
@@ -2243,8 +2277,7 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    }
 
    /* --- SC_usage_weight_list */
-   if (uni_print_list(nullptr, tmp_buffer, sizeof(tmp_buffer),
-       get_usage_weight_list(), usage_fields, delis, 0) < 0) {
+   if (!ocs_sconf_list_fits(get_usage_weight_list(), usage_fields)) {
       snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SCHEDD_USAGE_WEIGHT_LIST_S,
                ocs_sconf_list_string(get_usage_weight_list(), usage_fields).c_str());
       answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
@@ -2252,8 +2285,7 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    }
 
    /* --- SC_job_load_adjustments */
-   if (uni_print_list(nullptr, tmp_buffer, sizeof(tmp_buffer), get_job_load_adjustments(), load_adjustment_fields,
-                      delis, 0) < 0) {
+   if (!ocs_sconf_list_fits(get_job_load_adjustments(), load_adjustment_fields)) {
       snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SCHEDD_JOB_LOAD_ADJUSTMENTS_S,
                ocs_sconf_list_string(get_job_load_adjustments(), load_adjustment_fields).c_str());
       answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);

@@ -72,6 +72,7 @@
 #include "uti/sge_unistd.h"
 #include "uti/sge_stdlib.h"
 #include "uti/ocs_strerror.h"
+#include "uti/ocs_string_format.h"
 
 #include "comm/lists/cl_errors.h"
 
@@ -192,7 +193,6 @@ static int path_alias_read_from_file(ocs::tom::ListPtr<ocs::tom::PA> &path_alias
    DENTER(GDI_LAYER);
 
    FILE *fd;
-   char err[MAX_STRING_SIZE];
    std::string line;
    std::array<std::string, 4> fields;
    SGE_STRUCT_STAT sb;
@@ -228,15 +228,14 @@ static int path_alias_read_from_file(ocs::tom::ListPtr<ocs::tom::PA> &path_alias
          continue;
       }
       if (field_count < fields.size()) {
-         snprintf(err, sizeof(err), MSG_ALIAS_INVALIDSYNTAXOFPATHALIASFILEX_S, file_name);
-         answer_list_add(alpp, err, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_ALIAS_INVALIDSYNTAXOFPATHALIASFILEX_S,
+                                 file_name);
          ret = -1;
          break;
       }
       if (std::ranges::any_of(fields, [](const std::string &field) { return field.size() >= SGE_PATH_MAX; })) {
-         snprintf(err, sizeof(err), MSG_ALIAS_FIELDTOOLONG_SI, file_name,
-                  static_cast<int>(SGE_PATH_MAX - 1));
-         answer_list_add(alpp, err, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_ALIAS_FIELDTOOLONG_SI, file_name,
+                                 static_cast<int>(SGE_PATH_MAX - 1));
          ret = -1;
          break;
       }
@@ -304,8 +303,7 @@ int path_alias_list_initialize(ocs::tom::ListPtr<ocs::tom::PA> &path_alias_list,
                                const char *host) {
    DENTER(TOP_LAYER);
 
-   char filename[2][SGE_PATH_MAX];
-   char err[MAX_STRING_SIZE];
+   std::array<std::string, 2> filename;
    /* 
     * find names of different sge_path_alias files:
     *    global
@@ -326,20 +324,18 @@ int path_alias_list_initialize(ocs::tom::ListPtr<ocs::tom::PA> &path_alias_list,
          const struct passwd *pwd = sge_getpwnam_r(user, &pw_struct, buffer.data(), size);
 
          if (!pwd) {
-            snprintf(err, sizeof(err), MSG_USER_INVALIDNAMEX_S, user);
-            answer_list_add(alpp, err, STATUS_ENOSUCHUSER, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(alpp, STATUS_ENOSUCHUSER, ANSWER_QUALITY_ERROR, MSG_USER_INVALIDNAMEX_S, user);
             DRETURN(-1);
          }
          if (!pwd->pw_dir) {
-            snprintf(err, sizeof(err), MSG_USER_NOHOMEDIRFORUSERX_S, user);
-            answer_list_add(alpp, err, STATUS_EDISK, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(alpp, STATUS_EDISK, ANSWER_QUALITY_ERROR, MSG_USER_NOHOMEDIRFORUSERX_S, user);
             DRETURN(-1);
          }
          home_dir = pwd->pw_dir;
       }
 
-      snprintf(filename[0], sizeof(filename[0]), "%s/%s", cell_root, PATH_ALIAS_COMMON_FILE);
-      snprintf(filename[1], sizeof(filename[1]), "%s/%s", home_dir, PATH_ALIAS_HOME_FILE);
+      ocs::uti::sprintf_assign(filename[0], "%s/%s", cell_root, PATH_ALIAS_COMMON_FILE);
+      ocs::uti::sprintf_assign(filename[1], "%s/%s", home_dir, PATH_ALIAS_HOME_FILE);
    }
 
    /*
@@ -349,9 +345,9 @@ int path_alias_list_initialize(ocs::tom::ListPtr<ocs::tom::PA> &path_alias_list,
       int i;
 
       for (i=0; i<2; i++) {
-         if (path_alias_read_from_file(path_alias_list, alpp, filename[i]) != 0) {
-            snprintf(err, sizeof(err), MSG_ALIAS_CANTREAD_SS, filename[i], ocs_strerror(errno));
-            answer_list_add(alpp, err, STATUS_EDISK, ANSWER_QUALITY_ERROR);
+         if (path_alias_read_from_file(path_alias_list, alpp, filename[i].c_str()) != 0) {
+            answer_list_add_sprintf(alpp, STATUS_EDISK, ANSWER_QUALITY_ERROR, MSG_ALIAS_CANTREAD_SS,
+                                    filename[i].c_str(), ocs_strerror(errno));
             DRETURN(-1);
          }
       }

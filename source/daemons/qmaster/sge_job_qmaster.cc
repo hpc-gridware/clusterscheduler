@@ -2132,6 +2132,24 @@ int deny_soft_consumables(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom:
 }
 
 /**
+ * @brief The job numbers of a predecessor list as a comma separated text, for the info message of a qalter
+ *
+ * @param pre_list the predecessor list (`JRE`), maybe an empty handle (`NONE` then)
+ * @return the text, of any length (it was cut at 254 bytes before, CS-3559); an empty text if the list cannot be
+ *         printed, as the fixed size buffer held then
+ */
+static std::string
+ocs_job_pre_list_text(const ocs::tom::ConstRawList pre_list) {
+   const char *delis[] = {nullptr, ",", ""};
+   int fields[] = {JRE_job_number, 0};
+   ocs::OutputBuffer out;
+   if (uni_print_list(out, pre_list, fields, delis, 0) != 0) {
+      return {};
+   }
+   return std::string(out.view());
+}
+
+/**
  * @brief Apply the attributes of a qalter request to a copy of the job
  *
  * @param packet the client request
@@ -2758,13 +2776,9 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
 
       /* added primarily for own debugging purposes */
       {
-         char str_predec[256], str_exited[256];
-         const char *delis[] = {nullptr, ",", ""};
-
-         int fields[] = {JRE_job_number, 0};
-         uni_print_list(nullptr, str_predec, sizeof(str_predec) - 1, new_pre_list, fields, delis, 0);
-         uni_print_list(nullptr, str_exited, sizeof(str_exited) - 1, exited_pre_list.get(), fields, delis, 0);
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_JOB_HOLDLISTMOD_USS, jobid, str_predec, str_exited);
+         const std::string str_predec = ocs_job_pre_list_text(new_pre_list);
+         const std::string str_exited = ocs_job_pre_list_text(exited_pre_list.get());
+         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_JOB_HOLDLISTMOD_USS, jobid, str_predec.c_str(), str_exited.c_str());
          answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
       }
    }
@@ -2838,13 +2852,10 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
 
       /* added primarily for debugging purposes */
       {
-         char str_predec[256], str_exited[256];
-         const char *delis[] = {nullptr, ",", ""};
-
-         int fields[] = {JRE_job_number, 0};
-         uni_print_list(nullptr, str_predec, sizeof(str_predec) - 1, new_pre_list, fields, delis, 0);
-         uni_print_list(nullptr, str_exited, sizeof(str_exited) - 1, exited_pre_list.get(), fields, delis, 0);
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_JOB_HOLDARRAYLISTMOD_USS, jobid, str_predec, str_exited);
+         const std::string str_predec = ocs_job_pre_list_text(new_pre_list);
+         const std::string str_exited = ocs_job_pre_list_text(exited_pre_list.get());
+         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_JOB_HOLDARRAYLISTMOD_USS, jobid, str_predec.c_str(),
+                  str_exited.c_str());
          answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
       }
    }

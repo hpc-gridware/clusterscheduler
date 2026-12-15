@@ -584,66 +584,6 @@ int uni_print_list(std::ostream &os, const ocs::tom::ConstRawList lp, const int 
 }
 
 /**
- * @brief Legacy wrapper for uni_print_list(ocs::OutputBuffer&, ...).
- *
- * This function provides backward-compatible output to either a C-style
- * @c FILE pointer or a character buffer. Internally, it delegates formatting
- * to the buffer-based implementation and copies the result to the
- * requested output target.
- *
- * @param fp Output file pointer. If non-null, the result is written via @c fprintf.
- * @param buff Output buffer. Used if @p fp is null.
- * @param buff_size Size of @p buff in bytes.
- * @param lp The list to be printed, of any type.
- * @param which_elements_rule Field selection rule (see the buffer overload).
- * @param pdelis Delimiters (see the buffer overload).
- * @param flags Formatting flags (see the buffer overload).
- * @return Same as uni_print_list(ocs::OutputBuffer&, ...); -7 if fprintf() fails, -1 if @p buff is
- *         nullptr, @p buff_size is 0 or @p buff is too small.
- *
- * @see uni_print_list(ocs::OutputBuffer&, ocs::tom::ConstRawList, const int*, const char*[], unsigned long)
- *
- * @note If @p buff is used, the output must fit into @p buff_size, otherwise an error is returned and @p buff
- *       holds an empty text.
- */
-int uni_print_list(FILE *fp, char *buff, const uint32_t buff_size, const ocs::tom::ConstRawList lp,
-                   const int *which_elements_rule, const char *pdelis[], const unsigned long flags) {
-   DENTER(BASIS_LAYER);
-
-   // CS-3567: callers print the buffer also after an error, so it holds an empty text until it is filled
-   if (fp == nullptr && buff != nullptr && buff_size > 0) {
-      buff[0] = '\0';
-   }
-
-   ocs::OutputBuffer out;
-   const int ret = uni_print_list(out, lp, which_elements_rule, pdelis, flags);
-   if (ret != 0) {
-      DRETURN(ret);
-   }
-
-   const std::string_view text = out.view();
-
-   if (fp) {
-      if (fprintf(fp, "%.*s", static_cast<int>(text.size()), text.data()) < 0) {
-         DRETURN(-7);
-      }
-   } else {
-      if (!buff || buff_size == 0) {
-         DRETURN(-1);
-      }
-      if (text.size() + 1 > buff_size) {
-         DPRINTF("max_len too small\n");
-         DRETURN(-1);
-      }
-      std::memcpy(buff, text.data(), text.size());
-      buff[text.size()] = '\0';
-   }
-
-   DRETURN(0);
-}
-
-
-/**
  * @brief Parse a switch that appears in both a hard and a soft form
  *
  * `-l` and `-q` may be written before or after `-soft`, which decides whether

@@ -207,7 +207,7 @@ bool centry_list_are_queues_requestable(ocs::tom::ConstList<ocs::tom::CE> this_l
 
 std::string &ocs_centry_list_append(std::string &out, ocs::tom::ConstList<ocs::tom::CE> this_list);
 
-int centry_list_append_to_string(ocs::tom::List<ocs::tom::CE> this_list, char *buff, uint32_t max_len);
+int ocs_centry_list_sorted_append(std::string &out, ocs::tom::List<ocs::tom::CE> this_list);
 
 [[nodiscard]] ocs::tom::ListPtr<ocs::tom::CE>
 centry_list_parse_from_string(ocs::tom::ListPtr<ocs::tom::CE> &&complex_attributes, const char *str, bool check_value);

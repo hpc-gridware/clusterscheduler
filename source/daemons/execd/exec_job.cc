@@ -747,7 +747,6 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    // the base name of the shell, points into shell_path
    const char *shell;
 
-   char mail_str[1024];
    const char *shepherd_name;
    ocs::tom::ConstList<ocs::tom::JG> gdil;
    ocs::tom::Element<ocs::tom::QU> master_q;
@@ -1809,10 +1808,10 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 #endif
 
    /* the following values are needed by the reaper */
-   if (mailrec_unparse(jep.get<JB_mail_list>(), mail_str, sizeof(mail_str))) {
-      ERROR(MSG_MAIL_MAILLISTTOOLONG_U, job_id);
+   {
+      std::string mail_str;
+      fprintf(fp, "mail_list=%s\n", ocs_mailrec_append(mail_str, jep.get<JB_mail_list>()).c_str());
    }
-   fprintf(fp, "mail_list=%s\n", mail_str);
    fprintf(fp, "mail_options=" sge_u32 "\n", jep.get<JB_mail_options>());
    fprintf(fp, "forbid_reschedule=%d\n", mconf_get_forbid_reschedule() ? 1 : 0);
    fprintf(fp, "forbid_apperror=%d\n", mconf_get_forbid_apperror() ? 1 : 0);

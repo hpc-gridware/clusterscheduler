@@ -183,15 +183,12 @@ log_list_impl(const bool monitor_next_run, const char *logstr, const ocs::tom::C
       }
       lp_part->push_back(ep.clone());
       if (lp_part->size() == NUM_ITEMS_ON_LINE || ep.next() == nullptr) {
-         char log_string[2048];
-
-         sge_strlcpy(log_string, logstr, sizeof(log_string));
-         uni_print_list(nullptr,
-                        log_string + strlen(log_string),
-                        sizeof(log_string) - strlen(log_string) - 1,
-                        lp_part->raw(),
-                        fields, delis, 0);
-         schedd_log(log_string, nullptr, monitor_next_run);
+         // of any length; only the prefix is logged if the items cannot be printed, as before
+         std::string log_string{logstr};
+         if (ocs::OutputBuffer items; uni_print_list(items, lp_part->raw(), fields, delis, 0) == 0) {
+            log_string.append(items.view());
+         }
+         schedd_log(log_string.c_str(), nullptr, monitor_next_run);
          lp_part.reset();
       }
    }

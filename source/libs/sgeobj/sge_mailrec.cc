@@ -146,7 +146,7 @@ static int mailrec_parse_into(ocs::tom::ListPtr<ocs::tom::MR> &list, const char 
  *
  * @note MT-NOTE: mailrec_parse() is MT safe
  *
- * @see #mailrec_unparse
+ * @see #ocs_mailrec_append
  */
 std::pair<int, ocs::tom::ListPtr<ocs::tom::MR>> mailrec_parse(const char *mail_str) {
    DENTER(TOP_LAYER);
@@ -184,55 +184,41 @@ void ocs_mailrec_merge(ocs::tom::ListPtr<ocs::tom::MR> &list, ocs::tom::ListPtr<
 }
 
 /**
- * @brief Build a string of mail reipients
+ * @brief Append the mail recipients as the text a user writes
  *
- * Build a string of mail reipients ("`user@host`,user,...")
+ * Appends "`user@host`,user,..." - the recipients joined with ",", `user` alone when the entry has no host. A
+ * missing user is written as MSG_SMALLNULL. An empty handle appends MSG_NONE, an empty list appends nothing.
+ * There is no length limit; neither the whole text nor a single address is cut.
  *
- * @param head MR list
- * @param mail_str buffer to be filled
- * @param mail_str_len size of buffer
- *
- * @return error state 0 - success >0 - error
+ * @param out the string to append to; its content is kept
+ * @param head MR list, maybe an empty handle
+ * @return @p out
  *
  * @see #mailrec_parse
+ *
+ * @note MT-NOTE: ocs_mailrec_append() is MT safe
  */
-int mailrec_unparse(const ocs::tom::ConstList<ocs::tom::MR> head, char *mail_str, const unsigned int mail_str_len) {
-   DENTER(TOP_LAYER);
-   int len=0;
-   int comma_needed = 0; /* whether we need to insert a comma */
-   char tmpstr[1000];    /* need 1000 for brain damaged mail addresse(e)s */
-
+std::string &ocs_mailrec_append(std::string &out, const ocs::tom::ConstList<ocs::tom::MR> head) {
    if (!head) {
-      strcpy(mail_str, MSG_NONE);
-      DRETURN(0);
+      out.append(MSG_NONE);
+      return out;
    }
 
-   *mail_str = '\0';
-
+   bool comma_needed = false;
    for (const auto elem : head) {
-      const char *u = elem.get<MR_user>();
-      if (!u)
-         u = MSG_SMALLNULL;
-
-      const char *h = elem.get<MR_host>();
-      if (!h)
-         snprintf(tmpstr, sizeof(tmpstr), "%s", u);
-      else
-         snprintf(tmpstr, sizeof(tmpstr), "%s@%s", u, h);
-
-      if (strlen(tmpstr)+len+1+comma_needed > mail_str_len) {
-         DRETURN(1);              /* forgot the rest */
+      if (comma_needed) {
+         out.push_back(',');
       }
+      comma_needed = true;
 
-      if (comma_needed)
-         strcat(mail_str, ",");
-      else
-         comma_needed = 1;      /* need comma after first mailaddress */
-
-      strcat(mail_str, tmpstr);
-      len = static_cast<int>(strlen(mail_str));   // the size check above needs what is already written (CS-3560)
+      const char *const user = elem.get<MR_user>();
+      out.append(user != nullptr ? user : MSG_SMALLNULL);
+      if (const char *const host = elem.get<MR_host>(); host != nullptr) {
+         out.push_back('@');
+         out.append(host);
+      }
    }
-   DRETURN(0);
+   return out;
 }
 
 /**

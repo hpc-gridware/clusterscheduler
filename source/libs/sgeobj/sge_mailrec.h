@@ -53,7 +53,7 @@
 
 void ocs_mailrec_merge(ocs::tom::ListPtr<ocs::tom::MR> &list, ocs::tom::ListPtr<ocs::tom::MR> add);
 
-int mailrec_unparse(ocs::tom::ConstList<ocs::tom::MR> head, char *mail_str, unsigned int mail_str_len);
+std::string &ocs_mailrec_append(std::string &out, ocs::tom::ConstList<ocs::tom::MR> head);
 
 std::string &
 ocs_mailopt_append(std::string &out, uint32_t opt);

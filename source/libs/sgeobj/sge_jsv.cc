@@ -181,16 +181,14 @@ jsv_create(const char *name, const char *context, ocs::tom::ListPtr<ocs::tom::AN
 
       if (SGE_STAT(scriptfile, &st) == 0) {
          auto new_jsv = ocs::tom::ElementPtr<ocs::tom::JSV>::create();
-         char pid_buffer[256];
-
-         snprintf(pid_buffer, sizeof(pid_buffer), pid_t_fmt, (pid_t)-1);
          new_jsv->set<JSV_name>(name);
          new_jsv->set<JSV_context>(context);
          new_jsv->set<JSV_url>(jsv_url);
          new_jsv->set<JSV_type>(type);
          new_jsv->set<JSV_user>(user);
          new_jsv->set<JSV_command>(scriptfile);
-         new_jsv->set<JSV_pid>(pid_buffer);
+         // the text jsv_set_pid() writes for a script that is not running
+         new_jsv->set<JSV_pid>(std::to_string(static_cast<pid_t>(-1)).c_str());
          new_jsv->set<JSV_send_env>(false);
          new_jsv->set<JSV_in>(nullptr);
          new_jsv->set<JSV_out>(nullptr);
@@ -243,15 +241,14 @@ jsv_get_pid(const ocs::tom::ConstElement<ocs::tom::JSV> jsv) {
  *
  * @param jsv the JSV
  * @param pid the process id, -1 if the script is not running
+ * @return nothing
  */
 static void
 jsv_set_pid(const ocs::tom::Element<ocs::tom::JSV> jsv, const pid_t pid) {
    DENTER(TOP_LAYER);
 
-   char pid_buffer[256]; /* it is sure that pid is smaller than 256 characters */
-
-   snprintf(pid_buffer, sizeof(pid_buffer), pid_t_fmt, pid);
-   jsv.set<JSV_pid>(pid_buffer);
+   // the decimal text, as pid_t_fmt ("%d") wrote it
+   jsv.set<JSV_pid>(std::to_string(pid).c_str());
    DRETURN_VOID;
 }
 

@@ -139,16 +139,14 @@ void var_list_set_string(ocs::tom::ListPtr<ocs::tom::VA> &varl, const char *name
  * @param[in,out] varl VA list, created if the handle is empty
  * @param name the name of the variable
  * @param value the (new) value of the variable
+ * @return nothing
  *
  * @see #var_list_set_string, #var_list_set_uint32t, #var_list_set_sharedlib_path
  */
 void var_list_set_int(ocs::tom::ListPtr<ocs::tom::VA> &varl, const char *name, const int value) {
    DENTER(TOP_LAYER);
 
-   char buffer[2048];
-
-   snprintf(buffer, sizeof(buffer), "%d", value);
-   var_list_set_string(varl, name, buffer);
+   var_list_set_string(varl, name, std::to_string(value).c_str());
    DRETURN_VOID;
 }
 
@@ -163,14 +161,13 @@ void var_list_set_int(ocs::tom::ListPtr<ocs::tom::VA> &varl, const char *name, c
  * @param[in,out] varl VA list, created if the handle is empty
  * @param name the name of the variable
  * @param value the (new) value of the variable
+ * @return nothing
  *
  * @see #var_list_set_string, #var_list_set_int, #var_list_set_sharedlib_path
  */
 void var_list_set_uint32t(ocs::tom::ListPtr<ocs::tom::VA> &varl, const char *name, const uint32_t value) {
    DENTER(TOP_LAYER);
-   char buffer[2048];
-   snprintf(buffer, sizeof(buffer), sge_u32, value);
-   var_list_set_string(varl, name, buffer);
+   var_list_set_string(varl, name, std::to_string(value).c_str());
    DRETURN_VOID;
 }
 

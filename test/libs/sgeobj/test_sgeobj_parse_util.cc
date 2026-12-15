@@ -46,6 +46,7 @@
 #include "sgeobj/ocs_parse_util.h"
 #include "sgeobj/ocs_object_xml.h"
 #include "sgeobj/parse.h"
+#include "sgeobj/sge_centry.h"
 #include "sgeobj/sge_mailrec.h"
 #include "sgeobj/sge_qinstance_type.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
@@ -403,7 +404,8 @@ static void test_compress() {
 }
 
 /**
- * @brief uni_print_list() into a stream, a C buffer, a file and an ocs::OutputBuffer [T18-T27, T44-T45, T47]
+ * @brief uni_print_list() into a stream and an ocs::OutputBuffer, and ocs_centry_list_sorted_append() built on it
+ *        [T18-T27, T44-T45, T47]
  * @return nothing; CHECK records the results
  */
 static void test_uni_print_list() {
@@ -458,12 +460,14 @@ static void test_uni_print_list() {
                uni_print_list(os, *list, nullptr, delis, 0) == -1);
    }
    {
-      char buffer[64];
-      char small[4];
-      const int ret = uni_print_list(nullptr, buffer, sizeof(buffer), *list, fields, delis, 0);
-      CHECK(25, "the buffer form gives the stream's text, -1 for a buffer too small",
-            ret == 0 && strcmp(buffer, "a=1,b=NONE\n") == 0 &&
-               uni_print_list(nullptr, small, sizeof(small), *list, fields, delis, 0) == -1);
+      // the C buffer form of uni_print_list() is gone (CS-3559); its last user was the sorted complex list text
+      auto unsorted = ocs::tom::ListPtr<ocs::tom::CE>::create("ce");
+      add_ce(*unsorted, "b", nullptr, 3, 0.0);
+      add_ce(*unsorted, "a", "1", 0, 1.5);
+      std::string text = "x:";
+      const int ret = ocs_centry_list_sorted_append(text, *unsorted);
+      CHECK(25, "the sorted complex list text sorts the list and gives the stream's text after the content",
+            ret == 0 && text == "x:a=1,b=NONE\n" && strcmp(unsorted->front().get<CE_name>(), "a") == 0);
    }
    {
       auto pn = ocs::tom::ListPtr<ocs::tom::PN>::create("pn");
@@ -475,18 +479,19 @@ static void test_uni_print_list() {
       CHECK(26, "a host is printed, an unset host as NONE", ret == 0 && os.str() == "/p=h1,/q=NONE\n");
    }
    {
-      FILE *fp = tmpfile();
-      const int ret = fp != nullptr ? uni_print_list(fp, nullptr, 0, *list, fields, delis, 0) : -100;
-      std::string text;
-      if (fp != nullptr) {
-         rewind(fp);
-         char line[64];
-         while (fgets(line, sizeof(line), fp) != nullptr) {
-            text += line;
-         }
-         fclose(fp);
+      // the scheduler wrote this text into 1024 bytes and logged an empty text for a longer list (CS-3559)
+      auto many = ocs::tom::ListPtr<ocs::tom::CE>::create("ce");
+      std::string expected;
+      for (int i = 100; i < 300; i++) {
+         const std::string name = "attribute" + std::to_string(i);
+         add_ce(*many, name.c_str(), "value", 0, 0.0);
+         expected.append(expected.empty() ? "" : ",").append(name).append("=value");
       }
-      CHECK(27, "the file form writes the stream's text", ret == 0 && text == "a=1,b=NONE\n");
+      expected.push_back('\n');
+      std::string text;
+      const int ret = ocs_centry_list_sorted_append(text, *many);
+      CHECK(27, "a sorted complex list text of more than 1024 bytes comes back complete",
+            ret == 0 && expected.size() > 1024 && text == expected);
    }
    {
       ocs::OutputBuffer out;
@@ -507,16 +512,10 @@ static void test_uni_print_list() {
             ret == -19 && ret_os == -19 && out.view() == "a" && os.str() == "a");
    }
    {
-      // CS-3567: callers print the buffer also after an error, it must hold a terminated (empty) text then
-      char small[4];
-      memset(small, 'X', sizeof(small));
-      const int ret_small = uni_print_list(nullptr, small, sizeof(small), *list, fields, delis, 0);
-      char foreign[64];
-      memset(foreign, 'X', sizeof(foreign));
-      int late_foreign[] = {CE_name, ST_name, 0};
-      const int ret_foreign = uni_print_list(nullptr, foreign, sizeof(foreign), *list, late_foreign, delis, 0);
-      CHECK(47, "the buffer form leaves an empty text on an error, for a buffer too small and for a print error",
-            ret_small == -1 && small[0] == '\0' && ret_foreign == -19 && foreign[0] == '\0');
+      // no list: NONE and the final delimiter, appended to the content
+      std::string text = "x:";
+      const int ret = ocs_centry_list_sorted_append(text, ocs::tom::List<ocs::tom::CE>());
+      CHECK(47, "the sorted complex list text of no list is NONE and a newline", ret == 0 && text == "x:NONE\n");
    }
 }
 
@@ -735,9 +734,8 @@ static void add_mail_option(const ocs::tom::List<ocs::tom::SPA> cmdline, const c
  * @return the recipients, comma separated
  */
 static std::string mail_list_text(const ocs::tom::ConstElement<ocs::tom::JB> job) {
-   char text[1024];
-   mailrec_unparse(job.get<JB_mail_list>(), text, sizeof(text));
-   return text;
+   std::string text;
+   return ocs_mailrec_append(text, job.get<JB_mail_list>());
 }
 
 /**
@@ -860,11 +858,11 @@ int main(int argc, char *argv[]) {
        "the earlier elements of a repeated key are removed, the errors give -4 and -5 from two elements on",
        {}, {13, 14, 15, 16, 17, 33}, test_compress},
       {"PARSE-03", "printing a list by a field table",
-       "uni_print_list() gives the former text for strings, hosts and numbers with every flag, into a stream, a "
-       "buffer, a file and an output buffer",
+       "uni_print_list() gives the former text for strings, hosts and numbers with every flag, into a stream and "
+       "an output buffer; ocs_centry_list_sorted_append() sorts and appends that text without a length limit",
        {"print a typed and a raw list", "print with every flag", "print fields of another type",
-        "print into a buffer and into a file", "print into an output buffer, also up to an error",
-        "print into a buffer that is too small or up to an error (CS-3567)"},
+        "print a complex list sorted, also one longer than 1024 bytes", "print into an output buffer, also up to an "
+        "error", "print no complex list sorted"},
        "the texts are the former ones, the errors give -1, -2 and -19",
        {}, {18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 44, 45, 47}, test_uni_print_list},
       {"PARSE-04", "writing an element of any type as XML",

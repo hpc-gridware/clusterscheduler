@@ -43,6 +43,7 @@
  * @see sge_calendar.h
  */
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <cctype>
@@ -2135,6 +2136,17 @@ static void eat_token() {
 /*    DRETURN_VOID; */
 }
 
+/**
+ * @brief Scan the next token of the calendar text
+ *
+ * The scanner keeps its state in statics: a call with @p s starts a new text, a call with nullptr continues it.
+ * The text of a number or string token is kept in the static `store` (see get_string()); a token longer than
+ * that buffer is cut there, the token itself and the scan position are not affected.
+ *
+ * @param s the text to start scanning, or nullptr to continue the current one
+ * @param token_set the tokens to try, terminated by a 0 token; nullptr keeps the previous set
+ * @return the token found, `NO_TOKEN` at the end of the text or `ERR_TOKEN`
+ */
 static int scan(const char *s, token_set_t token_set[]) {
    DENTER(TOM_LAYER);
 
@@ -2183,8 +2195,8 @@ static int scan(const char *s, token_set_t token_set[]) {
                      }
                      if ((found = (j!=0))) {
                         len = j;
-                        strncpy(store, t, len);
-                        store[len] = '\0';
+                        // the token text is cut to the static buffer, the number itself is complete
+                        sge_strlcpy(store, t, std::min(static_cast<size_t>(len) + 1, sizeof(store)));
                      }
                   }
             break;
@@ -2195,7 +2207,10 @@ static int scan(const char *s, token_set_t token_set[]) {
                   if (isalpha((int)t[j])) {
                      store[k++] = t[j];
                      for (j++; t[j] && isalnum((int)t[j]); j++) {
-                        store[k++] = t[j];
+                        // a token longer than the static buffer is cut instead of overflowing it
+                        if (k < static_cast<int>(sizeof(store)) - 1) {
+                           store[k++] = t[j];
+                        }
                      }
                      store[k] = '\0';
                   }

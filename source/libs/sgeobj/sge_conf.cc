@@ -585,23 +585,25 @@ struct execd_params_t {
    /// `USE_QSUB_GID` -- run the job under the group id of the submitting client
    bool use_qsub_gid = false;
    /// `S_DESCRIPTORS` -- soft limit on open file descriptors
-   char s_descriptors[100] = "UNDEFINED";
+   std::string s_descriptors{"UNDEFINED"};
    /// `H_DESCRIPTORS` -- hard limit on open file descriptors
-   char h_descriptors[100] = "UNDEFINED";
+   std::string h_descriptors{"UNDEFINED"};
    /// `S_MAXPROC` -- soft limit on processes
-   char s_maxproc[100] = "UNDEFINED";
+   std::string s_maxproc{"UNDEFINED"};
    /// `H_MAXPROC` -- hard limit on processes
-   char h_maxproc[100] = "UNDEFINED";
+   std::string h_maxproc{"UNDEFINED"};
    /// `S_MEMORYLOCKED` -- soft limit on locked memory
-   char s_memorylocked[100] = "UNDEFINED";
+   std::string s_memorylocked{"UNDEFINED"};
    /// `H_MEMORYLOCKED` -- hard limit on locked memory
-   char h_memorylocked[100] = "UNDEFINED";
+   std::string h_memorylocked{"UNDEFINED"};
    /// `S_LOCKS` -- soft limit on file locks
-   char s_locks[100] = "UNDEFINED";
+   std::string s_locks{"UNDEFINED"};
    /// `H_LOCKS` -- hard limit on file locks
-   char h_locks[100] = "UNDEFINED";
+   std::string h_locks{"UNDEFINED"};
 };
-static execd_params_t execd_conf;
+// allocated once and never destroyed on purpose: the limit settings are std::string, and no destructor may run at
+// exit() or in a forked child (CS-3105)
+static execd_params_t &execd_conf = *new execd_params_t;
 
 /// One entry of the built in default configuration
 typedef struct {
@@ -1729,35 +1731,35 @@ merge_configuration(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const uint32_t
             continue;
          }
          if (const char *const value = match_param_key(s, "S_DESCRIPTORS"); value != nullptr) {
-            sge_strlcpy(execd_conf.s_descriptors, value, sizeof(execd_conf.s_descriptors));
+            execd_conf.s_descriptors = value;
             continue;
          }
          if (const char *const value = match_param_key(s, "H_DESCRIPTORS"); value != nullptr) {
-            sge_strlcpy(execd_conf.h_descriptors, value, sizeof(execd_conf.h_descriptors));
+            execd_conf.h_descriptors = value;
             continue;
          }
          if (const char *const value = match_param_key(s, "S_MAXPROC"); value != nullptr) {
-            sge_strlcpy(execd_conf.s_maxproc, value, sizeof(execd_conf.s_maxproc));
+            execd_conf.s_maxproc = value;
             continue;
          }
          if (const char *const value = match_param_key(s, "H_MAXPROC"); value != nullptr) {
-            sge_strlcpy(execd_conf.h_maxproc, value, sizeof(execd_conf.h_maxproc));
+            execd_conf.h_maxproc = value;
             continue;
          }
          if (const char *const value = match_param_key(s, "S_MEMORYLOCKED"); value != nullptr) {
-            sge_strlcpy(execd_conf.s_memorylocked, value, sizeof(execd_conf.s_memorylocked));
+            execd_conf.s_memorylocked = value;
             continue;
          }
          if (const char *const value = match_param_key(s, "H_MEMORYLOCKED"); value != nullptr) {
-            sge_strlcpy(execd_conf.h_memorylocked, value, sizeof(execd_conf.h_memorylocked));
+            execd_conf.h_memorylocked = value;
             continue;
          }
          if (const char *const value = match_param_key(s, "S_LOCKS"); value != nullptr) {
-            sge_strlcpy(execd_conf.s_locks, value, sizeof(execd_conf.s_locks));
+            execd_conf.s_locks = value;
             continue;
          }
          if (const char *const value = match_param_key(s, "H_LOCKS"); value != nullptr) {
-            sge_strlcpy(execd_conf.h_locks, value, sizeof(execd_conf.h_locks));
+            execd_conf.h_locks = value;
             continue;
          }
          if (parse_bool_param(s, "IGNORE_NGROUPS_MAX_LIMIT", &execd_conf.ignore_ngroups_max_limit)) {

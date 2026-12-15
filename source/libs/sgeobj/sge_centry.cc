@@ -919,30 +919,32 @@ std::string &ocs_centry_list_append(std::string &out, const ocs::tom::ConstList<
 
 
 /**
- * @brief Render a complex entry list into a fixed size buffer
+ * @brief Append a complex entry list sorted by name, as `name=value` pairs separated by commas and ended by a newline
  *
- * The list is sorted by CE_name first.
+ * The list itself is sorted by CE_name first. The text is the one of uni_print_list() (`NONE` for an empty
+ * handle); unlike ocs_centry_list_append() the list is sorted and the text ends with a newline.
  *
- * @todo CLEANUP: should be replaced by ocs_centry_list_append()
+ * The text has no length limit; the former centry_list_append_to_string() wrote into a fixed size buffer and gave
+ * an empty text for a list that did not fit (CS-3559).
  *
- * @param this_list the entries to render, CE, may be an empty handle
- * @param[out] buff receives the text, may be nullptr
- * @param max_len the size of `buff`
+ * @param[in,out] out the string to append to; its content is kept, nothing is appended if the list cannot be
+ *                    printed (as the buffer was left empty before)
+ * @param this_list the entries to render, CE, may be an empty handle; sorted in place
  * @return 0 on success, the non-zero result of uni_print_list() otherwise
  */
-int centry_list_append_to_string(const ocs::tom::List<ocs::tom::CE> this_list, char *buff, const uint32_t max_len) {
+int ocs_centry_list_sorted_append(std::string &out, const ocs::tom::List<ocs::tom::CE> this_list) {
    DENTER(TOP_LAYER);
 
    int attr_fields[] = {CE_name, CE_stringval, 0};
    const char *attr_delis[] = {"=", ",", "\n"};
 
-   if (buff) {
-      buff[0] = '\0';
-   }
-
    this_list.sort<ocs::tom::asc<CE_name>>();
 
-   const int ret = uni_print_list(nullptr, buff, max_len, this_list, attr_fields, attr_delis, 0);
+   ocs::OutputBuffer text;
+   const int ret = uni_print_list(text, this_list, attr_fields, attr_delis, 0);
+   if (ret == 0) {
+      out.append(text.view());
+   }
    DRETURN(ret);
 }
 
