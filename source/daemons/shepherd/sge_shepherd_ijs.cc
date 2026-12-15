@@ -765,6 +765,13 @@ static void cleanup_x11_xauth_entry() {
       *out = static_cast<uint16_t>((static_cast<uint16_t>(b[0]) << 8) | b[1]);
       return true;
    };
+   // a field of a record: its length as 16 bit big endian number, then that many bytes
+   auto read_field = [&](std::vector<char> *out) -> bool {
+      uint16_t len;
+      if (!read_u16(&len)) return false;
+      out->resize(len);
+      return len == 0 || fread(out->data(), 1, len, src) == len;
+   };
    auto write_u16 = [&](uint16_t v) {
       uint8_t b[2] = {static_cast<uint8_t>(v >> 8), static_cast<uint8_t>(v & 0xFF)};
       keep_append(b, 2);
@@ -774,34 +781,18 @@ static void cleanup_x11_xauth_entry() {
    while (true) {
       uint16_t family;
       if (!read_u16(&family)) break;  // clean EOF
-      uint16_t addr_len;
-      if (!read_u16(&addr_len)) break;
-      char addr_buf[256];
-      size_t addr_n = std::min<size_t>(addr_len, sizeof(addr_buf));
-      if (fread(addr_buf, 1, addr_n, src) != addr_n) break;
-      uint16_t disp_len;
-      if (!read_u16(&disp_len)) break;
-      char disp_buf[16];
-      size_t disp_n = std::min<size_t>(disp_len, sizeof(disp_buf));
-      if (fread(disp_buf, 1, disp_n, src) != disp_n) break;
-      uint16_t name_len;
-      if (!read_u16(&name_len)) break;
-      char name_buf[64];
-      size_t name_n = std::min<size_t>(name_len, sizeof(name_buf));
-      if (fread(name_buf, 1, name_n, src) != name_n) break;
-      uint16_t data_len;
-      if (!read_u16(&data_len)) break;
-      char data_buf[256];
-      size_t data_n = std::min<size_t>(data_len, sizeof(data_buf));
-      if (fread(data_buf, 1, data_n, src) != data_n) break;
+      // CS-3563: every field is read in full, whatever its length; a field cut to a fixed buffer left its rest to
+      // be read as the next record, and a kept record was written back with its full length but cut data
+      std::vector<char> addr, disp, name, data;
+      if (!read_field(&addr) || !read_field(&disp) || !read_field(&name) || !read_field(&data)) break;
 
       // Drop our own record: display number and cookie must both match, and only
       // the first such record goes -- see the note above the loop.
       if (!removed_own &&
-          disp_n == target_display_len &&
-          memcmp(disp_buf, target_display_str, target_display_len) == 0 &&
-          data_n == sizeof(g_x11_cookie) &&
-          memcmp(data_buf, g_x11_cookie, sizeof(g_x11_cookie)) == 0) {
+          disp.size() == target_display_len &&
+          memcmp(disp.data(), target_display_str, target_display_len) == 0 &&
+          data.size() == sizeof(g_x11_cookie) &&
+          memcmp(data.data(), g_x11_cookie, sizeof(g_x11_cookie)) == 0) {
          removed_own = true;
          removed++;
          continue;
@@ -809,14 +800,10 @@ static void cleanup_x11_xauth_entry() {
 
       // Keep this record.
       write_u16(family);
-      write_u16(addr_len);
-      keep_append(addr_buf, addr_n);
-      write_u16(disp_len);
-      keep_append(disp_buf, disp_n);
-      write_u16(name_len);
-      keep_append(name_buf, name_n);
-      write_u16(data_len);
-      keep_append(data_buf, data_n);
+      for (const auto *field : {&addr, &disp, &name, &data}) {
+         write_u16(static_cast<uint16_t>(field->size()));
+         keep_append(field->data(), field->size());
+      }
    }
 
    fclose(src);
