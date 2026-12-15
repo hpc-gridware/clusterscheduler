@@ -232,9 +232,8 @@ ocs::QHostParameterClient::parse_switch_list(const ocs::tom::List<ocs::tom::SPA>
          */
          for (const auto ep : *hostname_list_) {
             if (ocs_resolve_host<ST_name>(ep) != CL_RETVAL_OK) {
-               char buf[BUFSIZ];
-               snprintf(buf, sizeof(buf), MSG_SGETEXT_CANTRESOLVEHOST_S, ep.get<ST_name>() );
-               answer_list_add(alpp, buf, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+               answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_SGETEXT_CANTRESOLVEHOST_S,
+                                       ep.get<ST_name>());
                goto error;
             }
          }
@@ -278,9 +277,8 @@ ocs::QHostParameterClient::parse_switch_list(const ocs::tom::List<ocs::tom::SPA>
          } else if (strcmp(argstr, "server") == 0) {
             exec_context_ = ExecContext::SERVER;
          } else {
-            char buf[BUFSIZ];
-            snprintf(buf, sizeof(buf), MSG_PARSE_INVALIDOPTIONARGUMENTX_S, argstr);
-            answer_list_add(alpp, buf, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(alpp, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR, MSG_PARSE_INVALIDOPTIONARGUMENTX_S,
+                                    argstr);
             goto error;
          }
          continue;
@@ -295,9 +293,8 @@ ocs::QHostParameterClient::parse_switch_list(const ocs::tom::List<ocs::tom::SPA>
          } else if (strcmp(argstr, "xml") == 0) {
             output_format_ = OutputFormat::XML;
          } else {
-            char buf[BUFSIZ];
-            snprintf(buf, sizeof(buf), MSG_PARSE_INVALIDOPTIONARGUMENTX_S, argstr);
-            answer_list_add(alpp, buf, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(alpp, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR, MSG_PARSE_INVALIDOPTIONARGUMENTX_S,
+                                    argstr);
             goto error;
          }
          continue;

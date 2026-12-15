@@ -2387,7 +2387,10 @@ static int japi_synchronize_jobids_retry(const char *job_ids[], bool dispose) {
  *                        waiting for #JAPI_JOB_FINISH
  * @param[out] diag       diagnosis information in case japi_wait() fails
  *
- * @return DRMAA_ERRNO_SUCCESS Job finished. DRMAA_ERRNO_EXIT_TIMEOUT No job end within specified time. DRMAA_ERRNO_INVALID_JOB The job id specified was invalid or DRMAA_JOB_IDS_SESSION_ANY has been specified and all jobs of this session have already finished. DRMAA_ERRNO_NO_ACTIVE_SESSION No active session. DRMAA_ERRNO_DRM_COMMUNICATION_FAILURE DRMAA_ERRNO_AUTH_FAILURE DRMAA_ERRNO_NO_RUSAGE
+ * @return DRMAA_ERRNO_SUCCESS Job finished. DRMAA_ERRNO_EXIT_TIMEOUT No job end within specified time.
+ *         DRMAA_ERRNO_INVALID_JOB The job id specified was invalid or DRMAA_JOB_IDS_SESSION_ANY has been specified and
+ *         all jobs of this session have already finished. DRMAA_ERRNO_NO_ACTIVE_SESSION No active session.
+ *         DRMAA_ERRNO_DRM_COMMUNICATION_FAILURE DRMAA_ERRNO_AUTH_FAILURE DRMAA_ERRNO_NO_RUSAGE
  *
  * @note japi_session_mutex -> japi_threads_in_session_mutex
  *       Master_japi_job_list_mutex -> japi_ec_state_mutex
@@ -2519,17 +2522,16 @@ int japi_wait(const char *job_id, std::string &waited_job, int *stat,
 
       /* Build a drmaa_attr_values_t from the rusage list */
       if (ocs::uti::has_all(event_mask, JAPI_JOB_FINISH) && (rusage != nullptr)) {
-         char buffer[256];
-
          if (rusagep) {
             auto slp = ocs::tom::ListPtr<ocs::tom::ST>::create("Usage List");
             got_usage_info = true;
 
             *rusage = japi_allocate_string_vector (JAPI_ITERATOR_STRINGS);
 
+            std::string buffer;
             for (const auto uep : *rusagep) {
-               snprintf(buffer, sizeof(buffer), "%s=%.4f", uep.get<UA_name>(), uep.get<UA_value>());
-               slp->emplace_back<ST_name>(buffer);
+               ocs::uti::sprintf_assign(buffer, "%s=%.4f", uep.get<UA_name>(), uep.get<UA_value>());
+               slp->emplace_back<ST_name>(buffer.c_str());
             }
 
             (*rusage)->iterator_type = JAPI_ITERATOR_STRINGS;

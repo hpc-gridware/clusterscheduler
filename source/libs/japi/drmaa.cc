@@ -323,7 +323,7 @@ static int init_qtask_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, print_func_t
    DENTER(TOP_LAYER);
 
    struct passwd *pwd;
-   char fname[SGE_PATH_MAX + 1];
+   std::string fname;
    FILE *fp;
    ocs::tom::ListPtr<ocs::tom::CF> clp_cluster;
    ocs::tom::ListPtr<ocs::tom::CF> clp_user;
@@ -334,10 +334,10 @@ static int init_qtask_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, print_func_t
    const char* cell_root = bootstrap_get_cell_root();
 
    /* cell global settings */
-   snprintf(fname, sizeof(fname), "%s/common/qtask", cell_root);
+   fname = std::string(cell_root) + "/common/qtask";
 
-   if (!(fp = fopen(fname, "r")) && errno != ENOENT) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_CANT_OPEN_SS, fname, ocs_strerror(errno));
+   if (!(fp = fopen(fname.c_str(), "r")) && errno != ENOENT) {
+      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_CANT_OPEN_SS, fname.c_str(), ocs_strerror(errno));
       answer_list_add(alpp, SGE_EVENT, STATUS_EDISK, ANSWER_QUALITY_ERROR);
       (*ostream)("%s", SGE_EVENT);
       goto Error;
@@ -378,10 +378,10 @@ static int init_qtask_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, print_func_t
       (*ostream)("%s", SGE_EVENT);
       goto Error;
    }
-   snprintf(fname, sizeof(fname), "%s/.qtask", pwd->pw_dir);
+   fname = std::string(pwd->pw_dir) + "/.qtask";
 
-   if (!(fp = fopen(fname, "r")) && errno != ENOENT) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_CANT_OPEN_SS, fname, ocs_strerror(errno));
+   if (!(fp = fopen(fname.c_str(), "r")) && errno != ENOENT) {
+      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_CANT_OPEN_SS, fname.c_str(), ocs_strerror(errno));
       answer_list_add(alpp, SGE_EVENT, STATUS_EDISK, ANSWER_QUALITY_ERROR);
       (*ostream)("%s", SGE_EVENT);
       goto Error;
@@ -3479,15 +3479,12 @@ static std::optional<std::string> drmaa_expand_wd_path(const char *username, con
    DENTER(TOP_LAYER);
 
    std::string file;
-   char str[MAX_STRING_SIZE];
 
    DPRINTF("Expanding \"%s\"\n", path);
 
    /* First look for the job index placeholder.  It is illegal. */
    if (strstr(path, "$TASK_ID") != nullptr) {
-         snprintf(str, sizeof(str), SFNMAX, MSG_DRMAA_INC_NOT_ALLOWED);
-         answer_list_add(answer_list, str, STATUS_ENOSUCHUSER,
-                         ANSWER_QUALITY_ERROR);
+         answer_list_add(answer_list, MSG_DRMAA_INC_NOT_ALLOWED, STATUS_ENOSUCHUSER, ANSWER_QUALITY_ERROR);
          DRETURN(std::nullopt);
    }
 
@@ -3528,20 +3525,19 @@ static std::optional<std::string> drmaa_get_home_directory(const char *username,
                                                            ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    DENTER(TOP_LAYER);
 
-   char str[MAX_STRING_SIZE];
    struct passwd pw_struct;
    std::vector<char> buffer(get_pw_buffer_size());
    const struct passwd *pwd = sge_getpwnam_r(username, &pw_struct, buffer.data(), buffer.size());
 
    if (!pwd) {
-      snprintf(str, sizeof(str), MSG_USER_INVALIDNAMEX_S, username);
-      answer_list_add(answer_list, str, STATUS_ENOSUCHUSER, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_ENOSUCHUSER, ANSWER_QUALITY_ERROR, MSG_USER_INVALIDNAMEX_S,
+                              username);
       DRETURN(std::nullopt);
    }
 
    if (!pwd->pw_dir) {
-      snprintf(str, sizeof(str), MSG_USER_NOHOMEDIRFORUSERX_S, username);
-      answer_list_add(answer_list, str, STATUS_EDISK, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_EDISK, ANSWER_QUALITY_ERROR, MSG_USER_NOHOMEDIRFORUSERX_S,
+                              username);
       DRETURN(std::nullopt);
    }
 
@@ -3567,15 +3563,14 @@ static int drmaa_set_bulk_range(ocs::tom::ListPtr<ocs::tom::SPA> &opts, const in
                                 const int step, ocs::tom::ListPtr<ocs::tom::AN> *alp) {
    DENTER(TOP_LAYER);
 
-   char str[128];
-
-   snprintf(str, sizeof(str), "%d-%d:%d", start, end, step);
+   std::string str;
+   ocs::uti::sprintf_assign(str, "%d-%d:%d", start, end, step);
 
    ocs::tom::ListPtr<ocs::tom::RN> task_id_range_list;
-   range_list_parse_from_string(task_id_range_list, alp, str, false, true, INF_NOT_ALLOWED);
+   range_list_parse_from_string(task_id_range_list, alp, str.c_str(), false, true, INF_NOT_ALLOWED);
 
    if (task_id_range_list) {
-      const auto ep_opt = sge_add_arg(opts, t_OPT, MT_STRING, "-t", str);
+      const auto ep_opt = sge_add_arg(opts, t_OPT, MT_STRING, "-t", str.c_str());
       ep_opt.set<SPA_argval_lListT>(std::move(task_id_range_list));
 
       DRETURN(0);

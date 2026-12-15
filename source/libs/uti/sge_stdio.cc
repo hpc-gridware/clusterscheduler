@@ -60,6 +60,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cinttypes>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -446,7 +447,8 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
  * @note MT-NOTE: sge_peopen_r() is MT safe when @p env is nullptr. With @p env the child calls
  *       putenv() and allocates memory, which are not async-signal-safe.
  *
- * @param[in]  shell       shell to exec (argv[0] is built bounded into arg0[256])
+ * @param[in]  shell       shell to exec (argv[0] is built before fork() into a std::string, the child only
+ *                         reads it)
  * @param[in]  login_shell if true, prefix argv[0] with '-' to make it a login shell
  * @param[in]  command     command string passed as `-c command`
  * @param[in]  user        user to switch to before exec (root only); may be nullptr
@@ -470,7 +472,6 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
    int pipefds[3][2];
    int status_fds[2];
    int i;
-   char arg0[256];
 #if defined(SOLARIS)
    char err_str[256];
 #endif
@@ -512,11 +513,11 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
     * set arg0 for exec call correctly to that
     * either a normal shell or a login shell will be started
     */
-   // bounded build of argv[0]; shell is conceptually a configurable path, so
-   // never strcat it into the fixed arg0[256] (CS-2356, CWE-121). A pathological
-   // shell path is truncated instead of overflowing the stack.
-   snprintf(arg0, sizeof(arg0), "%s%s", login_shell ? "-" : "", shell);
-   DPRINTF("arg0 = %s\n", arg0);
+   // argv[0] is built here, before fork(): shell is conceptually a configurable path (CS-2356, CWE-121),
+   // and the child must not allocate, it only reads arg0 in its copy of the memory
+   std::string arg0 = login_shell ? "-" : "";
+   arg0.append(shell);
+   DPRINTF("arg0 = %s\n", arg0.c_str());
    DPRINTF("arg1 = -c\n");
    DPRINTF("arg2 = %s\n", command);
 
@@ -700,7 +701,7 @@ pid_t sge_peopen_r(const char *shell, int login_shell, const char *command,
             putenv(*env);
          }
       }
-      execlp(shell, arg0, "-c", command, nullptr);
+      execlp(shell, arg0.c_str(), "-c", command, nullptr);
       ocs_peopen_child_exec_failed(status_fds[1]);
    }
 

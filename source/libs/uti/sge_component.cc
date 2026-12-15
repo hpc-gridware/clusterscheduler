@@ -637,7 +637,7 @@ component_hosts_fatal(const std::source_location &where = std::source_location::
 static void
 component_resolve_hosts(std::string &qualified_hostname, std::string &unqualified_hostname) {
    // setup short and long hostnames
-   char tmp_str[CL_MAXHOSTNAMELEN + 1];
+   char tmp_str[CL_MAXHOSTNAMELEN + 1] {}; // gethostname() may leave a cut name unterminated
    /* Fetch hostnames */
    if (gethostname(tmp_str, CL_MAXHOSTNAMELEN) != 0) {
       component_hosts_fatal();

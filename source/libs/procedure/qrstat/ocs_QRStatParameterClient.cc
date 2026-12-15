@@ -122,9 +122,8 @@ ocs::QRStatParameterClient::sge_parse_qrstat(ocs::tom::ListPtr<ocs::tom::AN> *an
          } else if (strcmp(argstr, "server") == 0) {
             exec_context_ = ExecContext::SERVER;
          } else {
-            char buf[BUFSIZ];
-            snprintf(buf, sizeof(buf), MSG_PARSE_INVALIDOPTIONARGUMENTX_S, argstr);
-            answer_list_add(answer_list, buf, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(answer_list, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR,
+                                    MSG_PARSE_INVALIDOPTIONARGUMENTX_S, argstr);
             ret = false;
          }
          continue;
@@ -139,9 +138,8 @@ ocs::QRStatParameterClient::sge_parse_qrstat(ocs::tom::ListPtr<ocs::tom::AN> *an
          } else if (strcmp(argstr, "xml") == 0) {
             output_format_ = OutputFormat::XML;
          } else {
-            char buf[BUFSIZ];
-            snprintf(buf, sizeof(buf), MSG_PARSE_INVALIDOPTIONARGUMENTX_S, argstr);
-            answer_list_add(answer_list, buf, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(answer_list, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR,
+                                    MSG_PARSE_INVALIDOPTIONARGUMENTX_S, argstr);
             ret = false;
          }
          continue;

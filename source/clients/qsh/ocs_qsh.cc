@@ -1230,12 +1230,12 @@ static int do_qrsh_reconnect(const char *job_id_str,
 
    // GDI TRIGGER request encoding: <job_id>:<my_host>:<my_port>:<suspend_remote> in ID_str,
    // suspend_remote being the numeric ocs::Ternary of the command line option (CS-2194).
-   char spec[1024];
-   snprintf(spec, sizeof(spec), "%s:%s:%d:%d", job_id_str, qualified_hostname, my_port,
-            static_cast<int>(suspend_remote));
+   std::string spec;
+   ocs::uti::sprintf_assign(spec, "%s:%s:%d:%d", job_id_str, qualified_hostname, my_port,
+                            static_cast<int>(suspend_remote));
 
    auto refs = ocs::tom::ListPtr<ocs::tom::ID>::create("reconnect ref");
-   const auto idep = refs->emplace_back<ID_str>(spec);
+   const auto idep = refs->emplace_back<ID_str>(spec.c_str());
    idep.set<ID_action>(QI_DO_RECONNECT | JOB_DO_ACTION);
    idep.set<ID_force>(0);
 
@@ -1263,8 +1263,11 @@ static int do_qrsh_reconnect(const char *job_id_str,
                                         ocs::gdi::SubCommand::NONE, refs);
 
    // Look for the one STATUS_OK answer carrying "RECONNECT_OK <token> <exec_host> <suspend_remote>".
-   char token[128] = {0};
-   char exec_host[256] = {0};
+   // A token of 128 or more bytes or a host name of 256 or more bytes is refused, as the fixed buffers did (CS-3423).
+   constexpr std::size_t OCS_RECONNECT_TOKEN_SIZE = 128;
+   constexpr std::size_t OCS_RECONNECT_HOST_SIZE = 256;
+   std::string token;
+   std::string exec_host;
    int job_suspend_remote = static_cast<int>(ocs::Ternary::Unset);
    bool ok = false;
    for (const auto aep : *alp) {
@@ -1272,20 +1275,18 @@ static int do_qrsh_reconnect(const char *job_id_str,
       uint32_t status = aep.get<AN_status>();
       if (status == STATUS_OK && text != nullptr && strncmp(text, "RECONNECT_OK ", 13) == 0) {
          // strict (CS-3423): exactly three words, the last one a number; sscanf() ignored a fourth word and
-         // text behind the number, and cut a token or host name that was too long
+         // text behind the number, and cut a token or host name that was too long; those are refused
          ocs::uti::Tokenizer words(text + 13, nullptr);
          const auto token_word = words.next();
          const auto host_word = words.next();
          const auto suspend_word = words.next();
          if (token_word && host_word && suspend_word && !words.next() &&
-             token_word->size() < sizeof(token) && host_word->size() < sizeof(exec_host) &&
+             token_word->size() < OCS_RECONNECT_TOKEN_SIZE && host_word->size() < OCS_RECONNECT_HOST_SIZE &&
              ocs::uti::parse_number(*suspend_word, job_suspend_remote) &&
              job_suspend_remote >= static_cast<int>(ocs::Ternary::No) &&
              job_suspend_remote <= static_cast<int>(ocs::Ternary::Unset)) {
-            token_word->copy(token, token_word->size());
-            token[token_word->size()] = '\0';
-            host_word->copy(exec_host, host_word->size());
-            exec_host[host_word->size()] = '\0';
+            token = *token_word;
+            exec_host = *host_word;
             ok = true;
          }
       } else if (status != STATUS_OK && text != nullptr) {
@@ -1301,11 +1302,11 @@ static int do_qrsh_reconnect(const char *job_id_str,
       DRETURN(1);
    }
 
-   VERBOSE_LOG((stderr, "Reconnecting to job %s on host %s ...\n", job_id_str, exec_host));
+   VERBOSE_LOG((stderr, "Reconnecting to job %s on host %s ...\n", job_id_str, exec_host.c_str()));
 
    // The shepherd's handshake on its way in will present this same token; the
    // commlib_to_tty thread compares and accepts or rejects.
-   set_expected_reconnect_token(token);
+   set_expected_reconnect_token(token.c_str());
 
    // CS-3407: run_ijs_server() expects a connected shepherd, as in the normal start. Its stdin thread ends when
    // it finds no connection after its first one-second wait, and the resumed session would get no input.
@@ -1323,7 +1324,7 @@ static int do_qrsh_reconnect(const char *job_id_str,
    // is_qlogin=1, is_rsh=0 → behaves like qlogin (PTY mode) for terminal setup; the
    // shepherd already chose pty/no-pty for the original session and we just resume it.
    // the job's -suspend_remote value wins over the client's default (CS-2194)
-   rc = run_ijs_server(comm_handle, exec_host, /*nostdin=*/0, /*noshell=*/0,
+   rc = run_ijs_server(comm_handle, exec_host.c_str(), /*nostdin=*/0, /*noshell=*/0,
                        /*is_rsh=*/0, /*is_qlogin=*/1,
                        ocs::Ternary::Unset, static_cast<ocs::Ternary>(job_suspend_remote),
                        &exit_status, err_msg, /*forward_x11=*/false,
@@ -1804,10 +1805,10 @@ int main(int argc, const char **argv) {
       ** open socket for qlogin communication and set host and port
       ** in environment QRSH_PORT
       */
-      char buffer[1024];
       int my_port = 0;
       sock = open_qrsh_socket(&my_port, *port_range_list);
-      snprintf(buffer, sizeof(buffer), "%s:%d", qualified_hostname, my_port);
+      std::string buffer;
+      ocs::uti::sprintf_assign(buffer, "%s:%d", qualified_hostname, my_port);
 
       // taken out for var_list_set_string() and put back
       auto envlp = job->exchange<JB_env_list>(nullptr);
@@ -1815,7 +1816,7 @@ int main(int argc, const char **argv) {
          envlp = ocs::tom::ListPtr<ocs::tom::VA>::create("environment list");
       }
 
-      var_list_set_string(envlp, "QRSH_PORT", buffer);
+      var_list_set_string(envlp, "QRSH_PORT", buffer.c_str());
       set_command_to_env(envlp, *opts_qrsh);
       static_cast<void>(job->exchange<JB_env_list>(std::move(envlp)));
    } else {
@@ -2366,18 +2367,18 @@ int main(int argc, const char **argv) {
  *
  * @param job_id the id of the job
  * @param jlp the submitted jobs (`JB`); nothing is done when it is empty
+ * @return nothing
  */
 static void delete_job(const uint32_t job_id, const ocs::tom::ConstList<ocs::tom::JB> jlp) {
    DENTER(TOP_LAYER);
-   char job_str[128];
 
    if (!jlp.front()) {
       DRETURN_VOID;
    }
 
-   snprintf(job_str, sizeof(job_str), sge_u32, job_id);
+   const std::string job_str = std::to_string(job_id);
    auto idlp = ocs::tom::ListPtr<ocs::tom::ID>::create("job id list");
-   idlp->emplace_back<ID_str>(job_str);
+   idlp->emplace_back<ID_str>(job_str.c_str());
 
    // the request list is replaced by the response, if any, freed with the handle
    auto alp = ocs::gdi::Client::sge_gdi(ocs::gdi::Target::JB_LIST, ocs::gdi::Command::DEL,

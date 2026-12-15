@@ -537,6 +537,7 @@ void ocs::QStatJobViewPlain::report_ownership(OutputBuffer &out, const ocs::tom:
  * @brief Report the parts of the environment the system itself sets, as plain text
  * @param out buffer to write to
  * @param job the job
+ * @return nothing
  */
 void ocs::QStatJobViewPlain::report_env_core(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
@@ -548,9 +549,8 @@ void ocs::QStatJobViewPlain::report_env_core(OutputBuffer &out, const ocs::tom::
    int i = -1;
 
    while (name[++i] != nullptr) {
-      char fullname[MAX_STRING_SIZE];
-      snprintf(fullname, sizeof(fullname), "%s%s", VAR_PREFIX, name[i]);
-      if (const char *value = job_get_env_string(job, fullname)) {
+      const std::string fullname = std::string(VAR_PREFIX) + name[i];
+      if (const char *value = job_get_env_string(job, fullname.c_str())) {
          out.format("{:<{}} {}\n", ocs::ascii_width(fmt_string[i]), left_width, value);
       }
    }

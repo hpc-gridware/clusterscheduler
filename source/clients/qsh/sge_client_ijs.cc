@@ -126,7 +126,7 @@ volatile sig_atomic_t received_signal = 0;
 /** @brief How many X11 connections one interactive job may forward at once */
 #define X11_MAX_CONNS 64
 static bool             g_forward_x11 = false;         ///< true when -X was given
-static char             g_x11_display[256] = "";       ///< client's DISPLAY (e.g. ":0.0")
+static std::string      g_x11_display;                 ///< client's DISPLAY (e.g. ":0.0"), set before threads start
 static char             g_x11_cookie_hex[33] = "";     ///< real MIT-MAGIC-COOKIE-1, pre-fetched before threads start
 static int              g_x11_fds[X11_MAX_CONNS];      ///< per-conn_id fd to real X server (-1 = unused); only
                                                        ///< tty_to_commlib closes it, it has the fd in its select()
@@ -445,9 +445,9 @@ static void client_check_window_change(COMM_HANDLE *handle) {
 static bool x11_get_cookie(const char *display, char *cookie_hex, size_t cookie_hex_size) {
    DENTER(TOP_LAYER);
 
-   char cmd[512];
-   snprintf(cmd, sizeof(cmd), "xauth list %.200s 2>/dev/null", display);
-   FILE *fp = popen(cmd, "r");
+   std::string cmd;
+   ocs::uti::sprintf_assign(cmd, "xauth list %s 2>/dev/null", display);
+   FILE *fp = popen(cmd.c_str(), "r");
    if (!fp) {
       DRETURN(false);
    }
@@ -531,14 +531,10 @@ static int x11_connect_to_server(const char *display) {
       // TCP: host:N[.S] → port 6000+N
       const char *colon = strrchr(display, ':');
       if (colon != nullptr) {
-         char host[256] = "";
-         int host_len = static_cast<int>(colon - display);
-         if (host_len > 0 && host_len < static_cast<int>(sizeof(host))) {
-            memcpy(host, display, host_len);
-            host[host_len] = '\0';
-         } else {
-            snprintf(host, sizeof(host), "localhost");
-         }
+         const auto host_len = static_cast<std::size_t>(colon - display);
+         // an empty host part or one of 256 bytes and more means the local host, as with the fixed buffer before
+         const std::string host = host_len > 0 && host_len < 256 ? std::string(display, host_len)
+                                                                 : std::string("localhost");
          const int display_num = x11_display_number(colon + 1);
          if (display_num < 0) {
             DRETURN(-1);
@@ -549,7 +545,7 @@ static int x11_connect_to_server(const char *display) {
          memset(&hints, 0, sizeof(hints));
          hints.ai_family   = AF_UNSPEC;
          hints.ai_socktype = SOCK_STREAM;
-         if (getaddrinfo(host, port_str, &hints, &res) == 0 && res != nullptr) {
+         if (getaddrinfo(host.c_str(), port_str, &hints, &res) == 0 && res != nullptr) {
             fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
             if (fd >= 0 && connect(fd, res->ai_addr, res->ai_addrlen) != 0) {
                close(fd);
@@ -960,14 +956,14 @@ void *tty_to_commlib(void *t_conf) {
                } else if (escape_action == ESC_HELP) {
                   // E?: print escape help to the local terminal; do not forward anything
                   char e = g_escape_char;
-                  char help_msg[256];
-                  snprintf(help_msg, sizeof(help_msg),
+                  std::string help_msg;
+                  ocs::uti::sprintf_assign(help_msg,
                      "\r\n%c. - terminate session\r\n"
                      "%c^Z - suspend client locally (job keeps running)\r\n"
                      "%c?  - this message\r\n"
                      "%c%c  - send literal %c\r\n",
                      e, e, e, e, e, e);
-                  sge_writenbytes(STDOUT_FILENO, help_msg, strlen(help_msg));
+                  sge_writenbytes(STDOUT_FILENO, help_msg.c_str(), static_cast<int>(help_msg.size()));
                } else if (nforward > 0) {
                   DPRINTF("tty_to_commlib: writing to commlib: %d bytes\n", nforward);
                   if (suspend_handler(g_comm_handle, g_hostname, g_is_rsh, g_suspend_remote, g_pid, dbuf) == 1) {
@@ -1289,7 +1285,7 @@ void *commlib_to_tty(void *t_conf) {
                   DPRINTF("commlib_to_tty: X11_OPEN_MSG conn_id %d out of range\n", conn_id);
                   break;
                }
-               int x11_fd = x11_connect_to_server(g_x11_display);
+               int x11_fd = x11_connect_to_server(g_x11_display.c_str());
                DPRINTF("commlib_to_tty: X11_OPEN_MSG conn_id %d -> fd %d\n", conn_id, x11_fd);
                if (x11_fd < 0) {
                   // Cannot reach real X server — tell shepherd to close xterm's connection.
@@ -1555,21 +1551,21 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
    if (forward_x11) {
       const char *display = getenv("DISPLAY");
       if (display != nullptr) {
-         snprintf(g_x11_display, sizeof(g_x11_display), "%s", display);
+         g_x11_display = display;
          // Fetch the cookie now, in the main thread, before worker threads start.
          // This avoids popen() being called from a worker thread where SIGCHLD
          // masks inherited from the parent may differ.
-         if (!x11_get_cookie(g_x11_display, g_x11_cookie_hex, sizeof(g_x11_cookie_hex))) {
+         if (!x11_get_cookie(g_x11_display.c_str(), g_x11_cookie_hex, sizeof(g_x11_cookie_hex))) {
             g_x11_cookie_hex[0] = '\0';
             fprintf(stderr, "Warning: X11 forwarding requested but xauth failed for DISPLAY=%s; forwarding disabled\n",
-                    g_x11_display);
+                    g_x11_display.c_str());
          }
       } else {
-         g_x11_display[0] = '\0';
+         g_x11_display.clear();
          fprintf(stderr, "Warning: X11 forwarding requested (-X) but DISPLAY is not set in the client environment; forwarding disabled.\n");
       }
    } else {
-      g_x11_display[0] = '\0';
+      g_x11_display.clear();
    }
 
    if (suspend_remote == ocs::Ternary::Unset || suspend_remote == ocs::Ternary::No) {

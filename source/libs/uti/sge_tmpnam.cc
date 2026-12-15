@@ -44,6 +44,7 @@
 #include <cstring>
 #include <cerrno>
 #include <string>
+#include <utility>
 
 #include "uti/msg_utilib.h"
 #include "uti/ocs_string_format.h"
@@ -163,36 +164,33 @@ static int elect_path(std::string &path) {
  * @return 0 on success, -1 on error
  */
 static int spawn_file(std::string &path, int *fd, std::string &error_message) {
-   int my_errno;
-   char tmp_file_string[256];
-   char tmp_string[SGE_PATH_MAX];
+   // generate template filename for mkstemp()
+   std::string tmp_file_string;
+   ocs::uti::sprintf_assign(tmp_file_string, "pid-%u-XXXXXX", static_cast<unsigned int>(getpid()));
 
-   // generate template filename for mktemp()
-   snprintf(tmp_file_string, 256, "pid-%u-XXXXXX", (unsigned int) getpid());
-
-   // check final length of path
-   if (path.size() + strlen(tmp_file_string) >= SGE_PATH_MAX) {
+   // check final length of path: sge_tmpnam() hands the result out in a buffer of SGE_PATH_MAX bytes
+   if (path.size() + tmp_file_string.size() >= SGE_PATH_MAX) {
       path.append(tmp_file_string);
       error_message.clear();
       ocs::uti::sprintf_append(error_message, MSG_TMPNAM_SGE_MAX_PATH_LENGTH_US, SGE_PATH_MAX, path.c_str());
       return -1;
    }
 
-   // now build full path string for mkstemp()
-   snprintf(tmp_string, sizeof(tmp_string), "%s%s", path.c_str(), tmp_file_string);
+   // now build full path string for mkstemp(), which replaces the XXXXXX in place
+   std::string tmp_string = path + tmp_file_string;
 
    // generate temp file by call to mkstemp()
    errno = 0;
-   *fd = mkstemp(tmp_string);
-   my_errno = errno;
+   *fd = mkstemp(tmp_string.data());
+   const int my_errno = errno;
    if (*fd == -1) {
       error_message.clear();
       ocs::uti::sprintf_append(error_message, MSG_TMPNAM_GOT_SYSTEM_ERROR_SS, ocs_strerror(my_errno), path.c_str());
       return -1;
    }
 
-   // finally copy the resulting path, verbatim: tmp_string carries the attacker-influenceable TMPDIR value and
+   // finally take over the resulting path, verbatim: tmp_string carries the attacker-influenceable TMPDIR value and
    // must never be interpreted as a printf format string (CS-2354, CWE-134)
-   path.assign(tmp_string);
+   path = std::move(tmp_string);
    return 0;
 }

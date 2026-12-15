@@ -197,6 +197,7 @@ namespace ocs::tom {
        * @param buffer the string to append to
        * @param cp the condition, or nullptr
        * @param level the nesting level
+       * @return nothing
        */
       void append_where(std::string &buffer, const ocs::tom::WhereData *cp, const int level) {
          if (cp == nullptr) {
@@ -216,17 +217,16 @@ namespace ocs::tom {
             case PATTERNCMP:
             case HOSTNAMECMP:
             case SUBSCOPE: {
-               // the line is cut at 255 bytes, as before
-               char out[256];
-               snprintf(out, sizeof(out), "%s %s(%d) ", sp, ocs::tom::field_name(cp->operand.cmp.nm),
-                        cp->operand.cmp.nm);
+               std::string line;
+               ocs::uti::sprintf_assign(line, "%s %s(%d) ", sp, ocs::tom::field_name(cp->operand.cmp.nm),
+                                        cp->operand.cmp.nm);
                if (cp->op == SUBSCOPE) {
-                  ocs::uti::sprintf_append(buffer, "%s ->\n", out);
+                  ocs::uti::sprintf_append(buffer, "%s ->\n", line.c_str());
                   append_where(buffer, cp->operand.cmp.val.cp, level + 1);
-               } else {
-                  const std::size_t used = strlen(out);
-                  snprintf(&out[used], sizeof(out) - used, "%s", compare_op_text(cp->op));
+               } else if (const char *op_text = compare_op_text(cp->op); op_text != nullptr) {
+                  line += op_text;
                }
+               const char *out = line.c_str();
                const ocs::tom::FieldValue &val = cp->operand.cmp.val;
                switch (mt_get_type(cp->operand.cmp.mt)) {
                   case MT_INT32:
