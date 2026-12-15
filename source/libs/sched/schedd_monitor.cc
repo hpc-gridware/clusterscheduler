@@ -218,26 +218,3 @@ void schedd_log_list(const bool monitor_next_run, const char *logstr, const ocs:
 void schedd_log_list(const bool monitor_next_run, const char *logstr, const ocs::tom::ConstList<ocs::tom::JB> lp) {
    log_list_impl<ocs::tom::JB, JB_job_number>(monitor_next_run, logstr, lp);
 }
-
-/**
- * @brief Returns a string representation of a job id for the run log
- *
- * @param[in] jobid the job id, or 0 when no single job is meant
- *
- * @return `"Job <id>"`, or `"Job"` for id 0
- *
- * @warning The result points into a static buffer and is overwritten by the
- *          next call.
- */
-const char *
-job_descr(uint32_t jobid) {
-   static char descr[20];
-
-   if (jobid) {
-      snprintf(descr, sizeof(descr), "Job " sge_u32, jobid);
-      return descr;
-   }
-
-   return "Job";
-}
-

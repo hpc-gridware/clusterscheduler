@@ -205,8 +205,6 @@ int sge_spoolmsg_write(std::ofstream &stream, char comment_char, const char *ver
 
 std::string &ocs_spoolmsg_append(std::string &out, char comment_char, const char *version);
 
-char *sge_get_confval(const char *conf_val, const char *file);
-
 int sge_get_confval_array(const char *fname, int n, int nmissing, bootstrap_entry_t name[], char value[][4097],
                           std::string &error);
 int sge_get_confval_array(const char *fname, int n, int nmissing, bootstrap_entry_t name[], char value[][4097]);

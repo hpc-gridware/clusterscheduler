@@ -405,34 +405,6 @@ DRETURN_VOID;
 
 
 /**
- * @brief Get config value for
- *
- * Get config value for entry 'conf_val' from file 'fname'.
- *
- * @param conf_val is case insensitive name
- * @param fname filename
- *
- * @return pointer to internal static buffer
- *
- * @note Lines may be up to 1024 characters long. Up to 1024 characters of the
- *       config value are copied to the static buffer.
- *
- *       MT-NOTE: sge_get_confval() is MT safe
- */
-char *sge_get_confval(const char *conf_val, const char *fname) {
-   static char valuev[1][4097];
-   bootstrap_entry_t namev[1];
-
-   namev[0].name = conf_val;
-   namev[0].is_required = true;
-   if (sge_get_confval_array(fname, 1, 1, namev, valuev)) {
-      return nullptr;
-   } else {
-      return valuev[0];
-   }
-}
-
-/**
  * @brief Reads in an array of configuration file entries
  *
  * Reads in an array of configuration file entries, the implementation of both forms of sge_get_confval_array().

@@ -53,8 +53,6 @@
 /** Name of the scheduler run log file, below `<cell root>/common` */
 #define SCHED_LOG_NAME "schedd_runlog"
 
-const char *job_descr(uint32_t jobid);
-
 int schedd_log(const char *logstr, ocs::tom::ListPtr<ocs::tom::AN> *monitor_alpp, bool monitor_next_run);
 
 int schedd_log_close();

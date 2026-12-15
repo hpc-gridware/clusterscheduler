@@ -558,21 +558,22 @@ static void debug_flatfile(const char *msg, int line, int token,
 #endif
 
 
-static const char *output_delimiter(const char c) {
-   static char buffer[2] = { '\0', '\0' };
-   const char *ret;
-
-   switch (c) {
-      case '\n':
-         ret = "<NEWLINE>";
-         break;
-      default:
-         buffer[0] = c;
-         ret = buffer;
-         break;
+/**
+ * @brief A delimiter as it is shown in a parse error message
+ *
+ * Returned by value: before CS-3555 the character was written into a function-static buffer, which a second
+ * caller, e.g. in another thread, would have overwritten.
+ *
+ * @param c the delimiter
+ * @return `<NEWLINE>` for a newline, else the character itself; a `'\0'` gives an empty string, as before
+ */
+[[nodiscard]] static std::string
+output_delimiter(const char c) {
+   if (c == '\n') {
+      return "<NEWLINE>";
    }
-
-   return ret;
+   // the terminating '\0' of the old two-byte buffer made '\0' an empty text
+   return c == '\0' ? std::string{} : std::string(1, c);
 }
 
 static char *get_end_token(char *buffer, int size, const char *end_token,
@@ -2218,7 +2219,7 @@ FF_DEBUG("read name_value_delimiter");
                   answer_list_add_sprintf(answer_list, STATUS_ESYNTAX,
                                           ANSWER_QUALITY_ERROR,
                                           MSG_PARSINGOBJECTNAMEVALUESEP_SD,
-                                          output_delimiter(instr->name_value_delimiter),
+                                          output_delimiter(instr->name_value_delimiter).c_str(),
                                           spool_line);
                   stop = true;
                   continue;
@@ -2821,7 +2822,7 @@ FF_DEBUG("detected end_token");
                                        ANSWER_QUALITY_ERROR,
                                        MSG_PARSINGLISTBADRECORDSEP_DS,
                                        spool_line,
-                                       output_delimiter(instr->record_delimiter));
+                                       output_delimiter(instr->record_delimiter).c_str());
                stop = true;
                continue;
             }
@@ -2838,7 +2839,7 @@ FF_DEBUG("detected record_delimiter");
                                     ANSWER_QUALITY_ERROR,
                                     MSG_PARSINGLISTBADRECORDSTART_DS,
                                     spool_line,
-                                    output_delimiter(instr->record_start));
+                                    output_delimiter(instr->record_start).c_str());
             stop = true;
             continue;
          }
@@ -2873,7 +2874,7 @@ FF_DEBUG("detected record_start");
                                     ANSWER_QUALITY_ERROR,
                                     MSG_PARSINGLISTBADRECORDEND_DS,
                                     spool_line,
-                                    output_delimiter(instr->record_end));
+                                    output_delimiter(instr->record_end).c_str());
             stop = true;
             continue;
          }
