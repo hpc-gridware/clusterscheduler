@@ -567,11 +567,17 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
       if (!stdin_path_for_fs.empty()) {
          /* Generate fs_input_tmp_path (etc.) from tmpdir+stdin_path */
          fs_stdin_file = file_name_of(stdin_path_for_fs);
-         snprintf(fs_stdin_tmp_path, sizeof(fs_stdin_tmp_path), "%s/%s", tmpdir, fs_stdin_file);
+         // CS-3564: a cut path would stage another file
+         if (static_cast<size_t>(snprintf(fs_stdin_tmp_path, sizeof(fs_stdin_tmp_path), "%s/%s", tmpdir,
+                                          fs_stdin_file)) >= sizeof(fs_stdin_tmp_path)) {
+            shepherd_error(1, "the staged stdin path %s/%s is too long", tmpdir, fs_stdin_file);
+         }
 
          /* Set fs_input_path to old stdin_path and then
             stdin_path to just generated fs_input_tmp_path */
-         sge_strlcpy(fs_stdin_path, stdin_path_for_fs.c_str(), sizeof(fs_stdin_path));
+         if (sge_strlcpy(fs_stdin_path, stdin_path_for_fs.c_str(), sizeof(fs_stdin_path)) >= sizeof(fs_stdin_path)) {
+            shepherd_error(1, "the stdin path %s is too long for file staging", stdin_path_for_fs.c_str());
+         }
       }
 
       /* Modify stdin_path, stdout_path and stderr_path only if
@@ -589,11 +595,17 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
    if (fs_stdout) {
       if (!stdout_path.empty()) {
          fs_stdout_file = file_name_of(stdout_path);
-         snprintf(fs_stdout_tmp_path, sizeof(fs_stdout_tmp_path), "%s/%s", tmpdir, fs_stdout_file);
+         // CS-3564: a cut path would stage another file
+         if (static_cast<size_t>(snprintf(fs_stdout_tmp_path, sizeof(fs_stdout_tmp_path), "%s/%s", tmpdir,
+                                          fs_stdout_file)) >= sizeof(fs_stdout_tmp_path)) {
+            shepherd_error(1, "the staged stdout path %s/%s is too long", tmpdir, fs_stdout_file);
+         }
       }
 
       if (!stdout_path.empty()) {
-         sge_strlcpy(fs_stdout_path, stdout_path.c_str(), sizeof(fs_stdout_path));
+         if (sge_strlcpy(fs_stdout_path, stdout_path.c_str(), sizeof(fs_stdout_path)) >= sizeof(fs_stdout_path)) {
+            shepherd_error(1, "the stdout path %s is too long for file staging", stdout_path.c_str());
+         }
       }
 
       /* prolog, pe_start, job, epilog and pe_stop get the
@@ -604,11 +616,17 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
    if (fs_stderr) {
       if (!stderr_path.empty()) {
          fs_stderr_file = file_name_of(stderr_path);
-         snprintf(fs_stderr_tmp_path, sizeof(fs_stderr_tmp_path), "%s/%s", tmpdir, fs_stderr_file);
+         // CS-3564: a cut path would stage another file
+         if (static_cast<size_t>(snprintf(fs_stderr_tmp_path, sizeof(fs_stderr_tmp_path), "%s/%s", tmpdir,
+                                          fs_stderr_file)) >= sizeof(fs_stderr_tmp_path)) {
+            shepherd_error(1, "the staged stderr path %s/%s is too long", tmpdir, fs_stderr_file);
+         }
       }
 
       if (!stderr_path.empty()) {
-         sge_strlcpy(fs_stderr_path, stderr_path.c_str(), sizeof(fs_stderr_path));
+         if (sge_strlcpy(fs_stderr_path, stderr_path.c_str(), sizeof(fs_stderr_path)) >= sizeof(fs_stderr_path)) {
+            shepherd_error(1, "the stderr path %s is too long for file staging", stderr_path.c_str());
+         }
       }
 
       if (!merge_stderr) {
@@ -864,7 +882,10 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
          char file[SGE_PATH_MAX+1];
          char *pc;
 
-         sge_strlcpy(file, script_file, SGE_PATH_MAX);
+         // CS-3564: a cut name would be reported as missing although the full one exists
+         if (sge_strlcpy(file, script_file, sizeof(file)) >= sizeof(file)) {
+            shepherd_error(1, "the script path %s is too long", script_file);
+         }
          pc = strchr(file, ' ');
          if (pc) {
             *pc = 0;
