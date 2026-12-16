@@ -227,7 +227,7 @@
    fun:_ZNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE10_M_disposeEv
    fun:_ZNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEED1Ev
    fun:_ZN20sge_component_user_tD1Ev
-   fun:_ZN15component_ts0_tD1Ev
+   fun:_ZN19sge_component_ts0_tD1Ev
    fun:__run_exit_handlers
    fun:exit
    fun:_Z8sge_exiti

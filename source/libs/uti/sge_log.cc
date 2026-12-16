@@ -60,7 +60,7 @@
 #include "basis_types.h"
 
 /** @brief Process wide logging configuration and open log file */
-typedef struct {
+struct log_state_t {
    pthread_mutex_t mutex;     ///< protects every other field
    const char *log_file;      ///< path of the message file
    int log_level;             ///< highest severity that is still written
@@ -68,7 +68,7 @@ typedef struct {
    int verbose;               ///< also echo messages to stderr
    int log_fd;                ///< persistent log file descriptor; -1 when not open
    uint64_t last_inode_check; ///< gmt64 timestamp of last rotation inode check
-} log_state_t;
+};
 
 static log_state_t Log_State = {PTHREAD_MUTEX_INITIALIZER, TMP_ERR_FILE_SNBU, LOG_WARNING, 0, 1, -1, 0};
 

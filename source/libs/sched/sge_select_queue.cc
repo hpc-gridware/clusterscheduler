@@ -156,7 +156,7 @@
  * - is valid for the next one. The two flags say in which direction the
  * category is used in this run.
  */
-typedef struct {
+struct category_use_t {
    ocs::tom::Element<ocs::tom::CT> category; ///< Reference to the category
    ocs::tom::Element<ocs::tom::CCT> cache;   ///< Reference to the cache object inside the category
    /**
@@ -176,7 +176,7 @@ typedef struct {
     */
    uint32_t  *possible_pe_slots;
    bool      is_pe_slots_rev;     ///< The `possible_pe_slots` are stored in the category
-} category_use_t;
+};
 
 static void
 fill_category_use_t(const sge_assignment_t *a, category_use_t *use_category, const char *pe_name);
@@ -3998,12 +3998,12 @@ parallel_add_queue_to_gdil(sge_assignment_t *a, const char *qname, const char *e
 /**
  * @brief queue_slots struct used to temporarily store per queue scheduling information
  */
-typedef struct {
+struct queue_slots_t {
    bool is_master_queue;      ///< Is this the queue instance of the master task?
    const char *qname;         ///< The queue name
    int slots;                 ///< Number of slots allocated in this queue instance
    int soft_violations;       ///< Soft violations that allocating this queue would cause
-} queue_slots_t;
+};
 
 /**
  * @brief revert booking into RQS

@@ -78,7 +78,7 @@
 #define MAX_HOSTNAME (2*1024)    ///< buffer size for a host name
 
 /// One identity the component can act as, with its resolved names and groups
-typedef struct {
+struct sge_component_user_t {
    bool user_initialized; ///< Flag indicating if the user structure has already been initialized.
    uid_t uid; ///< User ID.
    gid_t gid; ///< Primary group ID.
@@ -106,25 +106,25 @@ typedef struct {
    // component_ts0_destroy_user(). Only ever touched under component_ts0_data.mutex.
    std::string *unencoded_auth_info;  ///< string for building and caching the auth_info string (not encoded)
    std::string *encoded_auth_info;   ///< cached auth_info (when not using Munge it does never change again - for Munge every request is uniquely encrypted)
-} sge_component_user_t;
+};
 
 #define COMPONENT_MUTEX_NAME "component_mutex" ///< name used when logging waits on the mutex
 
 /// Thread shared (level 0) component data: the users and the host names
-typedef struct component_ts0_t {
+struct sge_component_ts0_t {
    pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER; ///< mutex protecting the thread shared data
    sge_component_user_t users[COMPONENT_NUM_USERS];   ///< user specific information
    component_user_type_t current_user = COMPONENT_START_USER;  ///< the current user, index into the users array
    bool hosts_initialized = false;                    ///< have the host names been resolved yet?
    char qualified_hostname[MAX_HOSTNAME]; ///< Qualified hostname.
    char unqualified_hostname[MAX_HOSTNAME]; ///< Unqualified hostname.
-} sge_component_ts0_t;
+};
 
 /// The one process-wide instance of the shared component data
 sge_component_ts0_t component_ts0_data{};
 
 /// Thread local (level 0) component data: names, ids and the log buffer
-typedef struct {
+struct sge_component_tl0_t {
    char log_buffer[MAX_LOG_BUFFER]; ///< Log buffer for storing log messages.
    int thread_id; ///< Thread ID.
    char thread_name[MAX_COMP_NAME]; ///< Name of the thread.
@@ -135,7 +135,7 @@ typedef struct {
    bool qmaster_internal; ///< Flag indicating if the component is qmaster internal.
    bool daemonized; ///< Flag indicating if the component is daemonized.
    sge_exit_func_t exit_func; ///< Exit function.
-} sge_component_tl0_t;
+};
 
 static pthread_once_t component_once = PTHREAD_ONCE_INIT;
 

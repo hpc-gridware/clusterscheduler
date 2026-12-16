@@ -138,10 +138,7 @@ typedef bool (*jsv_command_f)(ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::Li
                               const std::string &c, const std::string &s, const std::string &a);
 
 /// One entry of the table mapping a JSV command name onto its handler
-typedef struct jsv_command_t_ jsv_command_t;
-
-/// One entry of the table mapping a JSV command name onto its handler
-struct jsv_command_t_ {
+struct jsv_command_t {
    const char *command; ///< the command name a JSV script sends
    jsv_command_f func;  ///< the handler for it
 };

@@ -40,7 +40,8 @@
 #include <cstdint>
 
 /// Handle of a hash table of a list; see @ref _tom_htable
-typedef struct _tom_htable *tom_htable;
+struct _tom_htable;
+using tom_htable = _tom_htable *;
 
 /**
  * @brief Default list length below which no hash table is built

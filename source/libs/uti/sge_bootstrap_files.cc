@@ -82,7 +82,7 @@
  *
  * @todo data can partially be shared between threads. cleanup required.
  */
-typedef struct {
+struct sge_bootstrap_files_tl1_t {
    // files and paths
    std::optional<std::string> cell_root;           ///< `$SGE_ROOT/$SGE_CELL`
    std::optional<std::string> bootstrap_file;      ///< `<cell_root>/common/`#BOOTSTRAP_FILE
@@ -91,7 +91,7 @@ typedef struct {
    std::optional<std::string> reporting_file;      ///< `<cell_root>/common/`#REPORTING_FILE
    std::optional<std::string> shadow_masters_file; ///< `<cell_root>/common/`#SHADOW_MASTERS_FILE
    std::optional<std::string> alias_file;          ///< `<cell_root>/common/host_aliases`, the host alias file
-} sge_bootstrap_files_tl1_t;
+};
 
 static pthread_once_t bootstrap_files_once = PTHREAD_ONCE_INIT;
 

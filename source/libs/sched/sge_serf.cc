@@ -49,10 +49,10 @@
 #include "sge_serf.h"
 
 /** @brief The callbacks the current recorder registered */
-typedef struct {
+struct sge_serf_t {
    record_schedule_entry_func_t record_schedule_entry;   ///< Called once per schedule entry
    new_schedule_func_t new_schedule;                     ///< Called once per scheduling interval
-} sge_serf_t;
+};
 static sge_serf_t current_serf = { nullptr, nullptr }; /* thread local */
 
 

@@ -116,11 +116,11 @@ typedef enum {
  * it out means recursing. All three members are `NoName` for the flat
  * objects, which is every object but that one.
  */
-typedef struct recursion_info {
+struct recursion_info_t {
    int recursion_field;   ///< The field holding the child elements
    int id_field;          ///< The field identifying an element, so the tree can be rebuilt on read
    int supress_field;     ///< A field printed for the root element only
-} recursion_info_t;
+};
 
 /** @brief The layout of one level of text output
  *
@@ -132,7 +132,7 @@ typedef struct recursion_info {
  *       whitespace other than `\n`, which the reader could not tell from
  *       padding.
  */
-typedef struct spool_flatfile_instr {
+struct spool_flatfile_instr {
    const spool_instr_t *spool_instr;   ///< Which attributes to spool; nullptr when the caller passes a #spooling_field array directly
    bool show_field_names;              ///< Write each field's name before its value
    bool show_field_header;             ///< Write one header line naming the columns, for tabular output
@@ -148,18 +148,18 @@ typedef struct spool_flatfile_instr {
    const char record_start;            ///< Written before each record
    const char record_end;              ///< Written after each record
    const struct spool_flatfile_instr *sub_instr;   ///< The layout for sublist elements; several of these point at themselves, which is how nesting to any depth reuses one layout
-   const recursion_info_t recursion_info;   ///< Set only for the share tree, see #recursion_info
-} spool_flatfile_instr;
+   const recursion_info_t recursion_info;   ///< Set only for the share tree, see #recursion_info_t
+};
 
 /** @brief What to spool and how, as one argument
  *
  * Pairs the field selection with the layout so that a caller can keep both
  * for an object type in a single table.
  */
-typedef struct flatfile_info {
+struct flatfile_info {
    spooling_field *fields;             ///< The attributes to write, terminated by a `NoName` entry
    const spool_flatfile_instr *instr;  ///< The layout to write them in
-} flatfile_info;
+};
 
 /** @name The ready made qconf layouts
  *

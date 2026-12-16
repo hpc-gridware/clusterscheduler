@@ -165,7 +165,7 @@ enum {
  * parallel (`par_`) jobs. Raised through #SCHED_PROF_INC, which is a no-op
  * when no profiling structure is attached to the assignment.
  */
-typedef struct {
+struct sched_prof_t {
    int par_global;   ///< Parallel job: matches against the global host
    int par_rqs;      ///< Parallel job: matches against the resource quota sets
    int par_cqstat;   ///< Parallel job: static matches against a cluster queue
@@ -181,7 +181,7 @@ typedef struct {
    int seq_qstat;    ///< Sequential job: static matches against a queue instance
    int seq_hdyn;     ///< Sequential job: dynamic matches against a host
    int seq_qdyn;     ///< Sequential job: dynamic matches against a queue instance
-} sched_prof_t;
+};
 
 /** Raises one counter of #sched_prof_t, doing nothing when profiling is off */
 #define SCHED_PROF_INC(pi, attrib) if (pi != nullptr) pi->attrib++

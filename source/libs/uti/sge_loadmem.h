@@ -48,12 +48,12 @@
  *
  * @see #sge_loadmem
  */
-typedef struct {
+struct sge_mem_info_t {
    double mem_total;   ///< total physical memory, in MB
    double mem_free;    ///< free physical memory, in MB, counting buffers and page cache as free
    double swap_total;  ///< total swap space, in MB
    double swap_free;   ///< free swap space, in MB
-} sge_mem_info_t;
+};
 
 int sge_loadmem(sge_mem_info_t *mem_info);
 

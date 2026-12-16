@@ -111,13 +111,13 @@ typedef sge_callback_result (*mir_update_func)(sge_evc_class_t *evc, sge_object_
  * built in mirroring, then the component's `after`. The `before` one can stop
  * the event from being applied at all.
  */
-typedef struct {
+struct mirror_description {
    sge_mirror_callback callback_before;   ///< callback before mirroring
    mir_update_func callback_default;      ///< default mirroring function
    sge_mirror_callback callback_after;    ///< callback after mirroring
    void *client_data;                     ///< client data passed to callback
    bool filtered;                         ///< subscribed with a where-filter, so the local list is a subset
-} mirror_description;
+};
 
 static sge_mirror_error
 sge_mirror_subscribe_internal(sge_evc_class_t *evc, sge_object_type type, sge_mirror_callback callback_before,
@@ -209,7 +209,7 @@ constexpr uint32_t MIR_RESYNC_FAILURE_THRESHOLD = 10;
 constexpr uint32_t MIR_RESYNC_FAILURE_WINDOW = 60;
 constexpr uint32_t MIR_RESYNC_MIN_INTERVAL = 60;
 
-typedef struct {
+struct mir_state_t {
    bool produce_qmaster_alive_timeout; ///< test hook: produce a qmaster alive timeout when `SGE_PRODUCE_ALIVE_TIMEOUT_ERROR` is set in the environment
    mirror_description mirror_base[SGE_TYPE_ALL]; ///< subscription handlers, indexed by @ref sge_object_type
    uint32_t callback_failures;         ///< failed callbacks in the current window (CS-2859)
@@ -221,7 +221,7 @@ typedef struct {
    /// test hook: last value of the qmaster_params test parameter
    /// `__TEST_MIRROR_CALLBACK_ERROR` (CS-3032)
    int test_callback_error_seen;
-} mir_state_t;
+};
 
 static pthread_key_t   mir_state_key;
 static pthread_once_t  mir_once_control = PTHREAD_ONCE_INIT;

@@ -83,9 +83,9 @@ struct _bdb_info {
  * The transaction is the only handle that is per thread; the environment and
  * the database handles are shared and live in #_bdb_info.
  */
-typedef struct bdb_connection {
+struct bdb_connection {
    DB_TXN *    txn;                 ///< The running transaction of this thread
-} bdb_connection;
+};
 
 static void
 bdb_init_connection(bdb_connection *con);

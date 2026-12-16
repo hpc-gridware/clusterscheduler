@@ -45,7 +45,7 @@ namespace {
     * @param monitor monitor of the calling thread, or nullptr to book nothing
     */
    void
-   lock_and_book(const sge_locktype_t type, const sge_lockmode_t mode, const char *func, monitoring_s *monitor) {
+   lock_and_book(const sge_locktype_t type, const sge_lockmode_t mode, const char *func, monitoring_t *monitor) {
       if (monitor != nullptr && monitor->monitor_time > 0) {
          timeval before{};
          timeval after{};
@@ -102,7 +102,7 @@ namespace {
 
 namespace ocs::uti {
 
-   ScopedLock::ScopedLock(const sge_locktype_t type, const sge_lockmode_t mode, monitoring_s *monitor,
+   ScopedLock::ScopedLock(const sge_locktype_t type, const sge_lockmode_t mode, monitoring_t *monitor,
                           const std::source_location &where)
       : type_(type), mode_(mode), func_(where.function_name()), owns_(false) {
       lock_and_book(type_, mode_, func_, monitor);
@@ -110,7 +110,7 @@ namespace ocs::uti {
    }
 
    ScopedLock::ScopedLock(const sge_locktype_t type, const sge_lockmode_t mode, const bool do_lock,
-                          monitoring_s *monitor, const std::source_location &where)
+                          monitoring_t *monitor, const std::source_location &where)
       : type_(type), mode_(mode), func_(where.function_name()), owns_(false) {
       if (do_lock) {
          lock_and_book(type_, mode_, func_, monitor);
@@ -149,7 +149,7 @@ namespace ocs::uti {
    }
 
    void
-   ScopedLock::lock(monitoring_s *monitor) {
+   ScopedLock::lock(monitoring_t *monitor) {
       if (owns_) {
          guard_misuse("lock() on a guard that already holds the lock", lock_name(type_), func_);
       }
@@ -171,7 +171,7 @@ namespace ocs::uti {
       return std::exchange(owns_, false);
    }
 
-   ScopedUnlock::ScopedUnlock(const sge_locktype_t type, const sge_lockmode_t mode, monitoring_s *monitor,
+   ScopedUnlock::ScopedUnlock(const sge_locktype_t type, const sge_lockmode_t mode, monitoring_t *monitor,
                               const std::source_location &where)
       : type_(type), mode_(mode), func_(where.function_name()), monitor_(monitor), released_(false) {
 #if defined(ENABLE_DEBUG_CHECKS)

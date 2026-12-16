@@ -88,7 +88,7 @@
  * The tables are ankerl::unordered_dense maps (open addressing, Robin Hood
  * hashing, CS-3469). A table stores one value per key. The lists need **non
  * unique** keys as well, so for those the table stores a pointer to a chain of
- * @ref _non_unique_hash nodes rather than to the element itself. The wrapper
+ * @ref non_unique_hash nodes rather than to the element itself. The wrapper
  * functions here hide that difference: insert, remove and search behave the
  * same whether the field was declared #MT_UNIQUE or not.
  *
@@ -161,14 +161,14 @@ namespace ocs::tom::detail {
 
 } // namespace ocs::tom::detail
 
-/// One node of the chain a non unique hash key maps to; see @ref _non_unique_hash
-typedef struct _non_unique_hash non_unique_hash;
+/// One node of the chain a non unique hash key maps to, defined below
+struct non_unique_hash;
 
 /// Head and tail of the chain a non unique hash key maps to
-typedef struct non_unique_header {
+struct non_unique_header {
    non_unique_hash *first; ///< first node of the chain
    non_unique_hash *last;  ///< last node, kept so appending stays O(1)
-} non_unique_header;
+};
 
 /**
  * @brief One element in the chain a non unique hash key maps to
@@ -176,7 +176,7 @@ typedef struct non_unique_header {
  * Doubly linked so that removing one element is O(1) once found — the caller
  * already holds the node, and does not have to walk the chain to unlink it.
  */
-struct _non_unique_hash {
+struct non_unique_hash {
    non_unique_hash *prev; ///< previous node, or nullptr at the head of the chain
    non_unique_hash *next; ///< next node, or nullptr at the end of the chain
    const void *data;      ///< the element this node stands for

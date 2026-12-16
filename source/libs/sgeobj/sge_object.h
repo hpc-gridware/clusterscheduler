@@ -159,11 +159,11 @@ typedef enum {
 
 
 /// One row of the type table: what a #sge_object_type value actually refers to; generated from `ocs_object_types`
-typedef struct {
+struct object_description {
    const char *type_name;                 ///< type name, e.g. "JOB"
    const ocs::tom::FieldDescr *descr;   ///< descriptor, e.g. JB; nullptr for a type that carries no object
    const int key_nm;                      ///< nm of the key attribute, or `NoName` when the type has no key
-} object_description;
+};
 
 const char *
 object_type_get_name(sge_object_type type);

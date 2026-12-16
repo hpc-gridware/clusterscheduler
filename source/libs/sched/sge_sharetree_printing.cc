@@ -79,11 +79,11 @@ typedef enum {
 } item_type_t;
 
 /** @brief One printable field of a share tree node */
-typedef struct {
+struct item_t {
    const char *name;   ///< Field name, as it appears in the header and in `field_names`
    item_type_t type;   ///< How to render `val`
    void *val;          ///< Pointer to the value, interpreted according to `type`
-} item_t;
+};
 
 
 /* This module uses a number of module global variables.

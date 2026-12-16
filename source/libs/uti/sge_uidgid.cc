@@ -95,13 +95,13 @@ enum {
 };
 
 /** @brief The admin user this process runs work as, resolved once and cached */
-typedef struct {
+struct admin_user_t {
    pthread_mutex_t mutex;    ///< protects every other field
    const char *user_name;    ///< name of the admin user
    uid_t uid;                ///< resolved user id
    gid_t gid;                ///< resolved group id
    bool initialized;         ///< true once the name has been resolved
-} admin_user_t;
+};
 
 static admin_user_t admin_user = {PTHREAD_MUTEX_INITIALIZER, nullptr, (uid_t) -1, (gid_t) -1, false};
 

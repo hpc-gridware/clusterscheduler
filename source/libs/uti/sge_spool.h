@@ -168,10 +168,10 @@ typedef enum {
 } washing_machine_t;
 
 /** @brief One entry of the bootstrap file */
-typedef struct {
+struct bootstrap_entry_t {
    const char *name;      ///< key as it appears in the bootstrap file
    bool is_required;      ///< startup fails when the key is missing
-} bootstrap_entry_t;
+};
 
 uint32_t sge_get_ja_tasks_per_directory();
 

@@ -1015,7 +1015,7 @@ spool_flatfile_write_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const oc
  * @param answer_list    for error reporting
  * @param object         the object to write
  * @param is_root        false while recursing into the children of a share
- *                       tree node, so that #recursion_info::supress_field is
+ *                       tree node, so that #recursion_info_t::supress_field is
  *                       written for the root element only
  * @param fields_in      optional field description; generated from `instr`
  *                       when nullptr
@@ -1462,7 +1462,7 @@ spool_flatfile_write_data(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const vo
  * @param recurse the share tree's second pass: every field is preceded by a
  *                field delimiter, also the first
  * @param root the object is the root of a share tree, so the field
- *             #recursion_info::supress_field is written
+ *             #recursion_info_t::supress_field is written
  * @return true, also if fields were skipped; false if a pointer argument is nullptr or a field could not be
  *         written
  */
@@ -2902,7 +2902,7 @@ FF_DEBUG("after parsing list");
  * The id field is known only at run time, from the layout; its row takes the
  * spooling record of the field from ocs_spool_field_ops_of(), as every row has it.
  *
- * @param instr the layout, whose #recursion_info::id_field names the id field, a field of the object model
+ * @param instr the layout, whose #recursion_info_t::id_field names the id field, a field of the object model
  * @return the id row and the terminating row, all other members zero
  */
 static std::vector<spooling_field> get_recursion_field_list(const spool_flatfile_instr *instr) {

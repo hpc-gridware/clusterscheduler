@@ -28,10 +28,10 @@
 #ifdef WITH_GPERF
 #  include <gperftools/profiler.h>
 
-typedef struct {
+struct sge_gperf_per_thread_t {
    std::string gperf_name;
    bool gperf_started;
-} sge_gperf_per_thread_t;
+};
 
 extern bool g_scheduler_use_gperftools;
 

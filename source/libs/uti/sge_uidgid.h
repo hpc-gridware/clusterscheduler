@@ -58,10 +58,10 @@
 #endif
 
 /** @brief One supplementary group: its id together with its resolved name */
-typedef struct {
+struct ocs_grp_elem_t {
     gid_t id;                      ///< the group id
     char name[MAX_STRING_SIZE];    ///< the group name belonging to #id
-} ocs_grp_elem_t;
+};
 
 bool
 sge_is_start_user_superuser();

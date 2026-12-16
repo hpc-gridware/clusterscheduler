@@ -59,7 +59,7 @@
  * The struct itself is private to `sge_qeti.cc`; it holds only references
  * into the resource utilization lists that matter for one job.
  */
-typedef struct sge_qeti_s sge_qeti_t;
+struct sge_qeti_t;
 
 sge_qeti_t *sge_qeti_allocate(sge_assignment_t *a);
 uint64_t sge_qeti_first(sge_qeti_t *qeti);

@@ -68,14 +68,14 @@
  *
  * @todo data can partially be shared between threads. cleanup required.
  */
-typedef struct {
+struct sge_bootstrap_ts1_t {
    // environment
    std::optional<std::string> sge_root; ///< `$SGE_ROOT`; empty when the variable is unset
    std::string sge_cell;      ///< `$SGE_CELL`, or `DEFAULT_CELL` ("default") when unset
    uint32_t sge_qmaster_port; ///< port the qmaster listens on
    uint32_t sge_execd_port;   ///< port the execds listen on
    bool from_services;        ///< true when the qmaster port came from the services database rather than the environment
-} sge_bootstrap_ts1_t;
+};
 
 static pthread_once_t bootstrap_env_once = PTHREAD_ONCE_INIT;
 

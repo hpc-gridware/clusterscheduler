@@ -93,7 +93,7 @@
  * Only references are kept, not copies: what is iterated is the resource
  * utilization of the objects the job could run on.
  */
-struct sge_qeti_s {
+struct sge_qeti_t {
    ocs::tom::ListPtr<ocs::tom::QETI> cr_refs_pe;       ///< Utilization of the parallel environment
    ocs::tom::ListPtr<ocs::tom::QETI> cr_refs_global;   ///< Utilization of the global host
    ocs::tom::ListPtr<ocs::tom::QETI> cr_refs_host;     ///< Utilization of the eligible execution hosts

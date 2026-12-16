@@ -229,7 +229,7 @@ struct confel {
 };
 
 /// The cluster configuration; see #confel
-typedef struct confel sge_conf_type;
+using sge_conf_type = confel;
 
 // allocated once and never destroyed on purpose: no destructor may run at exit() or in a forked child (CS-3105)
 static sge_conf_type &Master_Config = *new sge_conf_type;
@@ -606,13 +606,13 @@ struct execd_params_t {
 static execd_params_t &execd_conf = *new execd_params_t;
 
 /// One entry of the built in default configuration
-typedef struct {
+struct tConfEntry {
   const char *name;              ///< name of parameter
   int local;               ///< 0 | 1 -> local -> may be overidden by local conf
   const char *value;             ///< value of parameter
   int isSet;               ///< 0 | 1 -> is already set
   char *envp;              ///< pointer to environment variable
-} tConfEntry;
+};
 
 static ocs::tom::ListPtr<ocs::tom::CF> sge_set_defined_defaults(const char *cell_root);
 static void setConfFromList(ocs::tom::ConstList<ocs::tom::CF> lpCfg);

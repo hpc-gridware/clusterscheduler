@@ -80,10 +80,10 @@
  * never sees half of a change. Thread local, keyed by
  * #event_master_control_t::transaction_key.
  */
-typedef struct {
+struct event_master_transaction_t {
    bool     is_transaction;         ///< identifies, if a transaction is open, or not
    ocs::tom::ListData    *transaction_requests;  ///< all event add requests collected while the transaction is open
-} event_master_transaction_t;
+};
  
 /**
  * @brief All state the event master runs on
@@ -94,7 +94,7 @@ typedef struct {
  * `request_mutex`, so a producer can queue a request without contending with
  * the delivery thread.
  */
-typedef struct {
+struct event_master_control_t {
    pthread_mutex_t  mutex;                 ///< mutual exclusion; only use in public functions
    pthread_cond_t   cond_var;              ///< used for waiting
    pthread_mutex_t  cond_mutex;            ///< mutual exclusion; only use in internal functions
@@ -109,7 +109,7 @@ typedef struct {
    pthread_mutex_t  request_mutex;         ///< protects access to the request list
 
    pthread_key_t     transaction_key;      ///< key to access thread local transaction storage
-} event_master_control_t;
+};
 
 /// The one event master instance; see @ref event_master_control_t
 extern event_master_control_t Event_Master_Control;

@@ -95,14 +95,14 @@ namespace ocs {
  * scope is freed with it. A list is created with its first order and handed
  * over (and emptied) when it is sent.
  */
-typedef struct {
+struct order_t {
    ocs::tom::ListPtr<ocs::tom::OR> configOrderList;   ///< Suspend and unsuspend on threshold orders
    ocs::tom::ListPtr<ocs::tom::OR> pendingOrderList;  ///< Ticket and scheduler configuration orders
    ocs::tom::ListPtr<ocs::tom::OR> jobStartOrderList; ///< Job start, job info and remove-immediate-job orders
    uint32_t numberSendOrders;   ///< Number of orders sent so far
    uint32_t numberSendPackages; ///< Number of sends done in between
    ocs::PriorityOrderCounters priorityOrders; ///< The priority orders of the run, built and sent (CS-913)
-}order_t;
+};
 
 /** Initializer for an empty #order_t */
 #define ORDER_INIT {nullptr, nullptr, nullptr, 0, 0, {}}

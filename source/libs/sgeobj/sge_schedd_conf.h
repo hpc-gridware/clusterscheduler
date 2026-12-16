@@ -117,10 +117,10 @@ typedef enum {
 } policy_type_t;
 
 /// One step of the configured policy hierarchy
-typedef struct {
+struct policy_hierarchy_t {
    policy_type_t policy; ///< which policy this step applies
    int dependent;        ///< non-zero when this policy's result feeds the next one
-} policy_hierarchy_t;
+};
 
 void sconf_ph_fill_array(policy_hierarchy_t array[]);
 

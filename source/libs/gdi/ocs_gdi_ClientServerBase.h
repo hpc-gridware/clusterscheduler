@@ -86,7 +86,7 @@ namespace ocs::gdi {
        *
        * @todo is this really required?
        */
-      typedef struct {
+      struct struct_msg_t {
          char snd_host[CL_MAXHOSTNAMELEN]; ///< sender host name; empty matches any
          char snd_ip[INET_ADDRSTRLEN];     ///< address the sender host name resolves to
          char snd_name[CL_MAXHOSTNAMELEN]; ///< sender component name, aka `commproc`; empty matches any
@@ -94,7 +94,7 @@ namespace ocs::gdi {
          ClientServerBaseTag tag;          ///< what the message contains; #TAG_NONE matches any
          uint32_t request_mid;             ///< id of the request this answers
          sge_pack_buffer buf;              ///< the message payload
-      } struct_msg_t;
+      };
 
 
       static const char *to_string(unsigned long tag);

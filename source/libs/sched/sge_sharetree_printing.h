@@ -55,7 +55,7 @@
 #include "rapidjson/writer.h"
 
 /** @brief How a share tree dump is formatted */
-typedef struct {
+struct format_t {
    bool name_format;         ///< Print the node names rather than only the values
    bool format_times;        ///< Render times as dates instead of as seconds
    const char *delim;        ///< Delimiter between two fields
@@ -64,7 +64,7 @@ typedef struct {
    const char *str_format;   ///< Format used for string values
    const char *field_names;  ///< Comma separated fields to print, nullptr for all
    const char *line_prefix;  ///< String put in front of every line
-} format_t;
+};
 
 std::string &
 ocs_sharetree_print_hdr_append(std::string &out, const format_t *format);

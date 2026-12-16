@@ -98,10 +98,10 @@ enum {
 };
 
 /// One entry of the calendar parser's token table
-typedef struct {
+struct token_set_t {
    int token;         ///< the token id the text stands for
    const char *text;  ///< the text an administrator writes
-} token_set_t;
+};
 
 
 /// The states a calendar entry can set

@@ -101,10 +101,10 @@ enum {
 /** @} */
 
 /// The path from the share tree root down to one node
-typedef struct {
+struct ancestors_t {
    int depth;           ///< how many entries `nodes` has
    ocs::tom::Element<ocs::tom::STN> *nodes;   ///< the nodes, root first; from ocs::uti::create_array()
-} ancestors_t;
+};
 
 bool id_sharetree(ocs::tom::ListPtr<ocs::tom::AN> *alpp, ocs::tom::Element<ocs::tom::STN> ep, int id);
 int show_sharetree_path(ocs::OutputBuffer &out, ocs::tom::Element<ocs::tom::STN> root, const char *path,

@@ -48,11 +48,11 @@
 
 // thread local data
 /// GDI state that is private to one thread
-typedef struct {
+struct sge_gdi_tl_t {
    uint32_t request_id;              ///< incremented per request, so an answer can be matched to it
    bool is_setup;                    ///< has this thread completed the GDI setup?
    int last_commlib_error;           ///< the commlib error the last call ran into
-} sge_gdi_tl_t;
+};
 
 // data shared between threads
 /**
@@ -62,7 +62,7 @@ typedef struct {
  *          only initialised and destroyed. Every field here is therefore read
  *          and written without synchronisation.
  */
-typedef struct {
+struct sge_gdi_ts_t {
    pthread_mutex_t mutex;            ///< intended to guard this struct; currently never locked
 
    /// host qmaster was last known to run on, nullptr while unknown; made with ocs::uti::create()
@@ -74,7 +74,7 @@ typedef struct {
    // retry the client TLS configuration on each re-read of act_qmaster as long
    // as this flag is set.
    bool tls_client_cert_pending;     ///< true while the client TLS certificate still has to be loaded
-} sge_gdi_ts_t;
+};
 
 // once initializer
 static pthread_once_t gdi_data_once = PTHREAD_ONCE_INIT;

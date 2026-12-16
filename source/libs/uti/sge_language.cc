@@ -80,21 +80,21 @@ static pthread_mutex_t language_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 /* this is to define the functions for the internationalization
    tools */
-typedef struct {
+struct language_functions_struct {
    gettext_func_type gettext_func;
    setlocale_func_type setlocale_func;
    bindtextdomain_func_type bindtextdomain_func;
    textdomain_func_type textdomain_func;
-} language_functions_struct;
+};
 
 /** @brief One cached message of the message id cache; never released, the cache lives as long as the process */
-typedef struct {
+struct sge_error_message_t {
    int id{0};                 ///< message identification number
    int category{0};           ///< message category: 0 = common
    uint32_t counter{0};       ///< number of calls
    std::string message;       ///< message string
    std::string local_message; ///< local translated message, with the id prefix where applicable
-} sge_error_message_t;
+};
 
 static pthread_once_t message_id_once = PTHREAD_ONCE_INIT;
 

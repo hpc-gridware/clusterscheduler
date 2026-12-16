@@ -113,7 +113,7 @@ static pthread_mutex_t general_communication_error_mutex = PTHREAD_MUTEX_INITIAL
  *
  * @todo the counter/timeout pairs are a workaround for BT 6350264 / IZ 1893
  */
-typedef struct sge_gdi_com_error_type {
+struct sge_gdi_com_error_t {
    int com_error;                       ///< the current commlib error
    bool com_was_error;                  ///< some error occurred, other than access denied or endpoint not unique
    int com_last_error;                  ///< the last error that was logged
@@ -123,7 +123,7 @@ typedef struct sge_gdi_com_error_type {
    bool com_endpoint_not_unique;        ///< the commlib reported `CL_RETVAL_ENDPOINT_NOT_UNIQUE`
    int com_endpoint_not_unique_counter; ///< how often, within the current period
    time_t com_endpoint_not_unique_time; ///< when the current period started
-} sge_gdi_com_error_t;
+};
 
 static sge_gdi_com_error_t sge_gdi_communication_error = {CL_RETVAL_OK,
                                                           false,

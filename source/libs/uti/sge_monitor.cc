@@ -70,7 +70,7 @@
  **************************************************/
 
 /** @brief One line of the qping output, belonging to one monitored thread */
-typedef struct {
+struct Output_t {
    const char *name;                ///< thread name
    struct timeval last_wait_time;   ///< when this thread last completed a loop
    long warning_timeout;            ///< seconds without progress before a warning is shown
@@ -78,7 +78,7 @@ typedef struct {
    time_t update_time;              ///< when #output was last refreshed
    std::string *output;             ///< the info line of this thread
    pthread_mutex_t Output_Mutex;    ///< guards this line
-} Output_t;
+};
 
 /// largest number of threads that can be monitored at the same time
 #define MAX_OUTPUT_LINES 512

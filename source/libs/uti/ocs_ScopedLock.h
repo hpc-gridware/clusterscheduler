@@ -48,7 +48,7 @@
 
 #include "uti/sge_lock.h"
 
-struct monitoring_s;
+struct monitoring_t;
 
 namespace ocs::uti {
 
@@ -84,7 +84,7 @@ namespace ocs::uti {
        *                `MONITOR_WAIT_TIME` does; nullptr books nothing
        * @param where the caller, filled in by the compiler
        */
-      ScopedLock(sge_locktype_t type, sge_lockmode_t mode, monitoring_s *monitor = nullptr,
+      ScopedLock(sge_locktype_t type, sge_lockmode_t mode, monitoring_t *monitor = nullptr,
                  const std::source_location &where = std::source_location::current());
 
       /**
@@ -98,7 +98,7 @@ namespace ocs::uti {
        * @param monitor monitor of the calling thread for the waiting time, or nullptr
        * @param where the caller, filled in by the compiler
        */
-      ScopedLock(sge_locktype_t type, sge_lockmode_t mode, bool do_lock, monitoring_s *monitor = nullptr,
+      ScopedLock(sge_locktype_t type, sge_lockmode_t mode, bool do_lock, monitoring_t *monitor = nullptr,
                  const std::source_location &where = std::source_location::current());
 
       /**
@@ -115,7 +115,7 @@ namespace ocs::uti {
       /**
        * @brief Any other pointer as third argument is an error, not a `do_lock` of true
        *
-       * Without this overload a pointer that is not a `monitoring_s *` (a `const monitoring_t *`, a context
+       * Without this overload a pointer that is not a non-const `monitoring_t *` (a `const monitoring_t *`, a context
        * pointer passed by mistake) would convert to `bool` and silently select the conditional constructor.
        *
        * @tparam T the pointee type
@@ -151,7 +151,7 @@ namespace ocs::uti {
        *
        * @param monitor monitor of the calling thread for the waiting time, or nullptr
        */
-      void lock(monitoring_s *monitor = nullptr);
+      void lock(monitoring_t *monitor = nullptr);
 
       /**
        * @brief Releases the lock in the middle of the region; the destructor then releases nothing
@@ -208,7 +208,7 @@ namespace ocs::uti {
       sge_locktype_t type_;    ///< the lock
       sge_lockmode_t mode_;    ///< the mode the caller holds it in
       const char *func_;       ///< full signature of the function that created the guard, for the lock trace
-      monitoring_s *monitor_;  ///< monitor that books the waiting time when the lock is taken back, or nullptr
+      monitoring_t *monitor_;  ///< monitor that books the waiting time when the lock is taken back, or nullptr
       bool released_;          ///< whether the lock is released now and has to be taken back
 
    public:
@@ -223,7 +223,7 @@ namespace ocs::uti {
        *                `wait`, as `MONITOR_WAIT_TIME` did around the old manual `SGE_LOCK()`; nullptr books nothing
        * @param where the caller, filled in by the compiler
        */
-      ScopedUnlock(sge_locktype_t type, sge_lockmode_t mode, monitoring_s *monitor = nullptr,
+      ScopedUnlock(sge_locktype_t type, sge_lockmode_t mode, monitoring_t *monitor = nullptr,
                    const std::source_location &where = std::source_location::current());
 
       /** @brief Takes the lock back if it is still released */

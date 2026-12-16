@@ -175,7 +175,7 @@ typedef bool (*json_output_func)(const char *json_string);
  * Threads with extra metrics attach an extension: #ext_type says which, and
  * #ext_data points at #m_gdi_t, #m_lis_t or #m_sch_t accordingly.
  */
-typedef struct monitoring_s {
+struct monitoring_t {
    /*--- init data ------------*/
    const char *thread_name;               ///< name shown in the output
    time_t monitor_time;                   ///< length of one measuring interval; 0 disables monitoring
@@ -199,7 +199,7 @@ typedef struct monitoring_s {
    void *ext_data;                        ///< the extension counters, or nullptr
    uint32_t ext_data_size;                ///< size of #ext_data in bytes
    extension_output ext_output;           ///< renders #ext_data into the output
-} monitoring_t;
+};
 
 void sge_monitor_init(monitoring_t *monitor, const char *thread_name, extension_t ext, long warning_timeout,
                       long error_timeout, json_output_func json_output);
@@ -313,16 +313,16 @@ void sge_monitor_reset(monitoring_t *monitor);
  * The scheduler reports no extra metrics yet; the struct exists so the
  * extension mechanism has something to attach.
  */
-typedef struct {
+struct m_sch_t {
    uint32_t dummy;    ///< unused placeholder
-} m_sch_t;
+};
 
 /** @brief Extension counters of a request processing thread
  *
  * Attached when #monitoring_t::ext_type is #GDI_EXT. Every counter is reset to
  * zero after each interval is printed.
  */
-typedef struct {
+struct m_gdi_t {
    uint32_t gdi_add_count;      ///< GDI add requests
    uint32_t gdi_mod_count;      ///< GDI mod requests
    uint32_t gdi_get_count;      ///< GDI get requests
@@ -342,7 +342,7 @@ typedef struct {
    uint32_t queue_length;       ///< length of the main (worker) queue
    uint32_t rqueue_length;      ///< length of the reader queue
    uint32_t wrqueue_length;     ///< length of the waiting reader queue
-} m_gdi_t;
+};
 
 /// count one GDI add request
 #define MONITOR_GDI_ADD(monitor)    if ((monitor->monitor_time > 0) && (monitor->ext_type == GDI_EXT)) ((m_gdi_t*)(monitor->ext_data))->gdi_add_count++
@@ -409,7 +409,7 @@ typedef struct {
  *
  * Attached when #monitoring_t::ext_type is #LIS_EXT.
  */
-typedef struct {
+struct m_lis_t {
    uint32_t inc_gdi;                     ///< incoming GDI requests
    uint32_t inc_ack;                     ///< incoming acknowledgements
    uint32_t inc_ece;                     ///< incoming event client exits
@@ -418,7 +418,7 @@ typedef struct {
    uint32_t gdi_get_count;      ///< GDI get requests
    uint32_t gdi_trig_count;     ///< GDI trigger requests
    uint32_t gdi_perm_count;     ///< GDI permission requests
-} m_lis_t;
+};
 
 /// count one incoming GDI request
 #define MONITOR_INC_GDI(monitor)    if ((monitor->monitor_time > 0) && (monitor->ext_type == LIS_EXT)) ((m_lis_t*)(monitor->ext_data))->inc_gdi++
@@ -440,7 +440,7 @@ typedef struct {
  *
  * Attached when #monitoring_t::ext_type is #EMAT_EXT.
  */
-typedef struct {
+struct m_edt_t {
    uint32_t count;                       ///< monitoring runs of this thread
    uint32_t client_count;                ///< currently connected event clients
    uint32_t mod_client_count;            ///< event client modifications
@@ -450,7 +450,7 @@ typedef struct {
    uint32_t skip_event_count;            ///< events dropped because nobody subscribed them
    uint32_t blocked_client_count;        ///< event clients blocked while sending
    uint32_t busy_client_count;           ///< event clients busy while sending
-} m_edt_t;
+};
 
 /// record the number of connected event clients
 #define MONITOR_CLIENT_COUNT(monitor, inc)  if ((monitor->monitor_time > 0) && (monitor->ext_type == EMAT_EXT)) \
@@ -492,11 +492,11 @@ typedef struct {
  *
  * Attached when #monitoring_t::ext_type is #TET_EXT.
  */
-typedef struct {
+struct m_tet_t {
    uint32_t count;                       ///< monitoring runs of this thread
    uint32_t event_count;                 ///< timed events still pending
    uint32_t exec_count;                  ///< timed events executed
-} m_tet_t;
+};
 
 /// count one timed event thread run
 #define MONITOR_TET_COUNT(monitor)  if ((monitor->monitor_time > 0) && (monitor->ext_type == TET_EXT)) \

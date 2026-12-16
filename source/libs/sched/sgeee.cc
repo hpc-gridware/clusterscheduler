@@ -122,7 +122,7 @@
  * macros hide the difference: they write to the task element when there is
  * one and into this struct otherwise.
  */
-typedef struct {
+struct sge_task_ref_t {
    uint32_t job_number;       ///< Job number
    uint32_t ja_task_number;   ///< Array task id
    double ja_task_fticket;    ///< Functional tickets of the task
@@ -131,7 +131,7 @@ typedef struct {
    double ja_task_ticket;     ///< Total tickets of the task
    double ja_task_share;      ///< Share of the task
    uint32_t ja_task_fshare;   ///< Functional share of the task
-} sge_task_ref_t;
+};
 
 /*
  * sge_ref_t - this structure is used in the SGEEE
@@ -176,11 +176,11 @@ struct sge_ref_t {
 /**
  * @brief Doubly linked list of #sge_ref_t, used to build the functional categories
  */
-typedef struct sge_ref_list_t{
+struct sge_ref_list_t {
    sge_ref_t *ref;                     ///< The entry this list item refers to
    struct sge_ref_list_t *next;        ///< Next list item
    struct sge_ref_list_t *prev;        ///< Previous list item
-} sge_ref_list_t;
+};
 
 static void tix_range_set(double min_tix, double max_tix);
 static void tix_range_get(double *min_tix, double *max_tix);

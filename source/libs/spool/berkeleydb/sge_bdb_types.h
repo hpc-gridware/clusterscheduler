@@ -80,7 +80,8 @@ typedef enum {
  * #bdb_get_txn and #bdb_set_txn reach into thread specific data while
  * #bdb_get_path does not.
  */
-typedef struct _bdb_info *bdb_info;
+struct _bdb_info;
+using bdb_info = _bdb_info *;
 
 bdb_info
 bdb_create(const char *path);

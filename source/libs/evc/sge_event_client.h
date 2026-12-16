@@ -73,7 +73,7 @@
  * The table is filled by the component that instantiates an internal event
  * client; for external clients it stays zeroed and is never consulted.
  */
-typedef struct {
+struct local_t {
    bool init;                                  ///< true once the table has been filled
    event_client_update_func_t update_func;     ///< called by the event master to hand new events to the client
    evm_add_func_t add_func;                    ///< registers the client at the event master
@@ -81,14 +81,15 @@ typedef struct {
    evm_remove_func_t remove_func;              ///< deregisters the client at the event master
    evm_ack_func_t ack_func;                    ///< acknowledges receipt of events up to a given number
    void *update_func_arg;                      ///< opaque argument passed back to @p update_func
-} local_t;
+};
 
 
 /** @brief Default interval in seconds at which qmaster delivers events */
 #define DEFAULT_EVENT_DELIVERY_INTERVAL (10)
 
 /** @brief Handle of one event client, see #sge_evc_class_str */
-typedef struct sge_evc_class_str sge_evc_class_t;
+struct sge_evc_class_str;
+using sge_evc_class_t = sge_evc_class_str;
 
 /** @brief One event client, as a table of operations plus its private state
  *

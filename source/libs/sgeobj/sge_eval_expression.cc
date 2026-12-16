@@ -67,7 +67,7 @@
  * needs: what is being compared, where in the expression it currently is, and
  * where errors go.
  */
-typedef struct _s_token {
+struct s_token {
    ocs::CEntry::Type type; ///< resource type, how to be compared
    const char *value;   ///< Pointer to tested value
    const char *expr;    ///< Pointer to tested expression
@@ -77,7 +77,7 @@ typedef struct _s_token {
    int  tt;             ///< Type of token
    int  et;             ///< Expected Token type
    ocs::tom::ListPtr<ocs::tom::AN> *answer_list; ///< Answer list, or nullptr
-} s_token;
+};
 
 
 /* Private function deffinitions */

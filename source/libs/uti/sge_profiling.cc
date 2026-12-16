@@ -61,12 +61,12 @@
  *
  * One entry per thread in the process wide profiling array.
  */
-typedef struct {
+struct sge_thread_info_t {
    const char *thrd_name;   ///< name of the thread
    pthread_t thrd_id;       ///< id of the thread
    bool prof_is_active;     ///< true while this thread collects profiling data
    int is_terminated;       ///< non-zero once the thread has ended, so the slot can be reused
-} sge_thread_info_t;
+};
 
 static int sge_prof_array_initialized = 0;
 

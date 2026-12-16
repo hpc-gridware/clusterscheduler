@@ -174,7 +174,7 @@ static pthread_once_t sc_once = PTHREAD_ONCE_INIT;
  * Thread local, so several scheduler threads never share it. `sc_state_init`
  * resets it at the start of a run.
  */
-typedef struct {
+struct sc_state_t {
    qs_state_t queue_state;              ///< whether queue state is fully evaluated or only approximated
    bool       global_load_correction;   ///< apply load correction for jobs that just started
    int        schedd_job_info;          ///< thread local override of `schedd_job_info`; see #sconf_get_schedd_job_info
@@ -188,7 +188,7 @@ typedef struct {
    ocs::tom::ElementData *tmp_sme;                  ///< the same, for the run in progress
    bool mes_schedd_info;                ///< write scheduling information into logfile
    int log_schedd_info;                 ///< write scheduling information into logfile
-}  sc_state_t;
+};
 
 /**
  * @brief Resets the thread local structure
@@ -272,10 +272,10 @@ typedef bool (*setParam_func)(ocs::tom::List<ocs::tom::PARA> param_list, ocs::to
 /**
  * specifies an array of valid parameters and its validation functions
  */
-typedef struct {
+struct parameters_t {
       const char* name;       ///< the key as it is written in `params`, e.g. `PROFILE`
       setParam_func setParam; ///< the function that parses and validates its value
-}parameters_t;
+};
 
 /**
  * @brief Lock and precomputed settings of the scheduler configuration
@@ -285,7 +285,7 @@ typedef struct {
  *
  * @note Add a default to the initializer of #pos whenever a member is added.
  */
-typedef struct{
+struct config_pos_type {
    pthread_mutex_t  mutex;                           ///< guards every member below; the accessors take it, never the caller
 
    int c_is_schedd_job_info;                         ///< cached `schedd_job_info` mode, so the common case needs no parsing
@@ -296,7 +296,7 @@ typedef struct{
    uint32_t c_default_duration;                      ///< cached `default_duration`, in seconds
 
    bool new_config;                                  ///< identifies an update in the configuration
-}config_pos_type;
+};
 
 static bool schedd_profiling = false;
 static bool current_serf_do_monitoring = false;

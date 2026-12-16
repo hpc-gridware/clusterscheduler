@@ -70,13 +70,13 @@
 
 
 /** @brief How to select the fields of one object type for spooling */
-typedef struct spool_instr {
+struct spool_instr_t {
    int selection;             ///< Bitmask ANDed with each field's `mt`, e.g. #MT_SPOOL - a non-zero result means the field is spooled
    bool copy_field_names;     ///< Copy the attribute name into the #spooling_field instead of pointing into the descriptor
    bool strip_field_prefix;   ///< Drop the `XX_` type prefix from the name, so `QU_qname` is spooled as `qname`
-   const struct spool_instr *sub_instr;   ///< The instruction to apply to elements of sublist fields
+   const spool_instr_t *sub_instr;   ///< The instruction to apply to elements of sublist fields
    const void *clientdata;    ///< Free for the caller; unused by the framework itself
-} spool_instr_t;
+};
 
 /** @name The ready made selections
  *
@@ -168,7 +168,7 @@ enum ocs_spool_write_result : int {
    OCS_SPOOL_WRITE_DONE = 1       ///< the value was written
 };
 
-typedef struct spooling_field {
+struct spooling_field {
    int nm;                    ///< The field number, `NoName` in the terminating entry
    int width;                 ///< Field width for formatted output, 0 for unformatted
    const char *name;          ///< The name to write into the spool file
@@ -183,7 +183,7 @@ typedef struct spooling_field {
                       ocs::tom::ListPtr<ocs::tom::AN> *alp);
    /// The spooling record of the field, nullptr only in the terminating entry
    const ocs_spool_field_ops *ops;
-} spooling_field;
+};
 
 /** @brief The spooling records of the fields of one object type, see ocs_spool_type_ops_of() */
 struct ocs_spool_type_ops {

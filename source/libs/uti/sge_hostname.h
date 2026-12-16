@@ -53,13 +53,13 @@
  * Holds what the resolver returned for a host, together with the name the
  * administrator considers authoritative.
  */
-typedef struct host {
+struct host {
    struct hostent he;                 ///< copy of what `gethostbyname` returned
    char mainname[CL_MAXHOSTNAMELEN];  ///< the name the administrator regards as the main one
    int deleted;                       ///< set once the host can no longer be resolved
    struct host *alias;                ///< chain of aliases of this host
    struct host *next;                 ///< next entry in the cache
-} host;
+};
 
 /* These external variables are used for profiling */
 extern unsigned long gethostbyname_calls;   ///< number of `gethostbyname` calls made
