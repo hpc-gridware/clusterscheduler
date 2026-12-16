@@ -238,6 +238,8 @@ function(architecture_specific_settings)
       if (SGE_ARCH STREQUAL "xlx-amd64")
          # can't build jemalloc on CentOS 6 - autoconf is too old
          set(WITH_JEMALLOC OFF PARENT_SCOPE)
+         # no Python 3 interpreter of the build runs on glibc 2.12
+         set(WITH_PYTHON OFF PARENT_SCOPE)
          add_compile_definitions(XLINUXAMD64)
 
          # CentOS 6 has this not integrated into libc
