@@ -63,7 +63,7 @@
 #include <cinttypes>
 
 /** @brief The switches one `infotext` call was given */
-typedef struct sge_infotext_opt {
+struct sge_infotext_options {
       int e;     ///< print to stderr
       int n;     ///< no new line
       int u;     ///< underline output
@@ -73,7 +73,7 @@ typedef struct sge_infotext_opt {
       const char* no;  ///< no parameter for -ask
       const char* def; ///< default parameter for -ask
       int log; ///< file logging on/off
-   } sge_infotext_options;
+   };
 
 
 

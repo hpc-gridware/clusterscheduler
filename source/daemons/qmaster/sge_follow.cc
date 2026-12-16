@@ -129,12 +129,12 @@ typedef enum {
  * updates the share tree usage. Spooling that on every order would be far too
  * expensive, so the decision is cached here for the length of an interval.
  */
-typedef struct {
+struct sge_follow_t {
    pthread_mutex_t last_update_mutex; ///< guards the last_update access
    uint64_t next_update;               ///< used to store the last time, when the usage was stored
    spool_type is_spooling;             ///< identifies, if spooling should happen
    uint64_t now;                       ///< stores the time of the last spool computation
-} sge_follow_t;
+};
 
 
 static sge_follow_t Follow_Control = {

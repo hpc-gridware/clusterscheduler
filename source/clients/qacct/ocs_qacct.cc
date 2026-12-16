@@ -117,7 +117,7 @@
  * depends on the longest value actually present, so the whole file is read
  * once to measure before anything is printed.
  */
-typedef struct {
+struct sge_qacct_columns {
    size_t host;         ///< widest host name seen
    size_t queue;        ///< widest queue name seen
    size_t group;        ///< widest group name seen
@@ -127,7 +127,7 @@ typedef struct {
    size_t granted_pe;   ///< widest parallel environment name seen
    size_t slots;        ///< widest slot count seen
    size_t arid;         ///< widest advance reservation id seen
-} sge_qacct_columns;
+};
 
 /** @brief Everything the command line asked for, in one place
  *
@@ -137,7 +137,7 @@ typedef struct {
  * "only fred". A null value with the flag set therefore cannot be told from an
  * option that was never given, unless the flag is kept separately.
  */
-typedef struct {
+struct sge_qacct_options {
    std::optional<std::string> group; ///< `-g`: only this group, or the grouping key when empty
    std::optional<std::string> host;  ///< `-h`: only this execution host, or the grouping key when empty
    const char *owner;          ///< `-o`: only this user, or the grouping key when empty
@@ -169,7 +169,7 @@ typedef struct {
    uint64_t begin_time;        ///< `-b`: ignore records that ended before this
    uint64_t end_time;          ///< `-e`: ignore records that ended after this
    ocs::tom::ListPtr<ocs::tom::QR> queue_name_list; ///< `-q`: the queues to report on (`QR`)
-} sge_qacct_options;
+};
 
 static void qacct_usage(FILE *err_fp);
 static void print_full(int length, const char* string);

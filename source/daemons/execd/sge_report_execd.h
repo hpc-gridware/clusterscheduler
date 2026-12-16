@@ -55,11 +55,11 @@
 typedef int (*report_func_type)(ocs::tom::List<ocs::tom::REP> report_list, uint64_t now, uint64_t *next_send);
 
 /** @brief One kind of report the daemon sends, and when it is next due */
-typedef struct report_source {
+struct report_source {
   int type;                 ///< Which report this is, a `NUM_REP_REPORT_*` value
   report_func_type func;    ///< Fills it in
   uint64_t next_send;       ///< When it is next due
-} report_source;
+};
 
 int sge_send_all_reports(uint64_t now, int which, report_source *report_sources);
 

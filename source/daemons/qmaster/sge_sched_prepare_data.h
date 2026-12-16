@@ -66,7 +66,7 @@
  * rebuilds whatever is missing. Every member owns its selection; an empty
  * handle stands for "no condition" or "not built yet".
  */
-typedef struct {
+struct sge_where_what_t {
    ocs::tom::Where<ocs::tom::QU> where_queue;      ///< Which queue instances are of interest
    ocs::tom::Where<ocs::tom::QU> where_queue2;     ///< The same, for the second queue subscription
    ocs::tom::Where<ocs::tom::QU> where_all_queue;  ///< Which queue instances go into the all-queue list
@@ -88,7 +88,7 @@ typedef struct {
    ocs::tom::What<ocs::tom::PET> what_pet;         ///< Which PE task fields to receive
    ocs::tom::What<ocs::tom::PE> what_pe;           ///< Which parallel environment fields to receive
    ocs::tom::What<ocs::tom::CONF> what_config;     ///< Which configuration fields to receive
-} sge_where_what_t;
+};
 
 void
 ensure_valid_what_and_where(sge_where_what_t *where_what);

@@ -151,11 +151,11 @@
  * The same arrangement as the job number: ids must not repeat across a restart,
  * so the counter is spooled, but not on every reservation.
  */
-typedef struct {
+struct ar_id_t {
    uint32_t ar_id;               ///< The next id to hand out
    bool changed;                 ///< The spooled value is out of date
    pthread_mutex_t ar_id_mutex;  ///< Guards both fields above
-} ar_id_t;
+};
 
 ar_id_t ar_id_control = {0, false, PTHREAD_MUTEX_INITIALIZER};   ///< @copybrief ar_id_t
 

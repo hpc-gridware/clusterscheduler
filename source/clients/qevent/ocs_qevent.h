@@ -44,7 +44,7 @@
 #define QEVENT_JB_TASK_END 2   ///< trigger event: an array task ended
 
 /** @brief Everything the command line asked for */
-typedef struct qevent_options {
+struct qevent_options {
   int          help_option;           ///< `-help` was given
   int          testsuite_option;      ///< `-ts`: run the subscribe/unsubscribe loop
   int          subscribe_option;      ///< subscribe to the event types named on the command line
@@ -53,4 +53,4 @@ typedef struct qevent_options {
   int          trigger_option_events[MAX_TRIGGER_SCRIPTS];      ///< the event each script fires on
   const char*  trigger_option_scripts[MAX_TRIGGER_SCRIPTS];     ///< the script to run for it
   std::string  error_message;        ///< receives the reason when parsing failed; empty when it did not
-} qevent_options;
+};

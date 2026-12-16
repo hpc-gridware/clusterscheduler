@@ -67,7 +67,7 @@ struct all_drsuage {
    char *arch;   ///< Which platform's record this is
 };
 
-typedef struct all_drsuage sge_all_rusage_type;   ///< @copybrief all_drsuage
+using sge_all_rusage_type = all_drsuage;   ///< @copybrief all_drsuage
 
 /** @brief The architecture dependent usage record of a NEC SX vector machine
  *
@@ -105,7 +105,7 @@ struct necsx_drusage {
    uint32_t max_nproc;            ///< maximum process counts
 };
 
-typedef struct necsx_drusage sge_necsx_rusage_type;   ///< @copybrief necsx_drusage
+using sge_necsx_rusage_type = necsx_drusage;   ///< @copybrief necsx_drusage
 
 /****************************************************************
  Structure used for reporting about the end of a job.
@@ -176,7 +176,7 @@ struct drusage {
    bool is_classic;  ///< true if data was read from classic (colon-separated) accounting format
 };
 
-typedef struct drusage sge_rusage_type;   ///< @copybrief drusage
+using sge_rusage_type = drusage;   ///< @copybrief drusage
 
 /** @brief name of the usage record that will hold the time when the last intermediate record has been written */
 #define LAST_INTERMEDIATE "im_acct_time"

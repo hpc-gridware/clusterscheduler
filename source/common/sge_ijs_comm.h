@@ -120,12 +120,12 @@
  * #comm_free_message has to be called and the payload must not be used after
  * it.
  */
-typedef struct recv_message_s {
+struct recv_message_t {
    unsigned char type;        ///< one of the `*_MSG` values above
    char *data;                ///< the payload of a data message
    struct winsize ws;         ///< the new size, for a `WINDOW_SIZE_CTRL_MSG`
    cl_com_message_t *cl_message;   ///< the commlib message the two above point into
-} recv_message_t;
+};
 
 
 /**

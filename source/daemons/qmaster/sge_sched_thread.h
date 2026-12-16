@@ -94,14 +94,14 @@ struct scheduler_all_data_t {
 };
 
 /** @brief How the rest of qmaster wakes the scheduler up */
-typedef struct {
+struct scheduler_control_t {
    pthread_mutex_t mutex;      ///< used for mutual exclusion
    pthread_cond_t cond_var;   ///< used for waiting
    bool exit;       ///< true -> exit event delivery
    bool triggered;  ///< new events added, a scheduling run is triggered
    ocs::tom::ListData *new_events; ///< the storage for new events
    bool new_global_conf;   ///< The global configuration changed and has to be re-read
-} scheduler_control_t;
+};
 
 extern scheduler_control_t Scheduler_Control;   ///< The scheduler thread's wake-up state
 

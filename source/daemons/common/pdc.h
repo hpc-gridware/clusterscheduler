@@ -72,20 +72,20 @@
 /*
 
    The following are some macros for managing doubly linked circular lists.
-   These linked lists are linked together using the lnk_link_s structure. The
-   next and prev pointers in the lnk_link_s structure always point to another
-   lnk_link_s structure. This allows objects to easily reside on multiple
-   lists by having multiple lnk_link_s structures in the object. To define
-   an entry that will be linked in a list, you simply add the lnk_link_s to
+   These linked lists are linked together using the lnk_link_t structure. The
+   next and prev pointers in the lnk_link_t structure always point to another
+   lnk_link_t structure. This allows objects to easily reside on multiple
+   lists by having multiple lnk_link_t structures in the object. To define
+   an entry that will be linked in a list, you simply add the lnk_link_t to
    the object;
 
-       typedef struct str_elem_s {
+       struct str_elem_t {
 	  lnk_link_t link;
 	  char *str;
-       } str_elem_t;
+       };
 
    
-   The head of a list is also a lnk_link_s structure. The next entry of the
+   The head of a list is also a lnk_link_t structure. The next entry of the
    head link points to the first entry in the list. The prev entry of the head
    link points to the last entry in the list. The list is always maintained as
    a circular list which contains the head link. That is, the prev pointer of
@@ -144,10 +144,10 @@
  * `prev` at the last, and the list always contains the head, so there is no
  * end-of-list special case.
  */
-typedef struct lnk_link_s {
-    struct lnk_link_s   *next;   ///< The following entry, or the head after the last one
-    struct lnk_link_s   *prev;   ///< The preceding entry, or the head before the first one
-} lnk_link_t;
+struct lnk_link_t {
+    lnk_link_t   *next;   ///< The following entry, or the head after the last one
+    lnk_link_t   *prev;   ///< The preceding entry, or the head before the first one
+};
 
 /** @name Doubly linked circular list operations
  * @{
@@ -215,9 +215,9 @@ typedef struct lnk_link_s {
 
 /** @} */
 
-typedef struct psJob_s psJob_t;    ///< The usage figures reported for one job
-typedef struct psProc_s psProc_t;  ///< The usage figures read for one process
-typedef struct psStat_s psStat_t;  ///< Statistics about the collector itself
+using psJob_t = psJob_s;    ///< The usage figures reported for one job
+using psProc_t = psProc_s;  ///< The usage figures read for one process
+struct psStat_t;            ///< Statistics about the collector itself
 
 /** @brief One watched job and everything the collector knows about it
  *
@@ -225,7 +225,7 @@ typedef struct psStat_s psStat_t;  ///< Statistics about the collector itself
  * from #job because a process that exits between two intervals must still
  * contribute what it used.
  */
-typedef struct {
+struct job_elem_t {
    lnk_link_t link;        ///< Links this job into the collector's job list
    psJob_t job;            ///< The figures handed out to the caller
    usage_collection_t usage_collection; ///< USAGE_COLLECTION_DEFAULT, ...
@@ -238,7 +238,7 @@ typedef struct {
    double stime;          ///< system time
    uint64 mem;             ///< Integral memory usage, accumulated
    uint64 chars;           ///< Characters transferred, accumulated
-} job_elem_t;
+};
 
 /** @brief One process belonging to a watched job
  *
@@ -247,7 +247,7 @@ typedef struct {
  * previous interval read, so that the delta can be computed from two absolute
  * readings.
  */
-typedef struct {
+struct proc_elem_t {
    lnk_link_t link;         ///< Links this process into its job's process list
    JobID_t jid;             ///< The job this process was attributed to
    psProc_t proc;           ///< The figures read from /proc
@@ -267,7 +267,7 @@ typedef struct {
    uint64 pmem;             ///< private memory
    uint64 smem;             ///< shared memory
 #endif
-} proc_elem_t;
+};
 
 extern long pagesize;   ///< The system page size, read once and reused for every /proc conversion
 
@@ -293,7 +293,7 @@ int		psIgnoreJob(JobID_t JobID);
  *          nowhere either. Kept because removing a declaration is a code
  *          change; see the dead-declaration list.
  */
-struct psStat_s	*psStatus();
+psStat_t *psStatus();
 
 std::vector<char> psGetOneJob(JobID_t JobID);
 std::vector<char> psGetAllJobs();

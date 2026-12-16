@@ -91,7 +91,7 @@ static pthread_mutex_t ijs_general_communication_error_mutex = PTHREAD_MUTEX_INI
  *       false. Both mean the connection can never work, so once seen they stay
  *       seen.
  */
-typedef struct sge_gdi_com_error_type {
+struct sge_gdi_com_error_t {
    int  com_error;                        ///< current commlib error
    bool com_was_error;                    ///< a communication error occurred, other than access-denied or endpoint-not-unique
    int  com_last_error;                   ///< last logged commlib error, so the same one is not logged twice
@@ -101,7 +101,7 @@ typedef struct sge_gdi_com_error_type {
    bool com_endpoint_not_unique;          ///< commlib reported `CL_RETVAL_ENDPOINT_NOT_UNIQUE`
    int  com_endpoint_not_unique_counter;  ///< how often, a workaround for BT 6350264 / IZ 1893
    time_t com_endpoint_not_unique_time;   ///< when the count above started, a workaround for BT 6350264 / IZ 1893
-} sge_gdi_com_error_t;
+};
 
 
 static sge_gdi_com_error_t ijs_communication_error = {CL_RETVAL_OK,

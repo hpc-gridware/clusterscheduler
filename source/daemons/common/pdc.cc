@@ -155,11 +155,11 @@ int main(int argc, char *argv[]) {
  * A cap, not a schedule: a caller asking twice within the interval gets the
  * figures from the previous read rather than another walk of `/proc`.
  */
-typedef struct {
+struct ps_config_t {
    int job_collection_interval;  ///< max job data collection interval
    int prc_collection_interval;  ///< max process data collection interval
    int sys_collection_interval;  ///< max system data collection interval
-} ps_config_t;
+};
 
 /* default collection intervals */
 static ps_config_t ps_config = { 0, 0, 5 };

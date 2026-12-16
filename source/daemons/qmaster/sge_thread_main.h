@@ -58,7 +58,7 @@
 #include "ocs_MirrorDataStore.h"
 
 /** @brief The thread pools qmaster runs, and how it means to exit */
-typedef struct {
+struct main_control_t {
    /** @brief exit state: 100 = another master took over */
    int exit_state;
 
@@ -91,7 +91,7 @@ typedef struct {
 
    /** @brief Event mirror thread */
    std::vector<ocs::MirrorDataStore *>mirror_thread_pool;
-} main_control_t;
+};
 
 extern main_control_t Main_Control;   ///< The running threads and the exit state
 

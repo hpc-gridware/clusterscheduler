@@ -65,7 +65,7 @@
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/tom/ocs_tom_STU.h"
 
-typedef struct _gdi_object_t gdi_object_t;   ///< @copybrief _gdi_object_t
+struct gdi_object_t;
 
 /**
  * @brief What the on_success hooks of one request leave for after its last object
@@ -85,7 +85,7 @@ struct ocs_gdi_post_processing {
  * The functions that validate, spool and announce an object are not part of the entry: they are typed and are
  * bound to the object type at compile time (ocs_gdi_hooks in sge_c_gdi.cc), see ocs_gdi_add_mod().
  */
-struct _gdi_object_t {
+struct gdi_object_t {
    ocs::gdi::Target target;          ///< Which GDI target this is, e.g. `SGE_QUEUE_LIST`
    int key_nm;          ///< The field that identifies an object, e.g. `QU_qname`
    const ocs::tom::FieldDescr *type;           ///< The object type, e.g. `QU`

@@ -54,12 +54,12 @@
 enum { FALSE = 0,/**< Boolean false; redefined here because the platform macros were undefined above */TRUE = 1,/**< Boolean true */NUM_THRDS = 3/**< How many worker threads the test starts */};
 
 /** @brief What the worker threads and the main thread share */
-typedef struct {
+struct control_block_t {
    pthread_mutex_t  mtx;      ///< Guards the fields below
    pthread_cond_t   cndvar;   ///< Signalled when #quit or #cntr changes
    int              quit;  ///< should we quit
    int              cntr;  ///< number of threads (except main thread)
-} control_block_t;
+};
 
 static control_block_t cb = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0 };
 

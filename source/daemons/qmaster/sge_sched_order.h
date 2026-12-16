@@ -48,10 +48,10 @@
  * shipped as one multi-request, because a round trip per order would cost more
  * than the run itself.
  */
-typedef struct {
+struct gdi_request_queue_t {
    ocs::tom::ListData *order_list;             ///< The orders collected so far
    sge_sl_list_t *request_list;   ///< The GDI requests sent but not yet acknowledged
-} gdi_request_queue_t;
+};
 
 extern gdi_request_queue_t Master_Request_Queue;   ///< @copybrief gdi_request_queue_t
 

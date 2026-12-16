@@ -44,24 +44,24 @@
  */
 
 /** @brief What the shepherd needs to know to checkpoint the job it supervises */
-typedef struct {
+struct ckpt_info_t {
    int type;       ///< The checkpointing mechanism, as a `CKPT_*` bitmask
    int pid;        ///< The process to checkpoint
    int interval;   ///< Seconds between two automatic checkpoints; 0 for none
-} ckpt_info_t;
+};
 
 /** @brief The descriptors connecting an interactive job to its client
  *
  * Either a pty or three pipes, depending on whether the job asked for a
  * terminal.
  */
-typedef struct {
+struct ijs_fds_t {
    int pty_master;     ///< Master side of the pty, -1 when pipes are used
    int pipe_in;        ///< The job's standard input
    int pipe_out;       ///< The job's standard output
    int pipe_err;       ///< The job's standard error
    int pipe_to_child;  ///< Control channel to the child, for window size changes and the like
-} ijs_fds_t;
+};
 
 int
 wait_my_child(int pid, const char *childname, int timeout, ckpt_info_t *p_ckpt_info,

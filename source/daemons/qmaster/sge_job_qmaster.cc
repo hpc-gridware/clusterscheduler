@@ -207,12 +207,12 @@
  * disk write. Instead a block is reserved, and #changed says whether the
  * spooled value has fallen behind.
  */
-typedef struct {
+struct job_number_t {
    uint32_t job_number;              ///< The next job number to hand out
    bool changed;                     ///< The spooled value is out of date
    bool wrapped;                     ///< The numbers started over with 1 since qmaster start (CS-3388)
    pthread_mutex_t job_number_mutex; ///< Guards the fields above
-} job_number_t;
+};
 
 job_number_t job_number_control = {0, false, false, PTHREAD_MUTEX_INITIALIZER};   ///< @copybrief job_number_t
 

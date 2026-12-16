@@ -124,7 +124,7 @@ struct te_event {
  * is asleep on it: the flag tells the thread to re-read the list rather than
  * trust the due date it went to sleep with.
  */
-typedef struct {
+struct event_control_t {
    pthread_mutex_t mutex;      ///< used for mutual exclusion
    pthread_cond_t cond_var;   ///< used for waiting
    bool exit;       ///< true -> exit event delivery
@@ -134,9 +134,9 @@ typedef struct {
    uint32_t seq_no;     ///< last added timed event sequence number
    uint64_t last;       ///< last time, event delivery has been checked
    uint64_t next;       ///< due date for next event, 0 -> event list is empty
-} event_control_t;
+};
 
-typedef struct te_event *te_event_t;   ///< @copybrief te_event
+using te_event_t = te_event *;   ///< @copybrief te_event
 
 /** @brief What is called when an event comes due
  *
@@ -152,10 +152,10 @@ struct tbl_elem {
 };
 
 /** @brief The registered handlers, one per event type */
-typedef struct {
+struct handler_tbl_t {
    pthread_mutex_t mutex; ///< used for mutual exclusion
    std::vector<tbl_elem> &list; ///< event handler list, allocated once and never destroyed (no destructor at exit())
-} handler_tbl_t;
+};
 
 extern handler_tbl_t Handler_Tbl;      ///< The registered handlers
 

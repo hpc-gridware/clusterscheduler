@@ -103,7 +103,7 @@
  * what to set it to. Adding a state means adding a row rather than another
  * branch in the command handler.
  */
-typedef struct {
+struct change_state_t {
    uint32_t transition;   ///< The `qmod` transition this row applies to
    long state_mask;       ///< The state bit it concerns
 
@@ -116,7 +116,7 @@ typedef struct {
 
    bool set;              ///< What #set_state is called with
    const char *success_msg;   ///< What to report when the transition worked
-} change_state_t;
+};
 
 static bool
 qinstance_change_state_on_calender_(ocs::tom::Element<ocs::tom::QU> qi_elem, uint32_t cal_order,
