@@ -23,18 +23,25 @@
  * @brief Unit tests for calendar in `daemons/qmaster`
  */
 
+#include <atomic>
 #include <cstdio>
 #include <ctime>
+#include <string>
+#include <thread>
 
 #include "uti/sge_component.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
+#include "uti/ocs_string_format.h"
 
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/tom/ocs_tom_model.h"
 #include "sgeobj/sge_calendar.h"
 #include "sgeobj/sge_qinstance_state.h"
 #include "sgeobj/tom/ocs_tom_CAL.h"
+#include "sgeobj/tom/ocs_tom_CA.h"
+#include "sgeobj/tom/ocs_tom_TM.h"
+#include "sgeobj/tom/ocs_tom_TMR.h"
 #include "tom/ocs_Element.h"
 
 #include "sge_c_gdi.h"
@@ -504,6 +511,155 @@ static bool run_calendar_timer_test() {
    return ok;
 }
 
+/**
+ * @brief Append the ranges of a parsed calendar entry to a text
+ * @param out the text to append to
+ * @param ranges the ranges (TMR), may be empty
+ */
+static void append_ranges(std::string &out, const ocs::tom::ConstList<ocs::tom::TMR> ranges) {
+   if (ranges == nullptr) {
+      out += " -";
+      return;
+   }
+   for (const auto range : ranges) {
+      for (const auto times : {range.get<TMR_begin>(), range.get<TMR_end>()}) {
+         if (times == nullptr) {
+            out += " []";
+            continue;
+         }
+         const auto tm = times.front();
+         ocs::uti::sprintf_append(out, " [%u.%u.%u w%u %u:%u:%u]", tm.get<TM_mday>(), tm.get<TM_mon>(),
+                                  tm.get<TM_year>(), tm.get<TM_wday>(), tm.get<TM_hour>(), tm.get<TM_min>(),
+                                  tm.get<TM_sec>());
+      }
+   }
+}
+
+/**
+ * @brief Append a parsed year or week calendar to a text
+ * @param out the text to append to
+ * @param cal the parsed calendar (CA), may be empty
+ */
+static void append_parsed(std::string &out, const ocs::tom::ConstList<ocs::tom::CA> cal) {
+   if (cal == nullptr) {
+      out += " none;";
+      return;
+   }
+   for (const auto entry : cal) {
+      ocs::uti::sprintf_append(out, " state=%u", entry.get<CA_state>());
+      append_ranges(out, entry.get<CA_yday_range_list>());
+      append_ranges(out, entry.get<CA_wday_range_list>());
+      append_ranges(out, entry.get<CA_daytime_range_list>());
+      out += ';';
+   }
+}
+
+/**
+ * @brief Parse a year and a week calendar and describe the outcome as text
+ *
+ * The text holds whether each part was accepted, every message of the answer list and the parsed entries, so two
+ * parses of the same calendar give the same text exactly when they gave the same result and the same error text.
+ *
+ * @param year the year calendar specification
+ * @param week the week calendar specification
+ * @return the description of the outcome
+ */
+static std::string parse_outcome(const char *year, const char *week) {
+   auto cal = ocs::tom::ElementPtr<ocs::tom::CAL>::create();
+   cal->set<CAL_name>("parallel");
+   cal->set<CAL_year_calendar>(year);
+   cal->set<CAL_week_calendar>(week);
+
+   ocs::tom::ListPtr<ocs::tom::AN> answers;
+   const bool year_ok = calendar_parse_year(*cal, &answers);
+   const bool week_ok = calendar_parse_week(*cal, &answers);
+
+   std::string out;
+   ocs::uti::sprintf_append(out, "year_ok=%d week_ok=%d", year_ok, week_ok);
+   if (answers) {
+      for (const auto an : *answers) {
+         const char *text = an.get<AN_text>();
+         ocs::uti::sprintf_append(out, " msg=\"%s\"", text != nullptr ? text : "");
+      }
+   }
+   out += " year:";
+   append_parsed(out, cal->get<CAL_parsed_year_calendar>());
+   out += " week:";
+   append_parsed(out, cal->get<CAL_parsed_week_calendar>());
+   return out;
+}
+
+/**
+ * @brief Two threads parse different calendars at the same time (CS-3583)
+ *
+ * The calendar parser runs in several qmaster threads. Each thread parses its own calendars many times, one valid
+ * and one with a syntax error, and compares every outcome with the one a parse gave before the threads started.
+ * A parser that shares its scanner state or its error text between threads gives wrong results or error texts.
+ *
+ * @return true if every parse in both threads gave the expected outcome
+ */
+static bool run_parallel_parse_test() {
+   struct ParallelCase {
+      const char *year;        ///< the year calendar
+      const char *week;        ///< the week calendar
+      const char *must_contain; ///< a text the outcome must contain, proving the case is what it claims to be
+   };
+   // per thread: one valid calendar and one with a syntax error; both threads parse year and week calendars
+   static constexpr ParallelCase cases[2][2] = {
+      {{"1.2.2004-1.4.2004=9:0-18:0=suspended 1.3.2004-1.5.2004,15.6.2004=0:30-1:15=off", "NONE",
+        "year_ok=1 week_ok=1"},
+       {"24.12.2004-26.12.2004=on 7.13.2004=off", "Mon,Wed,Fri=09:00-18:00=suspended",
+        "\"13\" outside of range 1-12 of month"}},
+      {{"1.1.2005-31.1.2005=off 1.dec.2005=6-8,20-22=suspended",
+        "Mon-Wed=09:00-18:00=suspended Fri-Tue=suspended Tue-Thu=22:00-1:00=on", "year_ok=1 week_ok=1"},
+       {"NONE", "Mon-Fri=06:00-18:00=off Sat=bogus", "\"bogus\" is not a state specifier"}}};
+   constexpr int iterations = 20000;
+
+   bool ok = true;
+   std::string expected[2][2];
+   for (int t = 0; t < 2; t++) {
+      for (int c = 0; c < 2; c++) {
+         expected[t][c] = parse_outcome(cases[t][c].year, cases[t][c].week);
+         printf("   thread %d case %d: %s\n", t, c, expected[t][c].c_str());
+         if (expected[t][c].find(cases[t][c].must_contain) == std::string::npos) {
+            printf("   thread %d case %d: expected \"%s\" in the outcome\n", t, c, cases[t][c].must_contain);
+            ok = false;
+         }
+      }
+   }
+
+   std::atomic<bool> go{false};
+   int failures[2] = {0, 0};
+   std::string first_failure[2];
+   auto worker = [&](const int t) {
+      while (!go.load()) {
+         std::this_thread::yield();
+      }
+      for (int i = 0; i < iterations; i++) {
+         const int c = i % 2;
+         if (auto outcome = parse_outcome(cases[t][c].year, cases[t][c].week); outcome != expected[t][c]) {
+            if (failures[t]++ == 0) {
+               first_failure[t] = std::move(outcome);
+            }
+         }
+      }
+   };
+   std::thread first(worker, 0);
+   std::thread second(worker, 1);
+   go.store(true);
+   first.join();
+   second.join();
+
+   for (int t = 0; t < 2; t++) {
+      printf("   thread %d: %d of %d parses gave a wrong outcome\n", t, failures[t], iterations);
+      if (failures[t] > 0) {
+         printf("   thread %d first wrong outcome: %s\n", t, first_failure[t].c_str());
+         ok = false;
+      }
+   }
+   return ok;
+}
+
 static int s_fail = 0;
 
 /** @def CHECK
@@ -570,6 +726,9 @@ int main(int /*argc*/, char * /*argv*/[]) {
 
    printf("\n--- calendar timer tests ---\n");
    CHECK(id++, "a calendar has at most one pending timed event", run_calendar_timer_test());
+
+   printf("\n--- parallel parser test ---\n");
+   CHECK(id++, "two threads parse different calendars at the same time", run_parallel_parse_test());
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    DRETURN(s_fail == 0 ? 0 : 1);

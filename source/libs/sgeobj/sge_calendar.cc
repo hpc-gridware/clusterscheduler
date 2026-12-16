@@ -49,6 +49,7 @@
 #include <cctype>
 #include <ctime>
 #include <optional>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -56,6 +57,7 @@
 #include "tom/ocs_Types.h"
 
 #include "uti/ocs_Bits.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
@@ -102,7 +104,8 @@ typedef struct {
 } token_set_t;
 
 
-static token_set_t statev[] = {
+/// The states a calendar entry can set
+static const token_set_t statev[] = {
    { QI_DO_ENABLE,   "on" },
    { QI_DO_DISABLE,  "off" },
    { QI_DO_SUSPEND, "suspended" },
@@ -118,50 +121,100 @@ static token_set_t statev[] = {
  */
 using cmp_func_t = int (*)(ocs::tom::ConstElement<ocs::tom::TM> t1, ocs::tom::ConstElement<ocs::tom::TM> t2);
 
-static char old_error[MAX_STRING_SIZE];   // as large as parse_error, which is copied into it
-static char store[1000];
-static int number;
-static int token_is_valid = 0;
-static char parse_error[MAX_STRING_SIZE];
+/// The tokens of a year calendar
+static const token_set_t year_token_set[] = {
+   { DOT,             "." },
+   { COLON,           ":" },
+   { EQUAL_SIGN,      "=" },
+   { MINUS,           "-" },
+   { COMMA,           "," },
+   { SPACE,           " " },
+   { STRING,          nullptr },
+   { NUMBER,          nullptr },
+   { 0,               nullptr }
+};
 
-/* parsing */
-static std::optional<ocs::tom::ListPtr<ocs::tom::CA>>
-disabled_year_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *s, const char *cal_name);
+/// The tokens of a week calendar
+static const token_set_t week_token_set[] = {
+   { COLON,        ":" },
+   { EQUAL_SIGN,   "=" },
+   { MINUS,        "-" },
+   { COMMA,        "," },
+   { SPACE,        " " },
+   { STRING,       nullptr },
+   { NUMBER,       nullptr },
+   { 0,            nullptr }
+};
 
-static std::optional<ocs::tom::ListPtr<ocs::tom::CA>>
-disabled_week_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *s, const char *cal_name);
+namespace ocs {
+   /**
+    * @brief Parser of the year and the week specification of a calendar
+    *
+    * An instance holds the scanner state and the error text of one parse. parse_year() and parse_week() create
+    * one on their stack for every specification, so calendars can be parsed in several threads at the same time
+    * (GDI worker, timer and mirror threads of sge_qmaster).
+    *
+    * @note MT-NOTE: an instance is not MT safe; separate instances are, the class has no shared state
+    */
+   class CalendarParser {
+   public:
+      [[nodiscard]] static std::optional<ocs::tom::ListPtr<ocs::tom::CA>>
+      parse_year(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *s, const char *cal_name);
+
+      [[nodiscard]] static std::optional<ocs::tom::ListPtr<ocs::tom::CA>>
+      parse_week(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *s, const char *cal_name);
+
+   private:
+      CalendarParser(const char *text, const token_set_t *token_set);
+
+      std::optional<ocs::tom::ListPtr<ocs::tom::CA>>
+      disabled_year_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *cal_name);
+      ocs::tom::ElementPtr<ocs::tom::CA> disabled_year_entry();
+      ocs::tom::ListPtr<ocs::tom::TMR> year_day_range_list();
+      ocs::tom::ElementPtr<ocs::tom::TMR> year_day_range();
+      ocs::tom::ElementPtr<ocs::tom::TM> year_day();
+      int month(int *mp);
+      int day(int *dp);
+      int year(int *yp);
+
+      std::optional<ocs::tom::ListPtr<ocs::tom::CA>>
+      disabled_week_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *cal_name);
+      ocs::tom::ElementPtr<ocs::tom::CA> disabled_week_entry();
+      ocs::tom::ListPtr<ocs::tom::TMR> week_day_range_list();
+      ocs::tom::ElementPtr<ocs::tom::TMR> week_day_range();
+      ocs::tom::ElementPtr<ocs::tom::TM> week_day();
+
+      ocs::tom::ListPtr<ocs::tom::TMR> daytime_range_list();
+      ocs::tom::ElementPtr<ocs::tom::TMR> daytime_range();
+      ocs::tom::ElementPtr<ocs::tom::TM> daytime();
+      int hour(int *hp);
+      int minute(int *mp);
+      int seconds(int *sp);
+      int action(int *sp);
+      int range_number(int min, int max, int *ip, const char *name);
+
+      int scan();
+      void eat_token();
+      [[nodiscard]] const char *get_string() const;
+      [[nodiscard]] int get_number() const;
+
+      const char *text_;                  ///< the part of the specification not scanned yet
+      const token_set_t *token_set_;      ///< the tokens the scanner tries, in this order
+      int token_{NO_TOKEN};               ///< the current token, if #token_is_valid_
+      bool token_is_valid_{false};        ///< the current token was scanned but not eaten yet
+      int number_{0};                     ///< the value of the last number token
+      std::string store_;                 ///< the text of the last token
+      std::string parse_error_;           ///< the syntax error found, empty if none
+   };
+}
 
 static std::pair<int, time_t>
 state_at(time_t now, ocs::tom::ConstList<ocs::tom::CA> ycal, ocs::tom::ConstList<ocs::tom::CA> wcal);
 
-static int scan(const char *s, token_set_t token_set[]);
-
 static void join_wday_range(ocs::tom::List<ocs::tom::TMR> week_day);
 static void extend_wday_range(ocs::tom::List<ocs::tom::TMR> week_day);
 
-static char *get_string();
-
-static int get_number();
-
-static void eat_token();
-
-static char *save_error();
-
-static int cheap_scan(char *s, token_set_t tokenv[], int n, const char *name);
-
-static ocs::tom::ElementPtr<ocs::tom::CA> disabled_year_entry();
-
-static ocs::tom::ListPtr<ocs::tom::TMR> year_day_range_list();
-
-static ocs::tom::ElementPtr<ocs::tom::TMR> year_day_range();
-
-static ocs::tom::ElementPtr<ocs::tom::TM> year_day();
-
-static int month(int *);
-
-static int day(int *);
-
-static int year(int *);
+static int cheap_scan(const char *s, const token_set_t tokenv[], int n, const char *name);
 
 static int tm_yday_cmp(ocs::tom::ConstElement<ocs::tom::TM> t1, ocs::tom::ConstElement<ocs::tom::TM> t2);
 
@@ -175,27 +228,11 @@ static bool in_range_list(ocs::tom::ConstElement<ocs::tom::TM> tm, ocs::tom::Con
 static int in_range(ocs::tom::ConstElement<ocs::tom::TM> tm, ocs::tom::ConstElement<ocs::tom::TMR> r,
                     cmp_func_t cmp_func);
 
-static ocs::tom::ListPtr<ocs::tom::TMR> daytime_range_list();
-
-static ocs::tom::ElementPtr<ocs::tom::TMR> daytime_range();
-
 static ocs::tom::ListPtr<ocs::tom::TMR> full_daytime_range();
 
 static ocs::tom::ListPtr<ocs::tom::TMR> full_weekday_range();
 
 static void split_daytime_range(ocs::tom::List<ocs::tom::TMR> dtrl, ocs::tom::Element<ocs::tom::TMR> tmr);
-
-static ocs::tom::ElementPtr<ocs::tom::TM> daytime();
-
-static int hour(int *);
-
-static int minute(int *);
-
-static int seconds(int *);
-
-static int action(int *sp);
-
-static int range_number(int min, int max, int *ip, const char *name);
 
 static int tm_daytime_cmp(ocs::tom::ConstElement<ocs::tom::TM> t1, ocs::tom::ConstElement<ocs::tom::TM> t2);
 
@@ -212,15 +249,7 @@ compute_limit(bool today, bool active, ocs::tom::ConstList<ocs::tom::TMR> year_t
               ocs::tom::ConstList<ocs::tom::TMR> week_time, ocs::tom::ConstList<ocs::tom::TMR> day_time,
               ocs::tom::ConstElement<ocs::tom::TM> now);
 
-static ocs::tom::ElementPtr<ocs::tom::CA> disabled_week_entry();
-
-static ocs::tom::ListPtr<ocs::tom::TMR> week_day_range_list();
-
-static ocs::tom::ElementPtr<ocs::tom::TMR> week_day_range();
-
 static void split_wday_range(ocs::tom::List<ocs::tom::TMR> wdrl, ocs::tom::Element<ocs::tom::TMR> tmr);
-
-static ocs::tom::ElementPtr<ocs::tom::TM> week_day();
 
 static std::pair<uint32_t, time_t>
 calendar_get_current_state_and_end(ocs::tom::ConstElement<ocs::tom::CAL> cep, time_t now);
@@ -1079,38 +1108,67 @@ static int in_range(const ocs::tom::ConstElement<ocs::tom::TM> tm, const ocs::to
 }
 
 /**
- * @brief Parses a year calendar
+ * @brief Creates a parser for one calendar specification
  *
- * disabled_year_list := disabled_year_entry[<space>disabled_year_entry]
+ * @param text the specification to parse; it must outlive the parser
+ * @param token_set the tokens of the specification, terminated by a 0 token
+ */
+ocs::CalendarParser::CalendarParser(const char *text, const token_set_t *token_set)
+   : text_(text), token_set_(token_set) {
+}
+
+/**
+ * @brief Parses a year calendar
  *
  * @param alpp receives the syntax error
  * @param s the year calendar specification; nullptr or "none" for no calendar
  * @param cal_name the name of the calendar, for the error message
  * @return the parsed calendar (CA), an empty handle for no calendar, std::nullopt on a syntax error
+ *
+ * @note MT-NOTE: parse_year() is MT safe
  */
-static std::optional<ocs::tom::ListPtr<ocs::tom::CA>>
-disabled_year_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *s, const char *cal_name) {
+std::optional<ocs::tom::ListPtr<ocs::tom::CA>>
+ocs::CalendarParser::parse_year(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *s, const char *cal_name) {
+   if (!s || !strcasecmp(s, NONE_STR)) {
+      return ocs::tom::ListPtr<ocs::tom::CA>{};
+   }
+   CalendarParser parser{s, year_token_set};
+   return parser.disabled_year_list(alpp, cal_name);
+}
+
+/**
+ * @brief Parses a week calendar
+ *
+ * @param alpp receives the syntax error
+ * @param s the week calendar specification; nullptr or "none" for no calendar
+ * @param cal_name the name of the calendar, for the error message
+ * @return the parsed calendar (CA), an empty handle for no calendar, std::nullopt on a syntax error
+ *
+ * @note MT-NOTE: parse_week() is MT safe
+ */
+std::optional<ocs::tom::ListPtr<ocs::tom::CA>>
+ocs::CalendarParser::parse_week(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *s, const char *cal_name) {
+   if (!s || !strcasecmp(s, NONE_STR)) {
+      return ocs::tom::ListPtr<ocs::tom::CA>{};
+   }
+   CalendarParser parser{s, week_token_set};
+   return parser.disabled_week_list(alpp, cal_name);
+}
+
+/**
+ * @brief Parses the year calendar the parser was created for
+ *
+ * disabled_year_list := disabled_year_entry[<space>disabled_year_entry]
+ *
+ * @param alpp receives the syntax error
+ * @param cal_name the name of the calendar, for the error message
+ * @return the parsed calendar (CA), std::nullopt on a syntax error
+ */
+std::optional<ocs::tom::ListPtr<ocs::tom::CA>>
+ocs::CalendarParser::disabled_year_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *cal_name) {
    DENTER(TOP_LAYER);
 
-   static token_set_t token_set[] = {
-      { DOT,             "." },
-      { COLON,           ":" },
-      { EQUAL_SIGN,      "=" },
-      { MINUS,           "-" },
-      { COMMA,           "," },
-      { SPACE,           " " },
-      { STRING,          nullptr },
-      { NUMBER,          nullptr },
-      { 0,               nullptr }
-   };
-
    ocs::tom::ListPtr<ocs::tom::CA> cal;
-
-   if (!s || !strcasecmp(s, NONE_STR)) {
-      DRETURN(std::move(cal));
-   }
-
-   scan(s, token_set);
 
    {
       auto calep = disabled_year_entry();
@@ -1121,10 +1179,10 @@ disabled_year_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *s, const c
       cal = ocs::tom::ListPtr<ocs::tom::CA>::create("year list");
       cal->push_back(std::move(calep));
    }
-   while (scan(nullptr, nullptr) == SPACE) {
+   while (scan() == SPACE) {
       eat_token();
 
-      while (scan(nullptr, nullptr) == SPACE) {
+      while (scan() == SPACE) {
          eat_token();
       }
 
@@ -1136,8 +1194,8 @@ disabled_year_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *s, const c
    }
 
    /* complain about still unused tokens */
-   if (scan(nullptr, nullptr)!=NO_TOKEN) {
-      snprintf(parse_error, sizeof(parse_error), MSG_TOKEN_UNRECOGNIZEDSTRING_S , get_string());
+   if (scan()!=NO_TOKEN) {
+      ocs::uti::sprintf_assign(parse_error_, MSG_TOKEN_UNRECOGNIZEDSTRING_S , get_string());
       goto ERROR;
    }
 
@@ -1145,7 +1203,7 @@ disabled_year_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *s, const c
 
 ERROR:
    cal.reset();
-   snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ANSWER_ERRORINDISABLYEAROFCALENDARXY_SS, save_error(), cal_name);
+   snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ANSWER_ERRORINDISABLYEAROFCALENDARXY_SS, parse_error_.c_str(), cal_name);
    answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
    DRETURN(std::nullopt);
 }
@@ -1157,39 +1215,39 @@ ERROR:
  *
  * @return the entry (CA), an empty handle on a syntax error
  */
-static ocs::tom::ElementPtr<ocs::tom::CA> disabled_year_entry() {
+ocs::tom::ElementPtr<ocs::tom::CA> ocs::CalendarParser::disabled_year_entry() {
    DENTER(TOP_LAYER);
 
    ocs::tom::ListPtr<ocs::tom::TMR> ydrl;
    ocs::tom::ListPtr<ocs::tom::TMR> dtrl;
    int state = QI_DO_DISABLE;
 
-   if (scan(nullptr, nullptr)==NUMBER) {
+   if (scan()==NUMBER) {
       ydrl = year_day_range_list();
       if (!ydrl)
          goto ERROR;
 
-      if (scan(nullptr, nullptr)!=EQUAL_SIGN)
+      if (scan()!=EQUAL_SIGN)
          goto SUCCESS;
       eat_token();
    }
 
-   if (scan(nullptr, nullptr)==NUMBER) {
+   if (scan()==NUMBER) {
       dtrl = daytime_range_list();
       if (!dtrl)
          goto ERROR;
       normalize_range_list(*dtrl, tm_daytime_cmp);
-      if (scan(nullptr, nullptr)!=EQUAL_SIGN)
+      if (scan()!=EQUAL_SIGN)
          goto SUCCESS;
       eat_token();
    }
 
-   if (scan(nullptr, nullptr)==STRING) {
+   if (scan()==STRING) {
       if (action(&state)) {
          goto ERROR;
       }
    } else {
-      snprintf(parse_error, sizeof(parse_error), SFNMAX, MSG_ANSWER_GOTEQUALWITHOUTDAYTIMERANGEORSTATE );
+      ocs::uti::sprintf_assign(parse_error_, SFNMAX, MSG_ANSWER_GOTEQUALWITHOUTDAYTIMERANGEORSTATE );
       goto ERROR;
    }
 
@@ -1259,7 +1317,7 @@ static ocs::tom::ListPtr<ocs::tom::TMR> full_weekday_range() {
  *
  * @return the range list (TMR), an empty handle on a syntax error
  */
-static ocs::tom::ListPtr<ocs::tom::TMR> year_day_range_list() {
+ocs::tom::ListPtr<ocs::tom::TMR> ocs::CalendarParser::year_day_range_list() {
    DENTER(TOP_LAYER);
 
    auto tmr = year_day_range();
@@ -1269,7 +1327,7 @@ static ocs::tom::ListPtr<ocs::tom::TMR> year_day_range_list() {
    auto ydrl = ocs::tom::ListPtr<ocs::tom::TMR>::create("year_day_range_list");
    ydrl->push_back(std::move(tmr));
 
-   while (scan(nullptr, nullptr)==COMMA) {
+   while (scan()==COMMA) {
       eat_token();
       tmr = year_day_range();
       if (!tmr) {
@@ -1288,7 +1346,7 @@ static ocs::tom::ListPtr<ocs::tom::TMR> year_day_range_list() {
  *
  * @return the range (TMR), an empty handle on a syntax error
  */
-static ocs::tom::ElementPtr<ocs::tom::TMR> year_day_range() {
+ocs::tom::ElementPtr<ocs::tom::TMR> ocs::CalendarParser::year_day_range() {
    DENTER(TOP_LAYER);
 
    ocs::tom::ElementPtr<ocs::tom::TM> t2;
@@ -1298,7 +1356,7 @@ static ocs::tom::ElementPtr<ocs::tom::TMR> year_day_range() {
       DRETURN(nullptr);
    }
 
-   if (scan(nullptr, nullptr)==MINUS) {
+   if (scan()==MINUS) {
       eat_token();
 
       t2 = year_day();
@@ -1306,8 +1364,7 @@ static ocs::tom::ElementPtr<ocs::tom::TMR> year_day_range() {
          DRETURN(nullptr);
       }
       if (tm_yday_cmp(*t1, *t2)>0) {
-         snprintf(parse_error, sizeof(parse_error), SFNMAX,
-                  MSG_ANSWER_FIRSTYESTERDAYINRANGEMUSTBEBEFORESECONDYESTERDAY);
+         ocs::uti::sprintf_assign(parse_error_, SFNMAX, MSG_ANSWER_FIRSTYESTERDAYINRANGEMUSTBEBEFORESECONDYESTERDAY);
          DRETURN(nullptr);
       }
    }
@@ -1334,7 +1391,7 @@ static ocs::tom::ElementPtr<ocs::tom::TMR> year_day_range() {
  *
  * @return the day (TM), an empty handle on a syntax error
  */
-static ocs::tom::ElementPtr<ocs::tom::TM> year_day() {
+ocs::tom::ElementPtr<ocs::tom::TM> ocs::CalendarParser::year_day() {
    DENTER(TOP_LAYER);
 
    int y, m, d;
@@ -1343,8 +1400,8 @@ static ocs::tom::ElementPtr<ocs::tom::TM> year_day() {
       DRETURN(nullptr);
    }
 
-   if (scan(nullptr, nullptr)!=DOT) {
-      snprintf(parse_error, sizeof(parse_error), SFNMAX, MSG_PARSE_MISSINGPOINTAFTERDAY);
+   if (scan()!=DOT) {
+      ocs::uti::sprintf_assign(parse_error_, SFNMAX, MSG_PARSE_MISSINGPOINTAFTERDAY);
       DRETURN(nullptr);
    }
    eat_token();
@@ -1353,8 +1410,8 @@ static ocs::tom::ElementPtr<ocs::tom::TM> year_day() {
       DRETURN(nullptr);
    }
 
-   if (scan(nullptr, nullptr)!=DOT) {
-      snprintf(parse_error, sizeof(parse_error), SFNMAX, MSG_PARSE_MISSINGPOINTAFTERMONTH );
+   if (scan()!=DOT) {
+      ocs::uti::sprintf_assign(parse_error_, SFNMAX, MSG_PARSE_MISSINGPOINTAFTERMONTH );
       DRETURN(nullptr);
    }
    eat_token();
@@ -1371,15 +1428,24 @@ static ocs::tom::ElementPtr<ocs::tom::TM> year_day() {
    DRETURN(tm);
 }
 
-static int range_number(int min, int max, int *ip, const char *name) {
+/**
+ * @brief Parses a number within a range
+ *
+ * @param min the smallest value allowed
+ * @param max the largest value allowed
+ * @param[out] ip receives the number, may be nullptr
+ * @param name what the number stands for, for the error message
+ * @return 0 on success, -1 on a syntax error
+ */
+int ocs::CalendarParser::range_number(const int min, const int max, int *ip, const char *name) {
    DENTER(TOP_LAYER);
 
-   if (scan(nullptr, nullptr)==NUMBER) {
+   if (scan()==NUMBER) {
       int this_number = get_number();
       eat_token();
 
       if (this_number > max || this_number < min) {
-         snprintf(parse_error, sizeof(parse_error), MSG_PARSE_WOUTSIDEOFRANGEXYZ_SIIS, get_string(),  min, max, name);
+         ocs::uti::sprintf_assign(parse_error_, MSG_PARSE_WOUTSIDEOFRANGEXYZ_SIIS, get_string(), min, max, name);
          DRETURN(-1);
       } else {
          if (ip)
@@ -1388,17 +1454,22 @@ static int range_number(int min, int max, int *ip, const char *name) {
       }
    }
 
-   snprintf(parse_error, sizeof(parse_error), MSG_PARSE_XISNOTAY_SS , get_string(), name);
+   ocs::uti::sprintf_assign(parse_error_, MSG_PARSE_XISNOTAY_SS , get_string(), name);
    DRETURN(-1);
 }
 
-
-static int month(int *mp) {
+/**
+ * @brief Parses a month, either as a number 1-12 or as a (shortened) month name
+ *
+ * @param[out] mp receives the month, 0-11
+ * @return 0 on success, -1 on a syntax error
+ */
+int ocs::CalendarParser::month(int *mp) {
    DENTER(TOP_LAYER);
 
    int m;
 
-   static token_set_t monthv[] = {
+   static const token_set_t monthv[] = {
       { 1,  "january" },
       { 2,  "february" },
       { 3,  "march" },
@@ -1414,8 +1485,8 @@ static int month(int *mp) {
       { -1, nullptr }
    };
 
-   if (scan(nullptr, nullptr)==STRING) {
-      char *s = get_string();
+   if (scan()==STRING) {
+      const char *s = get_string();
       if ((m = cheap_scan(s, monthv, 3, "month"))<0) {
          DRETURN(-1);
       }
@@ -1430,11 +1501,23 @@ static int month(int *mp) {
    DRETURN(0);
 }
 
-static int day(int *dp) {
+/**
+ * @brief Parses a day of the month, 1-31
+ *
+ * @param[out] dp receives the day
+ * @return 0 on success, -1 on a syntax error
+ */
+int ocs::CalendarParser::day(int *dp) {
    return range_number(1, 31, dp, "day");
 }
 
-static int year(int *yp) {
+/**
+ * @brief Parses a year, 1970-2037
+ *
+ * @param[out] yp receives the year
+ * @return 0 on success, -1 on a syntax error
+ */
+int ocs::CalendarParser::year(int *yp) {
    return range_number(1970, 2037, yp, "year");
 }
 
@@ -1447,7 +1530,7 @@ static int year(int *yp) {
  *
  * @return the range list (TMR), an empty handle on a syntax error
  */
-static ocs::tom::ListPtr<ocs::tom::TMR> daytime_range_list() {
+ocs::tom::ListPtr<ocs::tom::TMR> ocs::CalendarParser::daytime_range_list() {
    DENTER(TOP_LAYER);
 
    auto tmr = daytime_range();
@@ -1458,7 +1541,7 @@ static ocs::tom::ListPtr<ocs::tom::TMR> daytime_range_list() {
    auto added = dtrl->push_back(std::move(tmr));
    split_daytime_range(*dtrl, added);
 
-   while (scan(nullptr, nullptr)==COMMA) {
+   while (scan()==COMMA) {
       eat_token();
       tmr = daytime_range();
       if (!tmr) {
@@ -1536,15 +1619,15 @@ static void split_daytime_range(const ocs::tom::List<ocs::tom::TMR> dtrl, const 
  *
  * @return the range (TMR), an empty handle on a syntax error
  */
-static ocs::tom::ElementPtr<ocs::tom::TMR> daytime_range() {
+ocs::tom::ElementPtr<ocs::tom::TMR> ocs::CalendarParser::daytime_range() {
    DENTER(TOP_LAYER);
 
    auto t1 = daytime();
    if (!t1) {
       DRETURN(nullptr);
    }
-   if (scan(nullptr, nullptr)!=MINUS) {
-      snprintf(parse_error, sizeof(parse_error), SFNMAX, MSG_PARSE_MISSINGDASHINDAYTIMERANGE);
+   if (scan()!=MINUS) {
+      ocs::uti::sprintf_assign(parse_error_, SFNMAX, MSG_PARSE_MISSINGDASHINDAYTIMERANGE);
       DRETURN(nullptr);
    }
    eat_token();
@@ -1553,7 +1636,7 @@ static ocs::tom::ElementPtr<ocs::tom::TMR> daytime_range() {
       DRETURN(nullptr);
    }
    if (!tm_daytime_cmp(*t1, *t2)) {
-      snprintf(parse_error, sizeof(parse_error), SFNMAX, MSG_PARSE_RANGEBEGISEQUALTOEND);
+      ocs::uti::sprintf_assign(parse_error_, SFNMAX, MSG_PARSE_RANGEBEGISEQUALTOEND);
       DRETURN(nullptr);
    }
 
@@ -1578,7 +1661,7 @@ static ocs::tom::ElementPtr<ocs::tom::TMR> daytime_range() {
  *
  * @return the daytime (TM), an empty handle on a syntax error
  */
-static ocs::tom::ElementPtr<ocs::tom::TM> daytime() {
+ocs::tom::ElementPtr<ocs::tom::TM> ocs::CalendarParser::daytime() {
    DENTER(TOP_LAYER);
 
    int h, m = 0, s = 0;
@@ -1587,7 +1670,7 @@ static ocs::tom::ElementPtr<ocs::tom::TM> daytime() {
       DRETURN(nullptr);
    }
 
-   if (scan(nullptr, nullptr)!=COLON) {
+   if (scan()!=COLON) {
       goto SUCCESS;
    }
    eat_token();
@@ -1595,7 +1678,7 @@ static ocs::tom::ElementPtr<ocs::tom::TM> daytime() {
       DRETURN(nullptr);
    }
 
-   if (scan(nullptr, nullptr)!=COLON) {
+   if (scan()!=COLON) {
       goto SUCCESS;
    }
    eat_token();
@@ -1606,7 +1689,7 @@ static ocs::tom::ElementPtr<ocs::tom::TM> daytime() {
 SUCCESS:
    if (h==24) {
       if (m || s) {
-         snprintf(parse_error, sizeof(parse_error), SFNMAX, MSG_PARSE_DAYTIMESBEYOND24HNOTALLOWED);
+         ocs::uti::sprintf_assign(parse_error_, SFNMAX, MSG_PARSE_DAYTIMESBEYOND24HNOTALLOWED);
          DRETURN(nullptr);
       }
    }
@@ -1619,31 +1702,55 @@ SUCCESS:
    DRETURN(tm);
 }
 
-static int hour(int *hp) {
+/**
+ * @brief Parses an hour, 0-24
+ *
+ * @param[out] hp receives the hour
+ * @return 0 on success, -1 on a syntax error
+ */
+int ocs::CalendarParser::hour(int *hp) {
    return range_number(0, 24, hp, MSG_PARSE_HOURSPEC);
 }
 
-static int minute(int *mp) {
+/**
+ * @brief Parses a minute, 0-59
+ *
+ * @param[out] mp receives the minute
+ * @return 0 on success, -1 on a syntax error
+ */
+int ocs::CalendarParser::minute(int *mp) {
    return range_number(0, 59, mp, MSG_PARSE_MINUTESPEC);
 }
 
-static int seconds(int *sp) {
+/**
+ * @brief Parses a second, 0-59
+ *
+ * @param[out] sp receives the second
+ * @return 0 on success, -1 on a syntax error
+ */
+int ocs::CalendarParser::seconds(int *sp) {
    return range_number(0, 59, sp, MSG_PARSE_SECONDSSPEC);
 }
 
-static int action(int *sp) {
+/**
+ * @brief Parses a state specifier: on, off or suspended, also shortened to at least 3 characters
+ *
+ * @param[out] sp receives the state (QI_DO_ENABLE, QI_DO_DISABLE or QI_DO_SUSPEND)
+ * @return 0 on success, -1 on a syntax error
+ */
+int ocs::CalendarParser::action(int *sp) {
    DENTER(TOP_LAYER);
 
    int state;
-   char *s;
-   if (scan(nullptr, nullptr)!=STRING) {
-      snprintf(parse_error, sizeof(parse_error), MSG_PARSE_XISNOTASTATESPECIFIER_S, get_string());
+   const char *s;
+   if (scan()!=STRING) {
+      ocs::uti::sprintf_assign(parse_error_, MSG_PARSE_XISNOTASTATESPECIFIER_S, get_string());
       DRETURN(-1);
    }
 
    s = get_string();
    if ((state = cheap_scan(s, statev, 3, "state specifier"))<0) {
-      snprintf(parse_error, sizeof(parse_error), MSG_PARSE_XISNOTASTATESPECIFIER_S, s);
+      ocs::uti::sprintf_assign(parse_error_, MSG_PARSE_XISNOTASTATESPECIFIER_S, s);
       DRETURN(-1);
    }
    eat_token();
@@ -1653,37 +1760,19 @@ static int action(int *sp) {
 }
 
 /**
- * @brief Parses a week calendar
+ * @brief Parses the week calendar the parser was created for
  *
  * disabled_week_list := disabled_week_entry[<space>disabled_week_entry]
  *
  * @param alpp receives the syntax error
- * @param s the week calendar specification; nullptr or "none" for no calendar
  * @param cal_name the name of the calendar, for the error message
- * @return the parsed calendar (CA), an empty handle for no calendar, std::nullopt on a syntax error
+ * @return the parsed calendar (CA), std::nullopt on a syntax error
  */
-static std::optional<ocs::tom::ListPtr<ocs::tom::CA>>
-disabled_week_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *s, const char *cal_name) {
+std::optional<ocs::tom::ListPtr<ocs::tom::CA>>
+ocs::CalendarParser::disabled_week_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *cal_name) {
    DENTER(TOP_LAYER);
 
-   static token_set_t token_set[] = {
-      { COLON,        ":" },
-      { EQUAL_SIGN,   "=" },
-      { MINUS,        "-" },
-      { COMMA,        "," },
-      { SPACE,        " " },
-      { STRING,       nullptr },
-      { NUMBER,       nullptr },
-      { 0,            nullptr }
-   };
-
    ocs::tom::ListPtr<ocs::tom::CA> cal;
-
-   if (!s || !strcasecmp(s, NONE_STR)) {
-      DRETURN(std::move(cal));
-   }
-
-   scan(s, token_set);
 
    {
       auto calep = disabled_week_entry();
@@ -1696,11 +1785,11 @@ disabled_week_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *s, const c
    }
 
    /* if we have a space, there is at least one more calender spec. */
-   while (scan(nullptr, nullptr) == SPACE) {
+   while (scan() == SPACE) {
       eat_token();
 
       /* there can be multiple spaces between calender def. eat them all */
-      while (scan(nullptr, nullptr) ==SPACE) {
+      while (scan() ==SPACE) {
          eat_token();
       }
 
@@ -1712,8 +1801,8 @@ disabled_week_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *s, const c
    }
 
    /* complain about still unused tokens */
-   if (scan(nullptr, nullptr)!=NO_TOKEN) {
-      snprintf(parse_error, sizeof(parse_error), SFNMAX, MSG_PARSE_UNRECOGNIZEDTOKENATEND);
+   if (scan()!=NO_TOKEN) {
+      ocs::uti::sprintf_assign(parse_error_, SFNMAX, MSG_PARSE_UNRECOGNIZEDTOKENATEND);
       goto ERROR;
    }
 
@@ -1721,7 +1810,7 @@ disabled_week_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *s, const c
 
 ERROR:
    cal.reset();
-   snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_PARSE_ERRORINDISABLEDWEEKOFCALENDAR_SS, cal_name, save_error());
+   snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_PARSE_ERRORINDISABLEDWEEKOFCALENDAR_SS, cal_name, parse_error_.c_str());
    answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
    DRETURN(std::nullopt);
 }
@@ -1733,7 +1822,7 @@ ERROR:
  *
  * @return the entry (CA), an empty handle on a syntax error
  */
-static ocs::tom::ElementPtr<ocs::tom::CA> disabled_week_entry() {
+ocs::tom::ElementPtr<ocs::tom::CA> ocs::CalendarParser::disabled_week_entry() {
    DENTER(TOP_LAYER);
 
    /* default values */
@@ -1741,7 +1830,7 @@ static ocs::tom::ElementPtr<ocs::tom::CA> disabled_week_entry() {
    ocs::tom::ListPtr<ocs::tom::TMR> dtrl;
    int state = QI_DO_DISABLE;
 
-   if (scan(nullptr, nullptr)==STRING &&
+   if (scan()==STRING &&
        cheap_scan(get_string(), statev, 3, "state specifier")<0) {
 
       wdrl = week_day_range_list();
@@ -1749,31 +1838,31 @@ static ocs::tom::ElementPtr<ocs::tom::CA> disabled_week_entry() {
          goto ERROR;
       }
 
-      if (scan(nullptr, nullptr)!=EQUAL_SIGN) {
+      if (scan()!=EQUAL_SIGN) {
          goto SUCCESS;
       }
       eat_token();
    }
 
-   if (scan(nullptr, nullptr)==NUMBER) {
+   if (scan()==NUMBER) {
       dtrl = daytime_range_list();
       if (!dtrl) {
          goto ERROR;
       }
       normalize_range_list(*dtrl, tm_daytime_cmp);
-      if (scan(nullptr, nullptr)!=EQUAL_SIGN) {
+      if (scan()!=EQUAL_SIGN) {
          goto SUCCESS;
       }
       eat_token();
    }
 
-   if (scan(nullptr, nullptr)==STRING) {
+   if (scan()==STRING) {
       state = 0;
       if (action(&state)) {
          goto ERROR;
       }
    } else {
-      snprintf(parse_error, sizeof(parse_error), SFNMAX, MSG_ANSWER_GOTEQUALWITHOUTDAYTIMERANGEORSTATE);
+      ocs::uti::sprintf_assign(parse_error_, SFNMAX, MSG_ANSWER_GOTEQUALWITHOUTDAYTIMERANGEORSTATE);
       goto ERROR;
    }
 
@@ -1810,7 +1899,7 @@ ERROR:
  *
  * @return the range list (TMR), an empty handle on a syntax error
  */
-static ocs::tom::ListPtr<ocs::tom::TMR> week_day_range_list() {
+ocs::tom::ListPtr<ocs::tom::TMR> ocs::CalendarParser::week_day_range_list() {
    DENTER(TOP_LAYER);
 
    auto tmr = week_day_range();
@@ -1824,7 +1913,7 @@ static ocs::tom::ListPtr<ocs::tom::TMR> week_day_range_list() {
 
 
 
-   while (scan(nullptr, nullptr)==COMMA) {
+   while (scan()==COMMA) {
       eat_token();
       tmr = week_day_range();
       if (!tmr) {
@@ -2026,7 +2115,7 @@ static void split_wday_range(const ocs::tom::List<ocs::tom::TMR> wdrl, const ocs
  *
  * @return the range (TMR), an empty handle on a syntax error
  */
-static ocs::tom::ElementPtr<ocs::tom::TMR> week_day_range() {
+ocs::tom::ElementPtr<ocs::tom::TMR> ocs::CalendarParser::week_day_range() {
    DENTER(TOP_LAYER);
 
    ocs::tom::ElementPtr<ocs::tom::TM> t2;
@@ -2036,7 +2125,7 @@ static ocs::tom::ElementPtr<ocs::tom::TMR> week_day_range() {
       DRETURN(nullptr);
    }
 
-   if (scan(nullptr, nullptr)==MINUS) {
+   if (scan()==MINUS) {
       eat_token();
 
       t2 = week_day();
@@ -2045,7 +2134,7 @@ static ocs::tom::ElementPtr<ocs::tom::TMR> week_day_range() {
       }
 
       if (tm_wday_cmp(*t1, *t2)==0) {
-         snprintf(parse_error, sizeof(parse_error), SFNMAX, MSG_PARSE_FOUNDUSELESSWEEKDAYRANGE);
+         ocs::uti::sprintf_assign(parse_error_, SFNMAX, MSG_PARSE_FOUNDUSELESSWEEKDAYRANGE);
          DRETURN(nullptr);
       }
    }
@@ -2071,13 +2160,13 @@ static ocs::tom::ElementPtr<ocs::tom::TMR> week_day_range() {
  *
  * @return the week day (TM), an empty handle on a syntax error
  */
-static ocs::tom::ElementPtr<ocs::tom::TM> week_day() {
+ocs::tom::ElementPtr<ocs::tom::TM> ocs::CalendarParser::week_day() {
    DENTER(TOP_LAYER);
 
    int wday;
-   char *s;
+   const char *s;
 
-   static token_set_t weekdayv[] = {
+   static const token_set_t weekdayv[] = {
       { 0, "sunday" },
       { 1, "monday" },
       { 2, "tuesday" },
@@ -2088,13 +2177,13 @@ static ocs::tom::ElementPtr<ocs::tom::TM> week_day() {
       { -1, nullptr }
    };
 
-   if (scan(nullptr, nullptr)!=STRING) {
-      snprintf(parse_error, sizeof(parse_error), SFNMAX, MSG_PARSE_EXPECTEDSTRINGFORWEEKDAY);
+   if (scan()!=STRING) {
+      ocs::uti::sprintf_assign(parse_error_, SFNMAX, MSG_PARSE_EXPECTEDSTRINGFORWEEKDAY);
       DRETURN(nullptr);
    }
    s = get_string();
    if ((wday = cheap_scan(s, weekdayv, 3, "weekday"))<0) {
-      snprintf(parse_error, sizeof(parse_error), MSG_PARSE_XISNOTAWEEKDAY_S, s);
+      ocs::uti::sprintf_assign(parse_error_, MSG_PARSE_XISNOTAWEEKDAY_S, s);
       DRETURN(nullptr);
    }
    eat_token();
@@ -2105,146 +2194,121 @@ static ocs::tom::ElementPtr<ocs::tom::TM> week_day() {
    DRETURN(tm);
 }
 
-static char *get_string() {
-   return store;
-}
-
-static int get_number() {
-   return number;
+/**
+ * @brief The text of the current token
+ *
+ * @return the text, valid until the next scan()
+ */
+const char *ocs::CalendarParser::get_string() const {
+   return store_.c_str();
 }
 
 /**
- * @brief Keep the current parse error, so a following parse step cannot overwrite it
+ * @brief The value of the last number token
  *
- * @return the saved error text, valid until the next call
+ * @return the value
  */
-static char *save_error() {
-   sge_strlcpy(old_error, parse_error, sizeof(old_error));
-   return old_error;
-}
-
-/* ------------------------------------------------------------
-
-   eat_token() informs parsing system that the current token
-   is proceed
-
- */
-static void eat_token() {
-/*    DENTER(TOP_LAYER); */
-/*    DPRINTF("token \"%s\"\n", store); */
-   token_is_valid = 0;
-/*    DRETURN_VOID; */
+int ocs::CalendarParser::get_number() const {
+   return number_;
 }
 
 /**
- * @brief Scan the next token of the calendar text
- *
- * The scanner keeps its state in statics: a call with @p s starts a new text, a call with nullptr continues it.
- * The text of a number or string token is kept in the static `store` (see get_string()); a token longer than
- * that buffer is cut there, the token itself and the scan position are not affected.
- *
- * @param s the text to start scanning, or nullptr to continue the current one
- * @param token_set the tokens to try, terminated by a 0 token; nullptr keeps the previous set
- * @return the token found, `NO_TOKEN` at the end of the text or `ERR_TOKEN`
+ * @brief Marks the current token as processed, so the next scan() reads a new one
  */
-static int scan(const char *s, token_set_t token_set[]) {
+void ocs::CalendarParser::eat_token() {
+   token_is_valid_ = false;
+}
+
+/**
+ * @brief Scans the current token of the specification
+ *
+ * The token stays current until eat_token() is called, so repeated calls return the same token. The text of a
+ * number, string or separator token is kept for get_string() and is never cut, the value of a number token for
+ * get_number(). A number whose value wraps around below the value of its prefix is reported as an overflow and
+ * gives `ERR_TOKEN`; larger numbers that do not wrap that way are later rejected by the range check.
+ *
+ * @return the token found, `NO_TOKEN` at the end of the specification or `ERR_TOKEN`
+ */
+int ocs::CalendarParser::scan() {
    DENTER(TOM_LAYER);
 
-   static const char *t = nullptr;
-   static token_set_t *ts = nullptr;
-   static int token;
-
-   int i, j, k, len = 0;
-   int found;
-
-   if (s) {                     /* initialize scan() with a new string to parse */
-      t = s;
-      token_is_valid = 0;
-      old_error[0] = parse_error[0] = '\0';
-   }
-   if (token_set) {
-      ts = token_set;
+   if (token_is_valid_) {        /* no need for a new token to parse */
+      DRETURN(token_);
    }
 
-   if (token_is_valid) {        /* no need for a new token to parse */
-      DRETURN(token);
-   }
-
-   if (!*t) {
-      token_is_valid = 1;
-      token = NO_TOKEN;
-      DRETURN(token);
+   token_is_valid_ = true;
+   if (*text_ == '\0') {
+      token_ = NO_TOKEN;
+      DRETURN(token_);
    }
 
    /* try all possible tokens */
-   for (i = 0; ts[i].token; i++) {
-      switch (ts[i].token) {
+   for (const token_set_t *ts = token_set_; ts->token != 0; ts++) {
+      size_t len = 0;
+      bool found;
 
+      switch (ts->token) {
          case NUMBER: {
-                     int old_number = 0;
-                     /* parse number 0-9* and store it */
-                     for (j=0; t[j] && isdigit((int) t[j]); j++) {
-                        number =  old_number * 10 + (t[j]-'0');
-                        if (number<old_number) {
-                           ERROR(SFNMAX, MSG_PARSE_OVERFLOWERRORWHILEPARSING);
-                           token = ERR_TOKEN;
-                           token_is_valid = 1;
-                           DRETURN(token);
-                        } else
-                           old_number = number;
-                     }
-                     if ((found = (j!=0))) {
-                        len = j;
-                        // the token text is cut to the static buffer, the number itself is complete
-                        sge_strlcpy(store, t, std::min(static_cast<size_t>(len) + 1, sizeof(store)));
-                     }
-                  }
+            /* parse number 0-9* and store it */
+            int value = 0;
+            for (; isdigit(static_cast<unsigned char>(text_[len])); len++) {
+               // the old wrap-around check, in unsigned arithmetic to avoid signed overflow
+               const auto next = static_cast<int>(static_cast<unsigned int>(value) * 10U +
+                                                  static_cast<unsigned int>(text_[len] - '0'));
+               if (next < value) {
+                  ERROR(SFNMAX, MSG_PARSE_OVERFLOWERRORWHILEPARSING);
+                  token_ = ERR_TOKEN;
+                  DRETURN(token_);
+               }
+               value = next;
+               number_ = value;
+            }
+            found = len != 0;
+            if (found) {
+               store_.assign(text_, len);
+            }
             break;
-
-         case STRING:   /* strings and shortcut strings */
-                  /* parse string a-z,A-Z[a-z,A-Z,0-9]* and store it */
-                  j = k = 0;
-                  if (isalpha((int)t[j])) {
-                     store[k++] = t[j];
-                     for (j++; t[j] && isalnum((int)t[j]); j++) {
-                        // a token longer than the static buffer is cut instead of overflowing it
-                        if (k < static_cast<int>(sizeof(store)) - 1) {
-                           store[k++] = t[j];
-                        }
-                     }
-                     store[k] = '\0';
-                  }
-
-                  len = j;
-                  if (ts[i].token == STRING) {
-                     found = (j!=0);
-                     break;
-                  }
-
-                  found = !strcasecmp(ts[i].text, store);
+         }
+         case STRING:
+            /* parse string a-z,A-Z[a-z,A-Z,0-9]* and store it */
+            if (isalpha(static_cast<unsigned char>(text_[0]))) {
+               for (len = 1; isalnum(static_cast<unsigned char>(text_[len])); len++) {
+               }
+               store_.assign(text_, len);
+            }
+            found = len != 0;
             break;
          default:
-               len = strlen(ts[i].text);
-               found = !strncasecmp(ts[i].text, t, len);
-               strncpy(store, t, len);
-               store[len] = '\0';
-         break;
+            len = strlen(ts->text);
+            found = strncasecmp(ts->text, text_, len) == 0;
+            store_.assign(text_, strnlen(text_, len));
+            break;
       }
 
       if (found) {
-         t += len;
-         token_is_valid = 1;
-         DRETURN((token = ts[i].token));
+         text_ += len;
+         token_ = ts->token;
+         DRETURN(token_);
       }
    }
 
    /* nothing found */
-   token_is_valid = 1;
-   token = ERR_TOKEN;
-   DRETURN(token);
+   token_ = ERR_TOKEN;
+   DRETURN(token_);
 }
 
-static int cheap_scan(char *s, token_set_t tokenv[], int n, const char *name) {
+/**
+ * @brief Looks a word up in a table of names, accepting a prefix of at least @p n characters
+ *
+ * @param s the word
+ * @param tokenv the names, terminated by an entry without text
+ * @param n a word shorter than this must match a name completely
+ * @param name what the word stands for (unused)
+ * @return the token of the matching name, the token of the terminating entry if none matches
+ *
+ * @note MT-NOTE: cheap_scan() is MT safe
+ */
+static int cheap_scan(const char *s, const token_set_t tokenv[], const int n, [[maybe_unused]] const char *name) {
    DENTER(TOP_LAYER);
 
    int i;
@@ -2383,7 +2447,7 @@ bool calendar_parse_year(const ocs::tom::Element<ocs::tom::CAL> cal, ocs::tom::L
 
    bool ret = true;
 
-   auto yc = disabled_year_list(answer_list, cal.get<CAL_year_calendar>(), cal.get<CAL_name>());
+   auto yc = ocs::CalendarParser::parse_year(answer_list, cal.get<CAL_year_calendar>(), cal.get<CAL_name>());
    if (!yc) {
       ret = false;
    } else {
@@ -2406,7 +2470,7 @@ bool calendar_parse_week(const ocs::tom::Element<ocs::tom::CAL> cal, ocs::tom::L
 
    bool ret = true;
 
-   auto wc = disabled_week_list(answer_list, cal.get<CAL_week_calendar>(), cal.get<CAL_name>());
+   auto wc = ocs::CalendarParser::parse_week(answer_list, cal.get<CAL_week_calendar>(), cal.get<CAL_name>());
    if (!wc) {
       ret = false;
    } else {
