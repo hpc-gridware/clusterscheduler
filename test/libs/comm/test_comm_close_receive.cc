@@ -85,9 +85,6 @@ namespace {
    constexpr int READY_SECONDS = 10;         ///< how long the first message of a burst may take to arrive
    constexpr int CLOSE_SECONDS = 5;          ///< close timeout of both handles
    constexpr int WATCHDOG_SECONDS = 60;      ///< a round that takes longer counts as a deadlock
-   constexpr int GAP_ROUNDS = 10;            ///< CLOSE-RECV-02: rounds with a close inside the acknowledge window
-   /// CLOSE-RECV-02: more rounds while no address was reused yet
-   constexpr int GAP_ROUNDS_MAX = OCS_TEST_ADDRESS_REUSE_EXPECTED ? 40 : GAP_ROUNDS;
    constexpr int WAIT_SECONDS = 10;          ///< how long one step of a round or a quiesce may take
 
    cl_com_handle_t *server = nullptr;        ///< the handle that receives and closes
@@ -314,6 +311,10 @@ test_close_while_acknowledging() {
 
 #if defined(ENABLE_DEBUG_CHECKS)
 namespace {
+   constexpr int GAP_ROUNDS = 10;            ///< CLOSE-RECV-02: rounds with a close inside the acknowledge window
+   /// CLOSE-RECV-02: more rounds while no address was reused yet
+   constexpr int GAP_ROUNDS_MAX = OCS_TEST_ADDRESS_REUSE_EXPECTED ? 40 : GAP_ROUNDS;
+
    /** @brief What the test hook of cl_commlib_receive_message() shares with the main thread (CLOSE-RECV-02) */
    struct GapState {
       std::mutex mutex;                                   ///< guards the members below
