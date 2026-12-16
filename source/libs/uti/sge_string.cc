@@ -178,17 +178,19 @@ std::optional<std::string> sge_dirname(const char *name, const int delim) {
 
 /** @brief Appends characters from src to dst.
  *
- * Also terminates the dst string with '\0'.
- * Returns the size required for successfully completing the operation.
+ * Copies as much of src as fits behind the current end of dst and always
+ * terminates dst with '\0'. Does nothing if dst or src is nullptr, src is
+ * empty or dstsize is 0.
  *
- * @param dst destination
+ * @param dst destination buffer holding a '\0' terminated string
  * @param src source string (must be '\0' terminated)
- * @param dstsize size of source string
+ * @param dstsize size of the destination buffer in bytes
+ * @return nothing
  */
 void
 sge_strlcat(char *dst, const char *src, size_t dstsize) {
    // early exit if input parameters are incorrect
-   if (dst == NULL || src == NULL || src[0] == '\0' || dstsize == 0) {
+   if (dst == nullptr || src == nullptr || src[0] == '\0' || dstsize == 0) {
       return;
    }
 
