@@ -637,10 +637,10 @@ static void report_wrong_job_finish(const char *comment, const char *jobid,
  * The dispatch-order cases submit several jobs that differ only in their native
  * specification and runtime, then check the order they actually ran in.
  */
-typedef struct {
+struct test_job_t {
    char *native;   ///< the native specification to submit it with
    int time;       ///< how long it should run, in seconds
-} test_job_t;
+};
 static int test_dispatch_order_njobs(int n, test_job_t jobs[], const char *jsr_str);
 static int job_run_sequence_verify(int pos, const char *all_jobids[], const job_run_sequence_t &order);
 static job_run_sequence_t job_run_sequence_parse(const char *jrs_str);

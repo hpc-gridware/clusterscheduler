@@ -112,14 +112,14 @@
  * host's. The interesting number is `t_wait_ret - end_time`, which takes the
  * job's own runtime out of the measurement.
  */
-typedef struct {
+struct job_rec_t {
    char   jobid[DRMAA_JOBNAME_BUFFER];   ///< the job this record is about
    double t_submitted;    ///< when `drmaa_run_job()` returned, local clock
    double t_wait_ret;     ///< when `drmaa_wait()` returned for it, local clock
    double start_time;     ///< when it started, from rusage, execution host clock
    double end_time;       ///< when it ended, from rusage, execution host clock
    bool   reaped;         ///< `drmaa_wait()` has already returned this job
-} job_rec_t;
+};
 
 static double
 now_s() {

@@ -52,25 +52,25 @@
  * Each is the text that would appear after `users`, `projects` and so on in a
  * `qconf -mrqs` rule - a list, possibly negated, possibly `*`.
  */
-typedef struct {
+struct filter_t {
    const char* users;      ///< the `users` part
    const char* group;      ///< the group part of `users`
    const char* projects;   ///< the `projects` part
    const char* pes;        ///< the `pes` part
    const char* hosts;      ///< the `hosts` part
    const char* queues;     ///< the `queues` part
-} filter_t;
+};
 
 /** @brief One matching test: does a rule apply to a given request?
  *
  * The point of the table is the *pair*: `rule` is what an administrator wrote,
  * `query` is what a job asks for, and the test checks whether the two match.
  */
-typedef struct {
+struct filter_test_t {
    filter_t    rule;    ///< the rule as configured
    filter_t    query;   ///< the request to match against it
    const char* label;   ///< what this pair is checking, printed on failure
-} filter_test_t;
+};
 
 // ---------------------------------------------------------------------------
 // Test infrastructure

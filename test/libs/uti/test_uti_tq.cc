@@ -83,7 +83,7 @@ static int s_fail = 0;
  * order the tasks came out in can be checked afterwards rather than guessed at
  * from timing.
  */
-struct _test_sl_thread_cp_t {
+struct test_sl_thread_cp_t {
    pthread_mutex_t mutex;        ///< guards `counter` and `sequence`
    sge_tq_queue_t *queue;        ///< the task queue under test
    uint32_t counter;             ///< how many tasks have been handled
@@ -91,9 +91,6 @@ struct _test_sl_thread_cp_t {
    volatile bool do_terminate;   ///< set to tell the threads to stop
    bool thread_error; ///< set by any thread that detects an unexpected outcome
 };
-
-/** @brief Shorthand for #_test_sl_thread_cp_t */
-typedef struct _test_sl_thread_cp_t test_sl_thread_cp_t;
 
 // matches every element regardless of type; used by sge_tq_move_from_to_if tests
 static int match_all(const void * /*key*/, const void * /*elem*/) { return 0; }

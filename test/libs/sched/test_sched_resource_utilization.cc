@@ -69,12 +69,12 @@ static const ocs::tom::ConstList<ocs::tom::RESL> no_rsmap;
  * as a single number, so a test case is a list of bookings and the amounts they
  * add or remove.
  */
-typedef struct {
+struct test_array_t {
    uint64_t    start_time;   ///< when the booking begins
    uint64_t    duration;     ///< how long it lasts
    double      uti;          ///< how much of the resource it takes
    const char *desc;         ///< what this booking is checking, printed on failure
-} test_array_t;
+};
 
 static int s_fail = 0;
 

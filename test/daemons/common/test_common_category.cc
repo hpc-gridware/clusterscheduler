@@ -60,7 +60,7 @@
  * with the same category can be scheduled with one decision. Each row here is
  * one job description plus the category string it must produce.
  */
-typedef struct {
+struct data_entry_t {
    int        test_nr;        ///< test number
    uint32_t   type;           ///< the job type
    const char *project;       ///< the job project
@@ -78,7 +78,7 @@ typedef struct {
    const char *s_h_q;         ///< slave hard queue list
    const char *pe;            ///< the requested pe
    int        is_access_list; ///< if 1, generate an access list
-} data_entry_t;
+};
 
 // access list configuration: first token is the list name, rest are members
 static const char *AccessList[] = {

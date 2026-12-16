@@ -52,11 +52,11 @@
 #include "ocs_test_model.h"
 
 /** @brief One calendar definition to parse and check */
-typedef struct {
+struct cal_entry_t {
    const char *year_cal;    ///< year calendar definition
    const char *week_cal;    ///< week calendar definition
    const char *description; ///< human-readable description for test output
-} cal_entry_t;
+};
 
 /** @brief One moment to check a calendar against
  *
@@ -64,26 +64,26 @@ typedef struct {
  * and when it next changes - so a case carries both, twice over for the
  * calendars that change state twice.
  */
-typedef struct {
+struct date_entry_t {
    int       cal_nr;   ///< index into calendars[]
    struct tm now;      ///< simulated current date/time
    struct tm result1;  ///< expected time of first state change
    int       state1;   ///< expected current state
    struct tm result2;  ///< expected time of second state change
    int       state2;   ///< expected second state (-1 = no second entry)
-} date_entry_t;
+};
 
 /** @brief One time frame to check a calendar against
  *
  * A calendar says what state the queue should be in at a given moment, so a
  * test case is a calendar, a moment, and the state expected then.
  */
-typedef struct {
+struct time_frame_entry_t {
    int       cal_nr;     ///< index into calendars[]
    struct tm start_time; ///< start of the time frame under test
    uint32_t  duration;   ///< duration of the time frame in seconds
    bool      open;       ///< expected result: calendar open during this frame
-} time_frame_entry_t;
+};
 
 static cal_entry_t calendars[] = {
 /* year calendar */  {"1.2.2004-1.3.2004=suspended", "NONE",

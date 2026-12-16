@@ -68,10 +68,10 @@ static pthread_key_t state_key;
  * Two fields rather than one so that a thread writing its own copy cannot be
  * confused with a thread writing past it.
  */
-typedef struct {
+struct state_t {
    int value;    ///< set to a known value at thread start
    int value2;   ///< counted up by the thread, to show the copy is its own
-} state_t;
+};
 
 static void *thread_function(void *anArg);
 
@@ -102,12 +102,12 @@ static void state_init(state_t *state) {
  * than joining, so that the elapsed time it reports is the time all threads
  * took together and not the time the slowest one took to be joined.
  */
-typedef struct {
+struct sge_control_t {
    pthread_mutex_t mutex;   ///< guards the other three
    int working;             ///< threads not yet finished
    double time;             ///< the total time they spent
    pthread_cond_t cond_var; ///< signalled as each thread finishes
-} sge_control_t;
+};
 
 static int threads = MAX_THREADS;
 

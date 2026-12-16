@@ -72,14 +72,11 @@ static int s_fail = 0;
 #define TEST_SL_MAX_THREADS 10   ///< how many threads work on the list at once
 
 /** @brief What the worker threads share */
-struct _test_sl_thread_t {
+struct test_sl_thread_t {
    pthread_mutex_t mutex;   ///< guards the list where the test needs it to
    sge_sl_list_t *list;     ///< the list under test
    bool do_terminate;       ///< set to tell the threads to stop
 };
-
-/** @brief Shorthand for #_test_sl_thread_t */
-typedef struct _test_sl_thread_t test_sl_thread_t;
 
 /** @brief Records the order elements were destroyed in
  *

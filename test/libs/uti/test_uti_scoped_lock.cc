@@ -41,7 +41,7 @@
 
 #include <type_traits>
 
-// a pointer that is not a monitoring_s * must not select the conditional constructor (do_lock == true)
+// a pointer that is not a monitoring_t * must not select the conditional constructor (do_lock == true)
 static_assert(std::is_constructible_v<ocs::uti::ScopedLock, sge_locktype_t, sge_lockmode_t, monitoring_t *>);
 static_assert(std::is_constructible_v<ocs::uti::ScopedLock, sge_locktype_t, sge_lockmode_t, bool>);
 static_assert(!std::is_constructible_v<ocs::uti::ScopedLock, sge_locktype_t, sge_lockmode_t, const monitoring_t *>);

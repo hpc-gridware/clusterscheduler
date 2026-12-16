@@ -78,17 +78,17 @@ static int s_fail = 0;
    } while (0)
 
 /** @brief One value to try on the attribute under test, and what should happen */
-typedef struct {
+struct conf_settings_t {
    const char *test_value;   ///< value to set on the attribute under test
    bool        result;       ///< true if the value should pass validation
    const char *desc;         ///< human-readable check label
-} conf_settings_t;
+};
 
 /** @brief Which scheduler configuration attribute a block of settings applies to */
-typedef struct {
+struct schedd_conf_t {
    u_long      test_attribute;   ///< field to set (e.g. SC_halflife_decay_list)
    u_long      type;             ///< field type (MT_STRING, MT_DOUBLE, MT_UINT32)
-} schedd_conf_t;
+};
 
 /**
  * @brief For each setting, create a default scheduler configuration, overwrite one attribute, validate the whole

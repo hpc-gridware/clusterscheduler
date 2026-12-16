@@ -157,13 +157,13 @@ load_or_create_rand_file() {
 static bool
 create_jobs() {
    bool ret = true;
-   typedef struct {
+   struct user_entry_t {
       const char *user;
       const char *group;
       const int uid;
       const int gid;
-   } user;
-   static user users[] = {
+   };
+   static user_entry_t users[] = {
       { "bilbo", "hobbit", 100, 100 },
       { "frodo", "hobbit", 101, 100 },
       { "meriadoc", "hobbit", 102, 100 },
