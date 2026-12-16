@@ -1,5 +1,31 @@
 # Full List of Fixes
 
+## v9.0.15
+
+### [CS-3510](https://hpc-gridware.atlassian.net/browse/CS-3510) Scalability of huge share trees
+
+- [CS-3509](https://hpc-gridware.atlassian.net/browse/CS-3509) qmaster deadlocks when the sharelog is written while a load report is processed (lock order inversion)
+
+### [CS-973](https://hpc-gridware.atlassian.net/browse/CS-973) commlib documentation, cleanup and improvements
+
+- [CS-3482](https://hpc-gridware.atlassian.net/browse/CS-3482) sge_execd stopped with SIGTERM often does not send the connection close message, so the qmaster sets the host to unknown only after max_unheard
+- [CS-3496](https://hpc-gridware.atlassian.net/browse/CS-3496) sge_execd stopped with SIGTERM can still reset its connection, so sge_qmaster sets the host to unknown only after max_unheard
+- [CS-978](https://hpc-gridware.atlassian.net/browse/CS-978) sge_execd commlib layer sometimes not responding to connection close message from shutting down sge_qmaster
+
+### Bug
+
+- [CS-2915](https://hpc-gridware.atlassian.net/browse/CS-2915) Single-threaded commlib server does not send data to qping -dump while qping -info polls it every second
+- [CS-3427](https://hpc-gridware.atlassian.net/browse/CS-3427) With classic spooling, qalter -pe of a pending job is rejected when it changes the spool layout of the job
+- [CS-3430](https://hpc-gridware.atlassian.net/browse/CS-3430) The error reason of a job script whose first line ends with a carriage return names the job script instead of the interpreter
+- [CS-3431](https://hpc-gridware.atlassian.net/browse/CS-3431) qalter -ar accepts an advance reservation that does not exist or that the job does not fit into
+- [CS-3445](https://hpc-gridware.atlassian.net/browse/CS-3445) commlib ACK parser cuts off the last digit of the acknowledged message id
+- [CS-3487](https://hpc-gridware.atlassian.net/browse/CS-3487) shepherd passes already formatted error text as printf format string
+- [CS-3542](https://hpc-gridware.atlassian.net/browse/CS-3542) execd overflows a stack buffer when it expands a job working directory starting with ~
+
+### Task
+
+- [CS-3544](https://hpc-gridware.atlassian.net/browse/CS-3544) The commlib_shutdown check provokes its close-with-unread-messages case on purpose instead of waiting for a race
+
 ## v9.0.14
 
 ### [CS-1129](https://hpc-gridware.atlassian.net/browse/CS-1129) Provide a UI for a modern qmon replacement for cluster configuration
