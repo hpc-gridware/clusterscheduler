@@ -34,6 +34,7 @@
  ************************************************************************/
 /*___INFO__MARK_END__*/
 
+#include <cstdint>
 #include <cstring>
 #include <unistd.h>
 
