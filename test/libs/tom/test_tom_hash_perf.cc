@@ -137,7 +137,13 @@ namespace {
       if (size == 0) {
          size = 1;
       }
-      void *p = align == 0 ? malloc(size) : aligned_alloc(align, (size + align - 1) / align * align);
+      void *p = nullptr;
+      if (align == 0) {
+         p = malloc(size);
+      } else if (posix_memalign(&p, std::max(align, sizeof(void *)), size) != 0) {
+         // posix_memalign instead of aligned_alloc: glibc 2.12 (xlx-amd64) has no aligned_alloc
+         p = nullptr;
+      }
       if (p == nullptr) {
          throw std::bad_alloc();
       }
