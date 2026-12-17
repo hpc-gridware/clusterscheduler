@@ -40,7 +40,6 @@
 #include <cstring>
 
 #include "uti/sge_rmon_macros.h"
-#include "uti/sge_sl.h"
 
 #include "sgeobj/sge_answer.h"
 
@@ -52,30 +51,35 @@
 gdi_request_queue_t Master_Request_Queue;
 
 /** @brief Prepare the buffers the scheduler's orders are collected in
+ *
+ * Called at the start of every scheduling run. The request queue is empty
+ * then, because the previous run ended with
+ * #sge_schedd_block_until_orders_processed.
+ *
  * @return true on success
  */
 bool
 schedd_order_initialize() {
    DENTER(TOP_LAYER);
 
-   bool ret = true;
-
    Master_Request_Queue.order_list = nullptr;
-   ret &= sge_sl_create(&Master_Request_Queue.request_list);
-   DRETURN(ret);
+   Master_Request_Queue.request_list.clear();
+   DRETURN(true);
 }
 
 /** @brief Release the order buffers
+ *
+ * Called at the end of every scheduling run, after
+ * #sge_schedd_block_until_orders_processed has emptied the request queue.
+ *
  * @return true on success
  */
 bool
 schedd_order_destroy() {
    DENTER(TOP_LAYER);
 
-   bool ret = true;
-
-   ret &= sge_sl_destroy(&Master_Request_Queue.request_list, nullptr);
-   DRETURN(ret);
+   Master_Request_Queue.request_list.clear();
+   DRETURN(true);
 }
 
 
@@ -126,38 +130,30 @@ sge_schedd_add_gdi_order_request(order_t *orders, ocs::tom::ListPtr<ocs::tom::AN
                                  ocs::tom::ListData **order_list) {
    DENTER(TOP_LAYER);
    bool ret = true;
-   auto *gdi_multi = new ocs::gdi::Request();
+   auto gdi_multi = std::make_unique<ocs::gdi::Request>();
 
-   if (gdi_multi != nullptr) {
-      int order_id;
+   // the batch is the order list of Master_Request_Queue, OR by construction
+   auto batch = ocs::tom::ListPtr<ocs::tom::OR>::from_typed(*order_list);
+   *order_list = nullptr;
+   orders->numberSendOrders += static_cast<uint32_t>(batch->size());
+   orders->numberSendPackages++;
+   // the priority orders per kind, counted before the request takes the batch over (CS-913)
+   std::array<uint32_t, ocs::PRIORITY_ORDER_KINDS> priority_orders{};
+   ocs_order_count_priority(priority_orders, ocs::tom::ConstList<ocs::tom::OR>(*batch));
 
-      // the batch is the order list of Master_Request_Queue, OR by construction
-      auto batch = ocs::tom::ListPtr<ocs::tom::OR>::from_typed(*order_list);
-      *order_list = nullptr;
-      orders->numberSendOrders += static_cast<uint32_t>(batch->size());
-      orders->numberSendPackages++;
-      // the priority orders per kind, counted before the request takes the batch over (CS-913)
-      std::array<uint32_t, ocs::PRIORITY_ORDER_KINDS> priority_orders{};
-      ocs_order_count_priority(priority_orders, ocs::tom::ConstList<ocs::tom::OR>(*batch));
+   /*
+    * the request takes the batch over, which saves a copy operation; order_list is nullptr afterwards
+    */
+   const int order_id = gdi_multi->request(answer_list, ocs::gdi::Mode::SEND, ocs::gdi::Target::ORDER_LIST,
+                                           ocs::gdi::Command::ADD, ocs::gdi::SubCommand::NONE, std::move(batch));
 
-      /*
-       * the request takes the batch over, which saves a copy operation; order_list is nullptr afterwards
-       */
-      order_id = gdi_multi->request(answer_list, ocs::gdi::Mode::SEND, ocs::gdi::Target::ORDER_LIST,
-                                    ocs::gdi::Command::ADD, ocs::gdi::SubCommand::NONE, std::move(batch));
-
-      if (order_id != -1) {
-         for (std::size_t kind = 0; kind < ocs::PRIORITY_ORDER_KINDS; ++kind) {
-            orders->priorityOrders.sent[kind] += priority_orders[kind];
-         }
-         sge_sl_insert(Master_Request_Queue.request_list, gdi_multi, SGE_SL_BACKWARD);
-      } else {
-         answer_list_log(answer_list, false, false);
-         delete gdi_multi;
-         ret = false;
+   if (order_id != -1) {
+      for (std::size_t kind = 0; kind < ocs::PRIORITY_ORDER_KINDS; ++kind) {
+         orders->priorityOrders.sent[kind] += priority_orders[kind];
       }
+      Master_Request_Queue.request_list.push_back(std::move(gdi_multi));
    } else {
-      answer_list_add(answer_list, MSG_SGETEXT_NOMEM, STATUS_EMALLOC, ANSWER_QUALITY_ERROR);
+      answer_list_log(answer_list, false, false);
       ret = false;
    }
    DRETURN(ret);
@@ -176,23 +172,15 @@ bool
 sge_schedd_block_until_orders_processed(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    DENTER(TOP_LAYER);
    bool ret = true;
-   sge_sl_elem_t *next_elem = nullptr;
-   sge_sl_elem_t *current_elem = nullptr;
 
    /*
-    * wait till all GDI order requests are finished
+    * wait till all GDI order requests are finished, in the order they were sent
     */
-   sge_sl_elem_next(Master_Request_Queue.request_list, &next_elem, SGE_SL_FORWARD);
-   while ((current_elem = next_elem) != nullptr) {
-      auto *gdi_multi = static_cast<ocs::gdi::Request *>(sge_sl_elem_data(current_elem));
-      ocs::tom::ListPtr<ocs::tom::AN> request_answer_list;
-      // an order request answers with no objects
-      ocs::tom::ListPtr<ocs::tom::OR> no_objects;
-
-      /* get next element, dechain current and destroy it */
-      sge_sl_elem_next(Master_Request_Queue.request_list, &next_elem, SGE_SL_FORWARD);
-      sge_sl_dechain(Master_Request_Queue.request_list, current_elem);
-      sge_sl_elem_destroy(&current_elem, nullptr);
+   auto &request_list = Master_Request_Queue.request_list;
+   while (!request_list.empty()) {
+      // take the oldest request out of the queue, it is released at the end of the iteration
+      const std::unique_ptr<ocs::gdi::Request> gdi_multi = std::move(request_list.front());
+      request_list.pop_front();
 
       /*
        * wait for answer. this call might block if the request
@@ -203,6 +191,9 @@ sge_schedd_block_until_orders_processed(ocs::tom::ListPtr<ocs::tom::AN> *answer_
       /*
        * now we have an answer. is it positive?
        */
+      ocs::tom::ListPtr<ocs::tom::AN> request_answer_list;
+      // an order request answers with no objects
+      ocs::tom::ListPtr<ocs::tom::OR> no_objects;
       int order_id = 0;
       gdi_multi->get_response(&request_answer_list, ocs::gdi::Command::ADD, ocs::gdi::SubCommand::NONE,
                               ocs::gdi::Target::ORDER_LIST, order_id, no_objects);
@@ -210,12 +201,6 @@ sge_schedd_block_until_orders_processed(ocs::tom::ListPtr<ocs::tom::AN> *answer_
          answer_list_log(&request_answer_list, false, false);
          ret = false;
       }
-
-      /*
-       * memory cleanup
-       */
-      request_answer_list.reset();
-      delete gdi_multi;
    }
    DRETURN(ret);
 }

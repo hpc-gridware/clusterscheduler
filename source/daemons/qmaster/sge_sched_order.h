@@ -37,8 +37,10 @@
  * @brief Batching the scheduler's orders and sending them to qmaster
  */
 
-#include "uti/sge_sl.h"
+#include <deque>
+#include <memory>
 
+#include "gdi/ocs_gdi_Request.h"
 #include "sched/sge_orders.h"
 #include "sgeobj/sge_answer.h"
 
@@ -49,8 +51,9 @@
  * than the run itself.
  */
 struct gdi_request_queue_t {
-   ocs::tom::ListData *order_list;             ///< The orders collected so far
-   sge_sl_list_t *request_list;   ///< The GDI requests sent but not yet acknowledged
+   ocs::tom::ListData *order_list = nullptr;   ///< The orders collected so far
+   /// The GDI requests sent but not yet acknowledged, oldest first
+   std::deque<std::unique_ptr<ocs::gdi::Request>> request_list;
 };
 
 extern gdi_request_queue_t Master_Request_Queue;   ///< @copybrief gdi_request_queue_t
