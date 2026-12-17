@@ -36,7 +36,9 @@
  * @brief Subordinate queues, including the slot-wise suspension tree
  */
 
+#include <algorithm>
 #include <cstring>
+#include <list>
 #include <string>
 
 #include "uti/ocs_string_format.h"
@@ -44,7 +46,6 @@
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_signal.h"
-#include "uti/sge_sl.h"
 #include "uti/sge_string.h"
 #include "uti/sge_stdlib.h"
 
@@ -312,58 +313,18 @@ struct ssos_qinstance_t {
    uint32_t action = 0;                        ///< from the parents QU_subordinate_list
    ocs::tom::Element<ocs::tom::QU> qinstance;  ///< the queue instance
    ocs::tom::Element<ocs::tom::QU> parent;     ///< the superordinate instance, empty at the root
-   sge_sl_list_t *tasks = nullptr;             ///< The tasks running here, as #ssos_task_t
+   /// The tasks running here; new tasks are added at the front
+   std::list<ssos_task_t> tasks;
 };
 
 /**
- * @brief Destructor for the elements of a sge simple list of ssos_task_t elements
+ * @brief The slotwise subordination tree as a list of its queue instances
  *
- * Destroys the data members of sge simple list of ssos_task_t elements.
- * The element was allocated with new, since it holds a typed handle.
- *
- * @param ssos_task The ssos_task_t element to destroy, set to nullptr
- *
- * @return Always true to continue the destruction of all list elements.
- *
- * @note MT-NOTE: destroy_slotwise_sos_task_elem() is MT safe
+ * New nodes are added at the front, so the root, which is added first, is the
+ * last element. Pointers to the nodes and to their tasks stay valid while the
+ * tree lives, since std::list never moves its elements.
  */
-static bool
-destroy_slotwise_sos_task_elem(ssos_task_t **ssos_task) {
-   DENTER(TOP_LAYER);
-   if (ssos_task != nullptr && *ssos_task != nullptr) {
-      delete *ssos_task;
-      *ssos_task = nullptr;
-   }
-   DRETURN(true);
-}
-
-/**
- * @brief Destructor for the elements of a sge simple list of ssos_qinstance_t elements
- *
- * Destroys the data members of a sge simple list of ssos_qinstance_t
- * elements. Takes care of the destruction of the sge simple list sublist of
- * ssos_task_t members. The element was allocated with new, since it holds
- * typed handles.
- *
- * @param ssos_qinstance The ssos_qinstance_t element to destroy, set to nullptr
- *
- * @return Always true to continue the destruction of all list elements.
- *
- * @note MT-NOTE: destroy_slotwise_sos_tree_elem() is MT safe
- */
-static bool
-destroy_slotwise_sos_tree_elem(ssos_qinstance_t **ssos_qinstance) {
-   DENTER(TOP_LAYER);
-   if (ssos_qinstance != nullptr && *ssos_qinstance != nullptr) {
-      if ((*ssos_qinstance)->tasks != nullptr) {
-         sge_sl_destroy(&((*ssos_qinstance)->tasks), (sge_sl_destroy_f) destroy_slotwise_sos_task_elem);
-      }
-      delete *ssos_qinstance;
-      *ssos_qinstance = nullptr;
-   }
-
-   DRETURN(true);
-}
+using ssos_tree_t = std::list<ssos_qinstance_t>;
 
 /**
  * @brief Checks if a task is suspended by slotwise subordination
@@ -416,7 +377,8 @@ is_ssos(const bool only_ssos, const ocs::tom::ConstElement<ocs::tom::JAT> task) 
  * manually, or by threshold, or by queue wise subordination or by calendar,
  * too.
  *
- * @param only_ssos If true, checks if task is only suspended by ssos, if false, checks if task is suspended by ssos, but it might also be suspended by other methods at the same time.
+ * @param only_ssos_task If true, checks if task is only suspended by ssos, if false, checks if task is suspended
+ *                       by ssos, but it might also be suspended by other methods at the same time.
  * @param ssos_qinstance The qinstance to check.
  *
  * @return true if the qinstance has at least one task that is suspended by slotwise suspend on subordinate (only). false if there is no such task.
@@ -426,19 +388,11 @@ is_ssos(const bool only_ssos, const ocs::tom::ConstElement<ocs::tom::JAT> task) 
  * @see #is_ssos
  */
 static bool
-has_ssos_task(bool only_ssos_task, ssos_qinstance_t *ssos_qinstance) {
-   bool ret = false;
-   sge_sl_elem_t *ssos_task_elem = nullptr;
-   ssos_task_t *ssos_task = nullptr;
-
-   for_each_sl(ssos_task_elem, ssos_qinstance->tasks) {
-      ssos_task = (ssos_task_t *) sge_sl_elem_data(ssos_task_elem);
-      ret = is_ssos(only_ssos_task, ssos_task->task);
-      if (ret) {
-         break;
-      }
-   }
-   return ret;
+has_ssos_task(const bool only_ssos_task, const ssos_qinstance_t &ssos_qinstance) {
+   return std::any_of(ssos_qinstance.tasks.begin(), ssos_qinstance.tasks.end(),
+                      [only_ssos_task](const ssos_task_t &ssos_task) {
+                         return is_ssos(only_ssos_task, ssos_task.task);
+                      });
 }
 
 /**
@@ -451,46 +405,40 @@ has_ssos_task(bool only_ssos_task, ssos_qinstance_t *ssos_qinstance) {
  * @param depth The depth in this tree where the task is to be searched
  * @param suspend Are we going to suspend or unsuspend a task?
  * @param only_slotwise_suspended Are we looking for tasks to unsuspend that are only slotwise suspended, or are we looking for tasks that are also suspended manually, by threshold or by queue wise subordination? Ignored if suspend is true.
- * @param ssos_qinstance_to_x The queue instance where the found task is running
- * @param ssos_task_to_x The task we found
+ * @param ssos_qinstance_to_x The queue instance where the found task is running, a node of
+ *                            @p slotwise_sos_tree_qinstances; unchanged if no task is found
+ * @param ssos_task_to_x The task we found, an element of the node's task list; unchanged if no task is found
  *
  * @note MT-NOTE: get_task_to_x_in_depth() is MT safe
  */
 static void
-get_task_to_x_in_depth(sge_sl_list_t *slotwise_sos_tree_qinstances, uint32_t depth, bool suspend,
-                       bool only_slotwise_suspended, ssos_qinstance_t **ssos_qinstance_to_x,
+get_task_to_x_in_depth(ssos_tree_t &slotwise_sos_tree_qinstances, const uint32_t depth, const bool suspend,
+                       const bool only_slotwise_suspended, ssos_qinstance_t **ssos_qinstance_to_x,
                        ssos_task_t **ssos_task_to_x) {
-   sge_sl_elem_t *ssos_tree_elem = nullptr;
    uint32_t extreme_seq_no = suspend ? 0 : (uint32_t) -1;
    uint64_t oldest_start_time = (uint64_t) -1;
    uint64_t youngest_start_time = 0;
 
-   for_each_sl(ssos_tree_elem, slotwise_sos_tree_qinstances) {
-      ssos_qinstance_t *ssos_qinstance = (ssos_qinstance_t *) sge_sl_elem_data(ssos_tree_elem);
-
+   for (const auto &ssos_qinstance : slotwise_sos_tree_qinstances) {
       /* Get highest/lowest seq_no of queues with running/suspended tasks
        * jobs among all queues of current depth
        */
-      if (ssos_qinstance->depth == depth &&
-          ssos_qinstance->tasks != nullptr &&
-          ((suspend && ssos_qinstance->seq_no > extreme_seq_no) ||
-           (!suspend && ssos_qinstance->seq_no < extreme_seq_no &&
+      if (ssos_qinstance.depth == depth &&
+          !ssos_qinstance.tasks.empty() &&
+          ((suspend && ssos_qinstance.seq_no > extreme_seq_no) ||
+           (!suspend && ssos_qinstance.seq_no < extreme_seq_no &&
             has_ssos_task(only_slotwise_suspended, ssos_qinstance)))) {
-         extreme_seq_no = ssos_qinstance->seq_no;
+         extreme_seq_no = ssos_qinstance.seq_no;
       }
    }
 
-   for_each_sl(ssos_tree_elem, slotwise_sos_tree_qinstances) {
-      ssos_qinstance_t *ssos_qinstance = (ssos_qinstance_t *) sge_sl_elem_data(ssos_tree_elem);
-
-
+   for (auto &ssos_qinstance : slotwise_sos_tree_qinstances) {
       /* Search in all queues in current depth, with highest/lowest seq_no
        * and with running/suspended tasks for the oldest/youngest task
        */
-      if (ssos_qinstance->depth == depth &&
-          ssos_qinstance->seq_no == extreme_seq_no) {
-         sge_sl_elem_t *ssos_task_elem = nullptr;
-         bool oldest = (bool) (ssos_qinstance->action == SO_ACTION_LR);
+      if (ssos_qinstance.depth == depth &&
+          ssos_qinstance.seq_no == extreme_seq_no) {
+         bool oldest = (bool) (ssos_qinstance.action == SO_ACTION_LR);
 
          /* If we have to unsuspend and if we would look for the youngest job
           * for suspend, we have to look for the oldest job to unsuspend.
@@ -499,22 +447,19 @@ get_task_to_x_in_depth(sge_sl_list_t *slotwise_sos_tree_qinstances, uint32_t dep
             oldest = (bool) !oldest;
          }
 
-         for_each_sl(ssos_task_elem, ssos_qinstance->tasks) {
-            uint64_t start_time = 0;
-            ssos_task_t *ssos_task = (ssos_task_t *) sge_sl_elem_data(ssos_task_elem);
-
+         for (auto &ssos_task : ssos_qinstance.tasks) {
             if (suspend ||
-                (!suspend && is_ssos(only_slotwise_suspended, ssos_task->task))) {
-               start_time = ssos_task->task.get<JAT_start_time>();
+                (!suspend && is_ssos(only_slotwise_suspended, ssos_task.task))) {
+               const uint64_t start_time = ssos_task.task.get<JAT_start_time>();
                if (oldest && start_time < oldest_start_time) {
                   oldest_start_time = start_time;
-                  *ssos_task_to_x = ssos_task;
-                  *ssos_qinstance_to_x = ssos_qinstance;
+                  *ssos_task_to_x = &ssos_task;
+                  *ssos_qinstance_to_x = &ssos_qinstance;
                }
                if (!oldest && start_time > youngest_start_time) {
                   youngest_start_time = start_time;
-                  *ssos_task_to_x = ssos_task;
-                  *ssos_qinstance_to_x = ssos_qinstance;
+                  *ssos_task_to_x = &ssos_task;
+                  *ssos_qinstance_to_x = &ssos_qinstance;
                }
             }
          }
@@ -523,9 +468,9 @@ get_task_to_x_in_depth(sge_sl_list_t *slotwise_sos_tree_qinstances, uint32_t dep
 }
 
 /**
- * @brief Removes a task from the slotwise
+ * @brief Removes a task from the slotwise suspend on subordinate tree
  *
- * Removes a specific task from the slotwiese suspend on subordinate tree
+ * Removes a specific task from the slotwise suspend on subordinate tree
  * list. For this, it searches the task in all queue instances of the
  * list.
  *
@@ -536,25 +481,12 @@ get_task_to_x_in_depth(sge_sl_list_t *slotwise_sos_tree_qinstances, uint32_t dep
  * @note MT-NOTE: remove_task_from_slotwise_sos_tree() is not MT safe
  */
 static void
-remove_task_from_slotwise_sos_tree(sge_sl_list_t *slotwise_sos_tree_qinstances, uint32_t job_id, uint32_t task_id) {
-   sge_sl_elem_t *ssos_tree_elem = nullptr;
-   sge_sl_elem_t *ssos_task_elem = nullptr;
-   ssos_qinstance_t *ssos_qinstance = nullptr;
-   ssos_task_t *ssos_task = nullptr;
-
-   for_each_sl(ssos_tree_elem, slotwise_sos_tree_qinstances) {
-      ssos_qinstance = (ssos_qinstance_t *) sge_sl_elem_data(ssos_tree_elem);
-      for_each_sl(ssos_task_elem, ssos_qinstance->tasks) {
-         ssos_task = (ssos_task_t *) sge_sl_elem_data(ssos_task_elem);
-         if (ssos_task->job_id == job_id &&
-             ssos_task->task.get<JAT_task_number>() == task_id) {
-            sge_sl_dechain(ssos_qinstance->tasks, ssos_task_elem);
-            if (sge_sl_get_elem_count(ssos_qinstance->tasks) == 0) {
-               sge_sl_destroy(&(ssos_qinstance->tasks), nullptr);
-            }
-            sge_sl_elem_destroy(&ssos_task_elem, (sge_sl_destroy_f) destroy_slotwise_sos_task_elem);
-         }
-      }
+remove_task_from_slotwise_sos_tree(ssos_tree_t &slotwise_sos_tree_qinstances, const uint32_t job_id,
+                                   const uint32_t task_id) {
+   for (auto &ssos_qinstance : slotwise_sos_tree_qinstances) {
+      ssos_qinstance.tasks.remove_if([job_id, task_id](const ssos_task_t &ssos_task) {
+         return ssos_task.job_id == job_id && ssos_task.task.get<JAT_task_number>() == task_id;
+      });
    }
 }
 
@@ -573,23 +505,20 @@ remove_task_from_slotwise_sos_tree(sge_sl_list_t *slotwise_sos_tree_qinstances, 
  * @note MT-NOTE: x_most_extreme_task() is not MT safe
  */
 static bool
-x_most_extreme_task(sge_sl_list_t *slotwise_sos_tree_qinstances, const bool suspend, monitoring_t *monitor) {
+x_most_extreme_task(ssos_tree_t &slotwise_sos_tree_qinstances, const bool suspend, monitoring_t *monitor) {
    DENTER(TOP_LAYER);
 
    bool suspended_a_task = false;
    uint32_t depth = 0;
    uint32_t i;
-   sge_sl_elem_t *ssos_tree_elem = nullptr;
    ssos_qinstance_t *ssos_qinstance = nullptr;
    ssos_task_t *ssos_task = nullptr;
 
    /* Walk over the whole list and find biggest depth */
-   for_each_sl(ssos_tree_elem, slotwise_sos_tree_qinstances) {
-      ssos_qinstance = (ssos_qinstance_t *) sge_sl_elem_data(ssos_tree_elem);
-      depth = MAX(ssos_qinstance->depth, depth);
+   for (const auto &node : slotwise_sos_tree_qinstances) {
+      depth = MAX(node.depth, depth);
    }
 
-   ssos_qinstance = nullptr;
    if (suspend) {
       /* Walk over list, get oldest (youngest) job from qinstances of biggest depth */
       /* If there was no running job in one of the qinstances of biggest depth, repeat
@@ -627,13 +556,14 @@ x_most_extreme_task(sge_sl_list_t *slotwise_sos_tree_qinstances, const bool susp
    }
 
    if (ssos_task != nullptr && ssos_qinstance != nullptr) {
+      // copies: removing the task from the tree destroys *ssos_task
+      const uint32_t job_id = ssos_task->job_id;
+      const uint32_t task_id = ssos_task->task.get<JAT_task_number>();
+
       /* (un)suspend this task */
-      suspended_a_task = slotwise_x_on_subordinate(ssos_qinstance->qinstance,
-                                                   ssos_task->job_id, ssos_task->task.get<JAT_task_number>(),
-                                                   suspend, monitor);
+      suspended_a_task = slotwise_x_on_subordinate(ssos_qinstance->qinstance, job_id, task_id, suspend, monitor);
       if (suspended_a_task) {
-         remove_task_from_slotwise_sos_tree(slotwise_sos_tree_qinstances, ssos_task->job_id,
-                                            ssos_task->task.get<JAT_task_number>());
+         remove_task_from_slotwise_sos_tree(slotwise_sos_tree_qinstances, job_id, task_id);
       }
    }
    DRETURN(suspended_a_task);
@@ -642,19 +572,19 @@ x_most_extreme_task(sge_sl_list_t *slotwise_sos_tree_qinstances, const bool susp
 /**
  * @brief Collect the queue instances of a slotwise subordination (sub) tree
  *
- * Walks the slotwise subordinates of @p qinstance recursively and appends one
- * ssos_qinstance_t per queue instance to @p tree_qinstances. At depth 0 the
- * list is created and @p qinstance itself is added as the root.
+ * Walks the slotwise subordinates of @p qinstance recursively and adds one
+ * ssos_qinstance_t per queue instance at the front of @p tree_qinstances. At
+ * depth 0 @p qinstance itself is added as the root.
  *
  * @param qinstance the queue instance whose subtree is collected
- * @param tree_qinstances the list of ssos_qinstance_t; must point to nullptr at depth 0
+ * @param tree_qinstances the tree as a list; must be empty at depth 0, else nothing is added
  * @param depth the depth of @p qinstance in the tree
  *
  * @note MT-NOTE: get_slotwise_sos_sub_tree_qinstances() is not MT safe
  */
 static void
 get_slotwise_sos_sub_tree_qinstances(const ocs::tom::Element<ocs::tom::QU> qinstance,
-                                     sge_sl_list_t **tree_qinstances, uint32_t depth) {
+                                     ssos_tree_t &tree_qinstances, uint32_t depth) {
    DENTER(TOP_LAYER);
 
    ocs::tom::Element<ocs::tom::QU> sub_qinstance = nullptr;
@@ -664,25 +594,17 @@ get_slotwise_sos_sub_tree_qinstances(const ocs::tom::Element<ocs::tom::QU> qinst
     * (i.e. the root node of the tree), it was already added in the iteration before.
     */
    if (depth == 0) {
-      ssos_qinstance_t *ssos_qinstance = nullptr;
-
-      if (tree_qinstances == nullptr || *tree_qinstances != nullptr) {
+      if (!tree_qinstances.empty()) {
          DRETURN_VOID;
       }
 
-      /* special handling for the root node of the tree */
-      sge_sl_create(tree_qinstances);
-
-      /* first add the super qinstance to the list */
-      ssos_qinstance = new ssos_qinstance_t;
-      ssos_qinstance->seq_no = 0;    /* the super qinstance has always top priority */
-      ssos_qinstance->depth = 0;    /* the super qinstance is on top */
-      ssos_qinstance->action = 0;    /* the super qinstances tasks don't get modified */
-      ssos_qinstance->qinstance = qinstance;
-      ssos_qinstance->parent = nullptr; /* the super qinstance has no parent */
-      ssos_qinstance->tasks = nullptr; /* gets filled later */
-
-      sge_sl_insert(*tree_qinstances, ssos_qinstance, SGE_SL_FORWARD);
+      /* special handling for the root node of the tree: first add the super qinstance to the list */
+      auto &root = tree_qinstances.emplace_front();
+      root.seq_no = 0;    /* the super qinstance has always top priority */
+      root.depth = 0;     /* the super qinstance is on top */
+      root.action = 0;    /* the super qinstances tasks don't get modified */
+      root.qinstance = qinstance;
+      root.parent = nullptr; /* the super qinstance has no parent; the tasks get filled later */
       depth++;
    }
 
@@ -691,7 +613,6 @@ get_slotwise_sos_sub_tree_qinstances(const ocs::tom::Element<ocs::tom::QU> qinst
       const char *so_name = nullptr;
       const char *so_full_name = nullptr;
       std::string so_full_name_buffer;
-      ssos_qinstance_t *ssos_qinstance = nullptr;
 
       /* if it is slotwise subordinated, get the pointer to this qinstance list elem */
       if (so.get<SO_slots_sum>() > 0) {
@@ -708,15 +629,12 @@ get_slotwise_sos_sub_tree_qinstances(const ocs::tom::Element<ocs::tom::QU> qinst
          sub_qinstance = cqueue_list_locate_qinstance(master_cqueue_list, so_full_name);
 
          if (sub_qinstance != nullptr) {
-            ssos_qinstance = new ssos_qinstance_t;
-            ssos_qinstance->seq_no = so.get<SO_seq_no>();
-            ssos_qinstance->action = so.get<SO_action>();
-            ssos_qinstance->depth = depth;
-            ssos_qinstance->qinstance = sub_qinstance;
-            ssos_qinstance->parent = qinstance;
-            ssos_qinstance->tasks = nullptr; /* gets filled later */
-
-            sge_sl_insert(*tree_qinstances, ssos_qinstance, SGE_SL_FORWARD);
+            auto &node = tree_qinstances.emplace_front();
+            node.seq_no = so.get<SO_seq_no>();
+            node.action = so.get<SO_action>();
+            node.depth = depth;
+            node.qinstance = sub_qinstance;
+            node.parent = qinstance;   /* the tasks get filled later */
 
             get_slotwise_sos_sub_tree_qinstances(sub_qinstance, tree_qinstances, depth + 1);
          }
@@ -732,14 +650,14 @@ get_slotwise_sos_sub_tree_qinstances(const ocs::tom::Element<ocs::tom::QU> qinst
  * instances of the tree. For suspend, they are stored in the tree list; for
  * unsuspend, the tasks suspended by slotwise subordination are stored instead.
  *
- * @param qinstances_in_slotwise_sos_tree the tree as a list of ssos_qinstance_t
+ * @param qinstances_in_slotwise_sos_tree the tree as a list of ssos_qinstance_t, receives the tasks
  * @param suspend whether tasks to suspend (true) or to unsuspend (false) are collected
  * @return the number of running, unsuspended tasks in the tree
  *
  * @note MT-NOTE: count_running_jobs_in_slotwise_sos_tree() is not MT safe
  */
 static uint32_t
-count_running_jobs_in_slotwise_sos_tree(sge_sl_list_t *qinstances_in_slotwise_sos_tree, const bool suspend) {
+count_running_jobs_in_slotwise_sos_tree(ssos_tree_t &qinstances_in_slotwise_sos_tree, const bool suspend) {
    DENTER(TOP_LAYER);
 
    /* Walk over job list and get the tasks that are running in the qinstances
@@ -749,13 +667,9 @@ count_running_jobs_in_slotwise_sos_tree(sge_sl_list_t *qinstances_in_slotwise_so
    const auto master_job_list = ocs::DataStore::master_list_rw<SGE_TYPE_JOB>(true);
    uint32_t sum = 0;
 
-   if (qinstances_in_slotwise_sos_tree != nullptr &&
-       sge_sl_get_elem_count(qinstances_in_slotwise_sos_tree) > 0) {
-      const char *host_name = nullptr;
-      ssos_qinstance_t *first_qinstance = nullptr;
-
-      sge_sl_data(qinstances_in_slotwise_sos_tree, (void **) &first_qinstance, SGE_SL_FORWARD);
-      host_name = first_qinstance->qinstance.get<QU_qhostname>();
+   if (!qinstances_in_slotwise_sos_tree.empty()) {
+      // the host of the first node, which is the one added last
+      const char *host_name = qinstances_in_slotwise_sos_tree.front().qinstance.get<QU_qhostname>();
 
       for (const auto job : master_job_list) {
          for (const auto task : job.get<JB_ja_tasks>()) {
@@ -769,7 +683,6 @@ count_running_jobs_in_slotwise_sos_tree(sge_sl_list_t *qinstances_in_slotwise_so
                const char *qinstance_name = nullptr;
                const char *task_gdi_qname = nullptr;
                uint32_t status = 0;
-               sge_sl_elem_t *sl_elem = nullptr;
 
                /* Count all tasks in state JRUNNING and store tasks to suspend. */
                state = task.get<JAT_state>();
@@ -790,11 +703,8 @@ count_running_jobs_in_slotwise_sos_tree(sge_sl_list_t *qinstances_in_slotwise_so
                    * tree.
                    */
                   task_gdi_qname = task_gdi.get<JG_qname>();
-                  for_each_sl(sl_elem, qinstances_in_slotwise_sos_tree) {
-                     ssos_qinstance_t *ssos_qinstance = nullptr;
-
-                     ssos_qinstance = (ssos_qinstance_t *) sge_sl_elem_data(sl_elem);
-                     qinstance_name = ssos_qinstance->qinstance.get<QU_full_name>();
+                  for (auto &ssos_qinstance : qinstances_in_slotwise_sos_tree) {
+                     qinstance_name = ssos_qinstance.qinstance.get<QU_full_name>();
                      if (strcmp(task_gdi_qname, qinstance_name) == 0) {
                         /* The qinstance of the current task is in our ssos tree, now
                          * we can count this task.
@@ -802,15 +712,7 @@ count_running_jobs_in_slotwise_sos_tree(sge_sl_list_t *qinstances_in_slotwise_so
                         sum++;
                         if (suspend) {
                            /* Store the running tasks in our ssos tree list. */
-                           auto *ssos_task = new ssos_task_t;
-
-                           if (ssos_qinstance->tasks == nullptr) {
-                              sge_sl_create(&(ssos_qinstance->tasks));
-                           }
-
-                           ssos_task->job_id = job.get<JB_job_number>();
-                           ssos_task->task = task;
-                           sge_sl_insert(ssos_qinstance->tasks, ssos_task, SGE_SL_FORWARD);
+                           ssos_qinstance.tasks.push_front({job.get<JB_job_number>(), task});
                            break;
                         }
                      }
@@ -831,23 +733,13 @@ count_running_jobs_in_slotwise_sos_tree(sge_sl_list_t *qinstances_in_slotwise_so
                    * in the slotwise sos tree list.
                    */
                   task_gdi_qname = task_gdi.get<JG_qname>();
-                  for_each_sl(sl_elem, qinstances_in_slotwise_sos_tree) {
-                     ssos_qinstance_t *ssos_qinstance = nullptr;
-
-                     ssos_qinstance = (ssos_qinstance_t *) sge_sl_elem_data(sl_elem);
-                     qinstance_name = ssos_qinstance->qinstance.get<QU_full_name>();
+                  for (auto &ssos_qinstance : qinstances_in_slotwise_sos_tree) {
+                     qinstance_name = ssos_qinstance.qinstance.get<QU_full_name>();
                      if (strcmp(task_gdi_qname, qinstance_name) == 0) {
                         /* The qinstance of the current task is in our ssos tree, so
                          * we can store this task in our ssos tree list.
                          */
-                        auto *ssos_task = new ssos_task_t;
-                        if (ssos_qinstance->tasks == nullptr) {
-                           sge_sl_create(&(ssos_qinstance->tasks));
-                        }
-
-                        ssos_task->job_id = job.get<JB_job_number>();
-                        ssos_task->task = task;
-                        sge_sl_insert(ssos_qinstance->tasks, ssos_task, SGE_SL_FORWARD);
+                        ssos_qinstance.tasks.push_front({job.get<JB_job_number>(), task});
                         break;
                      }
                   }
@@ -875,28 +767,21 @@ unsuspend_all_tasks_in_slotwise_sub_tree(const ocs::tom::Element<ocs::tom::QU> q
    DENTER(TOP_LAYER);
 
    const bool suspend = false;
-   sge_sl_list_t *qinstances_in_slotwise_sos_tree = nullptr;
-   sge_sl_elem_t *ssos_qinstance_elem = nullptr;
-   ssos_qinstance_t *ssos_qinstance = nullptr;
-   sge_sl_elem_t *ssos_task_elem = nullptr;
-   ssos_task_t *ssos_task = nullptr;
 
    if (qinstance) {
       /* get the slotwise sos sub tree of this qinstance as a list */
-      get_slotwise_sos_sub_tree_qinstances(qinstance, &qinstances_in_slotwise_sos_tree, 0);
+      ssos_tree_t qinstances_in_slotwise_sos_tree;
+      get_slotwise_sos_sub_tree_qinstances(qinstance, qinstances_in_slotwise_sos_tree, 0);
 
       /* fill the tree list with all slotwise suspended tasks */
       count_running_jobs_in_slotwise_sos_tree(qinstances_in_slotwise_sos_tree, suspend);
 
-      for_each_sl(ssos_qinstance_elem, qinstances_in_slotwise_sos_tree) {
-         ssos_qinstance = (ssos_qinstance_t *) sge_sl_elem_data(ssos_qinstance_elem);
-         for_each_sl(ssos_task_elem, ssos_qinstance->tasks) {
-            ssos_task = (ssos_task_t *) sge_sl_elem_data(ssos_task_elem);
-            slotwise_x_on_subordinate(ssos_qinstance->qinstance, ssos_task->job_id,
-                                      ssos_task->task.get<JAT_task_number>(), suspend, monitor);
+      for (const auto &ssos_qinstance : qinstances_in_slotwise_sos_tree) {
+         for (const auto &ssos_task : ssos_qinstance.tasks) {
+            slotwise_x_on_subordinate(ssos_qinstance.qinstance, ssos_task.job_id,
+                                      ssos_task.task.get<JAT_task_number>(), suspend, monitor);
          }
       }
-      sge_sl_destroy(&qinstances_in_slotwise_sos_tree, (sge_sl_destroy_f) destroy_slotwise_sos_tree_elem);
    }
    DRETURN_VOID;
 }
@@ -934,23 +819,17 @@ check_new_slotwise_subordinate_tree(const ocs::tom::Element<ocs::tom::QU> qinsta
 
       slots_sum = get_slotwise_sos_threshold(root_qinstance);
       if (slots_sum > 0) {
-         sge_sl_list_t *qinstances_in_slotwise_sos_tree = nullptr;
-         sge_sl_elem_t *ssos_qinstance_elem = nullptr;
-         ssos_qinstance_t *ssos_qinstance = nullptr;
-         const char *cqueue_name = nullptr;
-
          /* get the slotwise sos tree as a list */
-         get_slotwise_sos_sub_tree_qinstances(root_qinstance,
-                                              &qinstances_in_slotwise_sos_tree, 0);
+         ssos_tree_t qinstances_in_slotwise_sos_tree;
+         get_slotwise_sos_sub_tree_qinstances(root_qinstance, qinstances_in_slotwise_sos_tree, 0);
 
          for (const auto new_so : new_so_list) {
             const char *new_so_name = nullptr;
 
             new_so_name = new_so.get<SO_name>();
             if (new_so_name != nullptr) {
-               for_each_sl(ssos_qinstance_elem, qinstances_in_slotwise_sos_tree) {
-                  ssos_qinstance = (ssos_qinstance_t *) sge_sl_elem_data(ssos_qinstance_elem);
-                  cqueue_name = ssos_qinstance->qinstance.get<QU_qname>();
+               for (const auto &ssos_qinstance : qinstances_in_slotwise_sos_tree) {
+                  const char *cqueue_name = ssos_qinstance.qinstance.get<QU_qname>();
 
                   if (strcmp(cqueue_name, new_so_name) == 0) {
                      /*
@@ -970,8 +849,6 @@ check_new_slotwise_subordinate_tree(const ocs::tom::Element<ocs::tom::QU> qinsta
                break;
             }
          }
-         sge_sl_destroy(&qinstances_in_slotwise_sos_tree,
-                        (sge_sl_destroy_f) destroy_slotwise_sos_tree_elem);
       }
    }
    DRETURN(success);
@@ -998,7 +875,6 @@ do_slotwise_x_on_subordinate_check(const ocs::tom::Element<ocs::tom::QU> qinstan
                                    const bool check_subtree_only, monitoring_t *monitor) {
    DENTER(TOP_LAYER);
 
-   sge_sl_list_t *qinstances_in_slotwise_sos_tree = nullptr;
    ocs::tom::Element<ocs::tom::QU> super_qinstance = nullptr;
    uint32_t running_jobs = 0;
    uint32_t slots_sum = 0;
@@ -1037,7 +913,8 @@ do_slotwise_x_on_subordinate_check(const ocs::tom::Element<ocs::tom::QU> qinstan
    }
 
    /* get the slotwise sos tree as a list */
-   get_slotwise_sos_sub_tree_qinstances(super_qinstance, &qinstances_in_slotwise_sos_tree, 0);
+   ssos_tree_t qinstances_in_slotwise_sos_tree;
+   get_slotwise_sos_sub_tree_qinstances(super_qinstance, qinstances_in_slotwise_sos_tree, 0);
 
    /* count the number and store informations about all running tasks in the list */
    running_jobs = count_running_jobs_in_slotwise_sos_tree(qinstances_in_slotwise_sos_tree, suspend);
@@ -1055,7 +932,7 @@ do_slotwise_x_on_subordinate_check(const ocs::tom::Element<ocs::tom::QU> qinstan
          ret = x_most_extreme_task(qinstances_in_slotwise_sos_tree, suspend, monitor);
       } while (ret && (--diff) > 0);
    }
-   sge_sl_destroy(&qinstances_in_slotwise_sos_tree, (sge_sl_destroy_f) destroy_slotwise_sos_tree_elem);
+   qinstances_in_slotwise_sos_tree.clear();
 
    if (suspend && !check_subtree_only) {
       /* Walk the tree from the leaves to the root */
