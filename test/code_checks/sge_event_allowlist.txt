@@ -6,7 +6,4 @@
 
 source/clients/qconf/ocs_qconf_attr.cc                       3
 source/clients/qsh/ocs_qsh.cc                                3
-source/libs/gdi/ocs_gdi_ClientServerBase.cc                  1
-source/libs/japi/drmaa.cc                                   16
-source/libs/sgeobj/sge_ulong.cc                             44
 source/libs/uti/sge_log.h                                    7   # the log macros that fill the buffer

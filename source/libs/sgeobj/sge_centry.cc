@@ -711,7 +711,7 @@ ocs_centry_list_drop_earlier_request(const ocs::tom::List<ocs::tom::CE> this_lis
  * @param allow_neg_consumable true allows a negative value for a consumable
  *                             resource; false makes the function return -1 for one
  *
- * @return error 0 on success -1 on error an error message will be written into SGE_EVENT
+ * @return 0 on success, -1 on an error, whose message is added to answer_list
  */
 int centry_list_fill_request(const ocs::tom::List<ocs::tom::CE> this_list, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                              const ocs::tom::ConstList<ocs::tom::CE> master_centry_list,
@@ -1014,7 +1014,7 @@ request_next_token(char **pos) {
  *
  * A name given twice keeps one entry, with the later value.
  *
- * @todo CLEANUP: add answer_list remove SGE_EVENT
+ * @todo CLEANUP: add an answer_list for the error messages, which are only logged
  *
  * @param[in] complex_attributes the list the parsed entries are added to, taken over;
  *                               a new list is created when it is an empty handle

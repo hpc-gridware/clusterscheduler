@@ -895,7 +895,7 @@ store_mod_request(const ocs::tom::ConstElement<ocs::tom::EV> client, const uint3
 
    DEBUG(MSG_SGETEXT_MODIFIEDINLIST_SSSS, ruser, rhost, client.get<EV_name>(), MSG_EVE_EVENTCLIENT);
 
-   // Build the answer for the requester itself instead of passing SGE_EVENT.
+   // Build the answer for the requester itself instead of passing the log buffer.
    // DEBUG() fills that buffer only when the log level is at least LOG_DEBUG,
    // which it is not at the default log_info, so the line above leaves the
    // buffer untouched and the requester used to receive whatever this worker

@@ -331,9 +331,10 @@ static int init_qtask_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, print_func_t
    fname = std::string(cell_root) + "/common/qtask";
 
    if (!(fp = fopen(fname.c_str(), "r")) && errno != ENOENT) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_CANT_OPEN_SS, fname.c_str(), ocs_strerror(errno));
-      answer_list_add(alpp, SGE_EVENT, STATUS_EDISK, ANSWER_QUALITY_ERROR);
-      (*ostream)("%s", SGE_EVENT);
+      std::string text;
+      ocs::uti::sprintf_assign(text, MSG_SGETEXT_CANT_OPEN_SS, fname.c_str(), ocs_strerror(errno));
+      answer_list_add(alpp, text.c_str(), STATUS_EDISK, ANSWER_QUALITY_ERROR);
+      (*ostream)("%s", text.c_str());
       goto Error;
    }
    if (fp) {
@@ -361,23 +362,26 @@ static int init_qtask_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, print_func_t
 
    /* user settings */
    if (pwd == nullptr) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_USER_INVALIDNAMEX_S , user_name);
-      answer_list_add(alpp, SGE_EVENT, STATUS_ENOSUCHUSER, ANSWER_QUALITY_ERROR);
-      (*ostream)("%s", SGE_EVENT);
+      std::string text;
+      ocs::uti::sprintf_assign(text, MSG_USER_INVALIDNAMEX_S, user_name);
+      answer_list_add(alpp, text.c_str(), STATUS_ENOSUCHUSER, ANSWER_QUALITY_ERROR);
+      (*ostream)("%s", text.c_str());
       goto Error;
    }
    if (!pwd->pw_dir) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_USER_NOHOMEDIRFORUSERX_S , user_name);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EDISK, ANSWER_QUALITY_ERROR);
-      (*ostream)("%s", SGE_EVENT);
+      std::string text;
+      ocs::uti::sprintf_assign(text, MSG_USER_NOHOMEDIRFORUSERX_S, user_name);
+      answer_list_add(alpp, text.c_str(), STATUS_EDISK, ANSWER_QUALITY_ERROR);
+      (*ostream)("%s", text.c_str());
       goto Error;
    }
    fname = std::string(pwd->pw_dir) + "/.qtask";
 
    if (!(fp = fopen(fname.c_str(), "r")) && errno != ENOENT) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_CANT_OPEN_SS, fname.c_str(), ocs_strerror(errno));
-      answer_list_add(alpp, SGE_EVENT, STATUS_EDISK, ANSWER_QUALITY_ERROR);
-      (*ostream)("%s", SGE_EVENT);
+      std::string text;
+      ocs::uti::sprintf_assign(text, MSG_SGETEXT_CANT_OPEN_SS, fname.c_str(), ocs_strerror(errno));
+      answer_list_add(alpp, text.c_str(), STATUS_EDISK, ANSWER_QUALITY_ERROR);
+      (*ostream)("%s", text.c_str());
       goto Error;
    }
    if (fp) {

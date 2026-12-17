@@ -257,6 +257,23 @@ std::string &ocs_double_append(std::string &out, const double value, const ocs::
 }
 
 /**
+ * @brief Reports an error of ulong_parse_date_time_from_string() and sets the result to -1
+ *
+ * @param[out] this_ulong  the result of the parse, set to -1 (cast to uint32_t)
+ * @param[out] answer_list receives the error answer; if nullptr the message is printed to stderr instead
+ * @param[in]  text        the error message
+ */
+static void
+date_parse_error(uint32_t *this_ulong, ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *text) {
+   if (answer_list != nullptr) {
+      answer_list_add(answer_list, text, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+   } else {
+      fprintf(stderr, "\n%s\n", text);
+   }
+   *this_ulong = -1;
+}
+
+/**
  * @brief Parse a date/time specifier into seconds since the epoch.
  *
  * Parses a string of the form [[CC]YY]MMDDhhmm[.SS] (as accepted by the
@@ -288,14 +305,7 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
    struct tm *tmp_timeptr,timeptr;
 
    if (!string || string[0] == '\0') {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_PARSE_NODATE);
-      if (answer_list) {
-         answer_list_add(answer_list, SGE_EVENT, 
-                         STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-      } else {
-         fprintf(stderr,"\n%s\n", SGE_EVENT);
-      }
-      *this_ulong = -1;   
+      date_parse_error(this_ulong, answer_list, MSG_PARSE_NODATE);
       DRETURN(false);
    }
 
@@ -304,14 +314,7 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
    // extra byte for the terminator, so the bound is '>=', not '>' (CS-2349,
    // CWE-193/CWE-787 off-by-one stack overflow).
    if (strlen(string) >= sizeof(stringT)) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_PARSE_STARTTIMETOOLONG);
-      if (answer_list) {
-         answer_list_add(answer_list, SGE_EVENT, 
-                         STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-      } else {
-         fprintf(stderr,"\n%s\n", SGE_EVENT);
-      }
-      *this_ulong = -1;
+      date_parse_error(this_ulong, answer_list, MSG_PARSE_STARTTIMETOOLONG);
       DRETURN(false);
    }
 
@@ -330,14 +333,7 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
    }
 
    if ((i != 0) && (i != 2)) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_PARSE_INVALIDSECONDS);
-      if (answer_list) {
-         answer_list_add(answer_list, SGE_EVENT, 
-                         STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-      } else {
-         fprintf(stderr,"\n%s\n", SGE_EVENT);
-      }
-      *this_ulong = -1;
+      date_parse_error(this_ulong, answer_list, MSG_PARSE_INVALIDSECONDS);
       DRETURN(false);
    }
 
@@ -345,14 +341,7 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
    i = non_seconds != nullptr ? strlen(non_seconds) : 0;
 
    if ((i != 8) && (i != 10) && (i != 12)) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_PARSE_INVALIDHOURMIN);
-      if (answer_list) {
-         answer_list_add(answer_list, SGE_EVENT, 
-                         STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-      } else {
-         fprintf(stderr,"\n%s\n", SGE_EVENT);
-      }
-      *this_ulong = -1;
+      date_parse_error(this_ulong, answer_list, MSG_PARSE_INVALIDHOURMIN);
       DRETURN(false);
    }
 
@@ -381,13 +370,7 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
    if (i>=10) {
       timeptr.tm_year = field(non_seconds, year_fieldlen);
       if (timeptr.tm_year < 0) {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_PARSE_NODATEFROMINPUT);
-         if (answer_list) {
-            answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-         } else {
-            fprintf(stderr, "\n%s\n", SGE_EVENT);
-         }
-         *this_ulong = -1;
+         date_parse_error(this_ulong, answer_list, MSG_PARSE_NODATEFROMINPUT);
          DRETURN(false);
       }
       if (i==12) {
@@ -409,14 +392,7 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
 
    timeptr.tm_mon = field(non_seconds, 2) - 1; /* 00==Jan, we don't like that do we */
    if ((timeptr.tm_mon>11)||(timeptr.tm_mon<0)) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_PARSE_INVALIDMONTH);
-      if (answer_list) {
-         answer_list_add(answer_list, SGE_EVENT, 
-                         STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-      } else {
-         fprintf(stderr,"\n%s\n", SGE_EVENT);
-      }
-      *this_ulong = -1;
+      date_parse_error(this_ulong, answer_list, MSG_PARSE_INVALIDMONTH);
       DRETURN(false);
    }
 
@@ -428,14 +404,7 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
    /* yea, we should do it by mon ths */
    if ((timeptr.tm_mday > 31) || (timeptr.tm_mday < 1)) {
       /* actually mktime() should frigging do it */
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_PARSE_INVALIDDAY);
-      if (answer_list) {
-         answer_list_add(answer_list, SGE_EVENT, 
-                         STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-      } else {
-         fprintf(stderr,"\n%s\n", SGE_EVENT);
-      }
-      *this_ulong = -1;
+      date_parse_error(this_ulong, answer_list, MSG_PARSE_INVALIDDAY);
       DRETURN(false);
    }
 
@@ -443,28 +412,14 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
    non_seconds+=2;
 
    if ((timeptr.tm_hour > 23) || (timeptr.tm_hour < 0)) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_PARSE_INVALIDHOUR);
-      if (answer_list) {
-         answer_list_add(answer_list, SGE_EVENT, 
-                         STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-      } else {
-         fprintf(stderr,"\n%s\n", SGE_EVENT);
-      }
-      *this_ulong = -1;
+      date_parse_error(this_ulong, answer_list, MSG_PARSE_INVALIDHOUR);
       DRETURN(false);
    }
 
    timeptr.tm_min = field(non_seconds, 2);
 
    if ((timeptr.tm_min > 59)||(timeptr.tm_min < 0)) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_PARSE_INVALIDMINUTE);
-      if (answer_list) {
-         answer_list_add(answer_list, SGE_EVENT, 
-                         STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-      } else {
-         fprintf(stderr,"\n%s\n", SGE_EVENT);
-      }
-      *this_ulong = -1;
+      date_parse_error(this_ulong, answer_list, MSG_PARSE_INVALIDMINUTE);
       DRETURN(false);
    }
 
@@ -472,14 +427,7 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
       timeptr.tm_sec = field(seconds, 2);
    }
    if ((timeptr.tm_sec>59)||(timeptr.tm_sec<0)) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_PARSE_INVALIDSECOND);
-      if (answer_list) {
-         answer_list_add(answer_list, SGE_EVENT, 
-                         STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-      } else {
-         fprintf(stderr,"\n%s\n", SGE_EVENT);
-      }
-      *this_ulong = -1;
+      date_parse_error(this_ulong, answer_list, MSG_PARSE_INVALIDSECOND);
       DRETURN(false);
    }
 
@@ -493,14 +441,7 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
    DPRINTF("mktime returned: %ld\n",gmt_secs);
 
    if (gmt_secs < 0) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_PARSE_NODATEFROMINPUT);
-      if (answer_list) {
-         answer_list_add(answer_list, SGE_EVENT, 
-                         STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-      } else {
-         fprintf(stderr,"\n%s\n", SGE_EVENT);
-      }
-      *this_ulong = -1;
+      date_parse_error(this_ulong, answer_list, MSG_PARSE_NODATEFROMINPUT);
       DRETURN(false);
    }
 

@@ -1174,10 +1174,7 @@ int ocs::QStatModelBase::select_by_resource_list(const ocs::tom::List<ocs::tom::
    DENTER(TOP_LAYER);
 
    if (centry_list_fill_request(resource_list, nullptr, centry_list, true, true, false)) {
-      /*
-      ** error message gets written by centry_list_fill_request into
-      ** SGE_EVENT
-      */
+      // centry_list_fill_request() adds its error message to the answer list, none is passed here
       DRETURN(-1);
    }
 
