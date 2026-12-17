@@ -42,9 +42,7 @@
 #include <cstdlib>
 #include <sys/types.h>
 
-#if 0
-#define QEVENT_SHOW_ALL
-#endif
+// define QEVENT_SHOW_ALL to subscribe to and print all events, not only the job related ones
 
 #if defined(FREEBSD) || defined(NETBSD) || defined(DARWIN)
 #include <sys/time.h>

@@ -81,13 +81,8 @@
  */
 #define MAKEEXITSTATUS(x) (x << 8)
 
-#if 0
-// For debugging purposes, qrsh_starter
-// can write a trace file (/tmp/qrsh_starter.log).
-// Enable the setting of ENABLE_QRSH_STARTER_TRACNING and
-// add qrsh_trace() calls as required.
-#define ENABLE_QRSH_STARTER_TRACING
-#endif
+// For debugging purposes, qrsh_starter can write a trace file (/tmp/qrsh_starter.log):
+// define ENABLE_QRSH_STARTER_TRACING and add qrsh_trace() calls as required.
 
 static pid_t child_pid = 0;
 
@@ -460,16 +455,6 @@ static std::vector<char *> split_command(char *command) {
       }
    }
 
-#if 0
-   /* debug code */
-   fflush(stderr);
-   fprintf(stdout, "counter = %zu\n", counter);
-   for (size_t i = 0; i < args.size(); i++) {
-      fprintf(stdout, "split_command: args[%zu] = %s\n", i, args[i]);
-   }
-   fflush(stdout);
-#endif
-
    return args;
 }
 
@@ -703,21 +688,6 @@ static int startJob(char *command, char *wrapper, int noshell) {
 
       args.push_back(nullptr);
 
-#if 0
-{
-   /* debug code */
-   int i;
-
-   fflush(stdout) ; fflush(stderr);
-   printf("qrsh_starter: executing %s\n", cmd);
-   for(i = 1; args[i] != nullptr; i++) {
-      printf("args[%d] = %s\n", i, args[i]);
-   }
-   printf("\n");
-   fflush(stdout) ; fflush(stderr);
-}
-#endif
-
       SETPGRP;
 #if defined(ENABLE_QRSH_STARTER_TRACING)
       qrsh_trace("Child: PID=%d, PGID=%d, SID=%d\n", child_pid, getpgid(child_pid), getsid(child_pid));
@@ -839,25 +809,8 @@ int main(int argc, char *argv[]) {
       exit(EXIT_FAILURE);
    }
 
-#if 0
-   // If we have a pty, then block SIGHUP?
-   // Otherwise, a job (cat) will be killed with SIGHUP as soon as STDIN_FILENO is closed
-   // by the sge_shepherd commlib_to_pty thread.
-   // @todo Make it optional? Via execd_params? Or better per job?
-   sigset_t mask;
-
-   // Initialize the signal mask
-   sigemptyset(&mask);
-
-   // Add SIGHUP to the mask
-   sigaddset(&mask, SIGHUP);
-
-   // Block SIGHUP
-   sigprocmask(SIG_BLOCK, &mask, nullptr);
-      //perror("sigprocmask");
-      //return 1;
-   //}
-#endif
+   // @todo With a pty, blocking SIGHUP would keep a job (e.g. cat) from being killed by SIGHUP as soon as the
+   //       sge_shepherd commlib_to_pty thread closes STDIN_FILENO. Make it optional, via execd_params or per job?
 
    /* setup environment */
    std::optional<std::string> command = setEnvironment(argv[1], wrapper);
