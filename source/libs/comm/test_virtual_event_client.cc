@@ -171,10 +171,6 @@ extern int main(int argc, char **argv) {
       if (retval != CL_RETVAL_OK) {
          if (retval == CL_RETVAL_CONNECTION_NOT_FOUND) {
 
-#if 0
-            printf("opening connection to %s/%s/%d\n", argv[3], "virtual_master", 1);
-#endif
-
 
             /* shutdown when virtual qmaster is not running anymore */
             if (events_received > 0) {
@@ -187,20 +183,12 @@ extern int main(int argc, char **argv) {
             }
          }
       } else {
-#if 0
-         printf("received message from %s/%s/%ld: \"%s\" (%ld bytes)\n", sender->comp_host.c_str(),
-                sender->comp_name.c_str(),
-                sender->comp_id, message->payload.data(), message->message_length);
-#endif
          gettimeofday(&now, nullptr);
          shutdown_time = now.tv_sec + SGE_TEST_VIRTUAL_CLIENT_SHUTDOWN_TIMEOUT;
          events_received++;
          cl_com_free_message(&message);
          cl_com_free_endpoint(&sender);
       }
-#if 0
-      printf("status: %s\n",cl_get_error_text(retval));
-#endif
 
       if (first_message_sent == 0) {
          const char data[6] = "event";
@@ -212,9 +200,6 @@ extern int main(int argc, char **argv) {
          if (retval == CL_RETVAL_OK) {
             snd_messages++;
          }
-#if 0
-         printf("sending a event hello message: %s\n",cl_get_error_text(retval) );
-#endif
       }
    }
 

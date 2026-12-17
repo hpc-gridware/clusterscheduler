@@ -401,10 +401,6 @@ void *my_event_thread(void *t_conf) {
                   first = 1;
                }
                snprintf(help, sizeof(help), "event nr.: %d", event_nr);
-#if 0
-               printf(" \"%s\" -> sending event to %s/%s/%ld\n", thread_config->thread_name.c_str(),
-                      client->comp_host.c_str(), client->comp_name.c_str(), client->comp_id);
-#endif
                ret_val = cl_commlib_send_message(handle, client->comp_host.c_str(), client->comp_name.c_str(),
                                                  client->comp_id,
                                                  CL_MIH_MAT_NAK, ocs::ByteBuffer::copy_of(help, DATA_SIZE),

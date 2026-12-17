@@ -837,9 +837,6 @@ void cl_thread_default_cleanup_function(cl_thread_settings_t *thread_config) {
       thread_config->thread_state.store(CL_THREAD_CANCELED, std::memory_order_release);
       DPRINTF_LAYER(COMMT_LAYER, "cl_thread_default_cleanup_function() called");
       /*  There is no need to unset thread config */
-#if 0
-      cl_thread_unset_thread_config();
-#endif
    }
 }
 

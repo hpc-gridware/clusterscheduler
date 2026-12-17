@@ -164,9 +164,6 @@ extern int main(int argc, char **argv) {
    DPRINTF_LAYER(COMMD_LAYER, "component is %s", "client");
    DPRINTF_LAYER(COMMD_LAYER, "id ist %d", ocs_test_cl_number<int>(argv[3], "argument 3"));
 #define SELECT_TIMEOUT 1
-#if 0
-#define CREATE_SERVICE
-#endif
 
 #ifdef CREATE_SERVICE
    cl_com_append_known_endpoint_from_name(argv[1], "server", 1,ocs_test_cl_number<int>(argv[2], "argument 2"),

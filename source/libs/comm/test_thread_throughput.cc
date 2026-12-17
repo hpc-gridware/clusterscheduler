@@ -168,12 +168,6 @@ extern int main(int argc, char **argv) {
       tmode = CL_RW_THREAD;
       arg_found = 1;
    }
-#if 0
-   if (strcmp(argv[1],"pool") == 0) {
-      tmode = CL_THREAD_POOL;
-      arg_found = 1;
-   }
-#endif
    if (argc == 3) {
       run_seconds = ocs_test_cl_number<int>(argv[2], "argument 2");
       if (run_seconds <= 0) {

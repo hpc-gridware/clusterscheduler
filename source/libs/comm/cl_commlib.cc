@@ -5770,21 +5770,9 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
             if (cl_thread_wait_for_thread_condition(handle->app_condition,
                                                 handle->select_sec_timeout,
                                                 handle->select_usec_timeout) == CL_RETVAL_OK) {
-               // @todo CS-1740 The following code would speed up shutdown of qrsh and also of listener threads,
-               // but breaks drmaa code - needs further analysis.
-#if 0
-               // The app_condition is triggered by commlib itself when new messages are received,
-               // but also by application code, e.g., to wake up a thread from receiving messages.
-               // If the app_condition was triggered, but no new messages were received,
-               // we leave the while loop waiting for messages.
-               messages_ready_lock.lock();
-               if (handle->messages_ready_for_read == 0) {
-                  DPRINTF_LAYER(COMMD_LAYER,
-                                "app_condition has been triggered and no new messages, leaving while loop (1)");
-                  //done_on_app_condition_triggered = true;
-               }
-               messages_ready_lock.unlock();
-#endif
+               // @todo CS-1740 Leaving the loop when the app_condition was triggered without new messages
+               //       (messages_ready_for_read == 0) would speed up the shutdown of qrsh and of the listener
+               //       threads, but breaks drmaa - needs further analysis.
             }
          }
       } else {
@@ -5823,23 +5811,9 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                if (return_value == CL_RETVAL_CONDITION_WAIT_TIMEOUT) {
                   DPRINTF_LAYER(COMMD_LAYER, "APPLICATION GOT CONDITION WAIT TIMEOUT");
                }
-               // @todo CS-1740 The following code would speed up shutdown of qrsh and also of listener threads,
-               // but breaks drmaa code - needs further analysis.
-#if 0
-               if (return_value == CL_RETVAL_OK) {
-                  // The app_condition is triggered by commlib itself when new messages are received,
-                  // but also by application code, e.g., to wake up a thread from receiving messages.
-                  // If the app_condition was triggered, but no new messages were received,
-                  // we leave the while loop waiting for messages.
-                  messages_ready_lock.lock();
-                  if (handle->messages_ready_for_read == 0) {
-                     DPRINTF_LAYER(COMMD_LAYER,
-                                   "app_condition has been triggered and no new messages, leaving while loop (2)");
-                     done_on_app_condition_triggered = true;
-                  }
-                  messages_ready_lock.unlock();
-               }
-#endif
+               // @todo CS-1740 Leaving the loop when the app_condition was triggered without new messages
+               //       (messages_ready_for_read == 0) would speed up the shutdown of qrsh and of the listener
+               //       threads, but breaks drmaa - needs further analysis.
                break;
          }
          /* at this point the handle->connection_list must be unlocked */

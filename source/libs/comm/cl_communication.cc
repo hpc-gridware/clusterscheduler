@@ -2512,20 +2512,8 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique
    }
 
 
-#if 0
-   /* CR:
-    *
-    * enable this code for 1:1 mapping or for virtual host mapping
-    * (e.g. my_virtual_hostname real_host_name in alias file )
-    *
-    * DO NOT FORGET TO ALSO ENABLE A CHECK IN ocs::comm::HostAliasList::add() THAT THE ALIAS IS NOT TAKEN
-    */
-
-   if (const auto resolved = hostlist->aliases().resolved_name_of(unresolved_host); resolved) {
-      alias_name = *resolved;
-      DPRINTF_LAYER(COMMD_LAYER, "unresolved host name is aliased to %s", alias_name.c_str());
-   }
-#endif
+   // Virtual host mapping (an alias for an unresolved host name) would be resolved here; it also needs a check
+   // in ocs::comm::HostAliasList::add() that the alias is not taken yet.
 
    /* Try to find unresolved hostname in hostlist */
    ocs::comm::HostList::Lock host_list_lock = hostlist->lock();
@@ -4047,63 +4035,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             }
          }
 
-#if 0
-         /* This code is currently not used but should be used in the future, don't remove it */
-                  if (connection->crm_state == CL_CRM_CS_CONNECTED) {
-                     if ( connection->handler != nullptr && connection->was_accepted) {
-                        /* TODO */
-                        /* set check_allowed_host_list to 1 if the commlib should check the
-                           allowed host list to enable cl_com_add_allowed_host() calls */
-                        int check_allowed_host_list = 0;
-                        if (connection->handler->allowed_host_list == nullptr && check_allowed_host_list != 0) {
-                           connection_status_text = MSG_CL_TCP_FW_CONNECTION_STATUS_TEXT_CLIENT_NOT_IN_ALLOWED_HOST_LIST;
-                           cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ACCESS_DENIED, MSG_CL_TCP_FW_ALLOWED_HOST_LIST_NOT_DEFINED );
-                           connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED;
-                           connection->crm_state = CL_CRM_CS_DENIED;
-                           DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::uti::or_null(connection_status_text));
-                        } else {
-                           int is_ok = 0;
-                           if ( check_allowed_host_list != 0) {
-                              // the host names are resolved without holding the list's mutex
-                              const std::vector<std::string> allowed_hosts =
-                                      connection->handler->allowed_host_list->snapshot();
-                              for (const std::string &allowed_host : allowed_hosts) {
-                                 std::string resolved_host;
-                                 retval = cl_com_cached_gethostbyname(allowed_host.c_str(), &resolved_host, nullptr,
-                                                                      nullptr, nullptr);
-                                 if (retval == CL_RETVAL_OK && !resolved_host.empty()) {
-                                    if (cl_com_compare_hosts(resolved_host.c_str(),
-                                                             connection->client_host_name.c_str()) == CL_RETVAL_OK) {
-                                       is_ok = 1;
-                                       break;
-                                    }
-                                 }
-                              }
-                           } else {
-                              DPRINTF_LAYER(COMMD_LAYER, "allowed host list check is not activated");
-                              is_ok = 1;
-                           }
-
-                           if (is_ok != 1) {
-                              connection_status_text = MSG_CL_TCP_FW_CONNECTION_STATUS_TEXT_CLIENT_NOT_IN_ALLOWED_HOST_LIST;
-
-                              ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_HOST_X_NOT_IN_ALOWED_HOST_LIST_S,
-                                                       connection->client_host_name.c_str());
-                              cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ACCESS_DENIED,
-                                                                error_text.c_str());
-
-                              connection->crm_state = CL_CRM_CS_DENIED;
-                              connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED;
-
-                              /* overwrite the last error */
-                              connection->crm_state_error = error_text;
-                              connection_status_text = connection->crm_state_error.c_str();
-                           }
-                        }
-                     }
-                  }
-
-#endif
+         // @todo Accepted connections are not checked against the allowed host list of the handler
+         //       (cl_com_add_allowed_host()); such a check would deny clients that are not in it.
          {
             std::string tmp_str;
             const int tmp_retval = cl_com_get_parameter_list_string(&tmp_str);
@@ -4494,23 +4427,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             }
          }
 
-         // @todo Why are we setting gdi timeout here?
-         //       It is set explicitly from GDI by calling cl_com_set_synchron_receive_timeout()
-         //       when it is re-set here to defaults, this overwrites explicit settings
-         //       e.g., in sge_shepherd_ijs.cc setting the synchron_receive_timeout to 1.
-         //       Testsuite test issue_2372 is testing "gdi_timeout", it works fine with the following
-         //       code disabled.
-#if 0
-         {
-            std::string gdi_timeout;
-            if (cl_com_get_parameter_list_value("gdi_timeout", &gdi_timeout) == CL_RETVAL_OK) {
-               // strict (CS-3438), the code is disabled: a value that is no number keeps the timeout
-               if (int timeout = 0; ocs::uti::parse_number(gdi_timeout, timeout)) {
-                  cl_com_set_synchron_receive_timeout(connection->handler, timeout);
-               }
-            }
-         }
-#endif
+         // The gdi_timeout parameter is deliberately not applied with cl_com_set_synchron_receive_timeout():
+         // GDI sets that timeout explicitly, applying it here would overwrite explicit settings, e.g. the
+         // timeout of 1 in sge_shepherd_ijs.cc. Testsuite test issue_2372 tests "gdi_timeout" this way.
 
          crm_message.reset();
          DPRINTF_LAYER(COMMD_LAYER, "our local comp_id is: %d", (int) connection->local->comp_id);

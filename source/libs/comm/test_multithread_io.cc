@@ -298,19 +298,6 @@ void *my_multi_read_thread(void *t_conf) {
          cl_com_free_message(&message);
       }
 
-#if 0
-      DPRINTF_LAYER(COMMD_LAYER, "wait for event ...");
-      if ((ret_val = cl_thread_wait_for_event(thread_config,0,thread_config->thread_id*1000*1000 )) != CL_RETVAL_OK) {  /* nothing to do sleep 1 sec */
-         switch(ret_val) {
-            case CL_RETVAL_CONDITION_WAIT_TIMEOUT:
-               DPRINTF_LAYER(COMMD_LAYER, "condition wait timeout");
-               break;
-            default:
-               DPRINTF_LAYER(COMMD_LAYER, ">got error<: %s", cl_get_error_text(ret_val));
-               do_exit = 1;
-         }
-      }
-#endif
    }
 
    DPRINTF_LAYER(COMMD_LAYER, "exiting ...");

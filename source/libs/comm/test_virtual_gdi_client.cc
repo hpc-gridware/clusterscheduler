@@ -173,20 +173,6 @@ extern int main(int argc, char **argv) {
          exit(1);
       }
 
-#if 0
-      printf("local hostname is \"%s\"\n", handle->local->comp_host.c_str());
-      printf("local component is \"%s\"\n", handle->local->comp_name.c_str());
-      printf("local component id is \"%ld\"\n", handle->local->comp_id);
-#endif
-
-#if 0
-      {
-         int i;
-         cl_com_get_connect_port(handle, &i);
-         printf("connecting to port \"%d\" on host \"%s\"\n", i, argv[3]);
-      }
-#endif
-
       while (do_shutdown == 0) {
          int retval = 0;
          cl_com_message_t *message = nullptr;

@@ -64,21 +64,8 @@ namespace ocs::comm {
          return false;
       }
 
-#if 0
-      /* CR:
-       *
-       * enable this code for 1:1 mapping or for virtual host mapping
-       * (e.g. my_virtual_hostname real_host_name in alias file )
-       *
-       * DO NOT FORGET TO ALSO ENABLE CODE IN cl_com_cached_gethostbyname()
-       */
-      if (std::any_of(entries_.begin(), entries_.end(), [alias_name](const HostAlias &entry) {
-         return equal_ignoring_case(entry.alias_name, alias_name);
-      })) {
-         // hostname for alias exists already
-         return false;
-      }
-#endif
+      // Virtual host mapping would also need a check here that the alias is not taken yet, see
+      // cl_com_cached_gethostbyname().
 
       entries_.push_back({std::string(resolved_name), std::string(alias_name)});
       return true;

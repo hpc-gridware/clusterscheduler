@@ -86,15 +86,10 @@ namespace ocs::comm {
 /** @brief Highest message id before the counter wraps
  *
  * @warning Only 65535, because application code still stores client ids in a
- *          `u_short`. The 32 bit value beside it in the source is disabled
- *          behind `#if 0` and cannot be enabled until that is fixed - a busy
- *          qmaster wraps a 16 bit counter quickly.
+ *          `u_short`. The 32 bit value 4294967295UL cannot be used until that
+ *          is fixed - a busy qmaster wraps a 16 bit counter quickly.
  */
-#if 0
-#define CL_DEFINE_MAX_MESSAGE_ID                     4294967295UL
-#else
 #define CL_DEFINE_MAX_MESSAGE_ID                     65535
-#endif
 
 /** @brief Longest host name the commlib handles
  *

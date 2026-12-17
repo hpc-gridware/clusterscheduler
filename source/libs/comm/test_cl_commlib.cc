@@ -110,9 +110,6 @@ unsigned long my_application_status(std::string *info_message) {
    if (info_message != nullptr) {
       *info_message = "not specified (state 1)";
    }
-#if 0
-   received_qping++;
-#endif
    if (received_qping > 10) {
       do_shutdown = 1;
    }
@@ -289,36 +286,8 @@ extern int main(int argc, char **argv) {
       if (runs <= 0) {
          do_shutdown = 1;
       }
-#if 0
-      {
-         std::vector<ocs::comm::EndpointEntry> matches;
-         const struct {
-            char *component_name;
-            unsigned long component_id;
-            bool only_connected;
-            const char *title;
-         } searches[] = {
-            {nullptr, 1, true, "connected endpoints with id=1:"},
-            {nullptr, 1, false, "connected and known endpoints with id=1:"},
-            {(char *) "client", 0, false, "connected and known endpoints with comp_name=client:"},
-         };
-         for (const auto &search : searches) {
-            cl_commlib_search_endpoint(handle, nullptr, search.component_name, search.component_id,
-                                       search.only_connected, matches);
-            printf("\n%s\n", search.title);
-            printf("=====================================================\n");
-            for (const ocs::comm::EndpointEntry &match : matches) {
-               printf("%s/%s/%lu\n", match.comp_host.c_str(), match.comp_name.c_str(), match.comp_id);
-            }
-         }
-      }
-#endif
 
-#if 0
-      /* TODO: check behaviour for unknown host and for a host which is down */
-      cl_commlib_send_message(handle, "down_host", "nocomp", 1, CL_MIH_MAT_ACK, ocs::ByteBuffer::copy_of("blub", 5),
-                              nullptr, 1, 1, true); /* check wait for ack / ack_types  TODO*/
-#endif
+      // TODO: check the behaviour for an unknown host and for a host which is down
 
       ret_val = cl_commlib_receive_message(handle, nullptr, nullptr, 0, false, 0, &message, &sender);
       DPRINTF_LAYER(COMMD_LAYER, "cl_commlib_receive_message() returned %s", cl_get_error_text(ret_val));

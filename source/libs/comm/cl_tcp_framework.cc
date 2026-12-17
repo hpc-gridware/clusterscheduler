@@ -202,25 +202,6 @@ int cl_com_tcp_set_connect_port(cl_com_connection_t *connection, int port) {
    return CL_RETVAL_UNKNOWN;
 }
 
-#if 0
-/** @brief Write the TCP private data of a connection as debug messages
- *
- * @param connection the connection, may be nullptr
- */
-static void cl_dump_tcp_private(cl_com_connection_t* connection) {
-   cl_com_tcp_private_t* private_com = nullptr;
-   if (connection == nullptr) {
-      DPRINTF_LAYER(COMMT_LAYER, "connection is nullptr");
-   } else {
-      if ( (private_com=cl_com_tcp_get_private(connection)) != nullptr) {
-         DPRINTF_LAYER(COMMT_LAYER, "server port: %d", private_com->server_port);
-         DPRINTF_LAYER(COMMT_LAYER, "connect_port: %d", private_com->connect_port);
-         DPRINTF_LAYER(COMMT_LAYER, "socked fd: %d", private_com->sockfd);
-      }
-   }
-}
-#endif
-
 #if defined(OCS_WITH_OPENSSL)
 /**
  * @brief Closes the socket of a connection whose TLS connect failed and reports the error.

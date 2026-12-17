@@ -97,10 +97,6 @@ extern int main(int argc, char **argv) {
    cl_com_handle_t *handle = nullptr;
    cl_com_message_t *message = nullptr;
    cl_com_endpoint_t *sender = nullptr;
-#if 0
-   cl_com_endpoint_t* clients[10] = { nullptr, nullptr, nullptr, nullptr, nullptr,
-                                      nullptr, nullptr, nullptr, nullptr, nullptr };
-#endif
    int i;
    unsigned long max_connections;
 
