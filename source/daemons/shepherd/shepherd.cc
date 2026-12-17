@@ -152,7 +152,6 @@ static int signalled_ckpt_job = 0; /* marker if signalled a ckpt job */
 
 
 /* function forward declarations */
-static int notify_tasker(u_long32 exit_status);
 static int start_child(const char *childname, char *script_file, pid_t *pidp,
                        int timeout, int ckpt_type, bool is_interactive_job);
 static int wait_my_builtin_ijs_child(int pid, const char *childname, int timeout,
@@ -1355,7 +1354,6 @@ static int start_child(
       ** the status that waitpid and finally start_child returns is
       ** reserved for the exit status of the job
       */
-      notify_tasker(exit_status);
       return exit_status;
    }
 
@@ -1409,9 +1407,6 @@ static int start_child(
 
       /******* write usage to file "usage" ************/
       shepherd_write_usage_file(wait_status, exit_status, child_signal, start_time, end_time, &rusage);
-
-      /* this is SEMPA stuff */
-      notify_tasker(exit_status);
 
       exit_status_for_qrsh = exit_status;
 
@@ -3005,123 +3000,6 @@ shepherd_signal_job(pid_t pid, int sig) {
      first_kill = 0;
      first_kill_ts = time(nullptr);
    }
-}
-
-/**
- * @brief Tell a PVM tasker that its task has finished
- *
- * Reads PVM_TASKER_PID, SIG_INFO_FILE and PVM_TASK_ID from the `environment` file and, if all three are set,
- * writes the signal info file for the tasker.
- *
- * @param exit_status exit status of the job
- * @return 0 on success or if there is no tasker to notify, 1 on error
- */
-static int notify_tasker(u_long32 exit_status)
-{
-   const char *const filename = "environment";
-   FILE *fp;
-   std::string buf;
-   char *name;
-   const char *value;
-   int line=0;
-   pid_t tasker_pid;
-   // CS-873: the lines and the values have any length; a value of more than 999 characters overflowed the
-   // former fixed buffers, and the rest of a line longer than 9999 characters was read as a line of its own
-   std::string pvm_tasker_pid, sig_info_file, pvm_task_id;
-
-   if (!(fp = fopen(filename, "r"))) {
-      shepherd_error(1, "can't open environment file: %s", strerror(errno));
-      return 1;
-   }
-
-   while (ocs_shepherd_read_env_line(fp, buf)) {
-      line++;
-
-      if (buf.empty())     /* empty line */
-         continue;
-
-      name = strtok(buf.data(), "=");
-      if (!name) {
-         shepherd_error(1, "error reading environment file: line=%d, "
-                        "contents:%s", line, buf.c_str());
-         FCLOSE(fp);
-         return 1;
-      }
-      value = strtok(nullptr, "\n");
-      if (!value)
-         value = "";
-
-      if (!strcmp(name, "PVM_TASKER_PID"))
-         pvm_tasker_pid = ocs_env_file_decode_value(value);  // CS-3319: escaped like all values of the file
-      if (!strcmp(name, "SIG_INFO_FILE"))
-         sig_info_file = ocs_env_file_decode_value(value);
-      if (!strcmp(name, "PVM_TASK_ID"))
-         pvm_task_id = ocs_env_file_decode_value(value);
-
-      /*
-       * CS-2764: this used to call sge_set_env_value(name, value) here, which put the whole
-       * environment of the job into the environment of the shepherd itself - a side effect
-       * nothing here needs, the three values above are read into their own buffers. The
-       * procedures which run after the job, epilog and pe_stop, are forked from this process
-       * and inherited it, so they saw the loader and interpreter variables of the submission
-       * even where they do not run as the job owner. Their environment comes from
-       * sge_set_environment(), which reads the same file.
-       */
-   }
-
-   FCLOSE(fp);
-
-   if (pvm_tasker_pid.empty() || sig_info_file.empty() || pvm_task_id.empty()) {
-      shepherd_trace("no tasker to notify");
-      return 0;
-   }
-
-   if (sscanf(pvm_tasker_pid.c_str(), pid_t_fmt, &tasker_pid)!=1) {
-      shepherd_error(1, "unable to parse pvm tasker pid from \"%s\"",
-                     pvm_tasker_pid.c_str());
-      return 1;
-   }
-
-   if (shepherd_write_sig_info_file(sig_info_file.c_str(), pvm_task_id.c_str(), exit_status)) {
-      char *job_owner;
-      struct passwd *pw=nullptr;
-      struct passwd pw_struct;
-      char *buffer;
-      int size;
-
-      /* sig_info_file has to be removed by tasker
-       * and tasker runs in user mode
-       */
-      job_owner = get_conf_val("job_owner");
-      size = get_pw_buffer_size();
-      buffer = sge_malloc(size);
-      int lookup_error = 0;
-      pw = sge_getpwnam_r(job_owner, &pw_struct, buffer, size, &lookup_error);
-      if (pw == nullptr) {
-         shepherd_error_user_lookup(job_owner, lookup_error);
-      }
-      if (chown(sig_info_file.c_str(), pw->pw_uid, -1) != 0) {
-         dstring ds = DSTRING_INIT;
-         shepherd_error(1, "can't chown sig_info_file %s to user %s: %s",
-                        sig_info_file.c_str(), job_owner, sge_strerror(errno, &ds));
-         /* no sge_dstring_free needed - shepherd_error exited */
-      }
-      sge_free(&buffer);
-   }
-
-   shepherd_trace("signalling tasker with pid #" pid_t_fmt, tasker_pid);
-
-   sge_switch2start_user();
-   kill(tasker_pid, SIGCHLD);
-#ifdef SIGCLD
-   kill(tasker_pid, SIGCLD);
-#endif
-   sge_switch2admin_user();
-
-   return 0;
-FCLOSE_ERROR:
-   shepherd_error(1, MSG_FILE_ERRORCLOSEINGXY_SS, filename, strerror(errno));
-   return 1;
 }
 
 /*------------------------------------------------------------------*/
