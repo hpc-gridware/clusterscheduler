@@ -63,10 +63,6 @@ int
 checkpointed_file_exists();
 
 bool
-shepherd_write_sig_info_file(const char *filename, const char *task_id,
-                             u_long32 exit_status);
-
-bool
 shepherd_read_qrsh_file(const char *filename, pid_t *qrsh_pid);
 
 bool

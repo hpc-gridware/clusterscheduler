@@ -195,29 +195,6 @@ FCLOSE_ERROR:
    return false;
 }
 
-bool
-shepherd_write_sig_info_file(const char *filename, const char *task_id,
-                             u_long32 exit_status)
-{
-   bool ret = true;
-   FILE *fp = nullptr;
-
-   fp = fopen(filename, "a");
-   if (fp != nullptr) {
-      FPRINTF((fp, "%s " sge_u32"\n", task_id, exit_status));
-      FCLOSE(fp);
-   } else {
-      shepherd_error(1, MSG_FILE_NOOPEN_SS, filename, strerror(errno));
-      ret = false;
-   }
-   return ret;
-FPRINTF_ERROR:
-FCLOSE_ERROR:
-   shepherd_error(1, MSG_FILE_NOCLOSE_SS, filename, strerror(errno));
-   return false;
-}
-
-
 bool shepherd_write_osjobid_file(const char *osjobid)
 {
    bool ret = true;
