@@ -699,8 +699,8 @@ sge_c_gdi_process_in_worker(ocs::gdi::Packet *packet, ocs::gdi::Task *task,
             sge_c_gdi_procedure(ao, packet, task, command, sub_command, monitor);
             break;
          default:
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_SGETEXT_UNKNOWNOP);
-            answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(&(task->answer_list), STATUS_ENOIMP, ANSWER_QUALITY_ERROR,
+                                    SFNMAX, MSG_SGETEXT_UNKNOWNOP);
       }
    });
 
@@ -829,8 +829,8 @@ sge_c_gdi_get_in_worker(gdi_object_t *ao, ocs::gdi::Packet *packet, ocs::gdi::Ta
          if (task->target == ocs::gdi::Target::SME_LIST && !sge_has_event_client(EV_ID_SCHEDD)) {
             answer_list_add(&(task->answer_list), MSG_SGETEXT_JOBINFOMESSAGESOUTDATED, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
          } else if (ao == nullptr || ao->list_type == SGE_TYPE_NONE) {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_OPNOIMPFORTARGET_S, __func__);
-            answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(&(task->answer_list), STATUS_ENOIMP, ANSWER_QUALITY_ERROR,
+                                    MSG_SGETEXT_OPNOIMPFORTARGET_S, __func__);
          } else {
             // the type of the master list is given at run time by the target
             const ocs::tom::RawList data_source = ocs::DataStore::master_list_raw_rw(ao->list_type);
@@ -1042,8 +1042,8 @@ sge_c_gdi_add(ocs::gdi::Packet *packet, ocs::gdi::Task *task,
       } else if (ao == nullptr) {
          // a target without a table entry has no element type; every request is refused
          for (auto n = requests.size(); n > 0; n--) {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_OPNOIMPFORTARGET_S, __func__);
-            answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(&(task->answer_list), STATUS_ENOIMP, ANSWER_QUALITY_ERROR,
+                                    MSG_SGETEXT_OPNOIMPFORTARGET_S, __func__);
          }
       } else if (task->target == ocs::gdi::Target::EH_LIST && !strcmp(to_cstr(EXECD), packet->commproc)) {
          const bool is_restart = sub_command == ocs::gdi::SubCommand::EXECD_RESTART;
@@ -1083,8 +1083,7 @@ sge_c_gdi_add(ocs::gdi::Packet *packet, ocs::gdi::Task *task,
 void
 ocs_gdi_del_unsupported(ocs::tom::ListPtr<ocs::tom::AN> *alpp) {
    DENTER(GDI_LAYER);
-   snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_OPNOIMPFORTARGET_S, "sge_c_gdi_del");
-   answer_list_add(alpp, SGE_EVENT, STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
+   answer_list_add_sprintf(alpp, STATUS_ENOIMP, ANSWER_QUALITY_ERROR, MSG_SGETEXT_OPNOIMPFORTARGET_S, "sge_c_gdi_del");
    DRETURN_VOID;
 }
 
@@ -1336,8 +1335,8 @@ static void sge_c_gdi_copy([[maybe_unused]] gdi_object_t *ao, ocs::gdi::Packet *
    } else {
       // the element type of another target is not fixed for COPY; every element is refused
       for (auto n = ocs::tom::ConstRawList(task->data_list).size(); n > 0; n--) {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_OPNOIMPFORTARGET_S, __func__);
-         answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(&(task->answer_list), STATUS_ENOIMP, ANSWER_QUALITY_ERROR,
+                                 MSG_SGETEXT_OPNOIMPFORTARGET_S, __func__);
       }
    }
    DRETURN_VOID;
@@ -1714,8 +1713,8 @@ static void sge_c_gdi_mod(gdi_object_t *ao, ocs::gdi::Packet *packet, ocs::gdi::
          default:
             // a target without a table entry has no element type; every element is refused
             for (auto n = ocs::tom::ConstRawList(task->data_list).size(); n > 0; n--) {
-               snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_OPNOIMPFORTARGET_S, __func__);
-               answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
+               answer_list_add_sprintf(&(task->answer_list), STATUS_ENOIMP, ANSWER_QUALITY_ERROR,
+                                       MSG_SGETEXT_OPNOIMPFORTARGET_S, __func__);
             }
             break;
       }
@@ -1808,8 +1807,7 @@ sge_chck_mod_perm_user(const ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::to
          break;
       }
       default:
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_OPNOIMPFORTARGET_S, __func__);
-         answer_list_add(alpp, SGE_EVENT, STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(alpp, STATUS_ENOIMP, ANSWER_QUALITY_ERROR, MSG_SGETEXT_OPNOIMPFORTARGET_S, __func__);
          DRETURN(false);
    }
 
@@ -1952,8 +1950,8 @@ sge_task_check_get_perm_host(ocs::gdi::Packet *packet, ocs::gdi::Task *task) {
 
             // host must be either admin/submit or exec host
             if (!is_admin_host && !is_submit_host && !is_exec_host) {
-               snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_NOSUBMITORADMINHOST_S, packet->host);
-               answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_EDENIED2HOST, ANSWER_QUALITY_ERROR);
+               answer_list_add_sprintf(&(task->answer_list), STATUS_EDENIED2HOST, ANSWER_QUALITY_ERROR,
+                                       MSG_SGETEXT_NOSUBMITORADMINHOST_S, packet->host);
                DRETURN(false);
             }
             break;
@@ -1961,8 +1959,8 @@ sge_task_check_get_perm_host(ocs::gdi::Packet *packet, ocs::gdi::Task *task) {
          default:
             // for all other targets host must be an admin host or submit host
                if (!is_admin_host && !is_submit_host) {
-                  snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_NOSUBMITORADMINHOST_S, packet->host);
-                  answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_EDENIED2HOST, ANSWER_QUALITY_ERROR);
+                  answer_list_add_sprintf(&(task->answer_list), STATUS_EDENIED2HOST, ANSWER_QUALITY_ERROR,
+                                          MSG_SGETEXT_NOSUBMITORADMINHOST_S, packet->host);
                   DRETURN(false);
                }
          break;

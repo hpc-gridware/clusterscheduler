@@ -836,8 +836,8 @@ namespace {
             view = Traits::make_json_view(parameter);
             break;
          default:
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, "unsupported output format requested in " SFQ, __func__);
-            answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(&(task->answer_list), STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
+                                    "unsupported output format requested in " SFQ, __func__);
             DRETURN_VOID;
       }
 
@@ -1292,17 +1292,16 @@ void sge_c_gdi_procedure(gdi_object_t *ao, ocs::gdi::Packet *packet, ocs::gdi::T
    }
 
    if (name_matched) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE,
-               "stored procedure \"" SFN "/" SFN "\" cannot be executed as " SFN " on " SFN,
-               name.c_str(), sub_name.c_str(), to_string(cmd).c_str(),
-               to_string(task->target).c_str());
-      answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(&(task->answer_list), STATUS_ENOIMP, ANSWER_QUALITY_ERROR,
+                              "stored procedure \"" SFN "/" SFN "\" cannot be executed as " SFN " on " SFN,
+                              name.c_str(), sub_name.c_str(), to_string(cmd).c_str(), to_string(task->target).c_str());
       DRETURN_VOID;
    }
 
    // show an error if no method was found
-   snprintf(SGE_EVENT, SGE_EVENT_SIZE, "requested stored procedure \"" SFN "/" SFN "\" is not available", name.c_str(), sub_name.c_str());
-   answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
+   answer_list_add_sprintf(&(task->answer_list), STATUS_ENOIMP, ANSWER_QUALITY_ERROR,
+                           "requested stored procedure \"" SFN "/" SFN "\" is not available", name.c_str(),
+                           sub_name.c_str());
 
    DRETURN_VOID;
 }

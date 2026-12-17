@@ -357,9 +357,9 @@ multiple_occurances(ocs::tom::ListPtr<ocs::tom::AN> *alpp,
    for (const auto ep1 : lp1) {
       const char *s = ep1.template get<F>();
       if (lp2.template find_first<F>(s)) {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_GDI_MULTIPLE_OCCUR_SSSS,
-                  (F == US_name) ? MSG_OBJ_USERSET : MSG_JOB_PROJECT, s, obj_name, name);
-         answer_list_add(alpp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                 MSG_GDI_MULTIPLE_OCCUR_SSSS, (F == US_name) ? MSG_OBJ_USERSET : MSG_JOB_PROJECT, s,
+                                 obj_name, name);
          DRETURN(-1);
       }
    }

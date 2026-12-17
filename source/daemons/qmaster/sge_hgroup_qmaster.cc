@@ -371,9 +371,9 @@ hgroup_mod_hostlist(const ocs::tom::Element<ocs::tom::HGRP> hgroup, ocs::tom::Li
                       */
                      ;
                   } else {
-                     snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_HGROUP_CYCLEINDEF_SS, add_group.get<HR_name>().c_str(),
-                              hgroup.get<HGRP_name>().c_str());
-                     answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+                     answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                             MSG_HGROUP_CYCLEINDEF_SS, add_group.get<HR_name>().c_str(),
+                                             hgroup.get<HGRP_name>().c_str());
                      ret = false;
                   }
                }

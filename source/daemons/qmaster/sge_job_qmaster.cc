@@ -483,13 +483,12 @@ sge_gdi_add_job(ocs::tom::ElementPtr<ocs::tom::JB> &jep, ocs::tom::ListPtr<ocs::
    }
 
    if (!job_is_array(job)) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_JOB_SUBMITJOB_US,
-               job.get<JB_job_number>(), job.get<JB_job_name>());
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_JOB_SUBMITJOB_US,
+                              job.get<JB_job_number>(), job.get<JB_job_name>());
    } else {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_JOB_SUBMITJOBARRAY_UUUUS, job.get<JB_job_number>(),
-               start, end, step, job.get<JB_job_name>());
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_JOB_SUBMITJOBARRAY_UUUUS,
+                              job.get<JB_job_number>(), start, end, step, job.get<JB_job_name>());
    }
-   answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
 
    /* do job logging */
    ocs::ReportingFileWriter::create_new_job_records(nullptr, job);
@@ -1906,9 +1905,8 @@ mod_task_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs:
             *trigger |= MOD_EVENT;
          }
 
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_JOB_SETSHAREFUNC_SSUUU,
-                  packet->user, packet->host, jobid, jataskid, uval);
-         answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+         answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO,
+                                 MSG_JOB_SETSHAREFUNC_SSUUU, packet->user, packet->host, jobid, jataskid, uval);
       }
 
    }
@@ -1984,11 +1982,11 @@ mod_task_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs:
 
       if (new_hold != old_hold) {
          if (is_array) {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JATASK_SUU, MSG_JOB_HOLD, jobid, jataskid);
+            answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_SGETEXT_MOD_JATASK_SUU, MSG_JOB_HOLD,
+                                    jobid, jataskid);
          } else {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_HOLD, jobid);
+            answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_HOLD, jobid);
          }
-         answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
       }
    }
 
@@ -2305,8 +2303,8 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
          *trigger |= MOD_EVENT;
       }
 
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_JOB_SETOVERRIDETICKS_SSUU, packet->user, packet->host, jobid, uval);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO,
+                              MSG_JOB_SETOVERRIDETICKS_SSUU, packet->user, packet->host, jobid, uval);
    }
 
    /* ---- JB_priority */
@@ -2328,9 +2326,8 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
 
       job_normalize_priority(new_job, uval);
 
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_JOB_PRIOSET_SSUI, packet->user, packet->host, jobid,
-               ((int) (uval)) - BASE_PRIORITY);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO,
+                              MSG_JOB_PRIOSET_SSUI, packet->user, packet->host, jobid, ((int) (uval)) - BASE_PRIORITY);
    }
 
    /* ---- JB_jobshare */
@@ -2352,8 +2349,8 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
 
       new_job.set<JB_jobshare>(uval);
 
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_JOB_JOBSHARESET_SSUU, packet->user, packet->host, jobid, uval);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO,
+                              MSG_JOB_JOBSHARESET_SSUU, packet->user, packet->host, jobid, uval);
    }
 
    /* ---- JB_ar */
@@ -2374,8 +2371,8 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       /* ok, do it */
       new_job.set<JB_ar>(uval);
 
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_JOB_JOBARSET_SSUU, packet->user, packet->host, jobid, uval);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO,
+                              MSG_JOB_JOBARSET_SSUU, packet->user, packet->host, jobid, uval);
    }
 
 
@@ -2389,8 +2386,8 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       } else {
          new_job.set<JB_deadline>(jep.get<JB_deadline>());
          *trigger |= MOD_EVENT;
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_DEADLINETIME, jobid);
-         answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+         answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO,
+                                 MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_DEADLINETIME, jobid);
       }
    }
 
@@ -2400,8 +2397,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       DPRINTF("got new JB_execution_time\n");
       new_job.set<JB_execution_time>(jep.get<JB_execution_time>());
       *trigger |= MOD_EVENT;
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_STARTTIME, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_STARTTIME, jobid);
    }
 
    /* ---- JB_account */
@@ -2413,8 +2409,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       }
       new_job.set<JB_account>(jep.get<JB_account>());
       *trigger |= MOD_EVENT;
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_ACCOUNT, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_ACCOUNT, jobid);
    }
 
    /* ---- JB_cwd, with the path aliases that translate it on the execution host */
@@ -2434,8 +2429,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       }
       new_job.set<JB_cwd>(jep.get<JB_cwd>());
       *trigger |= MOD_EVENT;
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_WD, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_WD, jobid);
    }
 
    /* ---- JB_checkpoint_name */
@@ -2451,8 +2445,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       }
       new_job.set<JB_checkpoint_name>(ckpt_name);
       *trigger |= MOD_EVENT;
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_OBJ_CKPT, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_SGETEXT_MOD_JOBS_SU, MSG_OBJ_CKPT, jobid);
    }
 
    /* ---- JB_stderr_path_list */
@@ -2465,8 +2458,8 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       }
       new_job.set<JB_stderr_path_list>(jep.get<JB_stderr_path_list>().clone(""));
       *trigger |= MOD_EVENT;
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_STDERRPATHLIST, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO,
+                              MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_STDERRPATHLIST, jobid);
    }
 
    /* ---- JB_stdin_path_list */
@@ -2479,8 +2472,8 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       }
       new_job.set<JB_stdin_path_list>(jep.get<JB_stdin_path_list>().clone(""));
       *trigger |= MOD_EVENT;
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_STDINPATHLIST, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO,
+                              MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_STDINPATHLIST, jobid);
    }
 
    /* ---- JB_reserve */
@@ -2488,8 +2481,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       DPRINTF("got new JB_reserve\n");
       new_job.set<JB_reserve>(jep.get<JB_reserve>());
       *trigger |= MOD_EVENT;
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_RESERVE, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_RESERVE, jobid);
    }
 
    /* ---- JB_merge_stderr */
@@ -2497,8 +2489,8 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       DPRINTF("got new JB_merge_stderr\n");
       new_job.set<JB_merge_stderr>(jep.get<JB_merge_stderr>());
       *trigger |= MOD_EVENT;
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_MERGEOUTPUT, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO,
+                              MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_MERGEOUTPUT, jobid);
    }
 
    /* ---- JB_pe - need to do it *before* JB_request_set_list */
@@ -2514,8 +2506,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       }
       new_job.set<JB_pe>(pe_name);
       *trigger |= MOD_EVENT;
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_OBJ_PE, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_SGETEXT_MOD_JOBS_SU, MSG_OBJ_PE, jobid);
    }
 
    /* ---- JB_pe_range */
@@ -2538,8 +2529,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       new_job.set<JB_pe_range>(std::move(pe_range));
 
       *trigger |= MOD_EVENT;
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_SLOTRANGE, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_SLOTRANGE, jobid);
    }
 
    // ---- JB_request_set_list
@@ -2590,8 +2580,8 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
 
             job_set_hard_resource_list(new_job, resource_list.clone(), scope);
             *trigger |= MOD_EVENT;
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_HARDRESOURCELIST, jobid);
-            answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+            answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO,
+                                    MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_HARDRESOURCELIST, jobid);
          }
 
 
@@ -2613,8 +2603,8 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
             }
             job_set_soft_resource_list(new_job, resource_list_ce.clone(), scope);
             *trigger |= MOD_EVENT;
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_SOFTRESOURCELIST, jobid);
-            answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+            answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO,
+                                    MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_SOFTRESOURCELIST, jobid);
          }
 
 
@@ -2628,8 +2618,8 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
             }
             job_set_hard_queue_list(new_job, queue_list.clone(), scope);
             *trigger |= MOD_EVENT;
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_HARDQLIST, jobid);
-            answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+            answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO,
+                                    MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_HARDQLIST, jobid);
          }
 
 
@@ -2643,8 +2633,8 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
             }
             job_set_soft_queue_list(new_job, queue_list_qr.clone(), scope);
             *trigger |= MOD_EVENT;
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_SOFTQLIST, jobid);
-            answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+            answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO,
+                                    MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_SOFTQLIST, jobid);
          }
 
          // JRS_allocation_rule
@@ -2655,8 +2645,8 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
             }
             job_set_allocation_rule(new_job, allocation_rule, scope);
             *trigger |= MOD_EVENT;
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_ALLOCATION_RULE, jobid);
-            answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+            answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO,
+                                    MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_ALLOCATION_RULE, jobid);
          }
       } // foreach scope
 
@@ -2669,16 +2659,15 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
    if (jep.has<JB_mail_options>()) {
       DPRINTF("got new JB_mail_options\n");
       new_job.set<JB_mail_options>(jep.get<JB_mail_options>());
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_MAILOPTIONS, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO,
+                              MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_MAILOPTIONS, jobid);
    }
 
    /* ---- JB_mail_list */
    if (jep.has<JB_mail_list>()) {
       DPRINTF("got new JB_mail_list\n");
       new_job.set<JB_mail_list>(jep.get<JB_mail_list>().clone(""));
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_MAILLIST, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_MAILLIST, jobid);
    }
 
    /* ---- JB_job_name */
@@ -2703,8 +2692,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       }
 
       *trigger |= MOD_EVENT;
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_JOBNAME, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_JOBNAME, jobid);
    }
 
    /* ---- JB_jid_predecessor_list */
@@ -2712,8 +2700,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       ocs::tom::ListPtr<ocs::tom::JRE> exited_pre_list;
 
       if (jep.has<JB_ja_tasks>()) {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_OPTIONONLEONJOBS_U, jobid);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(alpp, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_SGETEXT_OPTIONONLEONJOBS_U, jobid);
 
          DRETURN(STATUS_EUNKNOWN);
       }
@@ -2778,8 +2765,8 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       {
          const std::string str_predec = ocs_job_pre_list_text(new_pre_list);
          const std::string str_exited = ocs_job_pre_list_text(exited_pre_list.get());
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_JOB_HOLDLISTMOD_USS, jobid, str_predec.c_str(), str_exited.c_str());
-         answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+         answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO,
+                                 MSG_JOB_HOLDLISTMOD_USS, jobid, str_predec.c_str(), str_exited.c_str());
       }
    }
 
@@ -2788,8 +2775,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       ocs::tom::ListPtr<ocs::tom::JRE> exited_pre_list;
 
       if (jep.has<JB_ja_tasks>()) {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_OPTIONONLEONJOBS_U, jobid);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(alpp, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_SGETEXT_OPTIONONLEONJOBS_U, jobid);
 
          DRETURN(STATUS_EUNKNOWN);
       }
@@ -2854,9 +2840,8 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       {
          const std::string str_predec = ocs_job_pre_list_text(new_pre_list);
          const std::string str_exited = ocs_job_pre_list_text(exited_pre_list.get());
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_JOB_HOLDARRAYLISTMOD_USS, jobid, str_predec.c_str(),
-                  str_exited.c_str());
-         answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+         answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO,
+                                 MSG_JOB_HOLDARRAYLISTMOD_USS, jobid, str_predec.c_str(), str_exited.c_str());
       }
    }
 
@@ -2865,8 +2850,8 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       DPRINTF("got new JB_notify\n");
       new_job.set<JB_notify>(jep.get<JB_notify>());
       *trigger |= MOD_EVENT;
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_NOTIFYBEHAVIOUR, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO,
+                              MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_NOTIFYBEHAVIOUR, jobid);
    }
 
    /* ---- JB_stdout_path_list */
@@ -2879,8 +2864,8 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       }
       new_job.set<JB_stdout_path_list>(jep.get<JB_stdout_path_list>().clone(""));
       *trigger |= MOD_EVENT;
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_STDOUTPATHLIST, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO,
+                              MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_STDOUTPATHLIST, jobid);
    }
 
    /* ---- JB_project */
@@ -2911,8 +2896,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
          new_job.set<JB_project>(new_project);
          may_not_be_running = true;
          *trigger |= MOD_EVENT;
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_PROJECT, jobid);
-         answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+         answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_PROJECT, jobid);
       }
    }
 
@@ -2983,8 +2967,8 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
             const char *new_sort = new_binding_elem.get<BN_sort>();
 #if !defined(WITH_EXTENSIONS)
             if (new_sort != nullptr) {
-               snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFN2, MSG_SGETEXT_BINDING_NOT_AVAILABLE);
-               answer_list_add(alpp, SGE_EVENT, STATUS_ENOTAVAILABLE, ANSWER_QUALITY_ERROR);
+               answer_list_add_sprintf(alpp, STATUS_ENOTAVAILABLE, ANSWER_QUALITY_ERROR,
+                                       SFN2, MSG_SGETEXT_BINDING_NOT_AVAILABLE);
                DRETURN(STATUS_ENOTAVAILABLE);
             }
 #endif
@@ -3058,8 +3042,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
          *trigger |= MOD_EVENT;
       }
 
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_BINDING, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_BINDING, jobid);
    }
 
    /* ---- JB_restart */
@@ -3067,8 +3050,8 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       DPRINTF("got new JB_restart\n");
       new_job.set<JB_restart>(jep.get<JB_restart>());
       *trigger |= MOD_EVENT;
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_RESTARTBEHAVIOR, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO,
+                              MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_RESTARTBEHAVIOR, jobid);
    }
 
    /* ---- JB_shell_list */
@@ -3081,8 +3064,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       }
       new_job.set<JB_shell_list>(jep.get<JB_shell_list>().clone(""));
       *trigger |= MOD_EVENT;
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_SHELLLIST, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_SHELLLIST, jobid);
    }
 
    /* ---- JB_env_list */
@@ -3108,8 +3090,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
          var_list_add_as_set(new_job.get_or_create<JB_env_list>(""), std::move(prefix_vars));
       }
       *trigger |= MOD_EVENT;
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_ENVLIST, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_ENVLIST, jobid);
 
       /*
        * The loader and interpreter variables are not removed here any more: the job runs
@@ -3123,8 +3104,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       DPRINTF("got new JB_job_args\n");
       new_job.set<JB_job_args>(jep.get<JB_job_args>().clone(""));
       *trigger |= MOD_EVENT;
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_SCRIPTARGS, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_SCRIPTARGS, jobid);
    }
 
    /* ---- JB_verify_suitable_queues */
@@ -3176,8 +3156,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
    }
    if (context_modified) {
       *trigger |= MOD_EVENT;
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_CONTEXT, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_CONTEXT, jobid);
    }
 
    /* ---- JB_ja_task_concurrency */
@@ -3194,8 +3173,8 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
 
       new_job.set<JB_ja_task_concurrency>(task_concurrency);
       *trigger |= MOD_EVENT;
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_TASK_CONCURRENCY, task_concurrency);
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO,
+                              MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_TASK_CONCURRENCY, task_concurrency);
    }
 
    /* deny certain modifications of running jobs */
@@ -3896,19 +3875,17 @@ int verify_suitable_queues(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom
          } else {
             talp.reset();
          }
+         const char *verify_text;
          if (verify_only) {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_JOB_NOSUITABLEQ_S, MSG_JOB_VERIFYVERIFY);
+            verify_text = MSG_JOB_VERIFYVERIFY;
          } else if (verify_mode == ERROR_VERIFY) {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_JOB_NOSUITABLEQ_S, MSG_JOB_VERIFYERROR);
+            verify_text = MSG_JOB_VERIFYERROR;
          } else {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_JOB_NOSUITABLEQ_S, MSG_JOB_VERIFYWARN);
+            verify_text = MSG_JOB_VERIFYWARN;
          }
-
-         if (verify_mode == WARNING_VERIFY) {
-            answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
-         } else {
-            answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
-         }
+         answer_list_add_sprintf(alpp, STATUS_ESEMANTIC,
+                                 verify_mode == WARNING_VERIFY ? ANSWER_QUALITY_WARNING : ANSWER_QUALITY_ERROR,
+                                 MSG_JOB_NOSUITABLEQ_S, verify_text);
 
          if (verify_mode == ERROR_VERIFY) {
             answer_list_remove_quality(*alpp, ANSWER_QUALITY_INFO);

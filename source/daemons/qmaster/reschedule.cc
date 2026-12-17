@@ -598,10 +598,9 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
             mail_to_users(QMASTER, mail_users, mail_subject.c_str(), mail_body.c_str(), MSG_RU_MAILTYPE);
          }
 
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_RU_MSGFILEINFO, mail_action.c_str(), mail_type.c_str(),
-                  mail_ids.c_str(), hostname);
-
-         answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
+         answer_list_add_sprintf(answer, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING,
+                                 MSG_RU_MSGFILEINFO, mail_action.c_str(), mail_type.c_str(), mail_ids.c_str(),
+                                 hostname);
       }
 
       /*

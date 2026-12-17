@@ -190,12 +190,12 @@ qconf_delete_from_procedure(ocs::gdi::Packet *packet, ocs::gdi::Task *task, moni
    if (d.name_nm == NoName) {
       if (dry) {
          if (!object_exists(type, nullptr)) {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_DOESNOTEXIST_S, MSG_OBJ_SHARETREE);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(answer_list, STATUS_EEXIST, ANSWER_QUALITY_ERROR,
+                                    MSG_SGETEXT_DOESNOTEXIST_S, MSG_OBJ_SHARETREE);
             DRETURN(false);
          }
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_QCONF_DRYRUNWOULDDELETE_S, MSG_OBJ_SHARETREE);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+         answer_list_add_sprintf(answer_list, STATUS_OK, ANSWER_QUALITY_INFO,
+                                 MSG_QCONF_DRYRUNWOULDDELETE_S, MSG_OBJ_SHARETREE);
          DRETURN(true);
       }
       ocs::tom::ListPtr<ocs::tom::AN> alp;
@@ -216,18 +216,17 @@ qconf_delete_from_procedure(ocs::gdi::Packet *packet, ocs::gdi::Task *task, moni
       /* "-D<obj>" is idempotent: an object that is gone already is reported and skipped */
       if (!exists && skip_missing) {
          const char *source = i < sources.size() ? sources[i].c_str() : "";
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_QCONF_DELSKIPPEDNOTEXIST_SS, name, source);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_WARNING);
+         answer_list_add_sprintf(answer_list, STATUS_OK, ANSWER_QUALITY_WARNING,
+                                 MSG_QCONF_DELSKIPPEDNOTEXIST_SS, name, source);
          continue;
       }
 
       if (dry) {
          if (exists) {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_QCONF_DRYRUNWOULDDELETE_S, name);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+            answer_list_add_sprintf(answer_list, STATUS_OK, ANSWER_QUALITY_INFO, MSG_QCONF_DRYRUNWOULDDELETE_S, name);
          } else {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_DOESNOTEXIST_SS, missing_noun(d), name);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(answer_list, STATUS_EEXIST, ANSWER_QUALITY_ERROR,
+                                    MSG_SGETEXT_DOESNOTEXIST_SS, missing_noun(d), name);
             ok = false;
          }
          continue;
