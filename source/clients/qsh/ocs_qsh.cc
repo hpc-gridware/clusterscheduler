@@ -36,13 +36,15 @@
 
 /** @file
  * @brief qsh/qlogin/qrsh - submits an interactive job and connects the terminal to it
+ *
+ * One binary; the name it is called by selects the behaviour (qlogin and qrsh are links to qsh):
+ * - `qsh` starts an xterm on a host chosen by the scheduler,
+ * - `qlogin` starts an interactive login session on a host chosen by the scheduler,
+ * - `qrsh` runs a command or a remote shell session on a host chosen by the scheduler;
+ *   `qrsh -inherit <host> <command> [args]` starts a task of an already scheduled parallel job on that host.
+ *
+ * On the execution side the session is run by `qrsh_starter`.
  */
-
-/*----------------------------------------------------
- * qsh.c
- *
- *
- *--------------------------------------------------*/
 
 #include <cstring>
 #include <cstdlib>
@@ -178,76 +180,6 @@ static void set_builtin_ijs_signals_and_handlers();
  */
 #define VERBOSE_LOG(x) if (log_state_get_log_verbose()) { fprintf x; fflush(stderr); }
 
-/****** Interactive/qsh/--Interactive ***************************************
-*
-*  NAME
-*     qsh -- qsh, qlogin, qrsh, qrlogin, qrexec
-*
-*  SYNOPSIS
-*     qsh    [options]
-*     qlogin [options]
-*     qrsh   [options] [arguments]
-*
-*  FUNCTION
-*     Start an interactive job or task.
-*     Different behavior is achieved by calling qsh with different names
-*     (setting the links qlogin and qrsh to the qsh binary).
-*
-*     qsh starts an xterm on a host determined by the Sge/SGE scheduler
-*
-*     qlogin start a telnet session on a host determined by the Sge/SGE
-*     scheduler
-*
-*     qrsh starts an rsh or rlogin session on a host determined by the
-*     Sge/SGE scheduler.
-*     qrsh can also be used, to start a task in an already scheduled,
-*     parallel job on a specific host.
-*
-*  INPUTS
-*
-*  RESULT
-*
-*  EXAMPLE
-*     qsh -l arch=solaris
-*
-*     qlogin -q balrog
-*
-*     qrsh -l netscape=1 netscape
-*
-*     qsub -pe foo 3 job_script.sh
-*     within job_script.sh:
-*     qrsh -inherit <hostname> <command> <args>
-*
-*  NOTES
-*
-*  BUGS
-*
-*  SEE ALSO
-*     Interactive/qrsh/--qrsh_starter
-*
-****************************************************************************
-*
-*/
-
-/****** Interactive/qsh/-Interactive-Global_Variables ***************************************
-*
-*  NAME
-*     Global Variables -- global variables
-*
-*  SYNOPSIS
-*     extern char **environ;
-*     pid_t child_pid;
-*
-*  FUNCTION
-*     environ                    - global array with environment of
-*                                  current process
-*     child_pid                  - pid of the child rsh/rlogin/telnet client.
-*                                  used to pass signals to child.
-*
-****************************************************************************
-*
-*/
-
 /** @brief The process environment, as the C library defines it
  *
  * Declared here rather than included, and passed to the command line parser so
@@ -263,31 +195,6 @@ extern char **environ;
  */
 pid_t child_pid = 0;
 
-/****** Interactive/qsh/-Interactive-Defines ***************************************
-*
-*  NAME
-*     Defines -- defines/constants
-*
-*  SYNOPSIS
-*     #define MAX_JOB_NAME 128
-*     #define QSH_INTERACTIVE_POLLING_MIN 2
-*     #define QSH_BATCH_POLLING_MIN 32
-*     #define QSH_POLLING_MAX 256
-*     #define QSH_SOCKET_FINAL_TIMEOUT 60
-*
-*  FUNCTION
-*     MAX_JOB_NAME                - maximum length of job names
-*     QSH_INTERACTIVE_POLLING_MIN - first polling interval between two polls
-*                                   The actual polling interval will be calculated
-*                                   by doubling the interval after each poll until
-*                                   QSH_POLLING_MAX is reached.
-*     QSH_POLLING_QRSH_MIN        - first polling interval in case of qrsh, qlogin
-*     QSH_POLLING_MAX             - final polling interval between two polls
-*     QSH_SOCKET_FINAL_TIMEOUT    - timeout in second (and final) wait for
-*                                   qlogin_starter to connect to our socket
-****************************************************************************
-*
-*/
 #define MAX_JOB_NAME 128   ///< longest job name qsh will build from the command
 
 /** @name How often qsh asks whether its job has started
@@ -692,17 +599,6 @@ static int start_client_program(const char *client_name,
       /* the argument vector points into args, which lives until execvp() replaces the process */
       const std::vector<char *> argv = convert_arg_list_to_vector(args);
 
-#if 0
-      /* just for debugging purposes */
-      {
-         fflush(stdout); fflush(stderr);
-         for (std::size_t i = 0; argv[i] != nullptr; i++) {
-            printf("qsh: args[%zu] = %s\n", i, argv[i]);
-         }
-         fflush(stdout); fflush(stderr);
-      }
-#endif
-
       execvp(argv[0], argv.data());
       ERROR(MSG_EXEC_CANTEXECXYZ_SS, argv[0], ocs_strerror(errno));
       exit(EXIT_FAILURE);
@@ -999,12 +895,6 @@ static void set_command_to_env(ocs::tom::ListPtr<ocs::tom::VA> &envlp,
          }
       }
    }
-
-#if 0
-   fflush(stdout); fflush(stderr);
-   fprintf(stderr, "qsh: QRSH_COMMAND = %s\n", buffer.c_str());
-   fflush(stdout); fflush(stderr);
-#endif
 
    var_list_set_string(envlp, "QRSH_COMMAND", has_command ? buffer.c_str() : nullptr);
 
@@ -1834,9 +1724,6 @@ int main(int argc, const char **argv) {
    ** add the job
    */
    if (existing_job) {
-#if 0
-      int execd_status = -1;
-#endif
       int msgsock   = -1;
       sge_tid_t tid;
 
@@ -1928,18 +1815,10 @@ int main(int argc, const char **argv) {
          }
       }
 
-      /* CR: TODO: This code is not active because there is no need to wait for an
-       *           task exit message. The exit_status is already reported by
-       *           start_client_program().
-       *
-       *           The code which sends the task exit message is located in the
-       *           execd code in file reaper_execd.c, function clean_up_job().
-       *           Activate this code to enable task exit messages again and
-       *           use sge_qwaittid() to wait for task exit messages.
+      /* No wait for the task exit message: start_client_program() or the IJS server
+       * already delivered the exit status. To use task exit messages again, enable sending them in clean_up_job()
+       * (reaper_execd.cc) and wait here with sge_qwaittid(tid, &status, 1).
        */
-#if 0
-      sge_qwaittid(tid,&execd_status,1);
-#endif
    } else {
       int polling_interval;
       srand(getpid());

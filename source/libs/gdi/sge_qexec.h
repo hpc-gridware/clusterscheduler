@@ -54,23 +54,6 @@ enum {
    RT_STATE_WAITED     ///< the caller reaped the task with #sge_qwaittid
 };
 
-#if 0
-/* put these values into task environment list 'envlp' in order 
-   to overwrite default behaviour */ 
-#define OVERWRITE_TASK_ID_NAME   "TASK_ID"
-#define OVERWRITE_PROGRAM_NAME   "PROGRAM_NAME"
-#define OVERWRITE_STDOUT         "STDOUT_PATH"
-#define OVERWRITE_STDERR         "STDERR_PATH"
-#define OVERWRITE_MERGE          "STDOUTERR_MERGE"
-#define OVERWRITE_QUEUE          "QUEUE_NAME"
-#define OVERWRITE_NO_ACK         "NO_ACK"
-
-/* meaning should be analog to macros that come with waitpid(2) */ 
-#define QEXITSTATUS(status) (status)
-#define QIFEXITED(status)   (0)
-#define QIFSIGNALED(status) (0)
-#define QTERMSIG(status)    (0)
-#endif
 sge_tid_t sge_qexecve(const char *hostname, const char *queuename, const char *cwd,
                       ocs::tom::ConstList<ocs::tom::VA> environment, ocs::tom::ConstList<ocs::tom::PA> path_aliases,
                       const char *cert);
