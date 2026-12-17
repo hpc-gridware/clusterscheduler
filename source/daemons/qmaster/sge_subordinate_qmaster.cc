@@ -836,10 +836,8 @@ check_new_slotwise_subordinate_tree(const ocs::tom::Element<ocs::tom::QU> qinsta
                       * If this queue will be subordinated to "qinstance",
                       * there will be a loop in the tree -> error!
                       */
-                     ERROR(MSG_PARSE_LOOP_IN_SSOS_TREE_SS, new_so_name,
-                           qinstance.get<QU_qname>());
-                     answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX,
-                                     ANSWER_QUALITY_ERROR);
+                     ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_PARSE_LOOP_IN_SSOS_TREE_SS, new_so_name,
+                                  qinstance.get<QU_qname>());
                      success = false;
                      break;
                   }

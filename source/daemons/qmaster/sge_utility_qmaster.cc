@@ -110,16 +110,14 @@ attr_mod_procedure(ocs::tom::ListPtr<ocs::tom::AN> *alpp,
 
          /* ensure that variables are valid */
          if (replace_params(script, nullptr, variables)) {
-            ERROR(MSG_GDI_VARS_SS, attr_name, err_msg);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_GDI_VARS_SS, attr_name, err_msg);
             DRETURN(STATUS_EEXIST);
          }
 
          // force use of absolut path's
          // we might also see a $ sign from a special variable, whose validity has been checked above
          if (script[0] != '/' && script[0] != '$') {
-            ERROR(MSG_GDI_APATH_S, attr_name);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_GDI_APATH_S, attr_name);
             DRETURN(STATUS_EEXIST);
          }
       }
@@ -179,28 +177,24 @@ ocs_sublist_answer(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Sublis
    const bool change = (sub_cmd & ocs::gdi::SubCommand::CHANGE) == ocs::gdi::SubCommand::CHANGE;
    switch (event) {
       case ocs::tom::SublistEvent::MissingKey:
-         ERROR(SFNMAX, MSG_OBJECT_VALUEMISSING);
-         answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_ESEMANTIC, SFNMAX, MSG_OBJECT_VALUEMISSING);
          break;
       case ocs::tom::SublistEvent::AlreadyHeld:
-         INFO(MSG_OBJECT_ALREADYEXIN_SSS, key, sub_list_name, object_name);
-         answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+         INFO_ANSWER(alpp, STATUS_OK, MSG_OBJECT_ALREADYEXIN_SSS, key, sub_list_name, object_name);
          break;
       case ocs::tom::SublistEvent::NotHeld:
-         INFO(SFQ " does not exist in " SFQ " of " SFQ, key, sub_list_name, object_name);
-         answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+         INFO_ANSWER(alpp, STATUS_OK, SFQ " does not exist in " SFQ " of " SFQ, key, sub_list_name, object_name);
          break;
       case ocs::tom::SublistEvent::CreatedList:
          if (change) {
-            INFO(SFQ " of " SFQ " is empty - Adding new element(s).", sub_list_name, object_name);
-            answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+            INFO_ANSWER(alpp, STATUS_OK, SFQ " of " SFQ " is empty - Adding new element(s).", sub_list_name,
+                        object_name);
          }
          break;
       case ocs::tom::SublistEvent::Appended:
          if (change) {
-            INFO("Unable to find " SFQ " in " SFQ " of " SFQ " - Adding new element.", key, sub_list_name,
-                 object_name);
-            answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+            INFO_ANSWER(alpp, STATUS_OK, "Unable to find " SFQ " in " SFQ " of " SFQ " - Adding new element.", key,
+                        sub_list_name, object_name);
          }
          break;
    }

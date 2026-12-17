@@ -480,11 +480,10 @@ sge_gdi_qmod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monit
                  ocs::uti::has_all(action, QI_DO_SUSPEND) ||
                  ocs::uti::has_all(action, QI_DO_UNSUSPEND) ||
                  ocs::uti::has_all(action, QI_DO_CLEAN))) {
-            ERROR(MSG_QUEUE_INVALIDQORJOB_S, dep.get<ID_str>());
+            ERROR_ANSWER(&alp, STATUS_EEXIST, MSG_QUEUE_INVALIDQORJOB_S, dep.get<ID_str>());
          } else {
-            ERROR(MSG_QUEUE_INVALIDQ_S, dep.get<ID_str>());
+            ERROR_ANSWER(&alp, STATUS_EEXIST, MSG_QUEUE_INVALIDQ_S, dep.get<ID_str>());
          }
-         answer_list_add(&alp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
       }
    }
 
@@ -527,8 +526,7 @@ sge_change_queue_state(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs
    bool isoperator = manop_is_operator(packet);
 
    if (!isowner && !isoperator) {
-      ERROR(MSG_QUEUE_NOCHANGEQPERMS_SS, packet->user, qep.get<QU_full_name>());
-      answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(answer, STATUS_ESEMANTIC, MSG_QUEUE_NOCHANGEQPERMS_SS, packet->user, qep.get<QU_full_name>());
       DRETURN(-1);
    }
 
@@ -536,8 +534,7 @@ sge_change_queue_state(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs
    if (!isowner) {
       bool is_admin_host = host_is_admin_host(packet->host);
       if (!is_admin_host) {
-         ERROR(MSG_SGETEXT_NOADMINHOST_S, packet->host);
-         answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(answer, STATUS_ESEMANTIC, MSG_SGETEXT_NOADMINHOST_S, packet->host);
          DRETURN(-1);
       }
    }
@@ -572,8 +569,7 @@ sge_change_queue_state(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs
          result = qmod_queue_weakclean(packet, task, qep, force, answer, isoperator, isowner, monitor);
          break;
       default:
-         INFO(MSG_LOG_QUNKNOWNQMODCMD_U, action);
-         answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(answer, STATUS_ESEMANTIC, MSG_LOG_QUNKNOWNQMODCMD_U, action);
          break;
    }
 
@@ -637,16 +633,14 @@ sge_change_job_state(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::
    if (sge_strnullcmp(packet->user, jep.get<JB_owner>()) != 0) {
 
       if (!manop_is_operator(packet)) {
-         ERROR(MSG_JOB_NOMODJOBPERMS_SU, packet->user, job_id);
-         answer_list_add(answer, SGE_EVENT, STATUS_ENOTOWNER, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(answer, STATUS_ENOTOWNER, MSG_JOB_NOMODJOBPERMS_SU, packet->user, job_id);
          DRETURN(-1);
       }
 
       // if we are an operator, then we also need to be on an admin host
       bool is_admin_host = host_is_admin_host(packet->host);
       if (!is_admin_host) {
-         ERROR(MSG_SGETEXT_NOADMINHOST_S, packet->host);
-         answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(answer, STATUS_ESEMANTIC, MSG_SGETEXT_NOADMINHOST_S, packet->host);
          DRETURN(-1);
       }
    }
@@ -654,11 +648,10 @@ sge_change_job_state(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::
    if (jatep == nullptr) {
       /* unenrolled tasks always are not-running pending/hold */
       if (task_id) {
-         WARNING(MSG_QMODJOB_NOTENROLLED_UU, job_id, task_id);
+         WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_QMODJOB_NOTENROLLED_UU, job_id, task_id);
       } else {
-         WARNING(MSG_QMODJOB_NOTENROLLED_U, job_id);
+         WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_QMODJOB_NOTENROLLED_U, job_id);
       }
-      answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
       DRETURN(-1);
    }
 
@@ -672,8 +665,7 @@ sge_change_job_state(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::
     * finish path has run). Emit the same INFO the mod handler uses so the
     * caller understands why nothing happened. */
    if (jatep.get<JAT_status>() == JFINISHED) {
-      INFO(MSG_JOB_ALREADYFINISHED_NOMOD_U, job_id);
-      answer_list_add(answer, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      INFO_ANSWER(answer, STATUS_OK, MSG_JOB_ALREADYFINISHED_NOMOD_U, job_id);
       DRETURN(0);
    }
 
@@ -712,23 +704,21 @@ sge_change_job_state(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::
                             jep, jatep, nullptr, true, true, packet->gdi_session);
 
             if (job_is_array(jep)) {
-               INFO(MSG_JOB_CLEARERRORTASK_SSUU, packet->user, packet->host, job_id, task_id);
+               INFO_ANSWER(answer, STATUS_OK, MSG_JOB_CLEARERRORTASK_SSUU, packet->user, packet->host, job_id, task_id);
             } else {
-               INFO(MSG_JOB_CLEARERRORJOB_SSU, packet->user, packet->host, job_id);
+               INFO_ANSWER(answer, STATUS_OK, MSG_JOB_CLEARERRORJOB_SSU, packet->user, packet->host, job_id);
             }
          } else {
             if (job_is_array(jep)) {
-               INFO(MSG_JOB_NOERRORSTATETASK_UU, job_id, task_id);
+               WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_NOERRORSTATETASK_UU, job_id, task_id);
             } else {
-               INFO(MSG_JOB_NOERRORSTATEJOB_UU, job_id);
+               WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_NOERRORSTATEJOB_UU, job_id);
             }
          }
-         answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
          break;
 
       default:
-         INFO(MSG_LOG_JOBUNKNOWNQMODCMD_U, action);
-         answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(answer, STATUS_ESEMANTIC, MSG_LOG_JOBUNKNOWNQMODCMD_U, action);
          break;
    }
 
@@ -754,8 +744,7 @@ qmod_queue_weakclean(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const
    DENTER(TOP_LAYER);
 
    if (!isoperator && !isowner) {
-      ERROR(MSG_QUEUE_NORESCHEDULEQPERMS_SS, packet->user, qep.get<QU_full_name>());
-      answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(answer, STATUS_ESEMANTIC, MSG_QUEUE_NORESCHEDULEQPERMS_SS, packet->user, qep.get<QU_full_name>());
       DRETURN(-1);
    }
 
@@ -792,8 +781,7 @@ qmod_queue_clean(const ocs::gdi::Packet *packet, const ocs::tom::ConstElement<oc
 
    // need to be operator/manager for qmod -r
    if (!isoperator) {
-      ERROR(SFNMAX, MSG_QUEUE_NOCLEANQPERMS);
-      answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(answer, STATUS_ESEMANTIC, SFNMAX, MSG_QUEUE_NOCLEANQPERMS);
       DRETURN(-1);
    }
 
@@ -816,8 +804,7 @@ qmod_queue_clean(const ocs::gdi::Packet *packet, const ocs::tom::ConstElement<oc
          }
       }
    }
-   INFO(MSG_QUEUE_PURGEQ_SSS, packet->user, packet->host, qname);
-   answer_list_add(answer, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+   INFO_ANSWER(answer, STATUS_OK, MSG_QUEUE_PURGEQ_SSS, packet->user, packet->host, qname);
 
    DRETURN(0);
 }
@@ -884,26 +871,23 @@ qmod_job_suspend(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
             runs in */
          if (sge_signal_queue(SGE_SIGSTOP, queueep, jep, jatep, monitor)) {
             if (job_is_array(jep)) {
-               WARNING(MSG_JOB_NOFORCESUSPENDTASK_SUU, packet->user, jobid, jataskid);
+               WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_NOFORCESUSPENDTASK_SUU, packet->user, jobid, jataskid);
             } else {
-               WARNING(MSG_JOB_NOFORCESUSPENDJOB_SU, packet->user, jobid);
+               WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_NOFORCESUSPENDJOB_SU, packet->user, jobid);
             }
-            answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
          } else {
             if (job_is_array(jep)) {
-               WARNING(MSG_JOB_FORCESUSPENDTASK_SUU, packet->user, jobid, jataskid);
+               WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_FORCESUSPENDTASK_SUU, packet->user, jobid, jataskid);
             } else {
-               WARNING(MSG_JOB_FORCESUSPENDJOB_SU, packet->user, jobid);
+               WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_FORCESUSPENDJOB_SU, packet->user, jobid);
             }
-            answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
          }
       } else {
          if (job_is_array(jep)) {
-            WARNING(MSG_JOB_ALREADYSUSPENDED_SUU, packet->user, jobid, jataskid);
+            WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_ALREADYSUSPENDED_SUU, packet->user, jobid, jataskid);
          } else {
-            WARNING(MSG_JOB_ALREADYSUSPENDED_SU, packet->user, jobid);
+            WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_ALREADYSUSPENDED_SU, packet->user, jobid);
          }
-         answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
       }
 
       /*
@@ -924,11 +908,10 @@ qmod_job_suspend(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
       if (queueep) {
          if ((i = sge_signal_queue(SGE_SIGSTOP, queueep, jep, jatep, monitor))) {
             if (job_is_array(jep)) {
-               WARNING(MSG_JOB_NOSUSPENDTASK_SUU, packet->user, jobid, jataskid);
+               WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_NOSUSPENDTASK_SUU, packet->user, jobid, jataskid);
             } else {
-               WARNING(MSG_JOB_NOSUSPENDJOB_SU, packet->user, jobid);
+               WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_NOSUSPENDJOB_SU, packet->user, jobid);
             }
-            answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
          }
       } else
          i = 1;
@@ -937,11 +920,10 @@ qmod_job_suspend(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
          /* set jobs state to suspend in all cases */
          if (!i) {
             if (job_is_array(jep)) {
-               INFO(MSG_JOB_FORCESUSPENDTASK_SUU, packet->user, jobid, jataskid);
+               INFO_ANSWER(answer, STATUS_OK, MSG_JOB_FORCESUSPENDTASK_SUU, packet->user, jobid, jataskid);
             } else {
-               INFO(MSG_JOB_FORCESUSPENDJOB_SU, packet->user, jobid);
+               INFO_ANSWER(answer, STATUS_OK, MSG_JOB_FORCESUSPENDJOB_SU, packet->user, jobid);
             }
-            answer_list_add(answer, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
          }
 
          state = jatep.get<JAT_state>();
@@ -957,11 +939,10 @@ qmod_job_suspend(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
       } else {
          if (!i) {
             if (job_is_array(jep)) {
-               INFO(MSG_JOB_SUSPENDTASK_SUU, packet->user, jobid, jataskid);
+               INFO_ANSWER(answer, STATUS_OK, MSG_JOB_SUSPENDTASK_SUU, packet->user, jobid, jataskid);
             } else {
-               INFO(MSG_JOB_SUSPENDJOB_SU, packet->user, jobid);
+               INFO_ANSWER(answer, STATUS_OK, MSG_JOB_SUSPENDJOB_SU, packet->user, jobid);
             }
-            answer_list_add(answer, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
 
             state = jatep.get<JAT_state>();
             state = ocs::uti::clear_bits(state, JRUNNING);
@@ -1014,11 +995,11 @@ qmod_job_unsuspend(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::to
    if (ocs::uti::has_all(jatep.get<JAT_state>(), JSUSPENDED_ON_THRESHOLD)) {
       if (ocs::uti::has_all(jatep.get<JAT_state>(), JSUSPENDED)) {
          if (job_is_array(jep)) {
-            INFO(MSG_JOB_RMADMSUSPENDTASK_SSUU, packet->user, packet->host, jobid, jataskid);
+            WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_RMADMSUSPENDTASK_SSUU, packet->user, packet->host, jobid,
+                           jataskid);
          } else {
-            INFO(MSG_JOB_RMADMSUSPENDJOB_SSU, packet->user, packet->host, jobid);
+            WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_RMADMSUSPENDJOB_SSU, packet->user, packet->host, jobid);
          }
-         answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
 
          state = jatep.get<JAT_state>();
          state = ocs::uti::clear_bits(state, JSUSPENDED);
@@ -1033,11 +1014,10 @@ qmod_job_unsuspend(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::to
       } else {
          /* guess admin tries to remove threshold suspension by qmon -us <jobid> */
          if (job_is_array(jep)) {
-            WARNING(MSG_JOB_NOADMSUSPENDTASK_SUU, packet->user, jobid, jataskid);
+            WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_NOADMSUSPENDTASK_SUU, packet->user, jobid, jataskid);
          } else {
-            WARNING(MSG_JOB_NOADMSUSPENDJOB_SU, packet->user, jobid);
+            WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_NOADMSUSPENDJOB_SU, packet->user, jobid);
          }
-         answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
          DRETURN_VOID;
       }
    }
@@ -1052,26 +1032,23 @@ qmod_job_unsuspend(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::to
          */
          if (sge_signal_queue(SGE_SIGCONT, queueep, jep, jatep, monitor)) {
             if (job_is_array(jep)) {
-               WARNING(MSG_JOB_NOFORCEENABLETASK_SUU, packet->user, jobid, jataskid);
+               WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_NOFORCEENABLETASK_SUU, packet->user, jobid, jataskid);
             } else {
-               WARNING(MSG_JOB_NOFORCEENABLEJOB_SU, packet->user, jobid);
+               WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_NOFORCEENABLEJOB_SU, packet->user, jobid);
             }
-            answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
          } else {
             if (job_is_array(jep)) {
-               WARNING(MSG_JOB_FORCEENABLETASK_SUU, packet->user, jobid, jataskid);
+               WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_FORCEENABLETASK_SUU, packet->user, jobid, jataskid);
             } else {
-               WARNING(MSG_JOB_FORCEENABLEJOB_SU, packet->user, jobid);
+               WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_FORCEENABLEJOB_SU, packet->user, jobid);
             }
-            answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
          }
       } else {
          if (job_is_array(jep)) {
-            WARNING(MSG_JOB_ALREADYUNSUSPENDED_SUU, packet->user, jobid, jataskid);
+            WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_ALREADYUNSUSPENDED_SUU, packet->user, jobid, jataskid);
          } else {
-            WARNING(MSG_JOB_ALREADYUNSUSPENDED_SU, packet->user, jobid);
+            WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_ALREADYUNSUSPENDED_SU, packet->user, jobid);
          }
-         answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
       }
       /*
       ** job is already running, so no job information has to be changed
@@ -1080,11 +1057,10 @@ qmod_job_unsuspend(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::to
       if (queueep) {
          if ((i = sge_signal_queue(SGE_SIGCONT, queueep, jep, jatep, monitor))) {
             if (job_is_array(jep)) {
-               WARNING(MSG_JOB_NOUNSUSPENDTASK_SUU, packet->user, jobid, jataskid);
+               WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_NOUNSUSPENDTASK_SUU, packet->user, jobid, jataskid);
             } else {
-               WARNING(MSG_JOB_NOUNSUSPENDJOB_SU, packet->user, jobid);
+               WARNING_ANSWER(answer, STATUS_ESEMANTIC, MSG_JOB_NOUNSUSPENDJOB_SU, packet->user, jobid);
             }
-            answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
          }
       } else
          i = 1;
@@ -1093,11 +1069,11 @@ qmod_job_unsuspend(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::to
          /* set jobs state to suspend in all cases */
          if (!i) {
             if (job_is_array(jep)) {
-               INFO(MSG_JOB_FORCEUNSUSPTASK_SSUU, packet->user, packet->host, jobid, jataskid);
+               INFO_ANSWER(answer, STATUS_OK, MSG_JOB_FORCEUNSUSPTASK_SSUU, packet->user, packet->host, jobid,
+                           jataskid);
             } else {
-               INFO(MSG_JOB_FORCEUNSUSPJOB_SSU, packet->user, packet->host, jobid);
+               INFO_ANSWER(answer, STATUS_OK, MSG_JOB_FORCEUNSUSPJOB_SSU, packet->user, packet->host, jobid);
             }
-            answer_list_add(answer, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_ERROR);
          }
 
          state = jatep.get<JAT_state>();
@@ -1111,11 +1087,10 @@ qmod_job_unsuspend(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::to
          /* set job state only if communication works */
          if (!i) {
             if (job_is_array(jep)) {
-               INFO(MSG_JOB_UNSUSPENDTASK_SUU, packet->user, jobid, jataskid);
+               INFO_ANSWER(answer, STATUS_OK, MSG_JOB_UNSUSPENDTASK_SUU, packet->user, jobid, jataskid);
             } else {
-               INFO(MSG_JOB_UNSUSPENDJOB_SU, packet->user, jobid);
+               INFO_ANSWER(answer, STATUS_OK, MSG_JOB_UNSUSPENDJOB_SU, packet->user, jobid);
             }
-            answer_list_add(answer, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_ERROR);
 
             state = jatep.get<JAT_state>();
             state = ocs::uti::set_bits(state, JRUNNING);

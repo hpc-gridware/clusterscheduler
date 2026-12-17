@@ -478,8 +478,10 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
                            COMMIT_DEFAULT | COMMIT_NEVER_RAN, monitor, gdi_session);
             continue;
          } else {
-            INFO(MSG_RU_NOT_RESTARTABLE_SS, mail_type.c_str(), mail_ids.c_str());
-            answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
+            // reschedule_job() also runs without a requester (unknown host, reschedule_unknown): there a job that
+            // is not rescheduled is normal operation and logged as INFO, for the user of qmod -r it is a warning
+            ANSWER_DIFFERING(INFO, answer, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING, MSG_RU_NOT_RESTARTABLE_SS,
+                             mail_type.c_str(), mail_ids.c_str());
          }
          continue;
       }
@@ -491,8 +493,8 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
       job_now = jep.get<JB_type>();
       if (JOB_TYPE_IS_QSH(job_now) || JOB_TYPE_IS_QLOGIN(job_now)
           || JOB_TYPE_IS_QRSH(job_now) || JOB_TYPE_IS_QRLOGIN(job_now)) {
-         INFO(MSG_RU_INTERACTIVEJOB_SSS, mail_ids.c_str(), mail_type.c_str(), mail_type.c_str());
-         answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
+         ANSWER_DIFFERING(INFO, answer, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING, MSG_RU_INTERACTIVEJOB_SSS,
+                          mail_ids.c_str(), mail_type.c_str(), mail_type.c_str());
          continue;
       }
 
@@ -511,13 +513,13 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
                flags = sge_parse_checkpoint_attr(ckpt_ep.get<CK_when>());
             }
             if (!ocs::uti::has_all(flags, CHECKPOINT_AT_AUTO_RES)) {
-               INFO(MSG_RU_CKPTNOTVALID_SSS, mail_ids.c_str(), ckpt_ep.get<CK_name>(), mail_type.c_str());
-               answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
+               ANSWER_DIFFERING(INFO, answer, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING, MSG_RU_CKPTNOTVALID_SSS,
+                                mail_ids.c_str(), ckpt_ep.get<CK_name>(), mail_type.c_str());
                continue;
             }
          } else {
-            INFO(MSG_RU_CKPTEXIST_SS, mail_ids.c_str(), ckpt_ep.get<CK_name>());
-            answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
+            ANSWER_DIFFERING(INFO, answer, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING, MSG_RU_CKPTEXIST_SS,
+                             mail_ids.c_str(), ckpt_ep.get<CK_name>());
             continue;
          }
       }
@@ -527,8 +529,8 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
        * not be automatically rescheduled (exception: forced flag)
        */
       if (!force && ocs::uti::has_all(this_jatep.get<JAT_state>(), JDELETED)) {
-         INFO(MSG_RU_INDELETEDSTATE_SS, mail_type.c_str(), mail_ids.c_str());
-         answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
+         ANSWER_DIFFERING(INFO, answer, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING, MSG_RU_INDELETEDSTATE_SS,
+                          mail_type.c_str(), mail_ids.c_str());
          continue;
       }
 
@@ -547,9 +549,8 @@ int reschedule_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_ja
                continue;
 
             } else {
-               INFO(MSG_RU_NORERUNQUEUE_SSS, mail_type.c_str(), mail_ids.c_str(),
-                    queue ? queue.get<QU_full_name>() : "none");
-               answer_list_add(answer, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
+               ANSWER_DIFFERING(INFO, answer, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING, MSG_RU_NORERUNQUEUE_SSS,
+                                mail_type.c_str(), mail_ids.c_str(), queue ? queue.get<QU_full_name>() : "none");
                continue;
             }
          }

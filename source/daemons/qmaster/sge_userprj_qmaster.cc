@@ -162,14 +162,12 @@ ocs_userprj_mod(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<t
    const char *userprj = ep.template get<F::name>();
    if (add) {
       if (!strcmp(userprj, "default")) {
-         ERROR(MSG_UP_NOADDDEFAULT_S, obj_name);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_UP_NOADDDEFAULT_S, obj_name);
          DRETURN(STATUS_EUNKNOWN);
       }
       /* may not add user/project with same name as an existing project/user */
       if (obj_master_list.template find_first<F::name>(userprj)) {
-         ERROR(MSG_UP_ALREADYEXISTS_SS, obj_name, userprj);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_UP_ALREADYEXISTS_SS, obj_name, userprj);
          DRETURN(STATUS_EUNKNOWN);
       }
       if (verify_obj_name(alpp, userprj, MAX_VERIFY_STRING, obj_name,
@@ -217,8 +215,7 @@ ocs_userprj_mod(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<t
          if (dproj) {
             const auto master_project_list = ocs::DataStore::master_list<SGE_TYPE_PROJECT>();
             if (!master_project_list || !master_project_list.find_first<PR_name>(dproj)) {
-               ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, MSG_OBJ_PRJ, dproj);
-               answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXIST_SS, MSG_OBJ_PRJ, dproj);
                DRETURN(STATUS_EUNKNOWN);
             }
          }
@@ -440,17 +437,15 @@ ocs_verify_project_deletion(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *n
    for (const auto cqueue : ocs::DataStore::master_list<SGE_TYPE_CQUEUE>()) {
       for (const auto prj : cqueue.get<CQ_projects>()) {
          if (prj.get<APRJLIST_value>().find_first<PR_name>(name)) {
-            ERROR(MSG_SGETEXT_PROJECTSTILLREFERENCED_SSSS, name, MSG_OBJ_PRJS, MSG_OBJ_QUEUE,
-                  cqueue.get<CQ_name>());
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_PROJECTSTILLREFERENCED_SSSS, name, MSG_OBJ_PRJS,
+                         MSG_OBJ_QUEUE, cqueue.get<CQ_name>());
             DRETURN(STATUS_EEXIST);
          }
       }
       for (const auto prj : cqueue.get<CQ_xprojects>()) {
          if (prj.get<APRJLIST_value>().find_first<PR_name>(name)) {
-            ERROR(MSG_SGETEXT_PROJECTSTILLREFERENCED_SSSS, name, MSG_OBJ_XPRJS, MSG_OBJ_QUEUE,
-                  cqueue.get<CQ_name>());
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_PROJECTSTILLREFERENCED_SSSS, name, MSG_OBJ_XPRJS,
+                         MSG_OBJ_QUEUE, cqueue.get<CQ_name>());
             DRETURN(STATUS_EEXIST);
          }
       }
@@ -459,36 +454,33 @@ ocs_verify_project_deletion(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *n
    /* check hosts */
    for (const auto host : ocs::DataStore::master_list<SGE_TYPE_EXECHOST>()) {
       if (host.get<EH_prj>().find_first<PR_name>(name)) {
-         ERROR(MSG_SGETEXT_PROJECTSTILLREFERENCED_SSSS, name, MSG_OBJ_PRJS, MSG_OBJ_EH,
-               host.get<EH_name>().c_str());
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_PROJECTSTILLREFERENCED_SSSS, name, MSG_OBJ_PRJS, MSG_OBJ_EH,
+                      host.get<EH_name>().c_str());
          DRETURN(STATUS_EEXIST);
       }
       if (host.get<EH_xprj>().find_first<PR_name>(name)) {
-         ERROR(MSG_SGETEXT_PROJECTSTILLREFERENCED_SSSS, name, MSG_OBJ_XPRJS, MSG_OBJ_EH,
-               host.get<EH_name>().c_str());
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_PROJECTSTILLREFERENCED_SSSS, name, MSG_OBJ_XPRJS, MSG_OBJ_EH,
+                      host.get<EH_name>().c_str());
          DRETURN(STATUS_EEXIST);
       }
    }
 
    /* check global configuration */
    if (mconf_get_projects()->find_first<PR_name>(name)) {
-      ERROR(MSG_SGETEXT_PROJECTSTILLREFERENCED_SSSS, name, MSG_OBJ_PRJS, MSG_OBJ_CONF, MSG_OBJ_GLOBAL);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_PROJECTSTILLREFERENCED_SSSS, name, MSG_OBJ_PRJS, MSG_OBJ_CONF,
+                   MSG_OBJ_GLOBAL);
       DRETURN(STATUS_EEXIST);
    }
    if (mconf_get_xprojects()->find_first<PR_name>(name)) {
-      ERROR(MSG_SGETEXT_PROJECTSTILLREFERENCED_SSSS, name, MSG_OBJ_XPRJS, MSG_OBJ_CONF, MSG_OBJ_GLOBAL);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_PROJECTSTILLREFERENCED_SSSS, name, MSG_OBJ_XPRJS, MSG_OBJ_CONF,
+                   MSG_OBJ_GLOBAL);
       DRETURN(STATUS_EEXIST);
    }
 
    /* check user list for reference */
    const auto master_user_list = ocs::DataStore::master_list<SGE_TYPE_USER>();
    if (const auto user = master_user_list.find_first<UU_default_project>(name); user) {
-      ERROR(MSG_USERPRJ_PRJXSTILLREFERENCEDINENTRYX_SS, name, user.get<UU_name>());
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_USERPRJ_PRJXSTILLREFERENCEDINENTRYX_SS, name, user.get<UU_name>());
       DRETURN(STATUS_EEXIST);
    }
 
@@ -521,8 +513,7 @@ ocs_del_userprj(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::
    constexpr bool user = std::is_same_v<typename F::Type, ocs::tom::UU>;
 
    if (!up_ep || !ruser || !rhost) {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
@@ -534,16 +525,15 @@ ocs_del_userprj(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::
       ep = upl.template find_first<PR_name>(name);
    }
    if (!ep) {
-      ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, user ? MSG_OBJ_USER : MSG_OBJ_PRJ, name);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXIST_SS, user ? MSG_OBJ_USER : MSG_OBJ_PRJ, name);
       DRETURN(STATUS_EEXIST);
    }
 
    /* ensure this u/p object is not referenced in actual share tree */
    const auto share_tree = ocs::DataStore::master_list<SGE_TYPE_SHARETREE>();
    if (getNode(share_tree, name, F::node_type, ocs::DataStore::master_list<SGE_TYPE_PROJECT>())) {
-      ERROR(MSG_SGETEXT_CANT_DELETE_UP_IN_SHARE_TREE_SS, user ? MSG_OBJ_USER : MSG_OBJ_PRJ, name);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_CANT_DELETE_UP_IN_SHARE_TREE_SS, user ? MSG_OBJ_USER : MSG_OBJ_PRJ,
+                   name);
       DRETURN(STATUS_EEXIST);
    }
 
@@ -560,8 +550,8 @@ ocs_del_userprj(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::
       DRETURN(STATUS_EDISK);
    }
 
-   INFO(MSG_SGETEXT_REMOVEDFROMLIST_SSSS, ruser, rhost, name, user ? MSG_OBJ_USER : MSG_OBJ_PRJ);
-   answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+   INFO_ANSWER(alpp, STATUS_OK, MSG_SGETEXT_REMOVEDFROMLIST_SSSS, ruser, rhost, name,
+               user ? MSG_OBJ_USER : MSG_OBJ_PRJ);
 
    upl.erase(ep);
 
@@ -626,8 +616,8 @@ verify_project_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Const
 
    for (const auto up : name_list) {
       if (!prj_list.find_first<PR_name>(up.get<PR_name>())) {
-         ERROR(MSG_SGETEXT_UNKNOWNPROJECT_SSSS, up.get<PR_name>(), attr_name, obj_descr, obj_name);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_UNKNOWNPROJECT_SSSS, up.get<PR_name>(), attr_name, obj_descr,
+                      obj_name);
          DRETURN(STATUS_EUNKNOWN);
       }
    }

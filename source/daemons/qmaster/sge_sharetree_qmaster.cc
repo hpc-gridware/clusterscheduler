@@ -113,8 +113,7 @@ sge_mod_sharetree(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom
 
    /* do some checks */
    if (!ep || !ruser || !rhost) {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
@@ -164,12 +163,12 @@ sge_mod_sharetree(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom
    }
 
    if (adding) {
-      INFO(MSG_STREE_ADDSTREE_SSII, ruser, rhost, ep.count_nodes<STN_children>(), ep.count_leaves<STN_children>());
+      INFO_ANSWER(alpp, STATUS_OK, MSG_STREE_ADDSTREE_SSII, ruser, rhost, ep.count_nodes<STN_children>(),
+                  ep.count_leaves<STN_children>());
    } else {
-      INFO(MSG_STREE_MODSTREE_SSII, ruser, rhost, ep.count_nodes<STN_children>(), ep.count_leaves<STN_children>());
+      INFO_ANSWER(alpp, STATUS_OK, MSG_STREE_MODSTREE_SSII, ruser, rhost, ep.count_nodes<STN_children>(),
+                  ep.count_leaves<STN_children>());
    }
-
-   answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
 
    DRETURN(STATUS_OK);
 }
@@ -193,8 +192,7 @@ sge_del_sharetree(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::List
    DENTER(TOP_LAYER);
 
    if (ocs::DataStore::master_list_rw<SGE_TYPE_SHARETREE>().empty()) {
-      ERROR(MSG_SGETEXT_DOESNOTEXIST_S, MSG_OBJ_SHARETREE);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXIST_S, MSG_OBJ_SHARETREE);
       DRETURN(STATUS_EEXIST);
    }
 
@@ -204,8 +202,7 @@ sge_del_sharetree(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::List
    // take the list out of the data store and free it; the slot holds nullptr afterwards
    ocs::DataStore::replace_master_list<SGE_TYPE_SHARETREE>(ocs::tom::ListPtr<ocs::tom::STN>()).reset();
 
-   INFO(MSG_SGETEXT_REMOVEDLIST_SSS, ruser, rhost, MSG_OBJ_SHARETREE);
-   answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+   INFO_ANSWER(alpp, STATUS_OK, MSG_SGETEXT_REMOVEDLIST_SSS, ruser, rhost, MSG_OBJ_SHARETREE);
 
    DRETURN(STATUS_OK);
 }
@@ -245,8 +242,7 @@ check_sharetree(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<o
 
    /* Check for dangling or circular references. */
    if (name == nullptr) {
-      ERROR(MSG_STREE_NOVALIDNODEREF_U, node.get<STN_id>());
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_STREE_NOVALIDNODEREF_U, node.get<STN_id>());
       DRETURN(-1);
    }
 
@@ -259,15 +255,13 @@ check_sharetree(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<o
 
          /* check for sub-projects (not allowed) */
          if (project) {
-            ERROR(MSG_STREE_PRJINPTJSUBTREE_SS, name, project.get<PR_name>());
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_STREE_PRJINPTJSUBTREE_SS, name, project.get<PR_name>());
             DRETURN(-1);
          }
 
          /* check for projects appearing more than once */
          if (found.get().find_first<STN_name>(name)) {
-            ERROR(MSG_STREE_PRJTWICE_S, name);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_STREE_PRJTWICE_S, name);
             DRETURN(-1);
          }
 
@@ -283,8 +277,7 @@ check_sharetree(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<o
 
          /* check for user appearing as non-leaf node */
       } else if (user_list.find_first<UU_name>(name)) {
-         ERROR(MSG_STREE_USERNONLEAF_S, name);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_STREE_USERNONLEAF_S, name);
          DRETURN(-1);
       }
 
@@ -294,8 +287,7 @@ check_sharetree(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<o
             const char *cn = child.get<STN_name>();
             const char *rn = remaining.get<STN_name>();
             if (cn == nullptr || rn == nullptr) {
-               ERROR(MSG_GDI_KEYSTR_NULL_S, "STN_name");
-               answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_GDI_KEYSTR_NULL_S, "STN_name");
                /* restore old found list */
                if (save_found) {
                   found = std::move(save_found);
@@ -303,8 +295,7 @@ check_sharetree(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<o
                DRETURN(-1);
             }
             if (!strcmp(cn, rn)) {
-               ERROR(MSG_SGETEXT_FOUND_UP_TWICE_SS, cn, node.get<STN_name>());
-               answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_FOUND_UP_TWICE_SS, cn, node.get<STN_name>());
                /* restore old found list */
                if (save_found) {
                   found = std::move(save_found);
@@ -340,23 +331,20 @@ check_sharetree(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<o
 
          /* check for sub-projects */
          if (project_list.find_first<PR_name>(name)) {
-            ERROR(MSG_STREE_PRJINPTJSUBTREE_SS, name, project.get<PR_name>());
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_STREE_PRJINPTJSUBTREE_SS, name, project.get<PR_name>());
             DRETURN(-1);
          }
 
          /* leaf nodes of project sub-trees must be users */
          if (!user_list.find_first<UU_name>(name) &&
              strcmp(name, "default")) {
-            ERROR(MSG_SGETEXT_UNKNOWN_SHARE_TREE_REF_TO_SS, MSG_OBJ_USER, name);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_UNKNOWN_SHARE_TREE_REF_TO_SS, MSG_OBJ_USER, name);
             DRETURN(-1);
          }
 
          /* make sure this user is in the project sub-tree once */
          if (found.get().find_first<STN_name>(name)) {
-            ERROR(MSG_STREE_USERTWICEINPRJSUBTREE_SS, name, project.get<PR_name>());
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_STREE_USERTWICEINPRJSUBTREE_SS, name, project.get<PR_name>());
             DRETURN(-1);
          }
       } else {
@@ -369,8 +357,7 @@ check_sharetree(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<o
             objname = MSG_JOB_PROJECT;
 
             if (!project_list.find_first<PR_name>(name)) {
-               ERROR(MSG_SGETEXT_UNKNOWN_SHARE_TREE_REF_TO_SS, MSG_OBJ_USERPRJ, name);
-               answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_UNKNOWN_SHARE_TREE_REF_TO_SS, MSG_OBJ_USERPRJ, name);
                DRETURN(-1);
             }
          }
@@ -378,8 +365,7 @@ check_sharetree(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<o
          /* make sure this user or project is in the non-project sub-tree 
             portion of the share tree only once */
          if (found.get().find_first<STN_name>(name)) {
-            ERROR(MSG_STREE_USERPRJTWICE_SS, objname, name);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_STREE_USERPRJTWICE_SS, objname, name);
             DRETURN(-1);
          }
 

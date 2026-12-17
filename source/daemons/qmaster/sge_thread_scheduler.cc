@@ -452,17 +452,16 @@ sge_scheduler_initialize(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
          Master_Scheduler.thread_id++;
          Master_Scheduler.is_running = true;
 
-         INFO(MSG_THREAD_XHASSTARTED_S, to_cstr(SCHEDD_THREAD));
          /* a success, so its status says so: qconf -at/-kt take their exit status
           * from it (CS-2979) */
-         answer_list_add(answer_list, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+         INFO_ANSWER(answer_list, STATUS_OK, MSG_THREAD_XHASSTARTED_S, to_cstr(SCHEDD_THREAD));
       } else {
-         INFO(MSG_THREAD_XSTARTDISABLED_S, to_cstr(SCHEDD_THREAD));
-         answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_INFO);
+         // normal operation at qmaster start (no answer list); a requester, if one gets here, has failed
+         ANSWER_DIFFERING(INFO, answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_THREAD_XSTARTDISABLED_S,
+                          to_cstr(SCHEDD_THREAD));
       }
    } else {
-      ERROR(MSG_THREAD_XISRUNNING_S, to_cstr(SCHEDD_THREAD));
-      answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_THREAD_XISRUNNING_S, to_cstr(SCHEDD_THREAD));
    }
    guard.unlock();
    DRETURN_VOID;
@@ -568,15 +567,13 @@ sge_scheduler_terminate(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
 
       pthread_join(thread_id, nullptr);
 
-      INFO(MSG_THREAD_XTERMINATED_S, to_cstr(SCHEDD_THREAD));
       /* a success, so its status says so: qconf -at/-kt take their exit status
        * from it (CS-2979) */
-      answer_list_add(answer_list, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      INFO_ANSWER(answer_list, STATUS_OK, MSG_THREAD_XTERMINATED_S, to_cstr(SCHEDD_THREAD));
    } else {
       guard.unlock();
 
-      ERROR(MSG_THREAD_XNOTRUNNING_S, to_cstr(SCHEDD_THREAD));
-      answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_THREAD_XNOTRUNNING_S, to_cstr(SCHEDD_THREAD));
    }
 
    DRETURN_VOID;

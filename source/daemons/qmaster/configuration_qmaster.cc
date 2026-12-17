@@ -330,22 +330,20 @@ sge_del_configuration(ocs::gdi::Packet *packet, ocs::gdi::Task *task,
    int ret = -1;
 
    if (!aConf || !aUser || !aHost) {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(anAnswer, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(anAnswer, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    if ((tmp_name = aConf.get<CONF_name>()) == nullptr) {
-      CRITICAL(MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<CONF_name>::info.name, __func__);
-      answer_list_add(anAnswer, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(anAnswer, STATUS_EUNKNOWN, MSG_SGETEXT_MISSINGFIELD_SS,
+                      ocs::tom::FieldTraits<CONF_name>::info.name, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    // CS-3214: the client sends a name it could not resolve as it was typed - no configuration can have a
    // name that does not fit into a host name buffer
    if (strlen(tmp_name) >= CL_MAXHOSTNAMELEN) {
-      ERROR(MSG_HOSTNAME_TOO_LONG_D, CL_MAXHOSTNAMELEN - 1);
-      answer_list_add(anAnswer, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(anAnswer, STATUS_ESYNTAX, MSG_HOSTNAME_TOO_LONG_D, CL_MAXHOSTNAMELEN - 1);
       DRETURN(STATUS_ESYNTAX);
    }
 
@@ -365,17 +363,14 @@ sge_del_configuration(ocs::gdi::Packet *packet, ocs::gdi::Task *task,
          DPRINTF("using hostname stored in configuration object\n");
          sge_strlcpy(unique_name, conf_obj->get<CONF_name>(), sizeof(unique_name));
       } else {
-         ERROR(MSG_SGETEXT_CANT_DEL_CONFIG2_S, tmp_name);
-         answer_list_add(anAnswer, SGE_EVENT,
-                         STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(anAnswer, STATUS_EEXIST, MSG_SGETEXT_CANT_DEL_CONFIG2_S, tmp_name);
          DRETURN(STATUS_EEXIST);
       }
    }
 
    /* Do not allow to delete global configuration */
    if (!strcasecmp(SGE_GLOBAL_NAME, unique_name)) {
-      ERROR(MSG_SGETEXT_CANT_DEL_CONFIG_S, unique_name);
-      answer_list_add(anAnswer, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(anAnswer, STATUS_EEXIST, MSG_SGETEXT_CANT_DEL_CONFIG_S, unique_name);
       DRETURN(STATUS_EEXIST);
    }
 
@@ -390,8 +385,7 @@ sge_del_configuration(ocs::gdi::Packet *packet, ocs::gdi::Task *task,
     * print them all, and the second line was plainly wrong.
     */
    if (!conf_exists_by_name(unique_name)) {
-      ERROR(MSG_SGETEXT_CANT_DEL_CONFIG2_S, unique_name);
-      answer_list_add(anAnswer, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(anAnswer, STATUS_EEXIST, MSG_SGETEXT_CANT_DEL_CONFIG2_S, unique_name);
       DRETURN(STATUS_EEXIST);
    }
 
@@ -400,8 +394,7 @@ sge_del_configuration(ocs::gdi::Packet *packet, ocs::gdi::Task *task,
 
    remove_conf_by_name(unique_name);
 
-   INFO(MSG_SGETEXT_REMOVEDFROMLIST_SSSS, aUser, aHost, unique_name, MSG_OBJ_CONF);
-   answer_list_add(anAnswer, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+   INFO_ANSWER(anAnswer, STATUS_OK, MSG_SGETEXT_REMOVEDFROMLIST_SSSS, aUser, aHost, unique_name, MSG_OBJ_CONF);
 
    update_reschedule_unknown_timout_values(unique_name);
 
@@ -528,21 +521,19 @@ sge_mod_configuration(const ocs::tom::Element<ocs::tom::CONF> aConf, ocs::tom::L
    const uint32_t progid = component_get_component_id();
 
    if (!aConf || !aUser || !aHost) {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(anAnswer, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(anAnswer, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    if ((tmp_name = aConf.get<CONF_name>()) == nullptr) {
-      CRITICAL(MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<CONF_name>::info.name, __func__);
-      answer_list_add(anAnswer, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(anAnswer, STATUS_EUNKNOWN, MSG_SGETEXT_MISSINGFIELD_SS,
+                      ocs::tom::FieldTraits<CONF_name>::info.name, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    if ((ret = sge_resolve_hostname(tmp_name, unique_name, EH_name)) != CL_RETVAL_OK) {
       DPRINTF("%s: error %s resolving host %s\n", __func__, cl_get_error_text(ret), tmp_name);
-      ERROR(MSG_SGETEXT_CANTRESOLVEHOST_S, tmp_name);
-      answer_list_add(anAnswer, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(anAnswer, STATUS_EUNKNOWN, MSG_SGETEXT_CANTRESOLVEHOST_S, tmp_name);
       DRETURN(STATUS_EUNKNOWN);
    }
 
@@ -560,8 +551,7 @@ sge_mod_configuration(const ocs::tom::Element<ocs::tom::CONF> aConf, ocs::tom::L
       old_conf.reset();
 
       if (lret == 0) {
-         INFO(MSG_SGETEXT_MODIFIEDINLIST_SSSS, aUser, aHost, unique_name, MSG_OBJ_CONF);
-         answer_list_add(anAnswer, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+         INFO_ANSWER(anAnswer, STATUS_OK, MSG_SGETEXT_MODIFIEDINLIST_SSSS, aUser, aHost, unique_name, MSG_OBJ_CONF);
       } else {
          DRETURN(STATUS_EUNKNOWN);
       }
@@ -569,8 +559,7 @@ sge_mod_configuration(const ocs::tom::Element<ocs::tom::CONF> aConf, ocs::tom::L
    } else {
       do_add_config(unique_name, aConf, anAnswer, gdi_session);
 
-      INFO(MSG_SGETEXT_ADDEDTOLIST_SSSS, aUser, aHost, unique_name, MSG_OBJ_CONF);
-      answer_list_add(anAnswer, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      INFO_ANSWER(anAnswer, STATUS_OK, MSG_SGETEXT_ADDEDTOLIST_SSSS, aUser, aHost, unique_name, MSG_OBJ_CONF);
    }
 
    /*
@@ -701,16 +690,14 @@ check_config_script_path(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *name
    DENTER(TOP_LAYER);
 
    if (!config_is_absolute_script_path(path)) {
-      ERROR(MSG_CONF_PATHMUSTSTARTWITHSLASHORSGEROOT_S, name);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_CONF_PATHMUSTSTARTWITHSLASHORSGEROOT_S, name);
       DRETURN(false);
    }
 
    // ensure that the variables are valid
    config_errfunc = set_error;
    if (replace_params(path, nullptr, allowed) != 0) {
-      ERROR(MSG_CONF_PARAMETERXINCONFIGURATION_SS, name, err_msg);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_PARAMETERXINCONFIGURATION_SS, name, err_msg);
       DRETURN(false);
    }
 
@@ -769,11 +756,10 @@ ocs_check_jsv_params(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *value) {
       if (!ret) {
          // a word without a known name right after the url is most likely the rest of a url with a blank or comma
          if (after_url && strchr(s, '=') == nullptr) {
-            ERROR(MSG_CONF_JSV_PARAMS_URL_S, s);
+            ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_JSV_PARAMS_URL_S, s);
          } else {
-            ERROR(MSG_CONF_JSV_PARAMS_ENTRY_S, s);
+            ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_JSV_PARAMS_ENTRY_S, s);
          }
-         answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
       }
       after_url = is_url;
    }
@@ -816,8 +802,7 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
       if (ocs_conf_is_rest_of_line(name) && ep.get<CF_value>() != nullptr) {
          const std::string normalized = ocs_conf_normalize_rest_of_line(ep.get<CF_value>());
          if (normalized.empty()) {
-            ERROR(MSG_CONFIG_CONF_NOVALUEFORCONFIGATTRIB_S, name);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONFIG_CONF_NOVALUEFORCONFIGATTRIB_S, name);
             DRETURN(STATUS_EEXIST);
          }
          if (normalized != ep.get<CF_value>()) {
@@ -827,27 +812,24 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
       value = ep.get<CF_value>();
 
       if (name == nullptr) {
-         ERROR(MSG_CONF_NAMEISNULLINCONFIGURATIONLISTOFX_S, conf_name);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_NAMEISNULLINCONFIGURATIONLISTOFX_S, conf_name);
          DRETURN(STATUS_EEXIST);
       }
       if (value == nullptr) {
-         ERROR(MSG_CONF_VALUEISNULLFORATTRXINCONFIGURATIONLISTOFY_SS, name, conf_name);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_VALUEISNULLFORATTRXINCONFIGURATIONLISTOFY_SS, name, conf_name);
          DRETURN(STATUS_EEXIST);
       }
 
       if (!strcmp(name, "loglevel")) {
          uint32_t tmp_uval;
          if (sge_parse_loglevel_val(&tmp_uval, value) != 1) {
-            ERROR(MSG_CONF_GOTINVALIDVALUEXFORLOGLEVEL_S, value);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_GOTINVALIDVALUEXFORLOGLEVEL_S, value);
             DRETURN(STATUS_EEXIST);
          }
       } else if (strcmp(name, "jsv_url") == 0 || strcmp(name, "jsv_allowed_mod") == 0) {
          // CS-2568: both are keys of jsv_params since 9.2
-         ERROR(MSG_CONF_JSV_ATTR_MOVED_SS, name, strcmp(name, "jsv_url") == 0 ? "url" : "allowed_mod");
-         answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_JSV_ATTR_MOVED_SS, name,
+                      strcmp(name, "jsv_url") == 0 ? "url" : "allowed_mod");
          DRETURN(STATUS_EEXIST);
       } else if (strcmp(name, "jsv_params") == 0) {
          if (!ocs_check_jsv_params(alpp, value)) {
@@ -857,28 +839,24 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
          if ((strcasecmp("unix_behavior", value) != 0) &&
              (strcasecmp("posix_compliant", value) != 0) &&
              (strcasecmp("script_from_stdin", value) != 0)) {
-            ERROR(MSG_CONF_GOTINVALIDVALUEXFORSHELLSTARTMODE_S, value);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_GOTINVALIDVALUEXFORSHELLSTARTMODE_S, value);
             DRETURN(STATUS_EEXIST);
          }
       } else if (!strcmp(name, "shell")) {
          if (!path_verify(name, alpp, "shell", true)) {
-            ERROR(MSG_CONF_GOTINVALIDVALUEXFORSHELL_S, value);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_GOTINVALIDVALUEXFORSHELL_S, value);
             DRETURN(STATUS_EEXIST);
          }
       } else if (!strcmp(name, "load_report_time")) {
          /* do not allow infinity entry for load_report_time */
          if (strcasecmp(value, INFINITY_STR) == 0) {
-            ERROR(MSG_CONF_INFNOTALLOWEDFORATTRXINCONFLISTOFY_SS, name, conf_name);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_INFNOTALLOWEDFORATTRXINCONFLISTOFY_SS, name, conf_name);
             DRETURN(STATUS_EEXIST);
          }
       } else if (!strcmp(name, "max_unheard")) {
          /* do not allow infinity entry */
          if (strcasecmp(value, INFINITY_STR) == 0) {
-            ERROR(MSG_CONF_INFNOTALLOWEDFORATTRXINCONFLISTOFY_SS, name, conf_name);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_INFNOTALLOWEDFORATTRXINCONFLISTOFY_SS, name, conf_name);
             DRETURN(STATUS_EEXIST);
          }
       } else if (!strcmp(name, "reporting_params")) {
@@ -955,12 +933,10 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
              sge_getpwnam_r(value, &pw_struct, buffer.data(), buffer.size(), &lookup_error) ==
              nullptr) {
             if (lookup_error != 0) {
-               ERROR(MSG_CONF_CANTVERIFYADMINUSER_SS, value,
-                     ocs_strerror(lookup_error));
+               ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_CANTVERIFYADMINUSER_SS, value, ocs_strerror(lookup_error));
             } else {
-               ERROR(MSG_CONF_GOTINVALIDVALUEXASADMINUSER_S, value);
+               ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_GOTINVALIDVALUEXASADMINUSER_S, value);
             }
-            answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
             DRETURN(STATUS_EEXIST);
          }
       } else if (!strcmp(name, "user_lists") || !strcmp(name, "xuser_lists")) {
@@ -970,8 +946,7 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
             tmp = ocs::tom::ListPtr<ocs::tom::US>::from_string<US_name>(value, " \t,", ocs::tom::NoneName::Empty);
          } catch (const ocs::tom::ListCoreError &) {
             // "none" beside other names, an error of lString2ListNone()
-            ERROR(MSG_CONF_FORMATERRORFORXINYCONFIG_SS, name, conf_name);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_FORMATERRORFORXINYCONFIG_SS, name, conf_name);
             DRETURN(STATUS_EEXIST);
          }
 
@@ -986,8 +961,7 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
             tmp = ocs::tom::ListPtr<ocs::tom::PR>::from_string<PR_name>(value, " \t,", ocs::tom::NoneName::Empty);
          } catch (const ocs::tom::ListCoreError &) {
             // "none" beside other names, an error of lString2ListNone()
-            ERROR(MSG_CONF_FORMATERRORFORXINYCONFIG_SS, name, conf_name);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_FORMATERRORFORXINYCONFIG_SS, name, conf_name);
             DRETURN(STATUS_EEXIST);
          }
 
@@ -1012,8 +986,7 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
       } else if (!strcmp(name, "auto_user_oticket") || !strcmp(name, "auto_user_fshare")) {
          uint32_t uval = 0;
          if (!extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::INT, value, 0, true)) {
-            ERROR(MSG_CONF_FORMATERRORFORXINYCONFIG_SS, name, value ? value : "(nullptr)");
-            answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_FORMATERRORFORXINYCONFIG_SS, name, value ? value : "(nullptr)");
             DRETURN(STATUS_EEXIST);
          }
       }
@@ -1031,8 +1004,7 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
           */
       else if (ocs_conf_is_afs_attribute(name)) {
          // CS-3326: removed together with the AFS support, any value is refused
-         ERROR(MSG_CONF_AFS_ATTR_REMOVED_S, name);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_AFS_ATTR_REMOVED_S, name);
          DRETURN(STATUS_EEXIST);
       } else if (strcmp(name, "shepherd_cmd") == 0) {
          if (strcasecmp(value, NONE_STR) != 0) {
@@ -1368,17 +1340,15 @@ check_static_conf_entries(const ocs::tom::ConstList<ocs::tom::CF> theOldConfEntr
          const char *new_value = new_entry.get<CF_value>();
 
          if (((nullptr != old_value) && (nullptr != new_value)) && (strcmp(old_value, new_value) != 0)) {
-            /* log in qmaster messages file */
-            WARNING(MSG_WARN_CHANGENOTEFFECTEDUNTILRESTARTOFEXECHOSTS, entry_name);
-            /*   INFO(MSG_WARN_CHANGENOTEFFECTEDUNTILRESTARTOFEXECHOSTS, entry_name); */
-            answer_list_add(anAnswer, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+            // a warning for the admin reading the messages file, a hint for the requester of qconf -mconf
+            ANSWER_DIFFERING(WARNING, anAnswer, STATUS_OK, ANSWER_QUALITY_INFO,
+                             MSG_WARN_CHANGENOTEFFECTEDUNTILRESTARTOFEXECHOSTS, entry_name);
          }
       } else if (static_cast<bool>(old_entry) != static_cast<bool>(new_entry)) {
          /* log error only if one value is set */
-         /* log in qmaster messages file */
-         WARNING(MSG_WARN_CHANGENOTEFFECTEDUNTILRESTARTOFEXECHOSTS, entry_name);
-         /* INFO(MSG_WARN_CHANGENOTEFFECTEDUNTILRESTARTOFEXECHOSTS, entry_name); */
-         answer_list_add(anAnswer, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+         // a warning for the admin reading the messages file, a hint for the requester of qconf -mconf
+         ANSWER_DIFFERING(WARNING, anAnswer, STATUS_OK, ANSWER_QUALITY_INFO,
+                          MSG_WARN_CHANGENOTEFFECTEDUNTILRESTARTOFEXECHOSTS, entry_name);
       }
       entry_idx++;
    }

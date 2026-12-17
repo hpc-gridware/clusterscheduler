@@ -107,18 +107,15 @@ role_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
       for (const ocs::tom::ConstElement<ocs::tom::ST> parent_ep : ep.get<RL_parent_role_list>()) {
          const char *parent_name = parent_ep.get<ST_name>();
          if (strcmp(parent_name, role_name) == 0) {
-            ERROR(MSG_ROLE_SELF_REFERENCE_S, role_name);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_ROLE_SELF_REFERENCE_S, role_name);
             DRETURN(STATUS_EUNKNOWN);
          }
          if (!master_role_list.find_first<RL_name>(parent_name)) {
-            ERROR(MSG_ROLE_PARENT_DOESNOTEXIST_SS, parent_name, role_name);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_ROLE_PARENT_DOESNOTEXIST_SS, parent_name, role_name);
             DRETURN(STATUS_EUNKNOWN);
          }
          if (ocs::Role::would_create_cycle(role_name, parent_name, master_role_list)) {
-            ERROR(MSG_ROLE_PARENT_CYCLE_SS, parent_name, role_name);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_ROLE_PARENT_CYCLE_SS, parent_name, role_name);
             DRETURN(STATUS_EUNKNOWN);
          }
       }
@@ -215,29 +212,27 @@ sge_del_role(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Con
    const auto role_list = ocs::DataStore::master_list_rw<SGE_TYPE_RL>();
 
    if (!ep || !ruser || !rhost) {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    if (!ep.has<RL_name>()) {
-      CRITICAL(MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<RL_name>::info.name, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<RL_name>::info.name,
+                      __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    const char *role_name = ep.get<RL_name>();
    if (!role_list.find_first<RL_name>(role_name)) {
-      ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, MSG_OBJ_ROLE, role_name);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXIST_SS, MSG_OBJ_ROLE, role_name);
       DRETURN(STATUS_EEXIST);
    }
 
    // refuse deletion if this role is still a parent of another role
    for (const auto other_role : role_list) {
       if (other_role.find_first_in<RL_parent_role_list, ST_name>(role_name)) {
-         ERROR(MSG_ROLE_STILL_REFERENCED_INPARENT_SS, role_name, other_role.get<RL_name>());
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_ROLE_STILL_REFERENCED_INPARENT_SS, role_name,
+                      other_role.get<RL_name>());
          DRETURN(STATUS_EUNKNOWN);
       }
    }
@@ -250,8 +245,7 @@ sge_del_role(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Con
       ocs::DataStore::replace_master_list<SGE_TYPE_RL>(nullptr);
    }
 
-   INFO(MSG_SGETEXT_REMOVEDFROMLIST_SSSS, ruser, rhost, role_name, MSG_OBJ_ROLE);
-   answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+   INFO_ANSWER(alpp, STATUS_OK, MSG_SGETEXT_REMOVEDFROMLIST_SSSS, ruser, rhost, role_name, MSG_OBJ_ROLE);
    DRETURN(STATUS_OK);
 }
 

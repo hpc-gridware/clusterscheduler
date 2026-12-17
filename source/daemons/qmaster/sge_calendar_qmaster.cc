@@ -234,22 +234,20 @@ sge_del_calendar(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
    const auto master_cqueue_list = ocs::DataStore::master_list<SGE_TYPE_CQUEUE>();
 
    if (!cep || !ruser || !rhost) {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    /* ep is no calendar element, if cep has no CAL_name */
    if (!cep.has<CAL_name>()) {
-      CRITICAL(MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<CAL_name>::info.name, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<CAL_name>::info.name,
+                      __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
    cal_name = cep.get<CAL_name>();
 
    if (!master_calendar_list.find_first<CAL_name>(cal_name)) {
-      ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, MSG_OBJ_CALENDAR, cal_name);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXIST_SS, MSG_OBJ_CALENDAR, cal_name);
       DRETURN(STATUS_EEXIST);
    }
 
@@ -262,9 +260,7 @@ sge_del_calendar(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
          const ocs::tom::ConstElement<ocs::tom::AN> answer =
                  ocs::tom::ConstList<ocs::tom::AN>(local_answer_list).front();
 
-         ERROR("denied: %s", answer.get<AN_text>());
-         answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC,
-                         ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_ESEMANTIC, "denied: %s", answer.get<AN_text>());
          local_answer_list.reset();
          DRETURN(STATUS_ESEMANTIC);
       }
@@ -277,8 +273,7 @@ sge_del_calendar(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
                    nullptr, nullptr, nullptr, true, true,packet->gdi_session);
    master_calendar_list.erase<CAL_name>(cal_name);
 
-   INFO(MSG_SGETEXT_REMOVEDFROMLIST_SSSS, ruser, rhost, cal_name, MSG_OBJ_CALENDAR);
-   answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+   INFO_ANSWER(alpp, STATUS_OK, MSG_SGETEXT_REMOVEDFROMLIST_SSSS, ruser, rhost, cal_name, MSG_OBJ_CALENDAR);
    DRETURN(STATUS_OK);
 }
 

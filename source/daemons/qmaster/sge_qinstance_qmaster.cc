@@ -670,14 +670,14 @@ qinstance_change_state_on_command(const ocs::tom::Element<ocs::tom::QU> this_ele
 
             if (ret) {
                if (force_transition) {
-                  INFO(MSG_QINSTANCE_FORCEDSTATE_SSSS, user, host, qinstance_name, qinstance_state_as_string( transitions[i].state_mask));
+                  INFO_ANSWER(answer_list, STATUS_OK, MSG_QINSTANCE_FORCEDSTATE_SSSS, user, host, qinstance_name,
+                              qinstance_state_as_string( transitions[i].state_mask));
                } else {
-                  INFO(MSG_QINSTANCE_CHANGEDST_SSSS, user, host, qinstance_name, qinstance_state_as_string( transitions[i].state_mask));
+                  INFO_ANSWER(answer_list, STATUS_OK, MSG_QINSTANCE_CHANGEDST_SSSS, user, host, qinstance_name,
+                              qinstance_state_as_string( transitions[i].state_mask));
                }
-               answer_list_add(answer_list, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
             } else {
-               ERROR(MSG_QINSTANCE_STATENOTMOD_S, qinstance_name);
-               answer_list_add(answer_list, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(answer_list, STATUS_ESEMANTIC, MSG_QINSTANCE_STATENOTMOD_S, qinstance_name);
 
                /*
                 * Rollback
@@ -688,12 +688,11 @@ qinstance_change_state_on_command(const ocs::tom::Element<ocs::tom::QU> this_ele
             }
          }
       } else {
-         INFO(MSG_QINSTANCE_HASSTATE_SS, qinstance_name, qinstance_state_as_string(transitions[i].state_mask));
-         answer_list_add(answer_list, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
+         WARNING_ANSWER(answer_list, STATUS_ESEMANTIC, MSG_QINSTANCE_HASSTATE_SS, qinstance_name,
+                        qinstance_state_as_string(transitions[i].state_mask));
       }
    } else {
-      WARNING(MSG_QINSTANCE_STATENOTMODPERM_S, qinstance_name);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
+      WARNING_ANSWER(answer_list, STATUS_ESEMANTIC, MSG_QINSTANCE_STATENOTMODPERM_S, qinstance_name);
    }
    DRETURN(ret);
 }

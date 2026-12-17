@@ -265,9 +265,7 @@ cqueue_add_qinstances(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
                 * We might already have this QI if it is in orphaned state.
                 * If this is not true, than there is a bug!
                 */
-               ERROR(MSG_QINSTANCE_QIALREADYHERE_S, hostname);
-               answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX,
-                               ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_QINSTANCE_QIALREADYHERE_S, hostname);
             }
          } else {
             bool is_ambiguous = false;
@@ -390,9 +388,7 @@ cqueue_mod_sublist(const ocs::tom::Element<ocs::tom::CQ> this_elem, ocs::tom::Li
          char resolved_name[CL_MAXHOSTNAMELEN + 1];
 
          if (name == nullptr) {
-            ERROR(MSG_SGETEXT_INVALIDHOST_S, "");
-            answer_list_add(answer_list, SGE_EVENT,
-                            STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_SGETEXT_INVALIDHOST_S, "");
             ret = false;
             break;
          }
@@ -508,8 +504,7 @@ cqueue_hgroup_create(ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::tom::AN> *
 
    if (ocs::DataStore::master_list<SGE_TYPE_HGROUP>().find_first<HGRP_name>(ocs::tom::Host(name)) != nullptr) {
       /* the queue is new, so its group cannot be -- unless one was left behind */
-      ERROR(MSG_SGETEXT_ALREADYEXISTS_SS, "host group", name);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_SGETEXT_ALREADYEXISTS_SS, "host group", name);
       ret = false;
    }
 
@@ -524,8 +519,7 @@ cqueue_hgroup_create(ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::tom::AN> *
 
    if (ret && !spool_write_object(answer_list, spool_get_default_context(), *new_hgroup, name,
                                   SGE_TYPE_HGROUP)) {
-      ERROR(MSG_CANTSPOOL_SS, "host group entry", name);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_CANTSPOOL_SS, "host group entry", name);
       new_hgroup.reset();
       ret = false;
    }
@@ -575,8 +569,7 @@ cqueue_hgroup_delete(ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::tom::AN> *
                           nullptr, nullptr, nullptr, true, true, packet->gdi_session)) {
          master_hgroup_list.erase(hgroup);
       } else {
-         ERROR(MSG_CANTSPOOL_SS, "host group entry", name);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_CANTSPOOL_SS, "host group entry", name);
          ret = false;
       }
    }
@@ -622,14 +615,12 @@ cqueue_verify_hostlist(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::
          continue;
       }
       if (hgroup_is_queue_group(name)) {
-         ERROR(MSG_HGRP_QUEUEGROUP_NOREF_S, name);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_HGRP_QUEUEGROUP_NOREF_S, name);
          ret = false;
          break;
       }
       if (!is_remove && master_hgroup_list.find_first<HGRP_name>(ocs::tom::Host(name)) == nullptr) {
-         ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, "host group", name);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXIST_SS, "host group", name);
          ret = false;
          break;
       }
@@ -820,8 +811,8 @@ cqueue_mod_qinstances(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
                   if (!sge_ar_have_users_access(nullptr, ar, qinstance.get<QU_full_name>(),
                                                 qinstance.get<QU_acl>(), qinstance.get<QU_xacl>(),
                                                 master_userset_list)) {
-                     ERROR(MSG_PARSE_MOD3_REJECTED_DUE_TO_AR_SU, SGE_ATTR_USER_LISTS,  ar.get<AR_id>());
-                     answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+                     ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_PARSE_MOD3_REJECTED_DUE_TO_AR_SU,
+                                  SGE_ATTR_USER_LISTS, ar.get<AR_id>());
                      ret = false;
                      break;
                   }
@@ -936,12 +927,11 @@ cqueue_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs
             cqueue.set<CQ_name>(name);
          } else {
             if (name != nullptr && strlen(name) > MAX_CQUEUE_NAME) {
-               ERROR(MSG_CQUEUE_NAMETOOLONG_U, static_cast<uint32_t>(MAX_CQUEUE_NAME));
+               ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_CQUEUE_NAMETOOLONG_U,
+                            static_cast<uint32_t>(MAX_CQUEUE_NAME));
             } else {
-               ERROR(MSG_CQUEUE_NAMENOTGUILTY_S, name);
+               ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_CQUEUE_NAMENOTGUILTY_S, name);
             }
-            answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX,
-                            ANSWER_QUALITY_ERROR);
             ret = false;
          }
 
@@ -957,15 +947,13 @@ cqueue_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs
          const char *old_name = cqueue.get<CQ_name>();
 
          if (strcmp(old_name, name)) {
-            ERROR(SFNMAX, MSG_CQUEUE_NONAMECHANGE);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX,
-                            ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(answer_list, STATUS_ESYNTAX, SFNMAX, MSG_CQUEUE_NONAMECHANGE);
             ret = false;
          }
       }
    } else {
-      ERROR(MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<CQ_name>::info.name, __func__);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<CQ_name>::info.name,
+                   __func__);
       ret = false;
    }
 
@@ -1306,9 +1294,7 @@ cqueue_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Const
              */
             for (const auto qinstance : qinstances) {
                if (qinstance_slots_used(qinstance) > 0 || qinstance_slots_reserved(qinstance) > 0) {
-                  ERROR(SFNMAX, MSG_QINSTANCE_STILLJOBS);
-                  answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST,
-                                  ANSWER_QUALITY_ERROR);
+                  ERROR_ANSWER(answer_list, STATUS_EEXIST, SFNMAX, MSG_QINSTANCE_STILLJOBS);
                   do_del = false;
                   break;
                }
@@ -1322,8 +1308,8 @@ cqueue_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Const
                for (const auto tmp_cqueue : master_cqueue_list) {
 
                   if (cqueue_is_used_in_subordinate(name, tmp_cqueue)) {
-                     ERROR(MSG_CQUEUE_DEL_ISREFASSUBORDINATE_SS, name, tmp_cqueue.get<CQ_name>());
-                     answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+                     ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_CQUEUE_DEL_ISREFASSUBORDINATE_SS, name,
+                                  tmp_cqueue.get<CQ_name>());
                      do_del = false;
                      break;
                   }
@@ -1363,29 +1349,26 @@ cqueue_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Const
                    */
                   ret &= cqueue_hgroup_delete(packet, answer_list, name);
 
-                  INFO(MSG_SGETEXT_REMOVEDFROMLIST_SSSS, remote_user, remote_host, name, "cluster queue");
-                  answer_list_add(answer_list, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+                  INFO_ANSWER(answer_list, STATUS_OK, MSG_SGETEXT_REMOVEDFROMLIST_SSSS, remote_user, remote_host, name,
+                              "cluster queue");
                } else {
-                  ERROR(MSG_CANTSPOOL_SS, "cluster queue", name);
-                  answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+                  ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_CANTSPOOL_SS, "cluster queue", name);
                   ret = false;
                }
             } else {
                ret = false;
             }
          } else {
-            ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, "cluster queue", name);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXIST_SS, "cluster queue", name);
             ret = false;
          }
       } else {
-         ERROR(MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<CQ_name>::info.name, __func__);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_SGETEXT_MISSINGFIELD_SS,
+                      ocs::tom::FieldTraits<CQ_name>::info.name, __func__);
          ret = false;
       }
    } else {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       ret = false;
    }
 

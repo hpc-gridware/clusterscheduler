@@ -363,8 +363,7 @@ sge_gdi_add_job(ocs::tom::ElementPtr<ocs::tom::JB> &jep, ocs::tom::ListPtr<ocs::
    // open a spooling transaction
    if (!spool_transaction(&spool_answer_list, spool_get_default_context(), STC_begin)) {
       answer_list_output(&spool_answer_list);
-      ERROR(MSG_JOB_NOWRITE_U, job.get<JB_job_number>());
-      answer_list_add(alpp, SGE_EVENT, STATUS_EDISK, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EDISK, MSG_JOB_NOWRITE_U, job.get<JB_job_number>());
       DRETURN(STATUS_EDISK);
    }
 
@@ -378,8 +377,7 @@ sge_gdi_add_job(ocs::tom::ElementPtr<ocs::tom::JB> &jep, ocs::tom::ListPtr<ocs::
       if (!spool_write_script(&spool_answer_list, job.get<JB_job_number>(), job)) {
          spool_transaction(&spool_answer_list, spool_get_default_context(), STC_rollback);
          answer_list_output(&spool_answer_list);
-         ERROR(MSG_JOB_NOWRITE_U, job.get<JB_job_number>());
-         answer_list_add(alpp, SGE_EVENT, STATUS_EDISK, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EDISK, MSG_JOB_NOWRITE_U, job.get<JB_job_number>());
          DRETURN(STATUS_EDISK);
       }
    }
@@ -420,8 +418,7 @@ sge_gdi_add_job(ocs::tom::ElementPtr<ocs::tom::JB> &jep, ocs::tom::ListPtr<ocs::
       }
       spool_transaction(&spool_answer_list, spool_get_default_context(), STC_rollback);
       answer_list_output(&spool_answer_list);
-      ERROR(MSG_JOB_NOWRITE_U, job.get<JB_job_number>());
-      answer_list_add(alpp, SGE_EVENT, STATUS_EDISK, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EDISK, MSG_JOB_NOWRITE_U, job.get<JB_job_number>());
       // CS-3134: only the file qmaster named itself is removed; a script written before the lock is removed
       // after the request by ocs::JobScriptPrewrite::remove_unused() (CS-3388)
       if (!prewritten && ocs_job_exec_file_is_valid(job.get<JB_exec_file>(), job.get<JB_job_number>())) {
@@ -550,8 +547,7 @@ sge_gdi_del_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
    const auto master_job_list = ocs::DataStore::master_list_rw<SGE_TYPE_JOB>();
 
    if (!idep) {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
@@ -560,16 +556,14 @@ sge_gdi_del_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
          forced = true;
       }
    } else {
-      CRITICAL(MSG_NMNOTINELEMENT_S, "ID_force");
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_NMNOTINELEMENT_S, "ID_force");
       DRETURN(STATUS_EUNKNOWN);
    }
 
    /* first lets make sure they have permission if a force is involved */
    if (!mconf_get_enable_forced_qdel()) {/* Flag ENABLE_FORCED_QDEL in qmaster_params */
       if (forced && !manop_is_manager(packet)) {
-         ERROR(MSG_JOB_FORCEDDELETEPERMS_S, packet->user);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_JOB_FORCEDDELETEPERMS_S, packet->user);
          DRETURN(STATUS_EUNKNOWN);
       }
    }
@@ -582,8 +576,7 @@ sge_gdi_del_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
    if (idep.has<ID_user_list>()) {
       user_list = idep.get<ID_user_list>();
    } else {
-      CRITICAL(MSG_NMNOTINELEMENT_S, "ID_user_list");
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_NMNOTINELEMENT_S, "ID_user_list");
       DRETURN(STATUS_EUNKNOWN);
    }
 
@@ -663,8 +656,7 @@ sge_gdi_del_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
 
       /* Does user have privileges to delete the job/task? */
       if (job_check_owner(packet, job_number, master_job_list)) {
-         ERROR(MSG_DELETEPERMS_SSU, packet->user, SGE_OBJ_JOB, job_number);
-         answer_list_add(alpp, SGE_EVENT, STATUS_ENOTOWNER, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_ENOTOWNER, MSG_DELETEPERMS_SSU, packet->user, SGE_OBJ_JOB, job_number);
          njobs++;
          /* continue with next job */
          continue;
@@ -868,7 +860,7 @@ empty_job_list_filter(const ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::tom
    DENTER(TOP_LAYER);
 
    if (all_users_flag) {
-      ERROR(SFNMAX, MSG_SGETEXT_THEREARENOJOBS);
+      ERROR_ANSWER(alpp, STATUS_EEXIST, SFNMAX, MSG_SGETEXT_THEREARENOJOBS);
    } else if (user_list_flag) {
       std::string user_list_string;
 
@@ -896,35 +888,36 @@ empty_job_list_filter(const ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::tom
       if (jid_flag) {
          if (is_array) {
             if (start == end) {
-               ERROR(MSG_SGETEXT_DOESNOTEXISTTASK_SUS, jobid, start, user_list_string.c_str());
+               ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXISTTASK_SUS, jobid, start,
+                            user_list_string.c_str());
             } else {
-               ERROR(MSG_SGETEXT_DOESNOTEXISTTASKRANGE_SUUUS, jobid, start, end, step, user_list_string.c_str());
+               ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXISTTASKRANGE_SUUUS, jobid, start, end, step,
+                            user_list_string.c_str());
             }
          } else {
-            ERROR(MSG_SGETEXT_DEL_JOB_SS, jobid, user_list_string.c_str());
+            ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_DEL_JOB_SS, jobid, user_list_string.c_str());
          }
       } else {
-         ERROR(MSG_SGETEXT_THEREARENOXFORUSERS_SS, SGE_OBJ_JOB, user_list_string.c_str());
+         ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_THEREARENOXFORUSERS_SS, SGE_OBJ_JOB, user_list_string.c_str());
       }
    } else if (all_jobs_flag) {
-      ERROR(MSG_SGETEXT_THEREARENOXFORUSERS_SS, SGE_OBJ_JOB, packet->user);
+      ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_THEREARENOXFORUSERS_SS, SGE_OBJ_JOB, packet->user);
    } else if (jid_flag) {
       /* should not be possible */
       if (is_array) {
          if (start == end) {
-            ERROR(MSG_SGETEXT_DOESNOTEXISTTASK_SU, jobid, start);
+            ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXISTTASK_SU, jobid, start);
          } else {
-            ERROR(MSG_SGETEXT_DOESNOTEXISTTASKRANGE_SUUU, jobid, start, end, step);
+            ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXISTTASKRANGE_SUUU, jobid, start, end, step);
          }
       } else {
-         ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, SGE_OBJ_JOB, jobid);
+         ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXIST_SS, SGE_OBJ_JOB, jobid);
       }
    } else {
       /* Should not be possible */
-      ERROR(SFNMAX, was_modify ? MSG_SGETEXT_NOJOBSMODIFIED : MSG_SGETEXT_NOJOBSDELETED);
+      ERROR_ANSWER(alpp, STATUS_EEXIST, SFNMAX, was_modify ? MSG_SGETEXT_NOJOBSMODIFIED : MSG_SGETEXT_NOJOBSDELETED);
    }
 
-   answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
    DRETURN_VOID;
 }
 
@@ -997,23 +990,20 @@ verify_job_list_filter(const ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::to
 
    /* Reject incorrect requests */
    if (!all_users_flag && !all_jobs_flag && !jid_flag && !user_list_flag) {
-      ERROR(MSG_SGETEXT_SPECIFYUSERORID_S, SGE_OBJ_JOB);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_SPECIFYUSERORID_S, SGE_OBJ_JOB);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    /* case 9 */
 
    if (all_users_flag && user_list_flag) {
-      ERROR(SFNMAX, MSG_SGETEXT_SPECIFYONEORALLUSER);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, SFNMAX, MSG_SGETEXT_SPECIFYONEORALLUSER);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    /* case 1,3: Only manager can modify all jobs of all users */
    if (all_users_flag && !jid_flag && !manop_is_manager(packet)) {
-      ERROR(MSG_SGETEXT_MUST_BE_MGR_TO_SS, packet->user, "modify all jobs");
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_MUST_BE_MGR_TO_SS, packet->user, "modify all jobs");
       DRETURN(STATUS_EUNKNOWN);
    }
 
@@ -1137,8 +1127,7 @@ void get_rid_of_job_due_to_qdel(ocs::tom::Element<ocs::tom::JB> j,
    const auto master_cqueue_list = ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>();
    const auto qep = cqueue_list_locate_qinstance(master_cqueue_list, t.get<JAT_master_queue>());
    if (!qep) {
-      ERROR(MSG_JOB_UNABLE2FINDQOFJOB_S, t.get<JAT_master_queue>());
-      answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_JOB_UNABLE2FINDQOFJOB_S, t.get<JAT_master_queue>());
    }
    if (sge_signal_queue(SGE_SIGKILL, qep, j, t, monitor)) {
       if (force) {
@@ -1149,14 +1138,12 @@ void get_rid_of_job_due_to_qdel(ocs::tom::Element<ocs::tom::JB> j,
          j = nullptr;
 
          if (is_array) {
-            ERROR(MSG_JOB_FORCEDDELTASK_SUU, ruser, job_number, task_number);
+            WARNING_ANSWER(answer_list, STATUS_OK, MSG_JOB_FORCEDDELTASK_SUU, ruser, job_number, task_number);
          } else {
-            ERROR(MSG_JOB_FORCEDDELJOB_SU, ruser, job_number);
+            WARNING_ANSWER(answer_list, STATUS_OK, MSG_JOB_FORCEDDELJOB_SU, ruser, job_number);
          }
-         answer_list_add(answer_list, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
       } else {
-         ERROR(MSG_COM_NOSYNCEXECD_SU, ruser, job_number);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_COM_NOSYNCEXECD_SU, ruser, job_number);
       }
    } else {
       if (force) {
@@ -1165,9 +1152,9 @@ void get_rid_of_job_due_to_qdel(ocs::tom::Element<ocs::tom::JB> j,
          auto dummy_jr = ocs::tom::ElementPtr<ocs::tom::JR>::create();
 
          if (is_array) {
-            ERROR(MSG_JOB_FORCEDDELTASK_SUU, ruser, job_number, task_number);
+            WARNING_ANSWER(answer_list, STATUS_OK, MSG_JOB_FORCEDDELTASK_SUU, ruser, job_number, task_number);
          } else {
-            ERROR(MSG_JOB_FORCEDDELJOB_SU, ruser, job_number);
+            WARNING_ANSWER(answer_list, STATUS_OK, MSG_JOB_FORCEDDELJOB_SU, ruser, job_number);
          }
 
          job_report_init_from_job_with_usage(*dummy_jr, j, t, nullptr, now);
@@ -1194,12 +1181,11 @@ void get_rid_of_job_due_to_qdel(ocs::tom::Element<ocs::tom::JB> j,
           */
 
          if (is_array) {
-            INFO(MSG_JOB_REGDELTASK_SUU, ruser, job_number, task_number);
+            INFO_ANSWER(answer_list, STATUS_OK, MSG_JOB_REGDELTASK_SUU, ruser, job_number, task_number);
          } else {
-            INFO(MSG_JOB_REGDELX_SSU, ruser, SGE_OBJ_JOB, job_number);
+            INFO_ANSWER(answer_list, STATUS_OK, MSG_JOB_REGDELX_SSU, ruser, SGE_OBJ_JOB, job_number);
          }
       }
-      answer_list_add(answer_list, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
    }
    job_mark_job_as_deleted(j, t);
    DRETURN_VOID;
@@ -1314,8 +1300,7 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
    const auto job_list = ocs::DataStore::master_list_rw<SGE_TYPE_JOB>();
 
    if (!jep) {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
@@ -1412,8 +1397,7 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
             }
          }
          if (all_finished) {
-            INFO(MSG_JOB_ALREADYFINISHED_NOMOD_U, jobep.get<JB_job_number>());
-            answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+            INFO_ANSWER(alpp, STATUS_OK, MSG_JOB_ALREADYFINISHED_NOMOD_U, jobep.get<JB_job_number>());
             continue;
          }
       }
@@ -1425,8 +1409,8 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
       if (strcmp(packet->user, jobep.get<JB_owner>())
           && !manop_is_operator(packet)
           && !manop_is_manager(packet)) {
-         ERROR(MSG_SGETEXT_MUST_BE_JOB_OWN_TO_SUS, packet->user, jobid, MSG_JOB_CHANGEATTR);
-         answer_list_add(alpp, SGE_EVENT, STATUS_ENOTOWNER, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_ENOTOWNER, MSG_SGETEXT_MUST_BE_JOB_OWN_TO_SUS, packet->user, jobid,
+                      MSG_JOB_CHANGEATTR);
          DRETURN(STATUS_ENOTOWNER);
       }
 
@@ -1454,8 +1438,7 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
          ocs::tom::ListPtr<ocs::tom::AN> answer_list;
          if (!spool_transaction(&answer_list, spool_get_default_context(), STC_begin)) {
             answer_list_output(&answer_list);
-            ERROR(MSG_JOB_NOALTERNOWRITE_U, jobid);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EDISK, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EDISK, MSG_JOB_NOALTERNOWRITE_U, jobid);
             tmp_alp.reset();
             DRETURN(STATUS_EDISK);
          }
@@ -1486,8 +1469,7 @@ sge_gdi_mod_job(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
             spool_transaction(&answer_list, spool_get_default_context(), STC_rollback);
             answer_list_output(&answer_list);
 
-            ERROR(MSG_JOB_NOALTERNOWRITE_U, jobid);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EDISK, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EDISK, MSG_JOB_NOALTERNOWRITE_U, jobid);
             tmp_alp.reset();
             DRETURN(STATUS_EDISK);
          }
@@ -1894,8 +1876,7 @@ mod_task_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs:
 
          /* need to be operator */
          if (!manop_is_operator(packet)) {
-            ERROR(MSG_SGETEXT_MUST_BE_OPR_TO_SS, packet->user, MSG_JOB_CHANGESHAREFUNC);
-            answer_list_add(alpp, SGE_EVENT, STATUS_ENOOPR, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_ENOOPR, MSG_SGETEXT_MUST_BE_OPR_TO_SS, packet->user, MSG_JOB_CHANGESHAREFUNC);
             DRETURN(STATUS_ENOOPR);
          }
          uval = tep.get<JAT_fshare>();
@@ -1944,9 +1925,8 @@ mod_task_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs:
             if (!manop_is_manager(packet)) {
                uint32_t new_mask = ocs::uti::clear_bits(op_code_and_hold, MINUS_H_TGT_SYSTEM);
                tep.set<JAT_hold>(new_mask);
-               ERROR(MSG_SGETEXT_MUST_BE_MGR_TO_SS, packet->user,
-                     is_sub_op_code ? MSG_JOB_RMHOLDMNG : MSG_JOB_SETHOLDMNG);
-               answer_list_add(alpp, SGE_EVENT, STATUS_ENOOPR, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(alpp, STATUS_ENOOPR, MSG_SGETEXT_MUST_BE_MGR_TO_SS, packet->user,
+                            is_sub_op_code ? MSG_JOB_RMHOLDMNG : MSG_JOB_SETHOLDMNG);
                DRETURN(STATUS_ENOOPR);
             }
          }
@@ -1956,9 +1936,8 @@ mod_task_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs:
                uint32_t new_mask = ocs::uti::clear_bits(op_code_and_hold, MINUS_H_TGT_OPERATOR);
                tep.set<JAT_hold>(new_mask);
 
-               ERROR(MSG_SGETEXT_MUST_BE_OPR_TO_SS, packet->user,
-                     is_sub_op_code ? MSG_JOB_RMHOLDOP : MSG_JOB_SETHOLDOP);
-               answer_list_add(alpp, SGE_EVENT, STATUS_ENOOPR, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(alpp, STATUS_ENOOPR, MSG_SGETEXT_MUST_BE_OPR_TO_SS, packet->user,
+                            is_sub_op_code ? MSG_JOB_RMHOLDOP : MSG_JOB_SETHOLDOP);
                DRETURN(STATUS_ENOOPR);
             }
          }
@@ -1969,9 +1948,8 @@ mod_task_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs:
                 !manop_is_operator(packet)) {
                uint32_t new_mask = ocs::uti::clear_bits(op_code_and_hold, MINUS_H_TGT_USER);
                tep.set<JAT_hold>(new_mask);
-               ERROR(MSG_SGETEXT_MUST_BE_JOB_OWN_TO_SUS, packet->user, jobid,
-                     is_sub_op_code ? MSG_JOB_RMHOLDUSER : MSG_JOB_SETHOLDUSER);
-               answer_list_add(alpp, SGE_EVENT, STATUS_ENOOPR, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(alpp, STATUS_ENOOPR, MSG_SGETEXT_MUST_BE_JOB_OWN_TO_SUS, packet->user, jobid,
+                            is_sub_op_code ? MSG_JOB_RMHOLDUSER : MSG_JOB_SETHOLDUSER);
                DRETURN(STATUS_ENOOPR);
             }
          }
@@ -2035,8 +2013,7 @@ has_invalid_consumable_changes(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs:
             // the request has been removed, this is OK
             resources_decreased = true;
          } else {
-            ERROR(MSG_JOB_MOD_MISSINGRUNNINGJOBCONSUMABLE_S, name);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_MOD_MISSINGRUNNINGJOBCONSUMABLE_S, name);
             DRETURN(true);
          }
       }
@@ -2059,8 +2036,7 @@ has_invalid_consumable_changes(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs:
       // search it in the old hard resource list
       const auto old_entry = old_lp.find_first<CE_name>(name);
       if (!old_entry) {
-         ERROR(MSG_JOB_MOD_ADDEDRUNNINGJOBCONSUMABLE_S, name);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_MOD_ADDEDRUNNINGJOBCONSUMABLE_S, name);
          DRETURN(true);
       }
 
@@ -2073,8 +2049,7 @@ has_invalid_consumable_changes(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs:
       double new_value = new_entry.get<CE_doubleval>();
       if (when_now) {
          if (new_value > old_value) {
-            ERROR(MSG_JOB_MOD_ONLYDECRUNNINGJOBCONSUMABLE_S, name);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_MOD_ONLYDECRUNNINGJOBCONSUMABLE_S, name);
             DRETURN(true);
          } else if (new_value < old_value) {
             // allow decreasing of the amount
@@ -2082,8 +2057,7 @@ has_invalid_consumable_changes(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs:
          }
       } else {
          if (old_value != new_value) {
-            ERROR(MSG_JOB_MOD_CHANGEDRUNNINGJOBCONSUMABLE_S, name);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_MOD_CHANGEDRUNNINGJOBCONSUMABLE_S, name);
             DRETURN(true);
           }
       }
@@ -2113,15 +2087,13 @@ int deny_soft_consumables(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom:
 
       const auto dcep = centry_list_locate(master_centry_list, name);
       if (!dcep) {
-         ERROR(MSG_ATTRIB_MISSINGATTRIBUTEXINCOMPLEXES_S, name);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_ATTRIB_MISSINGATTRIBUTEXINCOMPLEXES_S, name);
          DRETURN(-1);
       }
 
       /* ignore non-consumables */
       if (dcep.get<CE_consumable>()) {
-         ERROR(MSG_JOB_MOD_SOFTREQCONSUMABLE_S, name);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_MOD_SOFTREQCONSUMABLE_S, name);
          DRETURN(-1);
       }
    }
@@ -2208,18 +2180,17 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
        *    - multi tasks requests are only valid for array jobs
        */
       if (!ja_task) {
-         ERROR(MSG_SGETEXT_NEEDONEELEMENT_SS, ocs::tom::FieldTraits<JB_ja_tasks>::info.name, __func__);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NEEDONEELEMENT_SS,
+                      ocs::tom::FieldTraits<JB_ja_tasks>::info.name, __func__);
          DRETURN(STATUS_EUNKNOWN);
       }
       if (!ja_task.has<JAT_task_number>()) {
-         ERROR(MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<JAT_task_number>::info.name, __func__);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_MISSINGFIELD_SS,
+                      ocs::tom::FieldTraits<JAT_task_number>::info.name, __func__);
          DRETURN(STATUS_EUNKNOWN);
       }
       if (!new_job_is_array && jep_ja_task_number > 1) {
-         ERROR(MSG_JOB_NOJOBARRAY_U, jobid);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_NOJOBARRAY_U, jobid);
          DRETURN(STATUS_EUNKNOWN);
       }
 
@@ -2292,8 +2263,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
 
       /* need to be operator */
       if (!manop_is_operator(packet)) {
-         ERROR(MSG_SGETEXT_MUST_BE_OPR_TO_SS, packet->user, MSG_JOB_CHANGEOVERRIDETICKS);
-         answer_list_add(alpp, SGE_EVENT, STATUS_ENOOPR, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_ENOOPR, MSG_SGETEXT_MUST_BE_OPR_TO_SS, packet->user, MSG_JOB_CHANGEOVERRIDETICKS);
          DRETURN(STATUS_ENOOPR);
       }
 
@@ -2314,8 +2284,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       if (uval > (old_priority = new_job.get<JB_priority>())) {
          /* need to be at least operator */
          if (!manop_is_operator(packet)) {
-            ERROR(MSG_SGETEXT_MUST_BE_OPR_TO_SS, packet->user, MSG_JOB_PRIOINC);
-            answer_list_add(alpp, SGE_EVENT, STATUS_ENOOPR, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_ENOOPR, MSG_SGETEXT_MUST_BE_OPR_TO_SS, packet->user, MSG_JOB_PRIOINC);
             DRETURN(STATUS_ENOOPR);
          }
       }
@@ -2338,8 +2307,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
          /* need to be owner or at least operator */
          if (strcmp(packet->user, new_job.get<JB_owner>()) &&
              !manop_is_operator(packet)) {
-            ERROR(MSG_SGETEXT_MUST_BE_OPR_TO_SS, packet->user, MSG_JOB_CHANGEJOBSHARE);
-            answer_list_add(alpp, SGE_EVENT, STATUS_ENOOPR, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_ENOOPR, MSG_SGETEXT_MUST_BE_OPR_TO_SS, packet->user, MSG_JOB_CHANGEJOBSHARE);
             DRETURN(STATUS_ENOOPR);
          }
       }
@@ -2361,8 +2329,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
          /* need to be owner or at least operator */
          if (strcmp(packet->user, new_job.get<JB_owner>()) &&
              !manop_is_operator(packet)) {
-            ERROR(MSG_SGETEXT_MUST_BE_OPR_TO_SS, packet->user, MSG_JOB_CHANGEJOBAR);
-            answer_list_add(alpp, SGE_EVENT, STATUS_ENOOPR, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_ENOOPR, MSG_SGETEXT_MUST_BE_OPR_TO_SS, packet->user, MSG_JOB_CHANGEJOBAR);
             DRETURN(STATUS_ENOOPR);
          }
          *trigger |= PRIO_EVENT;
@@ -2380,8 +2347,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
    /* If it is a deadline job the user has to be a deadline user */
    if (jep.has<JB_deadline>()) {
       if (!user_is_deadline_user(packet, master_userset_list)) {
-         ERROR(MSG_JOB_NODEADLINEUSER_S, packet->user);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_NODEADLINEUSER_S, packet->user);
          DRETURN(STATUS_EUNKNOWN);
       } else {
          new_job.set<JB_deadline>(jep.get<JB_deadline>());
@@ -2439,8 +2405,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       DPRINTF("got new JB_checkpoint_name\n");
       ckpt_name = jep.get<JB_checkpoint_name>();
       if (ckpt_name && !master_ckpt_list.find_first<CK_name>(ckpt_name)) {
-         ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, MSG_OBJ_CKPT, ckpt_name);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_DOESNOTEXIST_SS, MSG_OBJ_CKPT, ckpt_name);
          DRETURN(STATUS_EUNKNOWN);
       }
       new_job.set<JB_checkpoint_name>(ckpt_name);
@@ -2500,8 +2465,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       DPRINTF("got new JB_pe\n");
       pe_name = jep.get<JB_pe>();
       if (pe_name && !pe_list_find_matching(master_pe_list, pe_name)) {
-         ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, MSG_OBJ_PE, pe_name);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXIST_SS, MSG_OBJ_PE, pe_name);
          DRETURN(STATUS_EUNKNOWN);
       }
       new_job.set<JB_pe>(pe_name);
@@ -2516,8 +2480,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
 
       /* reject PE ranges change requests for jobs without PE request */
       if (!(pe_name = new_job.get<JB_pe>())) {
-         ERROR(SFNMAX, MSG_JOB_PERANGE_ONLY_FOR_PARALLEL);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EEXIST, SFNMAX, MSG_JOB_PERANGE_ONLY_FOR_PARALLEL);
          DRETURN(STATUS_EUNKNOWN);
       }
 
@@ -2985,8 +2948,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
 #if !defined(WITH_EXTENSIONS)
             // in OCS binding start is not available
             if (new_start != ocs::BindingStart::UNINITIALIZED && new_start != ocs::BindingStart::NONE) {
-               ERROR(SFN2, MSG_SGETEXT_BINDING_NOT_AVAILABLE);
-               answer_list_add(alpp, SGE_EVENT, STATUS_ENOTAVAILABLE, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(alpp, STATUS_ENOTAVAILABLE, SFN2, MSG_SGETEXT_BINDING_NOT_AVAILABLE);
                DRETURN(STATUS_ENOTAVAILABLE);
             }
 #endif
@@ -3003,8 +2965,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
 #if !defined(WITH_EXTENSIONS)
             // in OCS binding start is not available
             if (new_stop != ocs::BindingStop::UNINITIALIZED && new_stop != ocs::BindingStop::NONE) {
-               ERROR(SFN2, MSG_SGETEXT_BINDING_NOT_AVAILABLE);
-               answer_list_add(alpp, SGE_EVENT, STATUS_ENOTAVAILABLE, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(alpp, STATUS_ENOTAVAILABLE, SFN2, MSG_SGETEXT_BINDING_NOT_AVAILABLE);
                DRETURN(STATUS_ENOTAVAILABLE);
             }
 #endif
@@ -3075,7 +3036,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
 
       /* check for qsh without DISPLAY set */
       if (JOB_TYPE_IS_QSH(new_job.get<JB_type>())) {
-         int ret = job_check_qsh_display(jep, alpp, false);
+         int ret = job_check_qsh_display(jep, alpp);
          if (ret != STATUS_OK) {
             DRETURN(ret);
          }
@@ -3166,8 +3127,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       task_concurrency = jep.get<JB_ja_task_concurrency>();
 
       if (task_concurrency > 0 && !job_is_array(new_job)) {
-         ERROR(MSG_PARSE_INVALIDOPTIONARGUMENTX_S, MSG_JOB_TASK_CONCURRENCY);
-         answer_list_add(alpp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_ESYNTAX, MSG_PARSE_INVALIDOPTIONARGUMENTX_S, MSG_JOB_TASK_CONCURRENCY);
          DRETURN(STATUS_EUNKNOWN);
       }
 
@@ -3179,8 +3139,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
 
    /* deny certain modifications of running jobs */
    if (may_not_be_running && is_running) {
-      ERROR(MSG_SGETEXT_CANT_MOD_RUNNING_JOBS_U, jobid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_CANT_MOD_RUNNING_JOBS_U, jobid);
       DRETURN(STATUS_EEXIST);
    }
 
@@ -3234,8 +3193,7 @@ static bool contains_dependency_cycles(const ocs::tom::ConstElement<ocs::tom::JB
       pre_nr = pre_elem.get<JRE_job_number>();
       if (pre_nr == job_number) {
          uint32_t temp = new_job.get<JB_job_number>();
-         ERROR(MSG_JOB_DEPENDENCY_CYCLE_UU, job_number, temp);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_DEPENDENCY_CYCLE_UU, job_number, temp);
 
          is_cycle = true;
       } else {
@@ -3250,8 +3208,7 @@ static bool contains_dependency_cycles(const ocs::tom::ConstElement<ocs::tom::JB
       pre_nr = pre_elem.get<JRE_job_number>();
       if (pre_nr == job_number) {
          uint32_t temp = new_job.get<JB_job_number>();
-         ERROR(MSG_JOB_DEPENDENCY_CYCLE_UU, job_number, temp);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_DEPENDENCY_CYCLE_UU, job_number, temp);
 
          is_cycle = true;
       } else {
@@ -3296,14 +3253,12 @@ int job_verify_predecessors(const ocs::tom::Element<ocs::tom::JB> job, ocs::tom:
          uint32_t pre_number = 0;
          if (strchr(pre_ident, '.') || !ocs::uti::parse_number(pre_ident, pre_number)) {
             DPRINTF("a job cannot wait for a task to finish\n");
-            ERROR(MSG_JOB_MOD_UNKNOWNJOBTOWAITFOR_S, pre_ident);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_MOD_UNKNOWNJOBTOWAITFOR_S, pre_ident);
             DRETURN(STATUS_EUNKNOWN);
          }
          if (pre_number == jobid) {
             DPRINTF("got my own jobid in JRE_job_name\n");
-            ERROR(MSG_JOB_MOD_GOTOWNJOBIDINHOLDJIDOPTION_U, jobid);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_MOD_GOTOWNJOBIDINHOLDJIDOPTION_U, jobid);
             DRETURN(STATUS_EUNKNOWN);
          }
          auto pre_temp = ocs::tom::ElementPtr<ocs::tom::JRE>::create();
@@ -3371,8 +3326,7 @@ int job_verify_predecessors_ad(const ocs::tom::Element<ocs::tom::JB> job, ocs::t
       /* verify -t option was used to create this job */
       if (!job_is_array(job)) {
          DPRINTF("could not create array dependence for non-array job\n");
-         ERROR(SFNMAX, MSG_JOB_MOD_CANONLYSPECIFYHOLDJIDADWITHADOPT);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, SFNMAX, MSG_JOB_MOD_CANONLYSPECIFYHOLDJIDADWITHADOPT);
          DRETURN(STATUS_EUNKNOWN);
       }
    }
@@ -3385,14 +3339,12 @@ int job_verify_predecessors_ad(const ocs::tom::Element<ocs::tom::JB> job, ocs::t
          uint32_t pre_number = 0;
          if (strchr(pre_ident, '.') || !ocs::uti::parse_number(pre_ident, pre_number)) {
             DPRINTF("a job cannot wait for a task to finish\n");
-            ERROR(MSG_JOB_MOD_UNKNOWNJOBTOWAITFOR_S, pre_ident);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_MOD_UNKNOWNJOBTOWAITFOR_S, pre_ident);
             DRETURN(STATUS_EUNKNOWN);
          }
          if (pre_number == jobid) {
             DPRINTF("got my own jobid in JRE_job_name\n");
-            ERROR(MSG_JOB_MOD_GOTOWNJOBIDINHOLDJIDOPTION_U, jobid);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_MOD_GOTOWNJOBIDINHOLDJIDOPTION_U, jobid);
             DRETURN(STATUS_EUNKNOWN);
          }
          auto pre_temp = ocs::tom::ElementPtr<ocs::tom::JRE>::create();
@@ -3437,15 +3389,13 @@ int job_verify_predecessors_ad(const ocs::tom::Element<ocs::tom::JB> job, ocs::t
       /* verify this job is an array job */
       if (!job_is_array(pred_job)) {
          DPRINTF("could not create array dependence on non-array job\n");
-         ERROR(SFNMAX, MSG_JOB_MOD_CANONLYSPECIFYHOLDJIDADWITHADOPT);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, SFNMAX, MSG_JOB_MOD_CANONLYSPECIFYHOLDJIDADWITHADOPT);
          DRETURN(STATUS_EUNKNOWN);
       }
       /* verify this job has the same range of dependent sub-tasks */
       if (!sge_task_depend_is_same_range(pred_job, job)) {
          DPRINTF("could not create array dependence for jobs with different sub-task range\n");
-         ERROR(SFNMAX, MSG_JOB_MOD_ARRAYJOBMUSTHAVESAMERANGEWITHADOPT);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, SFNMAX, MSG_JOB_MOD_ARRAYJOBMUSTHAVESAMERANGEWITHADOPT);
          DRETURN(STATUS_EUNKNOWN);
       }
    }
@@ -3940,8 +3890,7 @@ int sge_gdi_copy_job(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListPt
    const auto master_job_list = ocs::DataStore::master_list<SGE_TYPE_JOB>();
 
    if (!jep) {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
@@ -3951,15 +3900,14 @@ int sge_gdi_copy_job(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListPt
 
    const auto old_jep = master_job_list.find_first<JB_job_number>(seek_jid);
    if (!old_jep) {
-      ERROR(MSG_SGETEXT_DOESNOTEXIST_SU, SGE_OBJ_JOB, seek_jid);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_DOESNOTEXIST_SU, SGE_OBJ_JOB, seek_jid);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    /* ensure copy is allowed */
    if (strcmp(packet->user, old_jep.get<JB_owner>()) && !manop_is_manager(packet)) {
-      ERROR(MSG_JOB_NORESUBPERMS_SSS, packet->user, packet->host, old_jep.get<JB_owner>());
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_NORESUBPERMS_SSS, packet->user, packet->host,
+                   old_jep.get<JB_owner>());
       DRETURN(STATUS_EUNKNOWN);
    }
 
@@ -4246,8 +4194,7 @@ static int sge_delete_all_tasks_of_job(const ocs::gdi::Packet *packet, ocs::tom:
          sge_commit_job(job, tmp_task, ocs::tom::Element<ocs::tom::JR>(), COMMIT_ST_FINISHED_FAILED,
                         COMMIT_UNENROLLED_TASK | COMMIT_NEVER_RAN, monitor, packet->gdi_session);
 
-         INFO(MSG_JOB_DELETEX_SSU, packet->user, SGE_OBJ_JOB, job_number);
-         answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+         INFO_ANSWER(alpp, STATUS_OK, MSG_JOB_DELETEX_SSU, packet->user, SGE_OBJ_JOB, job_number);
          njobs++;
          continue;
       }
@@ -4370,8 +4317,7 @@ static int sge_delete_all_tasks_of_job(const ocs::gdi::Packet *packet, ocs::tom:
                    (ocs::uti::has_all(tmp_task.get<JAT_state>(), JDELETED) &&
                     tmp_task.get<JAT_pending_signal_delivery_time>() > sge_get_gmt64() &&
                     !forced)) {
-                  INFO(MSG_JOB_ALREADYDELETED_U, job_number);
-                  answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+                  INFO_ANSWER(alpp, STATUS_OK, MSG_JOB_ALREADYDELETED_U, job_number);
                   continue;
                }
 
@@ -4380,8 +4326,8 @@ static int sge_delete_all_tasks_of_job(const ocs::gdi::Packet *packet, ocs::tom:
                 * qdel and delete remaining jobs later
                 */
                if ((njobs > 0 || (*deleted_tasks) > 0) && ((sge_get_gmt64() - start_time) > max_job_deletion_time)) {
-                  INFO(MSG_JOB_DISCONTTASKTRANS_SUU, packet->user, job_number, task_number);
-                  answer_list_add(alpp, SGE_EVENT, STATUS_OK_DOAGAIN, ANSWER_QUALITY_INFO);
+                  INFO_ANSWER(alpp, STATUS_OK_DOAGAIN, MSG_JOB_DISCONTTASKTRANS_SUU, packet->user, job_number,
+                              task_number);
                   *deletion_time_reached = true;
                   DRETURN(njobs);
                }
@@ -4435,25 +4381,22 @@ static int sge_delete_all_tasks_of_job(const ocs::gdi::Packet *packet, ocs::tom:
       if (range_list && showmessage) {
          if (range_list_get_number_of_ids(range_list.get()) > 1) {
             range_list_sort_uniq_compress(range_list.get(), nullptr, true);
-            INFO(MSG_JOB_DELETETASKS_SSU, packet->user,
-                 ocs_range_list_text(range_list.get(), false, false, false).c_str(), job_number);
+            INFO_ANSWER(alpp, STATUS_OK, MSG_JOB_DELETETASKS_SSU, packet->user,
+                        ocs_range_list_text(range_list.get(), false, false, false).c_str(), job_number);
          } else {
             uint32_t task_id = range_list_get_first_id(range_list.get(), nullptr);
 
-            INFO(MSG_JOB_DELETETASK_SUU, packet->user, job_number, task_id);
+            INFO_ANSWER(alpp, STATUS_OK, MSG_JOB_DELETETASK_SUU, packet->user, job_number, task_id);
          }
-         answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
       }
 
       if ((*alltasks) && showmessage) {
          get_rid_of_schedd_job_messages(job_number);
-         INFO(MSG_JOB_DELETEX_SSU, packet->user, SGE_OBJ_JOB, job_number);
-         answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+         INFO_ANSWER(alpp, STATUS_OK, MSG_JOB_DELETEX_SSU, packet->user, SGE_OBJ_JOB, job_number);
       }
 
       if ((njobs > 0 || (*deleted_tasks) > 0) && ((sge_get_gmt64() - start_time) > max_job_deletion_time)) {
-         INFO(MSG_JOB_DISCONTINUEDTRANS_SU, packet->user, job_number);
-         answer_list_add(alpp, SGE_EVENT, STATUS_OK_DOAGAIN, ANSWER_QUALITY_INFO);
+         INFO_ANSWER(alpp, STATUS_OK_DOAGAIN, MSG_JOB_DISCONTINUEDTRANS_SU, packet->user, job_number);
          *deletion_time_reached = true;
          DRETURN(njobs);
       }
@@ -4513,8 +4456,7 @@ job_verify_project(const ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::Lis
       /* make sure the requested project exists at all */
       const auto pep = master_project_list.find_first<PR_name>(project);
       if (!pep) {
-         ERROR(MSG_JOB_PRJUNKNOWN_S, project);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_PRJUNKNOWN_S, project);
          ret = STATUS_EUNKNOWN;
       }
 
@@ -4522,8 +4464,7 @@ job_verify_project(const ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::Lis
          /* ensure user belongs to this project */
          if (!sge_has_access_(user, group, grp_list, pep.get<PR_acl>(), pep.get<PR_xacl>(),
                               master_userset_list)) {
-            ERROR(MSG_SGETEXT_NO_ACCESS2PRJ4USER_SS, project, user);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NO_ACCESS2PRJ4USER_SS, project, user);
             ret = STATUS_EUNKNOWN;
          }
       }
@@ -4534,8 +4475,7 @@ job_verify_project(const ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::Lis
 
          if ((xprojects && xprojects->find_first<PR_name>(project)) ||
              (projects && !projects->find_first<PR_name>(project))) {
-            ERROR(MSG_JOB_PRJNOSUBMITPERMS_S, project);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_PRJNOSUBMITPERMS_S, project);
             ret = STATUS_EUNKNOWN;
          }
       }
@@ -4547,8 +4487,7 @@ job_verify_project(const ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::Lis
        * every job *must* request a project
        */
       if (!projects->empty()) {
-         ERROR(SFNMAX, MSG_JOB_PRJREQUIRED);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, SFNMAX, MSG_JOB_PRJREQUIRED);
          ret = STATUS_EUNKNOWN;
       }
 
@@ -4556,8 +4495,7 @@ job_verify_project(const ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::Lis
          const std::optional<std::string> enforce_project = mconf_get_enforce_project();
 
          if (enforce_project && strcasecmp(enforce_project->c_str(), "true") == 0) {
-            ERROR(SFNMAX, MSG_SGETEXT_NO_PROJECT);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, SFNMAX, MSG_SGETEXT_NO_PROJECT);
             ret = STATUS_EUNKNOWN;
          }
       }

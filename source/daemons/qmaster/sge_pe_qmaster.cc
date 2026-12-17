@@ -195,8 +195,8 @@ pe_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::to
    if (pe.has<PE_urgency_slots>()) {
       s = pe.get<PE_urgency_slots>();
       if (s == nullptr) {
-         ERROR(MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<PE_urgency_slots>::info.name, "validate_pe");
-         answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_MISSINGFIELD_SS,
+                      ocs::tom::FieldTraits<PE_urgency_slots>::info.name, "validate_pe");
          DRETURN(STATUS_EEXIST);
       }
 
@@ -218,8 +218,7 @@ pe_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::to
    /* -------- PE_resource_utilization */
    if (add) {
       if (pe_set_slots_used(new_pe, 0)) {
-         ERROR(SFNMAX, MSG_MEM_MALLOC);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EMALLOC, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EMALLOC, SFNMAX, MSG_MEM_MALLOC);
          DRETURN(STATUS_EMALLOC);
       }
    }
@@ -310,28 +309,25 @@ sge_del_pe(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Const
    const auto master_pe_list = ocs::DataStore::master_list_rw<SGE_TYPE_PE>();
 
    if (!pep || !ruser || !rhost) {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    if (!pep.has<PE_name>()) {
-      ERROR(MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<PE_name>::info.name, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<PE_name>::info.name,
+                   __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    const char *pe = pep.get<PE_name>();
    if (!pe) {
-      ERROR(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    const auto ep = master_pe_list.find_first<PE_name>(pe);
    if (!ep) {
-      ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, object_name, pe);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXIST_SS, object_name, pe);
       DRETURN(STATUS_EEXIST);
    }
 
@@ -344,9 +340,7 @@ sge_del_pe(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Const
       if (pe_is_referenced(ep, &local_answer_list, master_job_list, master_cqueue_list)) {
          const auto answer = local_answer_list->front();
 
-         ERROR("denied: %s", answer.get<AN_text>());
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN,
-                         ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, "denied: %s", answer.get<AN_text>());
          local_answer_list.reset();
          DRETURN(STATUS_EUNKNOWN);
       }
@@ -355,8 +349,7 @@ sge_del_pe(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Const
    /* remove host file */
    if (!sge_event_spool(alpp, 0, sgeE_PE_DEL,
                         0, 0, pe, nullptr, nullptr, nullptr, nullptr, nullptr, true, true, packet->gdi_session)) {
-      ERROR(MSG_CANTSPOOL_SS, object_name, pe);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CANTSPOOL_SS, object_name, pe);
       DRETURN(STATUS_EEXIST);
    }
 
@@ -365,8 +358,7 @@ sge_del_pe(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Const
    /* delete found pe element */
    master_pe_list.erase(ep);
 
-   INFO(MSG_SGETEXT_REMOVEDFROMLIST_SSSS, ruser, rhost, pe, object_name);
-   answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+   INFO_ANSWER(alpp, STATUS_OK, MSG_SGETEXT_REMOVEDFROMLIST_SSSS, ruser, rhost, pe, object_name);
    DRETURN(STATUS_OK);
 }
 

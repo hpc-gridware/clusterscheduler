@@ -168,9 +168,7 @@ rqs_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::t
                attr_mod_sub_list<RQR_limit, RQRL_name>(alpp, new_rule, rule, sub_command, SGE_ATTR_RQSRULES,
                                                        SGE_OBJ_RQS);
             } else {
-               ERROR(SFNMAX, MSG_RESOURCEQUOTA_NORULEDEFINED);
-               answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC,
-                               ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(alpp, STATUS_ESEMANTIC, SFNMAX, MSG_RESOURCEQUOTA_NORULEDEFINED);
                goto ERROR;
             }
          }
@@ -288,30 +286,27 @@ rqs_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::ConstEle
    DENTER(TOP_LAYER);
 
    if (!ep || !ruser || !rhost) {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    /* ep is no rqs element, if ep has no RQS_name */
    if (!ep.has<RQS_name>()) {
-      CRITICAL(MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<RQS_name>::info.name, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<RQS_name>::info.name,
+                      __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    const char *rqs_name = ep.get<RQS_name>();
    if (!rqs_name) {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    /* search for rqs with this name and remove it from the list */
    const auto found = rqs_list.find_first<RQS_name>(rqs_name);
    if (!found) {
-      ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, MSG_OBJ_RQS, rqs_name);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXIST_SS, MSG_OBJ_RQS, rqs_name);
       DRETURN(STATUS_EEXIST);
    }
 
@@ -322,8 +317,7 @@ rqs_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::ConstEle
    sge_event_spool(alpp, 0, sgeE_RQS_DEL, 0, 0, rqs_name, nullptr, nullptr,
                    nullptr, nullptr, nullptr, true, true, packet->gdi_session);
 
-   INFO(MSG_SGETEXT_REMOVEDFROMLIST_SSSS, ruser, rhost, rqs_name, MSG_OBJ_RQS);
-   answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+   INFO_ANSWER(alpp, STATUS_OK, MSG_SGETEXT_REMOVEDFROMLIST_SSSS, ruser, rhost, rqs_name, MSG_OBJ_RQS);
 
    removed.reset();
 

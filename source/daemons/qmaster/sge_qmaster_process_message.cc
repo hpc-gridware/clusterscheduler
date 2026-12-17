@@ -570,8 +570,8 @@ do_gdi_packet(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, monitoring_t *moni
 
    if (local_ret) {
       if (!sge_security_verify_user(packet->host, packet->commproc, packet->commproc_id, packet->user)) {
-         CRITICAL(MSG_SEC_CRED_SSSI, packet->user, packet->host, packet->commproc, (int) packet->commproc_id);
-         answer_list_add(&(packet->tasks[0]->answer_list), SGE_EVENT, STATUS_ENOSUCHUSER, ANSWER_QUALITY_ERROR);
+         CRITICAL_ANSWER(&(packet->tasks[0]->answer_list), STATUS_ENOSUCHUSER, MSG_SEC_CRED_SSSI, packet->user,
+                         packet->host, packet->commproc, (int) packet->commproc_id);
          local_ret = false;   // CS-3128: a refused sender must not have its request executed
       }
    }
@@ -582,16 +582,16 @@ do_gdi_packet(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, monitoring_t *moni
    if (local_ret) {
       for (const auto *task : packet->tasks) {
          if (!ocs_request_data_is_well_typed(task)) {
-            WARNING(MSG_QMASTER_REQUESTSTRUCTURE_SSSS, packet->user, packet->host,
-                    ocs::gdi::to_string(task->command).c_str(), ocs::gdi::to_string(task->target).c_str());
-            answer_list_add(&(packet->tasks[0]->answer_list), SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(&(packet->tasks[0]->answer_list), STATUS_ESYNTAX, MSG_QMASTER_REQUESTSTRUCTURE_SSSS,
+                         packet->user, packet->host, ocs::gdi::to_string(task->command).c_str(),
+                         ocs::gdi::to_string(task->target).c_str());
             local_ret = false;
             break;
          }
          if (!ocs_request_selection_is_well_typed(task)) {
-            WARNING(MSG_QMASTER_REQUESTSELECTION_SSSS, packet->user, packet->host,
-                    ocs::gdi::to_string(task->command).c_str(), ocs::gdi::to_string(task->target).c_str());
-            answer_list_add(&(packet->tasks[0]->answer_list), SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(&(packet->tasks[0]->answer_list), STATUS_ESYNTAX, MSG_QMASTER_REQUESTSELECTION_SSSS,
+                         packet->user, packet->host, ocs::gdi::to_string(task->command).c_str(),
+                         ocs::gdi::to_string(task->target).c_str());
             local_ret = false;
             break;
          }

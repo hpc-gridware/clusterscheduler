@@ -269,8 +269,7 @@ ar_verify_project(const ocs::tom::ConstElement<ocs::tom::AR> ar, const ocs::gdi:
    const auto master_project_list = ocs::DataStore::master_list<SGE_TYPE_PROJECT>();
    const auto pep = master_project_list.find_first<PR_name>(project);
    if (!pep) {
-      ERROR(MSG_AR_PRJUNKNOWN_S, project);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_AR_PRJUNKNOWN_S, project);
       DRETURN(false);
    }
 
@@ -280,8 +279,7 @@ ar_verify_project(const ocs::tom::ConstElement<ocs::tom::AR> ar, const ocs::gdi:
    bool has_access = sge_has_access_(packet->user, packet->group, *grp_list, pep.get<PR_acl>(),
                                      pep.get<PR_xacl>(), master_userset_list) != 0;
    if (!has_access) {
-      ERROR(MSG_AR_NOACCESS2PRJ4USER_SS, project, packet->user);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_AR_NOACCESS2PRJ4USER_SS, project, packet->user);
       DRETURN(false);
    }
 
@@ -291,8 +289,7 @@ ar_verify_project(const ocs::tom::ConstElement<ocs::tom::AR> ar, const ocs::gdi:
    bool allowed = (!xprojects || xprojects->find_first<PR_name>(project) == nullptr) &&
                   (!projects || projects->find_first<PR_name>(project) != nullptr);
    if (!allowed) {
-      ERROR(MSG_AR_PRJNOTALLOWED_S, project);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_AR_PRJNOTALLOWED_S, project);
       DRETURN(false);
    }
 
@@ -364,15 +361,13 @@ int ar_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs
       new_ar.set<AR_owner>(ruser);
       new_ar.set<AR_group>(component_get_groupname());
    } else {
-      ERROR(MSG_NOTYETIMPLEMENTED_S, "advance reservation modification");
-      answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_ESEMANTIC, MSG_NOTYETIMPLEMENTED_S, "advance reservation modification");
       goto AR_MOD_ERROR;
    }
 
    if (max_advance_reservations > 0 &&
        max_advance_reservations <= master_ar_list.size()) {
-      ERROR(MSG_AR_MAXARSPERCLUSTER_U, max_advance_reservations);
-      answer_list_add(alpp, SGE_EVENT, STATUS_NOTOK_DOAGAIN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_NOTOK_DOAGAIN, MSG_AR_MAXARSPERCLUSTER_U, max_advance_reservations);
       goto DOITAGAIN;
    }
 
@@ -431,8 +426,7 @@ int ar_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs
       goto AR_MOD_ERROR;
    }
 
-   INFO(MSG_AR_GRANTED_U, ar_id);
-   answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+   INFO_ANSWER(alpp, STATUS_OK, MSG_AR_GRANTED_U, ar_id);
    DRETURN(0);
 
    AR_MOD_ERROR:
@@ -579,15 +573,14 @@ ar_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::ConstElem
    ocs::tom::Where<ocs::tom::AR> ar_where;
 
    if (!ep) {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    /* ep is no ar_del element, if ep has no ID_str */
    if (!ep.has<ID_str>()) {
-      CRITICAL(MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<ID_str>::info.name, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<ID_str>::info.name,
+                      __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
@@ -599,8 +592,8 @@ ar_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::ConstElem
          bool is_pattern = ocs::is_pattern(user_name);
 
          if (is_pattern && !manop_is_manager(packet)) {
-            ERROR(MSG_SGETEXT_MUST_BE_MGR_TO_SS, packet->user, "modify all advance reservations");
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_MUST_BE_MGR_TO_SS, packet->user,
+                         "modify all advance reservations");
             DRETURN(STATUS_EUNKNOWN);
          }
 
@@ -634,12 +627,10 @@ ar_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::ConstElem
             new_where = ocs::tom::field<AR_id>() == value;
             break;
          case ocs::ArIdText::OutOfRange:
-            ERROR(MSG_AR_IDOUTOFRANGE_S, id_str);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_AR_IDOUTOFRANGE_S, id_str);
             DRETURN(STATUS_EUNKNOWN);
          case ocs::ArIdText::Invalid:
-            ERROR(MSG_OBJECT_INVALID_NAME_S, id_str);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_OBJECT_INVALID_NAME_S, id_str);
             DRETURN(STATUS_EUNKNOWN);
          case ocs::ArIdText::Name:
             if (verify_str_key(alpp, id_str, MAX_VERIFY_STRING, ocs::tom::FieldTraits<AR_name>::info.name,
@@ -656,8 +647,7 @@ ar_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::ConstElem
    }
 
    if (id_str == nullptr && !user_list) {
-      CRITICAL(MSG_SGETEXT_SPECIFYUSERORID_S, SGE_OBJ_AR);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_SPECIFYUSERORID_S, SGE_OBJ_AR);
       DRETURN(STATUS_EUNKNOWN);
    }
 
@@ -679,8 +669,7 @@ ar_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::ConstElem
       removed_one = true;
 
       if (!has_manager_privileges && strcmp(packet->user, ar.get<AR_owner>())) {
-         ERROR(MSG_DELETEPERMS_SSU, packet->user, SGE_OBJ_AR, ar_id);
-         answer_list_add(alpp, SGE_EVENT, STATUS_ENOTOWNER, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_ENOTOWNER, MSG_DELETEPERMS_SSU, packet->user, SGE_OBJ_AR, ar_id);
          continue;
       }
 
@@ -708,15 +697,13 @@ ar_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::ConstElem
 
          master_ar_list.erase(ar);
 
-         INFO(MSG_JOB_DELETEX_SSU, packet->user, SGE_OBJ_AR, ar_id);
-         answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+         INFO_ANSWER(alpp, STATUS_OK, MSG_JOB_DELETEX_SSU, packet->user, SGE_OBJ_AR, ar_id);
 
          sge_event_spool(alpp, 0, sgeE_AR_DEL,
                          ar_id, 0, nullptr, nullptr, nullptr,
                          nullptr, nullptr, nullptr, true, true, packet->gdi_session);
       } else {
-         INFO(MSG_JOB_REGDELX_SSU, packet->user, SGE_OBJ_AR, ar_id);
-         answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+         INFO_ANSWER(alpp, STATUS_OK, MSG_JOB_REGDELX_SSU, packet->user, SGE_OBJ_AR, ar_id);
          sge_event_spool(alpp, 0, sgeE_AR_MOD,
                          ar_id, 0, nullptr, nullptr, nullptr,
                          ar, nullptr, nullptr, true, true, packet->gdi_session);
@@ -726,7 +713,7 @@ ar_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::ConstElem
 
    if (!removed_one) {
       if (id_str != nullptr) {
-         ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, SGE_OBJ_AR, id_str);
+         ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXIST_SS, SGE_OBJ_AR, id_str);
       } else {
          std::string buffer;
          bool first = true;
@@ -748,10 +735,9 @@ ar_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::ConstElem
             }
             umax--;
          }
-         ERROR(MSG_SGETEXT_THEREARENOXFORUSERS_SS, SGE_OBJ_AR, buffer.c_str());
+         ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_THEREARENOXFORUSERS_SS, SGE_OBJ_AR, buffer.c_str());
       }
 
-      answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
       DRETURN(STATUS_EEXIST);
    }
 
@@ -1241,7 +1227,7 @@ ar_reserve_queues(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element
             answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_JOB_VERIFYFOUNDSLOTS_I, a.slots);
          }
       } else {
-         answer_list_add_sprintf(alpp, STATUS_ESEMANTIC, ANSWER_QUALITY_INFO, MSG_JOB_NOSUITABLEQ_S,
+         answer_list_add_sprintf(alpp, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR, MSG_JOB_NOSUITABLEQ_S,
                                  MSG_JOB_VERIFYVERIFY);
       }
       /* ret has to be false in verify mode, otherwise the framework adds the object to the master list */
@@ -1440,8 +1426,8 @@ ar_list_has_reservation_due_to_ckpt(const ocs::tom::ConstList<ocs::tom::AR> ar_m
       if (ckpt_string != nullptr &&
           ar.get<AR_granted_slots>().find_first<JG_qname>(qinstance_name)) {
          if (!ckpt_string_list.find_first<ST_name>(ckpt_string)) {
-            ERROR(MSG_PARSE_MOD_REJECTED_DUE_TO_AR_SSU, ckpt_string, SGE_ATTR_CKPT_LIST, ar.get<AR_id>());
-            answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_PARSE_MOD_REJECTED_DUE_TO_AR_SSU, ckpt_string,
+                         SGE_ATTR_CKPT_LIST, ar.get<AR_id>());
             DRETURN(true);
          }
       }
@@ -1482,8 +1468,8 @@ ar_list_has_reservation_due_to_pe(const ocs::tom::ConstList<ocs::tom::AR> ar_mas
       if (pe_string != nullptr &&
           ar.get<AR_granted_slots>().find_first<JG_qname>(qinstance_name)) {
          if (!pe_string_list.find_first<ST_name>(pe_string)) {
-            ERROR(MSG_PARSE_MOD_REJECTED_DUE_TO_AR_SSU, pe_string, SGE_ATTR_PE_LIST, ar.get<AR_id>());
-            answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_PARSE_MOD_REJECTED_DUE_TO_AR_SSU, pe_string, SGE_ATTR_PE_LIST,
+                         ar.get<AR_id>());
             DRETURN(true);
          }
       }
@@ -1534,8 +1520,7 @@ ar_list_has_reservation_for_pe_with_slots(const ocs::tom::ConstList<ocs::tom::AR
       }
    }
    if (max_res_slots > new_slots) {
-      ERROR(MSG_PARSE_MOD_REJECTED_DUE_TO_AR_PE_SLOTS_U, max_res_slots);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_PARSE_MOD_REJECTED_DUE_TO_AR_PE_SLOTS_U, max_res_slots);
       ret = true;
    }
    DRETURN(ret);
@@ -2121,9 +2106,8 @@ sge_ar_list_conflicts_with_calendar(ocs::tom::ListPtr<ocs::tom::AN> *answer_list
          uint64_t duration = ar.get<AR_duration>();
 
          if (!calendar_open_in_time_frame(cal_ep, start_time, duration)) {
-            ERROR(MSG_PARSE_MOD2_REJECTED_DUE_TO_AR_SSU, cal_ep.get<CAL_name>(), SGE_ATTR_CALENDAR,
-                  ar.get<AR_id>());
-            answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_PARSE_MOD2_REJECTED_DUE_TO_AR_SSU, cal_ep.get<CAL_name>(),
+                         SGE_ATTR_CALENDAR, ar.get<AR_id>());
             DRETURN(true);
          }
       }
@@ -2444,8 +2428,8 @@ ar_list_has_reservation_due_to_qinstance_complex_attr(const ocs::tom::ConstList<
                   copy->set<CE_pj_stringval>(copy->get<CE_stringval>());
 
                   if (compare_complexes(slots, request, *copy, text, false, true) == 0) {
-                     ERROR(MSG_QUEUE_MODCMPLXDENYDUETOAR_SS, ce_name, SGE_ATTR_COMPLEX_VALUES);
-                     answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+                     ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_QUEUE_MODCMPLXDENYDUETOAR_SS, ce_name,
+                                  SGE_ATTR_COMPLEX_VALUES);
                      DRETURN(true);
                   }
                }
@@ -2467,8 +2451,8 @@ ar_list_has_reservation_due_to_qinstance_complex_attr(const ocs::tom::ConstList<
                const auto cv = qinstance.find_first_in<QU_consumable_config_list, CE_name>(ce_name);
 
                if (!cv) {
-                  ERROR(MSG_QUEUE_MODNOCMPLXDENYDUETOAR_SS, ce_name, SGE_ATTR_COMPLEX_VALUES);
-                  answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+                  ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_QUEUE_MODNOCMPLXDENYDUETOAR_SS, ce_name,
+                               SGE_ATTR_COMPLEX_VALUES);
                   DRETURN(true);
                } else {
                   double configured = cv.get<CE_doubleval>();
@@ -2477,8 +2461,8 @@ ar_list_has_reservation_due_to_qinstance_complex_attr(const ocs::tom::ConstList<
                      double amount = rde.get<RDE_amount>();
 
                      if (amount > configured) {
-                        ERROR(MSG_QUEUE_MODCMPLXDENYDUETOAR_SS, ce_name, SGE_ATTR_COMPLEX_VALUES);
-                        answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+                        ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_QUEUE_MODCMPLXDENYDUETOAR_SS, ce_name,
+                                     SGE_ATTR_COMPLEX_VALUES);
                         DRETURN(true);
                      }
                   }
@@ -2538,8 +2522,8 @@ ar_list_has_reservation_due_to_host_complex_attr(const ocs::tom::ConstList<ocs::
                      current->set<CE_pj_stringval>(current->get<CE_stringval>());
 
                      if (compare_complexes(slots, request, *current, text, false, true) == 0) {
-                        ERROR(MSG_QUEUE_MODCMPLXDENYDUETOAR_SS, ce_name, SGE_ATTR_COMPLEX_VALUES);
-                        answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+                        ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_QUEUE_MODCMPLXDENYDUETOAR_SS, ce_name,
+                                     SGE_ATTR_COMPLEX_VALUES);
                         DRETURN(true);
                      }
                   }
@@ -2555,8 +2539,8 @@ ar_list_has_reservation_due_to_host_complex_attr(const ocs::tom::ConstList<ocs::
                   const auto cv = host.find_first_in<EH_consumable_config_list, CE_name>(ce_name);
 
                   if (!cv) {
-                     ERROR(MSG_QUEUE_MODNOCMPLXDENYDUETOAR_SS, ce_name, SGE_ATTR_COMPLEX_VALUES);
-                     answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+                     ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_QUEUE_MODNOCMPLXDENYDUETOAR_SS, ce_name,
+                                  SGE_ATTR_COMPLEX_VALUES);
                      DRETURN(true);
                   } else {
                      double configured = cv.get<CE_doubleval>();
@@ -2565,8 +2549,8 @@ ar_list_has_reservation_due_to_host_complex_attr(const ocs::tom::ConstList<ocs::
                         double amount = rde.get<RDE_amount>();
 
                         if (amount > configured) {
-                           ERROR(MSG_QUEUE_MODCMPLXDENYDUETOAR_SS, ce_name, SGE_ATTR_COMPLEX_VALUES);
-                           answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+                           ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_QUEUE_MODCMPLXDENYDUETOAR_SS, ce_name,
+                                        SGE_ATTR_COMPLEX_VALUES);
                            DRETURN(true);
                         }
                      }

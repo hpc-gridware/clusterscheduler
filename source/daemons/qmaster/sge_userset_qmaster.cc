@@ -119,38 +119,34 @@ sge_del_userset(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::
    DENTER(TOP_LAYER);
 
    if (!ep || !ruser || !rhost) {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    /* ep is no userset element, if ep has no US_name */
    if (!ep.has<US_name>()) {
-      CRITICAL(MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<US_name>::info.name, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<US_name>::info.name,
+                      __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    const char *userset_name = ep.get<US_name>();
    if (!userset_name) {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    /* the manager/operator usersets back the manager/operator lists (CS-2394);
     * they are reserved and must be changed via qconf -am/-dm/-ao/-do, not deleted */
    if (strcmp(userset_name, MANAGER_USERSET) == 0 || strcmp(userset_name, OPERATOR_USERSET) == 0) {
-      ERROR(MSG_USERSET_RESERVED_NODELETE_S, userset_name);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_USERSET_RESERVED_NODELETE_S, userset_name);
       DRETURN(STATUS_EEXIST);
    }
 
    /* search for userset with this name and remove it from the list */
    const auto found = userset_list.find_first<US_name>(userset_name);
    if (!found) {
-      ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, MSG_OBJ_USERSET, userset_name);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXIST_SS, MSG_OBJ_USERSET, userset_name);
       DRETURN(STATUS_EEXIST);
    }
 
@@ -166,8 +162,7 @@ sge_del_userset(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::
    sge_event_spool(alpp, 0, sgeE_USERSET_DEL, 0, 0, userset_name, nullptr, nullptr,
                    nullptr, nullptr, nullptr, true, true, packet->gdi_session);
 
-   INFO(MSG_SGETEXT_REMOVEDFROMLIST_SSSS, ruser, rhost, userset_name, MSG_OBJ_USERSET);
-   answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+   INFO_ANSWER(alpp, STATUS_OK, MSG_SGETEXT_REMOVEDFROMLIST_SSSS, ruser, rhost, userset_name, MSG_OBJ_USERSET);
    DRETURN(STATUS_OK);
 }
 
@@ -257,14 +252,12 @@ dept_is_valid_defaultdepartment(const ocs::tom::ConstElement<ocs::tom::US> dept,
    if (dept) {
       /* test 'type' */
       if (!ocs::uti::has_all(dept.get<US_type>(), US_DEPT)) {
-         ERROR(SFNMAX, MSG_QMASTER_DEPTFORDEFDEPARTMENT);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(answer_list, STATUS_ESEMANTIC, SFNMAX, MSG_QMASTER_DEPTFORDEFDEPARTMENT);
          ret = 0;
       }
       /* test user list */
       if (!dept.get<US_entries>().empty()) {
-         ERROR(SFNMAX, MSG_QMASTER_AUTODEFDEPARTMENT);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(answer_list, STATUS_ESEMANTIC, SFNMAX, MSG_QMASTER_AUTODEFDEPARTMENT);
          ret = 0;
       }
    }
@@ -289,13 +282,11 @@ acl_is_valid_acl(const ocs::tom::ConstElement<ocs::tom::US> acl, ocs::tom::ListP
    if (acl) {
       if (!ocs::uti::has_all(acl.get<US_type>(), US_DEPT)) {
          if (acl.get<US_fshare>() > 0) {
-            ERROR(SFNMAX, MSG_QMASTER_ACLNOSHARE);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(answer_list, STATUS_ESEMANTIC, SFNMAX, MSG_QMASTER_ACLNOSHARE);
             ret = 0;
          }
          if (acl.get<US_oticket>() > 0) {
-            ERROR(SFNMAX, MSG_QMASTER_ACLNOTICKET);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(answer_list, STATUS_ESEMANTIC, SFNMAX, MSG_QMASTER_ACLNOTICKET);
             ret = 0;
          }
       }
@@ -319,8 +310,7 @@ job_is_valid_department(const ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom
 
    // Do we have a department name?
    if (dept_name == nullptr) {
-      ERROR(SFNMAX, MSG_JOB_NODEPTFOUND);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, SFNMAX, MSG_JOB_NODEPTFOUND);
       DRETURN(false);
    }
 
@@ -328,8 +318,7 @@ job_is_valid_department(const ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom
    const auto dept = userset_list.find_first<US_name>(dept_name);
    if (!dept || !ocs::uti::has_all(dept.get<US_type>(), US_DEPT)) {
       if (alpp) {
-         ERROR(MSG_JOB_DEPTNOEXIST_S, dept_name);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_DEPTNOEXIST_S, dept_name);
       }
       DRETURN(false);
    }
@@ -355,8 +344,7 @@ job_is_valid_department(const ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom
 
    // User is not part of the department
    if (alpp) {
-      ERROR(MSG_JOB_USERNOTPARTDEPT_SS, owner, dept_name);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_USERNOTPARTDEPT_SS, owner, dept_name);
    }
    DRETURN(false);
 }
@@ -397,8 +385,7 @@ job_set_department(const ocs::tom::Element<ocs::tom::JB> job, ocs::tom::ListPtr<
    }
 
    // Also no default department found
-   ERROR(SFNMAX, MSG_JOB_NODEPTFOUND);
-   answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+   ERROR_ANSWER(alpp, STATUS_EUNKNOWN, SFNMAX, MSG_JOB_NODEPTFOUND);
    DRETURN(false);
 }
 
@@ -429,17 +416,15 @@ verify_userset_deletion(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *users
    for (const auto cqueue : master_cqueue_list) {
       for (const auto cl : cqueue.get<CQ_acl>()) {
          if (cl.get<AUSRLIST_value>().find_first<US_name>(userset_name)) {
-            ERROR(MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_USERLIST, MSG_OBJ_QUEUE,
-                  cqueue.get<CQ_name>());
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_USERLIST,
+                         MSG_OBJ_QUEUE, cqueue.get<CQ_name>());
             ret = STATUS_EUNKNOWN;
          }
       }
       for (const auto cl : cqueue.get<CQ_xacl>()) {
          if (cl.get<AUSRLIST_value>().find_first<US_name>(userset_name)) {
-            ERROR(MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_XUSERLIST, MSG_OBJ_QUEUE,
-                  cqueue.get<CQ_name>());
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name,
+                         MSG_OBJ_XUSERLIST, MSG_OBJ_QUEUE, cqueue.get<CQ_name>());
             ret = STATUS_EUNKNOWN;
          }
       }
@@ -447,30 +432,26 @@ verify_userset_deletion(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *users
 
    for (const auto ep : master_pe_list) {
       if (ep.get<PE_user_list>().find_first<US_name>(userset_name)) {
-         ERROR(MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_USERLIST, MSG_OBJ_PE,
-               ep.get<PE_name>());
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_USERLIST,
+                      MSG_OBJ_PE, ep.get<PE_name>());
          ret = STATUS_EUNKNOWN;
       }
       if (ep.get<PE_xuser_list>().find_first<US_name>(userset_name)) {
-         ERROR(MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_XUSERLIST, MSG_OBJ_PE,
-               ep.get<PE_name>());
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_XUSERLIST,
+                      MSG_OBJ_PE, ep.get<PE_name>());
          ret = STATUS_EUNKNOWN;
       }
    }
 
    for (const auto ep : master_project_list) {
       if (ep.get<PR_acl>().find_first<US_name>(userset_name)) {
-         ERROR(MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_USERLIST, MSG_OBJ_PRJ,
-               ep.get<PR_name>());
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_USERLIST,
+                      MSG_OBJ_PRJ, ep.get<PR_name>());
          ret = STATUS_EUNKNOWN;
       }
       if (ep.get<PR_xacl>().find_first<US_name>(userset_name)) {
-         ERROR(MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_XUSERLIST, MSG_OBJ_PRJ,
-               ep.get<PR_name>());
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_XUSERLIST,
+                      MSG_OBJ_PRJ, ep.get<PR_name>());
          ret = STATUS_EUNKNOWN;
       }
    }
@@ -478,15 +459,13 @@ verify_userset_deletion(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *users
    /* hosts */
    for (const auto ep : master_ehost_list) {
       if (ep.get<EH_acl>().find_first<US_name>(userset_name)) {
-         ERROR(MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_USERLIST, MSG_OBJ_EH,
-               ep.get<EH_name>().c_str());
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_USERLIST,
+                      MSG_OBJ_EH, ep.get<EH_name>().c_str());
          DRETURN(STATUS_EEXIST);
       }
       if (ep.get<EH_xacl>().find_first<US_name>(userset_name)) {
-         ERROR(MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_XUSERLIST, MSG_OBJ_EH,
-               ep.get<EH_name>().c_str());
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_XUSERLIST,
+                      MSG_OBJ_EH, ep.get<EH_name>().c_str());
          DRETURN(STATUS_EEXIST);
       }
    }
@@ -494,23 +473,22 @@ verify_userset_deletion(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *users
    // refuse deletion if any role still references this userset in its user_list
    for (const auto role_ep : master_role_list) {
       if (role_ep.get<RL_user_list>().find_first<US_name>(userset_name)) {
-         ERROR(MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_USERLIST, MSG_OBJ_ROLE,
-               role_ep.get<RL_name>());
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_USERLIST,
+                      MSG_OBJ_ROLE, role_ep.get<RL_name>());
          ret = STATUS_EUNKNOWN;
       }
    }
 
    /* global configuration */
    if (mconf_get_user_lists()->find_first<US_name>(userset_name)) {
-      ERROR(MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_USERLIST, MSG_OBJ_CONF, MSG_OBJ_GLOBAL);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_USERLIST,
+                   MSG_OBJ_CONF, MSG_OBJ_GLOBAL);
       ret = STATUS_EUNKNOWN;
    }
 
    if (mconf_get_xuser_lists()->find_first<US_name>(userset_name)) {
-      ERROR(MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_XUSERLIST, MSG_OBJ_CONF, MSG_OBJ_GLOBAL);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_XUSERLIST,
+                   MSG_OBJ_CONF, MSG_OBJ_GLOBAL);
       ret = STATUS_EUNKNOWN;
    }
 
@@ -717,8 +695,7 @@ int userset_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPt
        * itself only requires operator, so enforce it here where the reserved name is
        * known - otherwise an operator could promote users to manager via -au/-mu. */
       if (!manop_is_manager(packet)) {
-         ERROR(MSG_SGETEXT_MUSTBEMANAGER_S, packet->user);
-         answer_list_add(alpp, SGE_EVENT, STATUS_ENOMGR, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_ENOMGR, MSG_SGETEXT_MUSTBEMANAGER_S, packet->user);
          goto ERROR;
       }
 
@@ -726,8 +703,7 @@ int userset_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPt
        * (qconf -du) maps STATUS_EEXIST to "access list does not exist" and drops
        * our message. STATUS_ESEMANTIC makes the client print the text below. */
       if (!ocs::uti::has_all(new_us.get<US_type>(), US_ACL)) {
-         ERROR(MSG_USERSET_RESERVED_MUSTBEACL_S, userset_name);
-         answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_ESEMANTIC, MSG_USERSET_RESERVED_MUSTBEACL_S, userset_name);
          goto ERROR;
       }
 
@@ -735,14 +711,12 @@ int userset_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPt
       const char *admin_user = ocs::Bootstrap::get_admin_user();
       const auto entries = new_us.get<US_entries>();
       if (!entries.find_first<UE_name>("root")) {
-         ERROR(MSG_SGETEXT_MAY_NOT_REMOVE_USER_FROM_LIST_SS, "root", manop_name);
-         answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_ESEMANTIC, MSG_SGETEXT_MAY_NOT_REMOVE_USER_FROM_LIST_SS, "root", manop_name);
          goto ERROR;
       }
       if (admin_user != nullptr && sge_strnullcasecmp(admin_user, NONE_STR) != 0 &&
           !entries.find_first<UE_name>(admin_user)) {
-         ERROR(MSG_SGETEXT_MAY_NOT_REMOVE_USER_FROM_LIST_SS, admin_user, manop_name);
-         answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_ESEMANTIC, MSG_SGETEXT_MAY_NOT_REMOVE_USER_FROM_LIST_SS, admin_user, manop_name);
          goto ERROR;
       }
    }

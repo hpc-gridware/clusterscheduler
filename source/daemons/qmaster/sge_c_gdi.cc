@@ -174,7 +174,7 @@ sge_gdi_tigger_thread_state_transition(ocs::gdi::Packet *packet, ocs::gdi::Task 
                                        monitoring_t *monitor);
 
 static int
-get_client_id(ocs::tom::ConstElement<ocs::tom::ID> anElem, int *anID);
+get_client_id(ocs::tom::ConstElement<ocs::tom::ID> anElem, int *anID, ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
 
 static void
 trigger_scheduler_monitoring(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monitor);
@@ -376,16 +376,17 @@ ocs_gdi_task_failed(const ocs::gdi::Packet *packet, ocs::gdi::Task *task, const 
    if (message == nullptr) {
       message = "";
    }
+   // the message is answered only if the exception carried no answers of its own, it is logged in any case
+   ocs::tom::ListPtr<ocs::tom::AN> *message_answer = carried ? nullptr : &(task->answer_list);
    if (failure == OcsGdiTaskFailure::RUNTIME) {
-      ERROR(MSG_QMASTER_TASKEXCEPTION_SSSSS, command.c_str(), target.c_str(), packet->user, packet->host, message);
+      ERROR_ANSWER(message_answer, STATUS_EUNKNOWN, MSG_QMASTER_TASKEXCEPTION_SSSSS, command.c_str(), target.c_str(),
+                   packet->user, packet->host, message);
    } else {
-      CRITICAL(MSG_QMASTER_TASKEXCEPTION_SSSSS, command.c_str(), target.c_str(), packet->user, packet->host,
-               message);
+      CRITICAL_ANSWER(message_answer, STATUS_EUNKNOWN, MSG_QMASTER_TASKEXCEPTION_SSSSS, command.c_str(),
+                      target.c_str(), packet->user, packet->host, message);
    }
    if (carried) {
       answer_list_append_list(&(task->answer_list), &carried);
-   } else {
-      answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
    }
 
    if (task->do_select_pack_simultaneous) {
@@ -569,8 +570,8 @@ ocs_gdi_check_execution_permission(ocs::gdi::Packet *packet, ocs::gdi::Task *tas
          if (task->target != ocs::gdi::Target::CQ_LIST &&
              task->target != ocs::gdi::Target::EV_LIST) {
             if (!manop_is_manager(packet)) {
-               ERROR(MSG_SGETEXT_MUSTBEMANAGERFOROP_SS, packet->user, to_string(cmd).c_str());
-               answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_ENOMGR, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(&(task->answer_list), STATUS_ENOMGR, MSG_SGETEXT_MUSTBEMANAGERFOROP_SS, packet->user,
+                            to_string(cmd).c_str());
                DRETURN(false);
             }
          }
@@ -1404,8 +1405,7 @@ sge_c_gdi_permcheck(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t
          sge_gdi_do_permcheck(packet, task);
          break;
       default:
-         WARNING(MSG_SGETEXT_OPNOIMPFORTARGET_S, __func__);
-         answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(&(task->answer_list), STATUS_ENOIMP, MSG_SGETEXT_OPNOIMPFORTARGET_S, __func__);
    }
    DRETURN_VOID;
 }
@@ -1418,8 +1418,7 @@ sge_c_gdi_trigger_in_listener(ocs::gdi::Packet *packet, ocs::gdi::Task *task, mo
       case ocs::gdi::Target::MASTER_EVENT:
          // shutdown request for qmaster (qconf -km)
          if (!host_is_admin_host(packet->host)) {
-            ERROR(MSG_SGETEXT_NOADMINHOST_S, packet->host);
-            answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_EDENIED2HOST, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(&(task->answer_list), STATUS_EDENIED2HOST, MSG_SGETEXT_NOADMINHOST_S, packet->host);
             DRETURN_VOID;
          }
          sge_gdi_kill_master(packet, task);
@@ -1427,8 +1426,7 @@ sge_c_gdi_trigger_in_listener(ocs::gdi::Packet *packet, ocs::gdi::Task *task, mo
       case ocs::gdi::Target::SC_LIST:
          // trigger scheduling (qconf -tsm)
          if (!host_is_admin_host(packet->host)) {
-            ERROR(MSG_SGETEXT_NOADMINHOST_S, packet->host);
-            answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_EDENIED2HOST, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(&(task->answer_list), STATUS_EDENIED2HOST, MSG_SGETEXT_NOADMINHOST_S, packet->host);
             DRETURN_VOID;
          }
          trigger_scheduler_monitoring(packet, task, monitor);
@@ -1440,13 +1438,12 @@ sge_c_gdi_trigger_in_listener(ocs::gdi::Packet *packet, ocs::gdi::Task *task, mo
          DRETURN_VOID;
       case ocs::gdi::Target::DUMMY_LIST:
          // start stop of scheduler (qconf -ks | -kt scheduler | -at scheduler)
+         // every answer of the thread triggers is logged where it is made, by the paired log macros
          sge_gdi_tigger_thread_state_transition(packet, task, monitor);
-         answer_list_log(&(task->answer_list), false, true);
          DRETURN_VOID;
       default:
          // unknown operation for a listener thread
-         WARNING(MSG_SGETEXT_OPNOIMPFORTARGET_S, __func__);
-         answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(&(task->answer_list), STATUS_ENOIMP, MSG_SGETEXT_OPNOIMPFORTARGET_S, __func__);
          DRETURN_VOID;
    }
    DRETURN_VOID;
@@ -1467,8 +1464,7 @@ sge_c_gdi_trigger_in_worker(ocs::gdi::Packet *packet, ocs::gdi::Task *task, moni
          DRETURN_VOID;
       default:
          // unknown operation for a worker thread
-         WARNING(MSG_SGETEXT_OPNOIMPFORTARGET_S, __func__);
-         answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_ENOIMP, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(&(task->answer_list), STATUS_ENOIMP, MSG_SGETEXT_OPNOIMPFORTARGET_S, __func__);
          DRETURN_VOID;
    }
    DRETURN_VOID;
@@ -1500,16 +1496,13 @@ sge_gdi_tigger_thread_state_transition(ocs::gdi::Packet *packet,
             } else if (action == SGE_THREAD_TRIGGER_STOP) {
                sge_scheduler_terminate(answer_list);
             } else {
-               ERROR(MSG_TRIGGER_STATENOTSUPPORTED_DS, action, name);
-               answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_WARNING);
+               ERROR_ANSWER(answer_list, STATUS_ENOIMP, MSG_TRIGGER_STATENOTSUPPORTED_DS, action, name);
             }
          } else {
-            ERROR(MSG_TRIGGER_NOTSUPPORTED_S, name);
-            answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_WARNING);
+            ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_TRIGGER_NOTSUPPORTED_S, name);
          }
       } else {
-         ERROR(MSG_TRIGGER_NOTSUPPORTED_S, "");
-         answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_WARNING);
+         ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_TRIGGER_NOTSUPPORTED_S, "");
       }
    }
    DRETURN_VOID;
@@ -1537,21 +1530,18 @@ sge_gdi_shutdown_event_client(const ocs::gdi::Packet *packet, ocs::gdi::Task *ta
       int client_id = EV_ID_ANY;
       int res = -1;
 
-      if (get_client_id(elem, &client_id) != 0) {
-         answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      if (get_client_id(elem, &client_id, &(task->answer_list)) != 0) {
          continue;
       }
 
       if (client_id == EV_ID_SCHEDD && !host_is_admin_host(packet->host)) {
-         ERROR(MSG_SGETEXT_NOADMINHOST_S, packet->host);
-         answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_EDENIED2HOST, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(&(task->answer_list), STATUS_EDENIED2HOST, MSG_SGETEXT_NOADMINHOST_S, packet->host);
          continue;
       } else if (!host_is_configured_submit_host(packet->host) && !host_is_admin_host(packet->host)) {
          // Deliberately not host_is_submit_host(): ALLOW_ANY_SUBMITHOSTS grants what a
          // submit host may do with its own work, and killing another client's event
          // client is not that. This check stays with the configured submit hosts.
-         ERROR(MSG_SGETEXT_NOSUBMITORADMINHOST_S, packet->host);
-         answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_EDENIED2HOST, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(&(task->answer_list), STATUS_EDENIED2HOST, MSG_SGETEXT_NOSUBMITORADMINHOST_S, packet->host);
          continue;
       }
 
@@ -1593,18 +1583,20 @@ sge_gdi_shutdown_event_client(const ocs::gdi::Packet *packet, ocs::gdi::Task *ta
  *
  * @param anElem the ID element
  * @param anID receives the event client id
- * @return EINVAL if the element holds no id or no valid id (logged as error, so SGE_EVENT holds it), 0 otherwise
+ * @param answer_list receives the error if the element holds no id or no valid id
+ * @return EINVAL if the element holds no id or no valid id (logged and answered as error), 0 otherwise
  *
  * @note MT-NOTE: get_client_id() is MT safe.
  */
-static int get_client_id(const ocs::tom::ConstElement<ocs::tom::ID> anElem, int *anID) {
+static int get_client_id(const ocs::tom::ConstElement<ocs::tom::ID> anElem, int *anID,
+                         ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    DENTER(TOP_LAYER);
 
    // strict (CS-3465): "010" is 10, "0x10" and "12x" are errors; strtol(id, nullptr, 0) read them as 8, 16 and 12.
-   // A missing id is logged as well: the caller answers with SGE_EVENT, which held an older message before.
+   // A missing id is reported as well.
    const char *id = anElem.get<ID_str>();
    if (!ocs_event_client_id_parse(id, *anID)) {
-      ERROR(MSG_GDI_EVENTCLIENTIDFORMAT_S, id != nullptr ? id : "");
+      ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_GDI_EVENTCLIENTIDFORMAT_S, id != nullptr ? id : "");
       DRETURN(EINVAL);
    }
 
@@ -1624,18 +1616,15 @@ trigger_scheduler_monitoring(ocs::gdi::Packet *packet, ocs::gdi::Task *task,
    DENTER(GDI_LAYER);
 
    if (!manop_is_manager(packet)) {
-      WARNING(SFNMAX, MSG_COM_NOSCHEDMONPERMS);
-      answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_ENOMGR, ANSWER_QUALITY_WARNING);
+      WARNING_ANSWER(&(task->answer_list), STATUS_ENOMGR, SFNMAX, MSG_COM_NOSCHEDMONPERMS);
       DRETURN_VOID;
    }
    if (!sge_add_event_for_client(EV_ID_SCHEDD, 0, sgeE_SCHEDDMONITOR, 0, 0, nullptr, nullptr, nullptr, nullptr, packet->gdi_session)) {
-      WARNING(SFNMAX, MSG_COM_NOSCHEDDREGMASTER);
-      answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_WARNING);
+      WARNING_ANSWER(&(task->answer_list), STATUS_EEXIST, SFNMAX, MSG_COM_NOSCHEDDREGMASTER);
       DRETURN_VOID;
    }
 
-   INFO(MSG_COM_SCHEDMON_SS, packet->user, packet->host);
-   answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+   INFO_ANSWER(&(task->answer_list), STATUS_OK, MSG_COM_SCHEDMON_SS, packet->user, packet->host);
 
    DRETURN_VOID;
 } /* trigger_scheduler_monitoring() */
@@ -1755,8 +1744,7 @@ sge_chck_mod_perm_user(const ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::to
       case ocs::gdi::Target::MASTER_EVENT:
          /* user must be a manager */
          if (!manop_is_manager(packet)) {
-            ERROR(MSG_SGETEXT_MUSTBEMANAGERFORTAR_SS, packet->user, to_string(tar).c_str());
-            answer_list_add(alpp, SGE_EVENT, STATUS_ENOMGR, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_ENOMGR, MSG_SGETEXT_MUSTBEMANAGERFORTAR_SS, packet->user, to_string(tar).c_str());
             DRETURN(false);
          }
          break;
@@ -1767,8 +1755,7 @@ sge_chck_mod_perm_user(const ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::to
           * a parallel environment or a host admits users by - so an operator
           * who could change them could give himself access he does not have */
          if (!manop_is_manager(packet)) {
-            ERROR(MSG_SGETEXT_MUSTBEMANAGERFORTAR_SS, packet->user, to_string(tar).c_str());
-            answer_list_add(alpp, SGE_EVENT, STATUS_ENOMGR, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_ENOMGR, MSG_SGETEXT_MUSTBEMANAGERFORTAR_SS, packet->user, to_string(tar).c_str());
             DRETURN(false);
          }
          break;
@@ -1800,8 +1787,7 @@ sge_chck_mod_perm_user(const ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::to
 
          // only managers and ARUSERS are allowed to create AR's
          if (!manop_is_manager(packet) && !user_is_ar_user(packet, master_userset_list)) {
-            ERROR(MSG_SGETEXT_MUSTBEMANAGERORUSER_SS, packet->user, AR_USERS);
-            answer_list_add(alpp, SGE_EVENT, STATUS_ENOMGR, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_ENOMGR, MSG_SGETEXT_MUSTBEMANAGERORUSER_SS, packet->user, AR_USERS);
             DRETURN(false);
          }
          break;
@@ -1863,8 +1849,7 @@ sge_chck_mod_perm_host(const ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::to
             // or exec host and request has to come from execd
             // or a host which may add itself
             if (!(is_admin_host || (is_exec_host && is_execd) || may_add_itself)) {
-               ERROR(MSG_SGETEXT_NOADMINHOST_S, packet->host);
-               answer_list_add(alpp, SGE_EVENT, STATUS_EDENIED2HOST, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(alpp, STATUS_EDENIED2HOST, MSG_SGETEXT_NOADMINHOST_S, packet->host);
                DRETURN(false);
             }
             break;
@@ -1872,8 +1857,7 @@ sge_chck_mod_perm_host(const ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::to
          case ocs::gdi::Target::EV_LIST:
             // host must be admin host or submit host
                if (!is_submit_host && !is_admin_host) {
-                  ERROR(MSG_SGETEXT_NOSUBMITORADMINHOST_S, packet->host);
-                  answer_list_add(alpp, SGE_EVENT, STATUS_EDENIED2HOST, ANSWER_QUALITY_ERROR);
+                  ERROR_ANSWER(alpp, STATUS_EDENIED2HOST, MSG_SGETEXT_NOSUBMITORADMINHOST_S, packet->host);
                   DRETURN(false);
                }
          break;
@@ -1881,8 +1865,7 @@ sge_chck_mod_perm_host(const ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::to
          case ocs::gdi::Target::AR_LIST:
             // host must be a submit host
             if (!is_submit_host) {
-               ERROR(MSG_SGETEXT_NOSUBMITHOST_S, packet->host);
-               answer_list_add(alpp, SGE_EVENT, STATUS_EDENIED2HOST, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(alpp, STATUS_EDENIED2HOST, MSG_SGETEXT_NOSUBMITHOST_S, packet->host);
                DRETURN(false);
             }
          break;
@@ -1891,16 +1874,14 @@ sge_chck_mod_perm_host(const ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::to
                // trigger on cluster queue list is qmod (e.g., -s),
                // must be submit or admin host
                if (!is_submit_host && !is_admin_host) {
-                  ERROR(MSG_SGETEXT_NOSUBMITORADMINHOST_S, packet->host);
-                  answer_list_add(alpp, SGE_EVENT, STATUS_EDENIED2HOST, ANSWER_QUALITY_ERROR);
+                  ERROR_ANSWER(alpp, STATUS_EDENIED2HOST, MSG_SGETEXT_NOSUBMITORADMINHOST_S, packet->host);
                   DRETURN(false);
                }
             } else {
                // all other commands on cluster queue list are configuration commands,
                // need to be admin host
                if (!is_admin_host) {
-                  ERROR(MSG_SGETEXT_NOADMINHOST_S, packet->host);
-                  answer_list_add(alpp, SGE_EVENT, STATUS_EDENIED2HOST, ANSWER_QUALITY_ERROR);
+                  ERROR_ANSWER(alpp, STATUS_EDENIED2HOST, MSG_SGETEXT_NOADMINHOST_S, packet->host);
                   DRETURN(false);
                }
             }
@@ -1908,8 +1889,7 @@ sge_chck_mod_perm_host(const ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::to
          default:
             // for all other targets, the host must be an admin host
             if (!is_admin_host) {
-               ERROR(MSG_SGETEXT_NOADMINHOST_S, packet->host);
-               answer_list_add(alpp, SGE_EVENT, STATUS_EDENIED2HOST, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(alpp, STATUS_EDENIED2HOST, MSG_SGETEXT_NOADMINHOST_S, packet->host);
                DRETURN(false);
             }
          break;
@@ -1983,8 +1963,7 @@ sge_task_check_get_perm_host(ocs::gdi::Packet *packet, ocs::gdi::Task *task) {
 static int
 ocs_gdi_add_mod_null(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *function) {
    DENTER(TOP_LAYER);
-   CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, function);
-   answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+   CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, function);
    DRETURN(STATUS_EUNKNOWN);
 }
 
@@ -2000,8 +1979,7 @@ static int
 ocs_gdi_add_mod_missing_key(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const gdi_object_t *object,
                             const char *function) {
    DENTER(TOP_LAYER);
-   CRITICAL(MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::field_name(object->key_nm), function);
-   answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+   CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::field_name(object->key_nm), function);
    DRETURN(STATUS_EUNKNOWN);
 }
 
@@ -2033,8 +2011,7 @@ ocs_gdi_add_mod_unsupported(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const gdi_obj
 static int
 ocs_gdi_add_mod_unresolved_host(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *host) {
    DENTER(TOP_LAYER);
-   ERROR(MSG_SGETEXT_CANTRESOLVEHOST_S, host ? host : "nullptr");
-   answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+   ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_CANTRESOLVEHOST_S, host ? host : "nullptr");
    DRETURN(STATUS_EUNKNOWN);
 }
 
@@ -2061,8 +2038,8 @@ ocs_gdi_add_mod_check_existence(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const gdi
 
    /* prevent duplicates / modifying non existing objects */
    if ((exists && add) || (!exists && !add)) {
-      ERROR(add ? MSG_SGETEXT_ALREADYEXISTS_SS : MSG_SGETEXT_DOESNOTEXIST_SS, object->object_name, name);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EEXIST, add ? MSG_SGETEXT_ALREADYEXISTS_SS : MSG_SGETEXT_DOESNOTEXIST_SS,
+                   object->object_name, name);
       DRETURN(STATUS_EEXIST);
    }
    DRETURN(STATUS_OK);
@@ -2077,8 +2054,7 @@ ocs_gdi_add_mod_check_existence(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const gdi
 static int
 ocs_gdi_add_mod_no_memory(ocs::tom::ListPtr<ocs::tom::AN> *alpp) {
    DENTER(TOP_LAYER);
-   ERROR(SFNMAX, MSG_MEM_MALLOC);
-   answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+   ERROR_ANSWER(alpp, STATUS_EEXIST, SFNMAX, MSG_MEM_MALLOC);
    DRETURN(STATUS_EEXIST);
 }
 
@@ -2173,10 +2149,8 @@ ocs_gdi_add_mod_done(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const gdi_object_t *
                      const char *ruser, const char *rhost, const char *name, const ocs::gdi::SubCommand sub_command) {
    DENTER(TOP_LAYER);
    if ((sub_command & ocs::gdi::SubCommand::RETURN_NEW_VERSION) != ocs::gdi::SubCommand::RETURN_NEW_VERSION) {
-      INFO(add ? MSG_SGETEXT_ADDEDTOLIST_SSSS : MSG_SGETEXT_MODIFIEDINLIST_SSSS, ruser, rhost, name,
-           object->object_name);
-
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      INFO_ANSWER(alpp, STATUS_OK, add ? MSG_SGETEXT_ADDEDTOLIST_SSSS : MSG_SGETEXT_MODIFIEDINLIST_SSSS, ruser, rhost,
+                  name, object->object_name);
    }
    DRETURN(STATUS_OK);
 }

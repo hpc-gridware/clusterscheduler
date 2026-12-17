@@ -410,36 +410,31 @@ sge_del_centry(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::C
                                       nullptr, nullptr, nullptr, true, true, packet->gdi_session)) {
 
                      master_centry_list.erase(tmp_centry);
-                     INFO(MSG_SGETEXT_REMOVEDFROMLIST_SSSS, remote_user, remote_host, name, MSG_OBJ_CPLX);
-                     answer_list_add(answer_list, SGE_EVENT,
-                                     STATUS_OK, ANSWER_QUALITY_INFO);
+                     INFO_ANSWER(answer_list, STATUS_OK, MSG_SGETEXT_REMOVEDFROMLIST_SSSS, remote_user, remote_host,
+                                 name, MSG_OBJ_CPLX);
                   } else {
-                     ERROR(MSG_CANTSPOOL_SS, "complex entry", name);
-                     answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+                     ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_CANTSPOOL_SS, "complex entry", name);
                      ret = false;
                   }
                } else {
                   const auto answer = local_answer_list->front();
 
-                  ERROR("denied: %s", answer.get<AN_text>());
-                  answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+                  ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, "denied: %s", answer.get<AN_text>());
                   local_answer_list.reset();
                   ret = false;
                }
             } else {
-               ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, MSG_OBJ_CPLX, name);
-               answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXIST_SS, MSG_OBJ_CPLX, name);
                ret = false;
             }
          }
       } else {
-         CRITICAL(MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<CE_name>::info.name, __func__);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         CRITICAL_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_SGETEXT_MISSINGFIELD_SS,
+                         ocs::tom::FieldTraits<CE_name>::info.name, __func__);
          ret = false;
       }
    } else {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       ret = false;
    }
 

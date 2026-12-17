@@ -117,8 +117,8 @@ ckpt_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
          DRETURN(STATUS_EUNKNOWN);
       }
    } else {
-      ERROR(MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<CK_name>::info.name, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<CK_name>::info.name,
+                   __func__);
       goto ERROR;
    }
 
@@ -155,8 +155,7 @@ ckpt_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
       if (is_checkpoint_when_valid(new_flags)) {
          new_ckpt.set<CK_when>(get_checkpoint_when(new_flags).c_str());
       } else {
-         ERROR(MSG_CKPT_INVALIDWHENATTRIBUTE_S, ckpt_name);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_CKPT_INVALIDWHENATTRIBUTE_S, ckpt_name);
          goto ERROR;
       }
    }
@@ -277,29 +276,26 @@ sge_del_ckpt(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Con
    const auto ckpt_list = ocs::DataStore::master_list_rw<SGE_TYPE_CKPT>();
 
    if (!ep || !ruser || !rhost) {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    /* ep is no ckpt element, if ep has no CK_name */
    if (!ep.has<CK_name>()) {
-      CRITICAL(MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<CK_name>::info.name, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<CK_name>::info.name,
+                      __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    const char *ckpt_name = ep.get<CK_name>();
    if (!ckpt_name) {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
    const auto found = ckpt_list.find_first<CK_name>(ckpt_name);
 
    if (!found) {
-      ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, MSG_OBJ_CKPT, ckpt_name);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXIST_SS, MSG_OBJ_CKPT, ckpt_name);
       DRETURN(STATUS_EEXIST);
    }
 
@@ -314,9 +310,7 @@ sge_del_ckpt(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Con
                              ocs::DataStore::master_list<SGE_TYPE_CQUEUE>())) {
          const auto answer = local_answer_list->front();
 
-         ERROR("denied: %s", answer.get<AN_text>());
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN,
-                         ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, "denied: %s", answer.get<AN_text>());
          local_answer_list.reset();
          DRETURN(STATUS_EUNKNOWN);
       }
@@ -325,16 +319,14 @@ sge_del_ckpt(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Con
    /* remove ckpt file 1st */
    if (!sge_event_spool(alpp, 0, sgeE_CKPT_DEL, 0, 0, ckpt_name, nullptr, nullptr,
                         nullptr, nullptr, nullptr, true, true, packet->gdi_session)) {
-      ERROR(MSG_CANTSPOOL_SS, MSG_OBJ_CKPT, ckpt_name);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CANTSPOOL_SS, MSG_OBJ_CKPT, ckpt_name);
       DRETURN(STATUS_EDISK);
    }
 
    /* now we can remove the element */
    ckpt_list.erase(found);
 
-   INFO(MSG_SGETEXT_REMOVEDFROMLIST_SSSS, ruser, rhost, ckpt_name, MSG_OBJ_CKPT);
-   answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+   INFO_ANSWER(alpp, STATUS_OK, MSG_SGETEXT_REMOVEDFROMLIST_SSSS, ruser, rhost, ckpt_name, MSG_OBJ_CKPT);
    DRETURN(STATUS_OK);
 }
 

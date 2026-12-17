@@ -94,17 +94,16 @@ sge_gdi_kill_master(ocs::gdi::Packet *packet, ocs::gdi::Task *task) {
    }
 
    if (!manop_is_manager(packet)) {
-      ERROR(SFNMAX, MSG_SHUTDOWN_SHUTTINGDOWNQMASTERREQUIRESMANAGERPRIVILEGES);
-      answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_ENOMGR, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(&(task->answer_list), STATUS_ENOMGR, SFNMAX,
+                   MSG_SHUTDOWN_SHUTTINGDOWNQMASTERREQUIRESMANAGERPRIVILEGES);
       DRETURN_VOID;
    }
 
    if (sge_qmaster_shutdown_via_signal_thread(0) == 0) {
-      INFO(MSG_SGETEXT_KILL_SSS, packet->user, packet->host, to_cstr(QMASTER));
-      answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+      INFO_ANSWER(&(task->answer_list), STATUS_OK, MSG_SGETEXT_KILL_SSS, packet->user, packet->host, to_cstr(QMASTER));
    } else {
-      ERROR(MSG_SGETEXT_KILL_FAILED_SSS, packet->user, packet->host, to_cstr(QMASTER));
-      answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_ERROR1, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(&(task->answer_list), STATUS_ERROR1, MSG_SGETEXT_KILL_FAILED_SSS, packet->user, packet->host,
+                   to_cstr(QMASTER));
    }
 
    DRETURN_VOID;

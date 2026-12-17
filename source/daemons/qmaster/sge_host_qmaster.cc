@@ -317,8 +317,7 @@ int sge_del_host(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
    const auto master_cqueue_list = ocs::DataStore::master_list<SGE_TYPE_CQUEUE>();
 
    if (!hep || !ruser || !rhost) {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
@@ -332,23 +331,21 @@ int sge_del_host(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
    }
    /* ep is no host element, if ep has no EH_name */
    if (!hep.has<EH_name>()) {
-      ERROR(MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<EH_name>::info.name, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<EH_name>::info.name,
+                   __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    host = hep.get<EH_name>();
    if (!host) {
-      ERROR(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
    ret = sge_resolve_hostname(host, unique, EH_name);
    if (ret == CL_RETVAL_HOSTNAME_LENGTH_ERROR && unique[0] == '\0') {
       // CS-3214: no host has a name this long - never look one up by a shortened name
-      ERROR(MSG_HOSTNAME_TOO_LONG_D, CL_MAXHOSTNAMELEN - 1);
-      answer_list_add(alpp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_ESYNTAX, MSG_HOSTNAME_TOO_LONG_D, CL_MAXHOSTNAMELEN - 1);
       DRETURN(STATUS_ESYNTAX);
    }
    // any other error: the name is used as it was given, due to CR 6319231, IZ 1760
@@ -358,15 +355,13 @@ int sge_del_host(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
       /* may be host was not the unique hostname.
          Get the unique hostname and try to find it again. */
       if (getuniquehostname(host, unique, 0) != CL_RETVAL_OK) {
-         ERROR(MSG_SGETEXT_CANTRESOLVEHOST_S, host);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_CANTRESOLVEHOST_S, host);
          DRETURN(STATUS_EUNKNOWN);
       }
       /* again check if host is in host list. This time use the unique
          hostname */
       if ((ep = ocs::tom::Element<ocs::tom::EH>(host_list_locate(host_list, unique))) == nullptr) {
-         ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, name, host);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXIST_SS, name, host);
          DRETURN(STATUS_EEXIST);
       }
    }
@@ -378,8 +373,7 @@ int sge_del_host(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
    }
 
    if (target == ocs::gdi::Target::EH_LIST && !strcasecmp(unique, SGE_GLOBAL_NAME)) {
-      ERROR(SFNMAX, MSG_OBJ_DELGLOBALHOST);
-      answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_ESEMANTIC, SFNMAX, MSG_OBJ_DELGLOBALHOST);
       DRETURN(STATUS_ESEMANTIC);
    }
 
@@ -462,8 +456,7 @@ int sge_del_host(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
       task->exec_hostgroup_out_of_sync = true;
    }
 
-   INFO(MSG_SGETEXT_REMOVEDFROMLIST_SSSS, ruser, rhost, unique, name);
-   answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+   INFO_ANSWER(alpp, STATUS_OK, MSG_SGETEXT_REMOVEDFROMLIST_SSSS, ruser, rhost, unique, name);
 
    // CS-3272: a new host may take over the address at once, e.g. in a cloud
    if (target == ocs::gdi::Target::EH_LIST) {
@@ -636,8 +629,7 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
          for (ocs::tom::ConstElement<ocs::tom::STU> var : reduced.get<EH_report_variables>()) {
             const char *name = var.get<STU_name>();
             if (centry_list_locate(master_centry_list, name) == nullptr) {
-               ERROR(MSG_SGETEXT_UNKNOWN_RESOURCE_S, name);
-               answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_UNKNOWN_RESOURCE_S, name);
                goto ERROR;
             }
          }
@@ -648,8 +640,8 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
             if (ar.get<AR_granted_slots>().find_first<JG_qhostname>(ocs::tom::Host(host))) {
                if (!sge_ar_have_users_access(nullptr, ar, host, new_eh.get<EH_acl>(),
                                              new_eh.get<EH_xacl>(), master_userset_list)) {
-                  ERROR(MSG_PARSE_MOD3_REJECTED_DUE_TO_AR_SU, SGE_ATTR_USER_LISTS, ar.get<AR_id>());
-                  answer_list_add(alpp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+                  ERROR_ANSWER(alpp, STATUS_ESYNTAX, MSG_PARSE_MOD3_REJECTED_DUE_TO_AR_SU, SGE_ATTR_USER_LISTS,
+                               ar.get<AR_id>());
                   goto ERROR;
                }
             }
@@ -1445,8 +1437,7 @@ sge_gdi_kill_exechost(ocs::gdi::Packet *packet, ocs::gdi::Task *task) {
    DENTER(GDI_LAYER);
 
    if (!manop_is_manager(packet)) {
-      ERROR(SFNMAX, MSG_OBJ_SHUTDOWNPERMS);
-      answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_ENOMGR, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(&(task->answer_list), STATUS_ENOMGR, SFNMAX, MSG_OBJ_SHUTDOWNPERMS);
       DRETURN_VOID;
    }
 
@@ -1493,8 +1484,7 @@ master_kill_execds(ocs::gdi::Packet *packet, ocs::gdi::Task *task) {
       if (task->answer_list->size() == 0) {
          /* no exechosts have been killed */
          DPRINTF(MSG_SGETEXT_NOEXECHOSTS);
-         INFO(SFNMAX, MSG_SGETEXT_NOEXECHOSTS);
-         answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+         INFO_ANSWER(&(task->answer_list), STATUS_OK, SFNMAX, MSG_SGETEXT_NOEXECHOSTS);
       }
    } else {
       /* only specified exechosts should be killed. */
@@ -1502,8 +1492,7 @@ master_kill_execds(ocs::gdi::Packet *packet, ocs::gdi::Task *task) {
       /* walk over list with execd's to kill */
       for (const auto rep : data_list) {
          if ((getuniquehostname(rep.get<ID_str>(), host, 0)) != CL_RETVAL_OK) {
-            WARNING(MSG_SGETEXT_CANTRESOLVEHOST_S, rep.get<ID_str>());
-            answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
+            WARNING_ANSWER(&(task->answer_list), STATUS_ESEMANTIC, MSG_SGETEXT_CANTRESOLVEHOST_S, rep.get<ID_str>());
          } else {
             // host_list_locate() has a raw form only; the list holds execution hosts
             const ocs::tom::Element<ocs::tom::EH> lel(host_list_locate(master_ehost_list, host));
@@ -1519,8 +1508,7 @@ master_kill_execds(ocs::gdi::Packet *packet, ocs::gdi::Task *task) {
                /* initiate timer for this host which turns into unknown state */
                reschedule_unknown_trigger(lel);
             } else {
-               WARNING(MSG_SGETEXT_ISNOEXECHOST_S, host);
-               answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
+               WARNING_ANSWER(&(task->answer_list), STATUS_ESEMANTIC, MSG_SGETEXT_ISNOEXECHOST_S, host);
             }
          }
       }
@@ -1553,16 +1541,15 @@ notify(const ocs::tom::Element<ocs::tom::EH> lel, ocs::gdi::Packet *packet, ocs:
    bool execd_alive = last_heard_from > 0;
 
    if (!force && !execd_alive) {
-      WARNING(MSG_OBJ_NOEXECDONHOST_S, hostname);
-      answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_WARNING);
+      WARNING_ANSWER(&(task->answer_list), STATUS_ESEMANTIC, MSG_OBJ_NOEXECDONHOST_S, hostname);
    } else {
       int result = host_notify_about_kill(lel, kill_jobs);
       if (result != 0) {
-         INFO(MSG_COM_NONOTIFICATION_SSS, action_str, (execd_alive ? "" : MSG_OBJ_UNKNOWN), hostname);
-         answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_EDENIED2HOST, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(&(task->answer_list), STATUS_EDENIED2HOST, MSG_COM_NONOTIFICATION_SSS, action_str,
+                      (execd_alive ? "" : MSG_OBJ_UNKNOWN), hostname);
       } else {
-         INFO(MSG_COM_NOTIFICATION_SSS, action_str, (execd_alive ? "" : MSG_OBJ_UNKNOWN), hostname);
-         answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+         INFO_ANSWER(&(task->answer_list), STATUS_OK, MSG_COM_NOTIFICATION_SSS, action_str,
+                     (execd_alive ? "" : MSG_OBJ_UNKNOWN), hostname);
       }
       DPRINTF("%s\n", SGE_EVENT);
    }
@@ -1942,8 +1929,7 @@ sge_execd_startedup(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::t
    const auto master_cqueue_list = ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>();
 
    if (!host || !ruser || !rhost) {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
@@ -1952,15 +1938,13 @@ sge_execd_startedup(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::t
    hep = ocs::tom::Element<ocs::tom::EH>(host_list_locate(master_ehost_list, rhost));
    if (!hep) {
       if (sge_add_host_of_type(packet, task, rhost, ocs::gdi::Target::EH_LIST, monitor) < 0) {
-         ERROR(MSG_OBJ_INVALIDHOST_S, rhost);
-         answer_list_add(alpp, SGE_EVENT, STATUS_DENIED, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_DENIED, MSG_OBJ_INVALIDHOST_S, rhost);
          DRETURN(STATUS_DENIED);
       }
 
       hep = ocs::tom::Element<ocs::tom::EH>(host_list_locate(master_ehost_list, rhost));
       if (!hep) {
-         ERROR(MSG_OBJ_NOADDHOST_S, rhost);
-         answer_list_add(alpp, SGE_EVENT, STATUS_DENIED, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_DENIED, MSG_OBJ_NOADDHOST_S, rhost);
          DRETURN(STATUS_DENIED);
       }
       host_was_added = true;
@@ -2013,8 +1997,7 @@ sge_execd_startedup(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::t
    DPRINTF("=====>STARTING_UP: %s %s on >%s< is starting up\n",
            ocs_feature_product_name(FS_SHORT_VERSION).c_str(), "execd", rhost);
 
-   INFO(MSG_LOG_REGISTER_SS, "execd", rhost);
-   answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_ERROR);
+   INFO_ANSWER(alpp, STATUS_OK, MSG_LOG_REGISTER_SS, "execd", rhost);
 
    DRETURN(STATUS_OK);
 }
@@ -2038,9 +2021,7 @@ verify_scaling_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom
       const ocs::tom::ConstElement<ocs::tom::CE> centry = centry_list_locate(master_centry_list, name);
 
       if (centry == nullptr) {
-         ERROR(MSG_OBJ_NOSCALING4HOST_SS, name, host.get<EH_name>().c_str());
-         answer_list_add(answer_list, SGE_EVENT,
-                         STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_OBJ_NOSCALING4HOST_SS, name, host.get<EH_name>().c_str());
          ret = false;
          break;
       }

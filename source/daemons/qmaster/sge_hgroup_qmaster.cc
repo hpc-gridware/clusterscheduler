@@ -214,8 +214,7 @@ hgroup_reserved_delta_is_strict(const ocs::tom::ConstElement<ocs::tom::HGRP> hgr
       const bool is_member = (href_list_locate(current, name) != nullptr);
 
       if (append && is_member) {
-         ERROR(MSG_SGETEXT_ALREADYEXISTS_SS, add_name, name);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_SGETEXT_ALREADYEXISTS_SS, add_name, name);
          ret = false;
       } else if (remove && !is_member) {
          /*
@@ -229,11 +228,10 @@ hgroup_reserved_delta_is_strict(const ocs::tom::ConstElement<ocs::tom::HGRP> hgr
          std::string nesting;
 
          if (hgroup_nesting_that_contains(current, name, master_hgroup_list, nesting)) {
-            ERROR(MSG_HGRP_RESERVED_NESTED_SSS, name, group, nesting.c_str());
+            ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_HGRP_RESERVED_NESTED_SSS, name, group, nesting.c_str());
          } else {
-            ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, del_name, name);
+            ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXIST_SS, del_name, name);
          }
-         answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
          ret = false;
       }
    }
@@ -319,8 +317,7 @@ hgroup_mod_hostlist(const ocs::tom::Element<ocs::tom::HGRP> hgroup, ocs::tom::Li
                const char *member_name = member.get<HR_name>();
 
                if (hgroup_is_queue_group(member_name)) {
-                  ERROR(MSG_HGRP_QUEUEGROUP_NOREF_S, member_name);
-                  answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+                  ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_HGRP_QUEUEGROUP_NOREF_S, member_name);
                   ret = false;
                   break;
                }
@@ -535,8 +532,7 @@ hgroup_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs
             reserved = existing_name;
          }
          if (reserved != nullptr) {
-            ERROR(MSG_HGRP_RESERVED_READONLY_S, reserved);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_HGRP_RESERVED_READONLY_S, reserved);
             DRETURN(STATUS_EEXIST);
          }
       }
@@ -549,8 +545,7 @@ hgroup_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs
           * why. This says why, and it is the message the specification names.
           */
          if (hgroup_is_queue_group(name)) {
-            ERROR(MSG_HGRP_QUEUEGROUP_NOADD_S, name);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_HGRP_QUEUEGROUP_NOADD_S, name);
             DRETURN(STATUS_EEXIST);
          }
 
@@ -570,15 +565,13 @@ hgroup_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs
 
          /* Reject modify requests which try to change the groupname */
          if (sge_hostcmp(old_name, name)) {
-            ERROR(SFNMAX, MSG_HGRP_NONAMECHANGE);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX,
-                            ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(answer_list, STATUS_ESYNTAX, SFNMAX, MSG_HGRP_NONAMECHANGE);
             ret = false;
          }
       }
    } else {
-      ERROR(MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<HGRP_name>::info.name, __func__);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_SGETEXT_MISSINGFIELD_SS,
+                   ocs::tom::FieldTraits<HGRP_name>::info.name, __func__);
       ret = false;
    }
 
@@ -629,8 +622,8 @@ hgroup_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs
             ocs::tom::ConstList<ocs::tom::HR> host_list = hgroup.get<HGRP_host_list>();
 
             if (href_list_locate(host_list, qualified_hostname) == nullptr) {
-               ERROR(MSG_HGRP_RESERVED_NOQMASTER_SS, qualified_hostname, ADMIN_HOSTGROUP);
-               answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_HGRP_RESERVED_NOQMASTER_SS, qualified_hostname,
+                            ADMIN_HOSTGROUP);
                ret = false;
             }
          }
@@ -932,8 +925,7 @@ hgroup_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Const
           * host at once; the predicate now folds case, as the object layer does.
           */
          if (hgroup_is_reserved(name)) {
-            ERROR(MSG_HGRP_RESERVED_NODELETE_S, name);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_HGRP_RESERVED_NODELETE_S, name);
             DRETURN(STATUS_EEXIST);
          }
 
@@ -943,8 +935,7 @@ hgroup_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Const
           * without the object holding its host list.
           */
          if (hgroup_is_queue_group(name)) {
-            ERROR(MSG_HGRP_QUEUEGROUP_NODEL_S, name);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_HGRP_QUEUEGROUP_NODEL_S, name);
             DRETURN(STATUS_EEXIST);
          }
 
@@ -963,14 +954,14 @@ hgroup_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Const
                                            master_cqueue_list, &href_list, &qref_list);
             if (ret) {
                if (href_list != nullptr) {
-                  ERROR(MSG_HGROUP_REFINHGOUP_SS, name, ocs_href_list_text(href_list.get()).c_str());
-                  answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+                  ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_HGROUP_REFINHGOUP_SS, name,
+                               ocs_href_list_text(href_list.get()).c_str());
                   ret = false;
                }
                if (qref_list != nullptr) {
                   std::string queues;
-                  ERROR(MSG_CQUEUE_REFINHGOUP_SS, name, ocs_str_list_append(queues, qref_list.get(), ' ').c_str());
-                  answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+                  ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_CQUEUE_REFINHGOUP_SS, name,
+                               ocs_str_list_append(queues, qref_list.get(), ' ').c_str());
                   ret = false;
                }
             }
@@ -1009,27 +1000,24 @@ hgroup_del(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::Const
 
                   master_hgroup_list.erase(hgroup);
 
-                  INFO(MSG_SGETEXT_REMOVEDFROMLIST_SSSS, remote_user, remote_host, stored_name, "host group entry");
-                  answer_list_add(answer_list, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+                  INFO_ANSWER(answer_list, STATUS_OK, MSG_SGETEXT_REMOVEDFROMLIST_SSSS, remote_user, remote_host,
+                              stored_name, "host group entry");
                } else {
-                  ERROR(MSG_CANTSPOOL_SS, "host group entry", stored_name);
-                  answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+                  ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_CANTSPOOL_SS, "host group entry", stored_name);
                   ret = false;
                }
             }
          } else {
-            ERROR(MSG_SGETEXT_DOESNOTEXIST_SS, "host group", name);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXIST_SS, "host group", name);
             ret = false;
          }
       } else {
-         ERROR(MSG_SGETEXT_MISSINGFIELD_SS, ocs::tom::FieldTraits<HGRP_name>::info.name, __func__);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_SGETEXT_MISSINGFIELD_SS,
+                      ocs::tom::FieldTraits<HGRP_name>::info.name, __func__);
          ret = false;
       }
    } else {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       ret = false;
    }
 

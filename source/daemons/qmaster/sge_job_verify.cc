@@ -122,13 +122,11 @@ sge_job_verify_global_master_slave_queues(ocs::tom::ListPtr<ocs::tom::AN> *alpp,
 
    if (job_get_hard_queue_list(jep)) {
       if (job_get_hard_queue_list(jep, JRS_SCOPE_MASTER)) {
-         ERROR(MSG_JOB_GLOBALMASTERSLAVEQ_S, "master");
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_GLOBALMASTERSLAVEQ_S, "master");
          ret = false;
       }
       if (ret && job_get_hard_queue_list(jep, JRS_SCOPE_SLAVE)) {
-         ERROR(MSG_JOB_GLOBALMASTERSLAVEQ_S, "slave");
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_GLOBALMASTERSLAVEQ_S, "slave");
          ret = false;
       }
    }
@@ -158,14 +156,12 @@ sge_job_verify_global_master_slave_requests(ocs::tom::ListPtr<ocs::tom::AN> *alp
       for (const auto ep : global_requests) {
          const char *name = ep.get<CE_name>();
          if (centry_list_locate(master_requests, name)) {
-            ERROR(MSG_JOB_GLOBALMASTERSLAVE_SSS, soft ? "soft" : "hard", name, "master");
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_GLOBALMASTERSLAVE_SSS, soft ? "soft" : "hard", name, "master");
             ret = false;
             break;
          }
          if (centry_list_locate(slave_requests, name)) {
-            ERROR(MSG_JOB_GLOBALMASTERSLAVE_SSS, soft ? "soft" : "hard", name, "slave");
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_GLOBALMASTERSLAVE_SSS, soft ? "soft" : "hard", name, "slave");
             ret = false;
             break;
          }
@@ -193,26 +189,22 @@ sge_job_verify_global_master_slave_allocation_rule(ocs::tom::ListPtr<ocs::tom::A
 
    if (global_rule != nullptr) {
       if (master_rule != nullptr) {
-         ERROR(MSG_JOB_GLOBALMASTERSLAVEA_S, "master");
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_GLOBALMASTERSLAVEA_S, "master");
          ret = false;
       }
       if (slave_rule != nullptr) {
-         ERROR(MSG_JOB_GLOBALMASTERSLAVEA_S, "slave");
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_GLOBALMASTERSLAVEA_S, "slave");
          ret = false;
       }
    }
 
    // It doesn't make sense to specify $pe_slots for master or slave scope - reject it.
    if (master_rule != nullptr && strcmp(master_rule, "$pe_slots") == 0) {
-      ERROR(MSG_JOB_MASTERSLAVE_A_SS, master_rule, "master");
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_MASTERSLAVE_A_SS, master_rule, "master");
       ret = false;
    }
    if (slave_rule != nullptr && strcmp(slave_rule, "$pe_slots") == 0) {
-      ERROR(MSG_JOB_MASTERSLAVE_A_SS, slave_rule, "slave");
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_MASTERSLAVE_A_SS, slave_rule, "slave");
       ret = false;
    }
 
@@ -241,8 +233,7 @@ sge_job_verify_slave_per_job_requests(ocs::tom::ListPtr<ocs::tom::AN> *alpp,
          if (centry) {
             uint32_t consumable = centry.get<CE_consumable>();
             if (consumable == CONSUMABLE_JOB) {
-               ERROR(MSG_JOB_SLAVEPERJOBREQUEST_S, name);
-               answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_SLAVEPERJOBREQUEST_S, name);
                ret = false;
                break;
             }
@@ -277,8 +268,7 @@ sge_job_verify_per_host_requests(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const oc
                uint32_t consumable = centry.get<CE_consumable>();
                if (consumable == CONSUMABLE_HOST) {
                   if (slave_request_list.find_first<CE_name>(name)) {
-                     ERROR(MSG_JOB_PERHOSTINBOTHMASTERSLAVE_S, name);
-                     answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+                     ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_PERHOSTINBOTHMASTERSLAVE_S, name);
                      ret = false;
                      break;
                   }
@@ -312,15 +302,13 @@ job_verify_soft_master_slave_requests(ocs::tom::ListPtr<ocs::tom::AN> *alpp,
          // we do not allow master and slave soft queue requests
          if (scope == JRS_SCOPE_MASTER || scope == JRS_SCOPE_SLAVE) {
             if (jrs.get<JRS_soft_queue_list>()) {
-               ERROR(SFNMAX, MSG_JOB_MASTERSLAVESOFTQUEUE);
-               answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(alpp, STATUS_EUNKNOWN, SFNMAX, MSG_JOB_MASTERSLAVESOFTQUEUE);
                ret = false;
                break;
             }
             // we do not allow master and slave soft resource requests
             if (jrs.get<JRS_soft_resource_list>()) {
-               ERROR(SFNMAX, MSG_JOB_MASTERSLAVESOFTREQ);
-               answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(alpp, STATUS_EUNKNOWN, SFNMAX, MSG_JOB_MASTERSLAVESOFTREQ);
                ret = false;
                break;
             }
@@ -349,8 +337,7 @@ job_verify_non_pe_soft_master_slave_requests(ocs::tom::ListPtr<ocs::tom::AN> *al
       if (jrs_list) {
          for (const auto jrs : jrs_list) {
             if (jrs.get<JRS_scope>() != JRS_SCOPE_GLOBAL) {
-               ERROR(SFNMAX, MSG_JOB_MASTERSLAVENONPE);
-               answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(alpp, STATUS_EUNKNOWN, SFNMAX, MSG_JOB_MASTERSLAVENONPE);
                ret = false;
                break;
             }
@@ -404,9 +391,8 @@ sge_job_verify_rsmap_scope_requests(ocs::tom::ListPtr<ocs::tom::AN> *alpp,
                                       ? RSMAP_REQUEST_PARAM_SCOPE_JOB
                                       : RSMAP_REQUEST_PARAM_SCOPE_HOST;
             if (strcmp(scope, other_scope) != 0) {
-               ERROR(MSG_RSMAP_PARAM_SCOPE_CONFLICT_SSSS, name, RSMAP_REQUEST_PARAM_SCOPE,
-                     scope, other_scope);
-               answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_RSMAP_PARAM_SCOPE_CONFLICT_SSSS, name, RSMAP_REQUEST_PARAM_SCOPE,
+                            scope, other_scope);
                ret = false;
                break;
             }
@@ -522,16 +508,14 @@ sge_job_verify_adjust(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
    const auto master_suser_list = ocs::DataStore::master_list_rw<SGE_TYPE_SUSER>();
 
    if (!jep) {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       ret = STATUS_EUNKNOWN;
    }
 
    /* check min_uid */
    if (ret == STATUS_OK) {
       if (packet->uid < mconf_get_min_uid()) {
-         ERROR(MSG_JOB_UID2LOW_II, (int) packet->uid, (int) mconf_get_min_uid());
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_UID2LOW_II, (int) packet->uid, (int) mconf_get_min_uid());
          ret = STATUS_EUNKNOWN;
       }
    }
@@ -539,8 +523,7 @@ sge_job_verify_adjust(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
    /* check min_gid */
    if (ret == STATUS_OK) {
       if (packet->gid < mconf_get_min_gid()) {
-         ERROR(MSG_JOB_GID2LOW_II, (int) packet->gid, (int) mconf_get_min_gid());
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_GID2LOW_II, (int) packet->gid, (int) mconf_get_min_gid());
          ret = STATUS_EUNKNOWN;
       }
    }
@@ -634,7 +617,7 @@ sge_job_verify_adjust(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
    /* check for qsh without DISPLAY set */
    if (ret == STATUS_OK) {
       if (JOB_TYPE_IS_QSH(jep.get<JB_type>())) {
-         ret = job_check_qsh_display(jep, alpp, false);
+         ret = job_check_qsh_display(jep, alpp);
       }
    }
 
@@ -669,8 +652,7 @@ sge_job_verify_adjust(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
    if (ret == STATUS_OK) {
       if ((!JOB_TYPE_IS_BINARY(jep.get<JB_type>()) &&
            !jep.get<JB_script_ptr>() && jep.get<JB_script_file>())) {
-         ERROR(SFNMAX, MSG_JOB_NOSCRIPT);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, SFNMAX, MSG_JOB_NOSCRIPT);
          ret = STATUS_EUNKNOWN;
       }
    }
@@ -708,24 +690,21 @@ sge_job_verify_adjust(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
          // in OCS bsort is not available
          std::string binding_sort = ocs::Job::binding_get_sort(jep);
          if (binding_sort != NONE_STR) {
-            ERROR(SFN2, MSG_SGETEXT_BINDING_NOT_AVAILABLE);
-            answer_list_add(alpp, SGE_EVENT, STATUS_ENOTAVAILABLE, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_ENOTAVAILABLE, SFN2, MSG_SGETEXT_BINDING_NOT_AVAILABLE);
             DRETURN(STATUS_ENOTAVAILABLE);
          }
 
          // in OCS binding start is not available
          ocs::BindingStart::Start binding_start = ocs::Job::binding_get_start(jep);
          if (binding_start != ocs::BindingStart::UNINITIALIZED && binding_start != ocs::BindingStart::NONE) {
-            ERROR(SFN2, MSG_SGETEXT_BINDING_NOT_AVAILABLE);
-            answer_list_add(alpp, SGE_EVENT, STATUS_ENOTAVAILABLE, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_ENOTAVAILABLE, SFN2, MSG_SGETEXT_BINDING_NOT_AVAILABLE);
             DRETURN(STATUS_ENOTAVAILABLE);
          }
 
          // in OCS binding stop is not available
          ocs::BindingStop::Stop binding_stop = ocs::Job::binding_get_stop(jep);
          if (binding_stop != ocs::BindingStop::UNINITIALIZED && binding_stop != ocs::BindingStop::NONE) {
-            ERROR(SFN2, MSG_SGETEXT_BINDING_NOT_AVAILABLE);
-            answer_list_add(alpp, SGE_EVENT, STATUS_ENOTAVAILABLE, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_ENOTAVAILABLE, SFN2, MSG_SGETEXT_BINDING_NOT_AVAILABLE);
             DRETURN(STATUS_ENOTAVAILABLE);
          }
       }
@@ -747,8 +726,7 @@ sge_job_verify_adjust(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
          uint32_t submit_size = range_list_get_number_of_ids(jep.get<JB_ja_structure>());
 
          if (submit_size > max_aj_tasks) {
-            ERROR(MSG_JOB_MORETASKSTHAN_U, max_aj_tasks);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_MORETASKSTHAN_U, max_aj_tasks);
             ret = STATUS_EUNKNOWN;
          }
       }
@@ -795,16 +773,15 @@ sge_job_verify_adjust(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
 
    /* check max_jobs */
    if (job_list_register_new_job(master_job_list, mconf_get_max_jobs(), 0)) {
-      INFO(MSG_JOB_ALLOWEDJOBSPERCLUSTER, mconf_get_max_jobs());
-      answer_list_add(alpp, SGE_EVENT, STATUS_NOTOK_DOAGAIN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_NOTOK_DOAGAIN, MSG_JOB_ALLOWEDJOBSPERCLUSTER, mconf_get_max_jobs());
       DRETURN(STATUS_NOTOK_DOAGAIN);
    }
 
    if (jep.get<JB_verify_suitable_queues>() != JUST_VERIFY &&
        jep.get<JB_verify_suitable_queues>() != POKE_VERIFY) {
       if (suser_check_new_job(jep, mconf_get_max_u_jobs(), master_suser_list) != 0) {
-         INFO(MSG_JOB_ALLOWEDJOBSPERUSER_UU, mconf_get_max_u_jobs(), suser_job_count(jep, master_suser_list));
-         answer_list_add(alpp, SGE_EVENT, STATUS_NOTOK_DOAGAIN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_NOTOK_DOAGAIN, MSG_JOB_ALLOWEDJOBSPERUSER_UU, mconf_get_max_u_jobs(),
+                      suser_job_count(jep, master_suser_list));
          DRETURN(STATUS_NOTOK_DOAGAIN);
       }
    }
@@ -816,8 +793,7 @@ sge_job_verify_adjust(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
 
       if (!sge_has_access_(packet->user, packet->group, *grp_list, *user_lists, *xuser_lists,
                            master_userset_list)) {
-         ERROR(MSG_JOB_NOPERMS_SS, packet->user, packet->host);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_NOPERMS_SS, packet->user, packet->host);
          DRETURN(STATUS_EUNKNOWN);
       }
    }
@@ -832,8 +808,7 @@ sge_job_verify_adjust(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
       pe_name = jep.get<JB_pe>();
       if (pe_name) {
          if (!pe_list_find_matching(master_pe_list, pe_name)) {
-            ERROR(MSG_JOB_PEUNKNOWN_S, pe_name);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_PEUNKNOWN_S, pe_name);
             DRETURN(STATUS_EUNKNOWN);
          }
          /* check pe_range */
@@ -875,21 +850,20 @@ sge_job_verify_adjust(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
       if (ckpt_err) {
          switch (ckpt_err) {
             case 1:
-               ERROR(MSG_JOB_CKPTUNKNOWN_S, ckpt_name);
+               ERROR_ANSWER(alpp, STATUS_ESEMANTIC, MSG_JOB_CKPTUNKNOWN_S, ckpt_name);
                break;
             case 2:
             case 3:
-               ERROR("%s", MSG_JOB_CKPTMINUSC);
+               ERROR_ANSWER(alpp, STATUS_ESEMANTIC, "%s", MSG_JOB_CKPTMINUSC);
                break;
             case 4:
             case 5:
-               ERROR("%s", MSG_JOB_CKPTDENIED);
+               ERROR_ANSWER(alpp, STATUS_ESEMANTIC, "%s", MSG_JOB_CKPTDENIED);
                break;
             default:
-               ERROR("%s", MSG_JOB_CKPTDENIED);
+               ERROR_ANSWER(alpp, STATUS_ESEMANTIC, "%s", MSG_JOB_CKPTDENIED);
                break;
          }
-         answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
          DRETURN(STATUS_ESEMANTIC);
       }
    }
@@ -931,8 +905,7 @@ sge_job_verify_adjust(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
       /* ensure user exists if enforce_user flag is set */
       if (enforce_user && !strcasecmp(enforce_user->c_str(), "true") &&
           !master_user_list.find_first<UU_name>(packet->user)) {
-         ERROR(MSG_JOB_USRUNKNOWN_S, packet->user);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_USRUNKNOWN_S, packet->user);
          DRETURN(STATUS_EUNKNOWN);
       }
    }
@@ -968,8 +941,7 @@ sge_job_verify_adjust(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
     */
    if (jep.get<JB_deadline>() > 0) {
       if (!user_is_deadline_user(packet, master_userset_list)) {
-         ERROR(MSG_JOB_NODEADLINEUSER_S, packet->user);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_NODEADLINEUSER_S, packet->user);
          DRETURN(STATUS_EUNKNOWN);
       }
    }
@@ -1005,8 +977,7 @@ sge_job_verify_adjust(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
     */
    if (jep.get<JB_priority>() > BASE_PRIORITY &&
        !manop_is_operator(packet)) {
-      ERROR(SFNMAX, MSG_JOB_NONADMINPRIO);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, SFNMAX, MSG_JOB_NONADMINPRIO);
       DRETURN(STATUS_EUNKNOWN);
    }
 
@@ -1048,14 +1019,12 @@ job_verify_ar(const ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::ListPtr<
 
    const auto ar = ocs::DataStore::master_list<SGE_TYPE_AR>().find_first<AR_id>(ar_id);
    if (!ar) {
-      ERROR(MSG_JOB_NOAREXISTS_U, ar_id);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_NOAREXISTS_U, ar_id);
       DRETURN(STATUS_EEXIST);
    }
    const uint32_t ar_state = ar.get<AR_state>();
    if (ar_state == AR_DELETED || ar_state == AR_EXITED) {
-      ERROR(MSG_JOB_ARNOLONGERAVAILABE_U, ar_id);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_ARNOLONGERAVAILABE_U, ar_id);
       DRETURN(STATUS_EEXIST);
    }
 
@@ -1073,13 +1042,11 @@ job_verify_ar(const ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::ListPtr<
               ", job_execution_time " sge_u64 ", job duration " sge_u64 "\n",
               ar_id, ar_start_time, ar_end_time, job_execution_time, job_duration);
       if (job_duration > ar_end_time - ar_start_time) {
-         ERROR(MSG_JOB_HRTLIMITTOOLONG_U, ar_id);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_HRTLIMITTOOLONG_U, ar_id);
          DRETURN(STATUS_DENIED);
       }
       if (job_execution_time + job_duration > ar_end_time) {
-         ERROR(MSG_JOB_HRTLIMITOVEREND_U, ar_id);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_HRTLIMITOVEREND_U, ar_id);
          DRETURN(STATUS_DENIED);
       }
    }
