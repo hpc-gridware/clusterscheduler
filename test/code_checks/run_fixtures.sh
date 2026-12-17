@@ -34,7 +34,7 @@ LC_ALL=C
 export LC_ALL
 
 if [ $# -ne 1 ]; then
-   echo "usage: sh run_fixtures.sh c_alloc_sites|raw_locks|unsafe_calls" >&2
+   echo "usage: sh run_fixtures.sh c_alloc_sites|raw_locks|unsafe_calls|sge_event" >&2
    exit 2
 fi
 check=$1

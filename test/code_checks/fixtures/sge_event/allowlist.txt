@@ -1,0 +1,7 @@
+# the allowlist of the failing case
+source/a.cc        8   # exact
+source/b.h         1   # one use too few
+source/lib/c.cc    3   # two uses too many
+source/clean.cc    1   # the file has no use any more
+outside/o.cc       1   # not in the scan directories
+test/t.cc          2

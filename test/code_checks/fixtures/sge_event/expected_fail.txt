@@ -1,0 +1,11 @@
+source/b.h: 2 uses of SGE_EVENT, the allowlist permits 1:
+   source/b.h:2: inline void b() { INFO(SGE_EVENT); ERROR(SGE_EVENT); }
+source/lib/c.cc: 1 uses of SGE_EVENT, the allowlist permits 3, lower its entry:
+   source/lib/c.cc:2: void c() { answer_list_add(alpp, SGE_EVENT, 0, 0); }
+source/lib/new.cpp: 1 uses of SGE_EVENT, the allowlist permits 0:
+   source/lib/new.cpp:2: void n() { const char *p = SGE_EVENT; }
+allowlist entry without a use of SGE_EVENT, remove it: source/clean.cc
+allowlist entry without a use of SGE_EVENT, remove it: outside/o.cc
+A new use of SGE_EVENT: build the answer with answer_list_add_sprintf() instead. A use that is gone: lower or remove its entry in allowlist.txt.
+check_sge_event failed
+exit=1

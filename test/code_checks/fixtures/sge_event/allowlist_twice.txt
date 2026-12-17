@@ -1,0 +1,2 @@
+source/a.cc  7  # first
+source/a.cc  7  # twice

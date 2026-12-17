@@ -1,0 +1,2 @@
+# the clean directory passes
+clean/ok.cc  1  # fixture

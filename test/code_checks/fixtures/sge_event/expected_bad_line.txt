@@ -1,0 +1,2 @@
+check_sge_event: allowlist line is not '<path> <count> # <remark>' with a count above 0: source/a.cc  0
+exit=1

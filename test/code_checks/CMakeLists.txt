@@ -31,15 +31,16 @@ set(OCS_CODE_CHECK_SCRIPTS
     "${CMAKE_CURRENT_SOURCE_DIR}/check_c_alloc_sites.awk"
     "${CMAKE_CURRENT_SOURCE_DIR}/check_raw_locks.awk"
     "${CMAKE_CURRENT_SOURCE_DIR}/check_unsafe_calls.awk"
+    "${CMAKE_CURRENT_SOURCE_DIR}/check_sge_event.awk"
     CACHE INTERNAL "the code check scripts")
 
 # ocs_code_check(<name> <check> <scan_root> <scan_dirs> <allowlist> [--enforce])
 #
-# Registers the ctest <name> that runs the code check <check> (c_alloc_sites, raw_locks or unsafe_calls) on the
-# directories <scan_dirs> (separated by ',') of <scan_root> with <allowlist>. With WITH_CODE_CHECKS the check is also
-# run by the build: a custom command with a stamp file that depends on the scanned C/C++ files, the allowlist and
-# the scripts, attached to the target code_checks of the calling directory. Its output file is appended to the
-# list OCS_CODE_CHECK_STAMPS of the caller.
+# Registers the ctest <name> that runs the code check <check> (c_alloc_sites, raw_locks, unsafe_calls or sge_event)
+# on the directories <scan_dirs> (separated by ',') of <scan_root> with <allowlist>. With WITH_CODE_CHECKS the check
+# is also run by the build: a custom command with a stamp file that depends on the scanned C/C++ files, the
+# allowlist and the scripts, attached to the target code_checks of the calling directory. Its output file is
+# appended to the list OCS_CODE_CHECK_STAMPS of the caller.
 function(ocs_code_check name check scan_root scan_dirs allowlist)
    set(run sh "${OCS_CODE_CHECKS_DIR}/run_code_check.sh" ${check} ${ARGN} "${scan_root}" "${scan_dirs}" "${allowlist}")
    add_test(NAME ${name} COMMAND ${run})
@@ -82,13 +83,19 @@ ocs_code_check(check_raw_locks raw_locks "${PROJECT_SOURCE_DIR}" source
 ocs_code_check(check_unsafe_calls unsafe_calls "${PROJECT_SOURCE_DIR}" source,test
                "${CMAKE_CURRENT_SOURCE_DIR}/unsafe_call_allowlist.txt")
 
+# no new uses of the log buffer SGE_EVENT: every file may use it at most as often as sge_event_allowlist.txt
+# permits, and an entry above the actual number fails as well, so that the list shrinks with every conversion
+# (CS-609)
+ocs_code_check(check_sge_event sge_event "${PROJECT_SOURCE_DIR}" source,test
+               "${CMAKE_CURRENT_SOURCE_DIR}/sge_event_allowlist.txt")
+
 # one target for the build, in ALL; the code checks of gcs-extensions are added to it as a dependency
 if (WITH_CODE_CHECKS)
    add_custom_target(code_checks ALL DEPENDS ${OCS_CODE_CHECK_STAMPS})
 endif ()
 
 # the checks themselves, on their fixtures (fixtures/<check>)
-foreach (check c_alloc_sites raw_locks unsafe_calls)
+foreach (check c_alloc_sites raw_locks unsafe_calls sge_event)
    add_test(NAME check_${check}_fixture
             COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/run_fixtures.sh" ${check})
 endforeach ()

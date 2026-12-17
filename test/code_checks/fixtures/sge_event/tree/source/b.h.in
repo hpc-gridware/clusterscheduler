@@ -1,0 +1,2 @@
+// more uses than permitted
+inline void b() { INFO(SGE_EVENT); ERROR(SGE_EVENT); }

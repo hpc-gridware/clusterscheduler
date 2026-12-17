@@ -1,0 +1,1 @@
+source/a.cc  0  # a count of 0 is no entry

@@ -1,0 +1,59 @@
+# Files that still use the thread local log buffer SGE_EVENT (or SGE_EVENT_SIZE), and how often. Checked by
+# check_sge_event.awk (ctest check_sge_event, CS-609). One entry per line: the path relative to the repository
+# root, the number of uses the file may have, then optionally '#' and a remark. A file with more uses fails the
+# check (build the answer with answer_list_add_sprintf() instead), and so does a file with fewer uses than its
+# entry: lower or remove the entry, so that the list shrinks with every conversion.
+
+source/clients/qconf/ocs_qconf_attr.cc                       3
+source/clients/qsh/ocs_qsh.cc                                3
+source/daemons/execd/execd_job_exec.cc                       2
+source/daemons/qmaster/configuration_qmaster.cc             31
+source/daemons/qmaster/reschedule.cc                         6
+source/daemons/qmaster/sched_conf_qmaster.cc                 2
+source/daemons/qmaster/sge_advance_reservation_qmaster.cc   26
+source/daemons/qmaster/sge_calendar_qmaster.cc               5
+source/daemons/qmaster/sge_centry_qmaster.cc                 6
+source/daemons/qmaster/sge_c_gdi.cc                         31
+source/daemons/qmaster/sge_ckpt_qmaster.cc                   9
+source/daemons/qmaster/sge_cqueue_qmaster.cc                18
+source/daemons/qmaster/sge_give_jobs.cc                      2
+source/daemons/qmaster/sge_hgroup_qmaster.cc                17
+source/daemons/qmaster/sge_host_qmaster.cc                  23
+source/daemons/qmaster/sge_job_qmaster.cc                   69
+source/daemons/qmaster/sge_job_verify.cc                    34
+source/daemons/qmaster/sge_pe_qmaster.cc                     9
+source/daemons/qmaster/sge_qinstance_qmaster.cc              7
+source/daemons/qmaster/sge_qmaster_process_message.cc        3
+source/daemons/qmaster/sge_qmaster_threads.cc                3
+source/daemons/qmaster/sge_qmod_qmaster.cc                  27
+source/daemons/qmaster/sge_resource_quota_qmaster.cc         6
+source/daemons/qmaster/sge_role_qmaster.cc                   8
+source/daemons/qmaster/sge_sharetree_qmaster.cc             15
+source/daemons/qmaster/sge_subordinate_qmaster.cc            1
+source/daemons/qmaster/sge_thread_scheduler.cc               5
+source/daemons/qmaster/sge_userprj_qmaster.cc               15
+source/daemons/qmaster/sge_userset_qmaster.cc               29
+source/daemons/qmaster/sge_utility_qmaster.cc                7
+source/libs/evm/sge_event_master.cc                          7
+source/libs/gdi/ocs_gdi_ClientServerBase.cc                  1
+source/libs/japi/drmaa.cc                                   16
+source/libs/sgeobj/ocs_Role.cc                               4
+source/libs/sgeobj/ocs_Version.cc                            2
+source/libs/sgeobj/sge_advance_reservation.cc                2
+source/libs/sgeobj/sge_centry.cc                             1
+source/libs/sgeobj/sge_ckpt.cc                               4
+source/libs/sgeobj/sge_cqueue.cc                             2
+source/libs/sgeobj/sge_cqueue_verify.cc                      2
+source/libs/sgeobj/sge_href.cc                               1
+source/libs/sgeobj/sge_job.cc                               15
+source/libs/sgeobj/sge_jsv_script.cc                         4
+source/libs/sgeobj/sge_object.cc                             4
+source/libs/sgeobj/sge_path_alias.cc                         1
+source/libs/sgeobj/sge_qinstance_state.cc                    1
+source/libs/sgeobj/sge_qref.cc                               2
+source/libs/sgeobj/sge_range.cc                              2
+source/libs/sgeobj/sge_resource_quota.cc                     1
+source/libs/sgeobj/sge_ulong.cc                             44
+source/libs/sgeobj/sge_userset.cc                            3
+source/libs/sgeobj/sge_utility.cc                           22
+source/libs/uti/sge_log.h                                    7   # the log macros that fill the buffer
