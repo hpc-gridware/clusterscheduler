@@ -5,11 +5,11 @@
    source/libs/uti/locks.cc:5: pthread_mutex_trylock (m);                          // counted, blank before '('
    source/libs/uti/locks.cc:13: JAPI_LOCK_SESSION();                                // counted
    source/libs/uti/locks.cc:14: LANGUAGE_LOCK();                                    // counted
-   source/libs/uti/locks.cc:15: for_each_sl_locked(elem, list) {}                   // counted
+   source/libs/uti/locks.cc:15: pthread_rwlock_trywrlock(l);                        // counted
    source/libs/uti/locks.cc:17: s[0] = '\\'; cl_raw_list_lock(list);                // counted, masked characters in the report
    source/libs/uti/locks.cc:26: int after_macro = sge_lock(x);                         // counted
    source/libs/uti/locks.cc:29: sge_try_lock(x);                                    // known gap: counted in an '#if 0' block
-   source/libs/uti/locks.cc:35: */ int after_comment = sge_sl_lock(l);                 // counted
+   source/libs/uti/locks.cc:35: */ int after_comment = sge_try_lock(l);                // counted
    source/libs/uti/locks.cc:38: guard declared inside MONITOR_WAIT_TIME(), the region runs unlocked
    source/libs/uti/locks.cc:39: guard declared inside MONITOR_WAIT_TIME(), the region runs unlocked
    source/libs/uti/locks.cc:40: guard declared inside MONITOR_WAIT_TIME(), the region runs unlocked

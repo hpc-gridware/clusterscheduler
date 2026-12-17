@@ -137,11 +137,6 @@ target_link_libraries(test_uti_profiling PRIVATE uti commlists ${SGE_LIBS})
 add_test(NAME test_uti_profiling COMMAND test_uti_profiling)
 
 
-add_executable(test_uti_sl test_uti_sl.cc)
-target_include_directories(test_uti_sl PRIVATE "./")
-target_link_libraries(test_uti_sl PRIVATE uti commlists ${SGE_LIBS})
-add_test(NAME test_uti_sl COMMAND test_uti_sl)
-
 add_executable(test_uti_string test_uti_string.cc)
 target_include_directories(test_uti_string PRIVATE "./")
 target_compile_options(test_uti_string PRIVATE -Wno-array-bounds)
@@ -312,7 +307,6 @@ set(LONG_TESTS
    test_uti_lock_fifo
    test_uti_lock_trylock
    test_uti_profiling
-   test_uti_sl
    test_uti_threads
 )
 if (NOT ENABLE_LONG_TESTS)
@@ -344,7 +338,6 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_uti_peopen DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_profiling DESTINATION testbin/${SGE_ARCH})
 
-   install(TARGETS test_uti_sl DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_string DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_string_format DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_string_format_perf DESTINATION testbin/${SGE_ARCH})

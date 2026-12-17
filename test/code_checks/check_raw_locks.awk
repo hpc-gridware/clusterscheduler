@@ -24,7 +24,7 @@
 #
 # Counts the places that take a lock by hand instead of through a scoped guard of uti/ocs_ScopedLock.h:
 # sge_mutex_lock(), pthread_mutex_lock()/trylock(), SGE_LOCK()/SGE_TRY_LOCK(), sge_lock()/sge_try_lock(),
-# cl_raw_list_lock(), pthread_rwlock_*lock(), sge_sl_lock(), bdb_lock_info() and the JAPI_LOCK_*() and
+# cl_raw_list_lock(), pthread_rwlock_*lock(), bdb_lock_info() and the JAPI_LOCK_*() and
 # LANGUAGE_LOCK() macros. Files and directories of the allowlist (the lock primitives themselves) and lines
 # carrying the marker "OCS_RAW_LOCK: <reason>" are not counted. The allowlist names one path per line, relative to
 # <scan_root>, followed by '#' and the reason; a path ending in '/' covers the whole directory. An allowlist entry
@@ -49,7 +49,7 @@
 BEGIN {
    names = "sge_mutex_lock|pthread_mutex_lock|pthread_mutex_trylock|SGE_LOCK|SGE_TRY_LOCK|sge_lock|sge_try_lock"
    names = names "|cl_raw_list_lock|pthread_rwlock_rdlock|pthread_rwlock_wrlock|pthread_rwlock_tryrdlock"
-   names = names "|pthread_rwlock_trywrlock|sge_sl_lock|for_each_sl_locked|bdb_lock_info|LANGUAGE_LOCK"
+   names = names "|pthread_rwlock_trywrlock|bdb_lock_info|LANGUAGE_LOCK"
    names = names "|JAPI_LOCK_[A-Z_]+"
    if (MODE == "patterns") {
       n = split(names, name_list, "|")

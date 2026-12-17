@@ -12,7 +12,7 @@ void locks(pthread_mutex_t *m) {
    pthread_rwlock_rdlock(l); /* OCS_RAW_LOCK: marked in a block comment */
    JAPI_LOCK_SESSION();                                // counted
    LANGUAGE_LOCK();                                    // counted
-   for_each_sl_locked(elem, list) {}                   // counted
+   pthread_rwlock_trywrlock(l);                        // counted
    sge_mutex_lock_x(m);                                // a longer name: not counted
    s[0] = '\\'; cl_raw_list_lock(list);                // counted, masked characters in the report
    pthread_mutex_lock
@@ -32,7 +32,7 @@ int after_macro = sge_lock(x);                         // counted
 /* a block comment
    with pthread_mutex_lock(m) inside
    #define IN_COMMENT \
-*/ int after_comment = sge_sl_lock(l);                 // counted
+*/ int after_comment = sge_try_lock(l);                // counted
 
 void monitor() {
    MONITOR_WAIT_TIME(ocs::uti::ScopedLock guard(LOCK_GLOBAL, LOCK_READ), m, 1);   // reported

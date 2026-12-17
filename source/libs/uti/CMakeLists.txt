@@ -68,7 +68,6 @@ set(LIBRARY_SOURCES
         sge_rmon_monitoring_level.cc
         sge_security.cc
         sge_signal.cc
-        sge_sl.cc
         sge_smf.cc
         sge_spool.cc
         sge_stdio.cc

@@ -56,7 +56,7 @@ their locking cannot fail. The order of the commlib locks is the Doxygen page `c
 ### The build check
 
 The code check `check_raw_locks` (`test/code_checks/check_raw_locks.awk`) counts the places that take a lock by
-hand: `sge_mutex_lock()`, `pthread_mutex_lock()`, `SGE_LOCK()`, `sge_sl_lock()` and the like. It also
+hand: `sge_mutex_lock()`, `pthread_mutex_lock()`, `SGE_LOCK()` and the like. It also
 fails on a guard declared inside a `MONITOR_WAIT_TIME()` argument. The lock primitives the guards are built on
 are listed in `test/code_checks/raw_lock_allowlist.txt`, each with its reason. A single site that has to stay
 manual, for example a lock handed over to the caller, carries the marker `OCS_RAW_LOCK: <reason>` on its line.
