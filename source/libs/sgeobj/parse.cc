@@ -592,8 +592,8 @@ parse_group_options(const ocs::tom::ConstList<ocs::tom::ST> string_list, ocs::to
          } else if (letter == 't') {
             group_opt = ocs::uti::set_bits(group_opt, GROUP_NO_PETASK_GROUPS);
          } else {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_QSTAT_WRONGGCHAR_C, letter);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(answer_list, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR,
+                                    MSG_QSTAT_WRONGGCHAR_C, letter);
          }
       }
    }

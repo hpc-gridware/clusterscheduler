@@ -380,8 +380,8 @@ bool host_is_referenced(const ocs::tom::ConstElement<ocs::tom::EH> host, ocs::to
                continue;
             }
 
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_HOSTREFINQUEUE_SS, hostname, queuename);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
+                                    MSG_HOSTREFINQUEUE_SS, hostname, queuename);
             ret = true;
             break;
          }
@@ -447,8 +447,8 @@ bool host_is_referenced(const ocs::tom::ConstElement<ocs::tom::EH> host, ocs::to
             ocs::tom::ListPtr<ocs::tom::HR> host_list;
             hgroup_find_all_references(hgrp_elem, nullptr, hgrp_list, &host_list, nullptr, nullptr, false);
             if (host_list->find_first<HR_name>(ocs::tom::Host(hostname))) {
-               snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_HOSTREFINHGRP_SS, hostname, hgrp_name);
-               answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+               answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
+                                       MSG_HOSTREFINHGRP_SS, hostname, hgrp_name);
 
                ret = true;
                break;

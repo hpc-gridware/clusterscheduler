@@ -146,8 +146,8 @@ read_config_list(FILE *fp, ocs::tom::ListPtr<ocs::tom::AN> *alpp, const bool sub
 
       if (value_view.empty()) {
          if (force_value) {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_GDI_CONFIGNOARGUMENTGIVEN_S , name.c_str());
-            answer_list_add(alpp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                    MSG_GDI_CONFIGNOARGUMENTGIVEN_S, name.c_str());
             ret = -1;
             break;
          }

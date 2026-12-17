@@ -495,8 +495,8 @@ bool rqs_verify_attributes(const ocs::tom::Element<ocs::tom::RQS> rqs, ocs::tom:
             const auto centry = centry_list_locate(master_centry_list, name);
 
             if (!centry) {
-               snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_NOTEXISTING_ATTRIBUTE_SS, SGE_RQS_NAME, name);
-               answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+               answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                       MSG_NOTEXISTING_ATTRIBUTE_SS, SGE_RQS_NAME, name);
                ret = false;
                break;
             }

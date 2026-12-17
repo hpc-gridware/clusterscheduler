@@ -679,8 +679,7 @@ ocs_cqueue_verify_hrefs(const ocs::tom::List<A> list, ocs::tom::ListPtr<ocs::tom
     * Configurations without default setting are rejected
     */
    if (!list.template find_first<href_f>(ocs::tom::Host(HOSTREF_DEFAULT))) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_CQUEUE_NODEFVALUE_S, attr_name);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_CQUEUE_NODEFVALUE_S, attr_name);
       ret = false;
    }
 
@@ -695,8 +694,8 @@ ocs_cqueue_verify_hrefs(const ocs::tom::List<A> list, ocs::tom::ListPtr<ocs::tom
          const auto first_elem = list.template find_first<href_f>(ocs::tom::Host(hostname));
 
          if (elem != first_elem) {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_CQUEUE_MULVALNOTALLOWED_S, hostname);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
+                                    MSG_CQUEUE_MULVALNOTALLOWED_S, hostname);
             ret = false;
             break;
          }
@@ -940,8 +939,8 @@ ocs_cqueue_xattr_set_href(const ocs::tom::List<A> list, ocs::tom::ListPtr<ocs::t
       const char *attr_hostname = elem.template get<href_f>();
 
       if (strcmp(HOSTREF_DEFAULT, attr_hostname)) {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_CQUEUE_NONDEFNOTALLOWED);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
+                                 SFNMAX, MSG_CQUEUE_NONDEFNOTALLOWED);
          ret = false;
       } else {
          elem.template set<href_f>(ocs::tom::Host(host_domain));

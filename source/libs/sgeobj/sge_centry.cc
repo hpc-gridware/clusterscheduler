@@ -1705,9 +1705,7 @@ bool validate_load_formula(const char *load_formula, ocs::tom::ListPtr<ocs::tom:
 
    /* Check for keyword 'none' */
    if (!strcasecmp(load_formula, NONE_STR)) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_NONE_NOT_ALLOWED_S, name);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX,
-                      ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_NONE_NOT_ALLOWED_S, name);
       ret = false;
    }
 
@@ -1740,13 +1738,13 @@ bool validate_load_formula(const char *load_formula, ocs::tom::ListPtr<ocs::tom:
 
                   if (type == ocs::CEntry::Type::STR || type == ocs::CEntry::Type::CSTR ||
                       type == ocs::CEntry::Type::HOST || type == ocs::CEntry::Type::RESTR) {
-                     snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_WRONGTYPE_ATTRIBUTE_SS, name, fact);
-                     answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+                     answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                             MSG_WRONGTYPE_ATTRIBUTE_SS, name, fact);
                      ret = false;
                   }
                } else if (!ocs_load_formula_is_number(fact)) {
-                  snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_NOTEXISTING_ATTRIBUTE_SS, name, fact);
-                  answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+                  answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                          MSG_NOTEXISTING_ATTRIBUTE_SS, name, fact);
                   ret = false;
                }
             }
@@ -1756,17 +1754,15 @@ bool validate_load_formula(const char *load_formula, ocs::tom::ListPtr<ocs::tom:
             weight_buffer.assign(*weight_token);
             const char *const next_fact = weight_buffer.c_str();
             if (centry_list ? !ocs_load_formula_is_number(next_fact) : !sge_str_is_number(next_fact)) {
-               snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_WEIGHTFACTNONUMB_SS, name, next_fact);
-               answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+               answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                       MSG_WEIGHTFACTNONUMB_SS, name, next_fact);
                ret = false;
             }
          }
 
          /* multiple weighting factors? */
          if (has_more_factors) {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_MULTIPLEWEIGHTFACT_S, name);
-            answer_list_add(answer_list, SGE_EVENT,
-                            STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_MULTIPLEWEIGHTFACT_S, name);
             ret = false;
          }
       }

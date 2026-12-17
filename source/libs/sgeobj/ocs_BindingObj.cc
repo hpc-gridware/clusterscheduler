@@ -91,8 +91,7 @@ ocs::Binding::binding_get_or_create_elem(const ocs::tom::Element<Parent<F>> pare
                                          ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    DENTER(TOP_LAYER);
    if (!parent) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFN, MSG_PARSE_NULLPOINTERRECEIVED);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, SFN, MSG_PARSE_NULLPOINTERRECEIVED);
       DRETURN(nullptr);
    }
 

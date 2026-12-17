@@ -1203,8 +1203,8 @@ ocs::CalendarParser::disabled_year_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, c
 
 ERROR:
    cal.reset();
-   snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ANSWER_ERRORINDISABLYEAROFCALENDARXY_SS, parse_error_.c_str(), cal_name);
-   answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+   answer_list_add_sprintf(alpp, STATUS_EEXIST, ANSWER_QUALITY_ERROR,
+                           MSG_ANSWER_ERRORINDISABLYEAROFCALENDARXY_SS, parse_error_.c_str(), cal_name);
    DRETURN(std::nullopt);
 }
 
@@ -1810,8 +1810,8 @@ ocs::CalendarParser::disabled_week_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, c
 
 ERROR:
    cal.reset();
-   snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_PARSE_ERRORINDISABLEDWEEKOFCALENDAR_SS, cal_name, parse_error_.c_str());
-   answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+   answer_list_add_sprintf(alpp, STATUS_EEXIST, ANSWER_QUALITY_ERROR,
+                           MSG_PARSE_ERRORINDISABLEDWEEKOFCALENDAR_SS, cal_name, parse_error_.c_str());
    DRETURN(std::nullopt);
 }
 

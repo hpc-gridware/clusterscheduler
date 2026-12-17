@@ -107,8 +107,7 @@ bool href_list_add(ocs::tom::ListPtr<ocs::tom::HR> &this_list, ocs::tom::ListPtr
          }
       }
    } else {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_INAVLID_PARAMETER_IN_S, __func__);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ERROR1, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_ERROR1, ANSWER_QUALITY_ERROR, MSG_INAVLID_PARAMETER_IN_S, __func__);
       ret = false;
    }
    DRETURN(ret);
@@ -689,8 +688,7 @@ bool href_list_find_referencees(const ocs::tom::ConstList<ocs::tom::HR> this_lis
          }
       }
    } else {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_INAVLID_PARAMETER_IN_S, __func__);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ERROR1, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_ERROR1, ANSWER_QUALITY_ERROR, MSG_INAVLID_PARAMETER_IN_S, __func__);
       ret = false;
    }
    DRETURN(ret);
@@ -752,8 +750,7 @@ bool href_list_find_all_referencees(const ocs::tom::ConstList<ocs::tom::HR> this
          }
       }
    } else {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_INAVLID_PARAMETER_IN_S, __func__);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ERROR1, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_ERROR1, ANSWER_QUALITY_ERROR, MSG_INAVLID_PARAMETER_IN_S, __func__);
       ret = false;
    }
    DRETURN(ret);

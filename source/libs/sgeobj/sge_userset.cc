@@ -97,8 +97,7 @@ userset_create(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *name) {
       ret->set<US_name>(name);
       ret->set<US_type>(US_ACL | US_DEPT);
    } else {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_INAVLID_PARAMETER_IN_S, __func__);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ERROR1, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_ERROR1, ANSWER_QUALITY_ERROR, MSG_INAVLID_PARAMETER_IN_S, __func__);
    }
 
    DRETURN(ret);
@@ -252,8 +251,8 @@ std::pair<bool, uint32_t> ocs_userset_type_parse(ocs::tom::ListPtr<ocs::tom::AN>
          ret = false;
       }
    } else { /* value == nullptr || *value == 0 */
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_GDI_READCONFIGFILEEMPTYSPEC_S , "userset type");
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                              MSG_GDI_READCONFIGFILEEMPTYSPEC_S, "userset type");
       ret = false;
    }
 

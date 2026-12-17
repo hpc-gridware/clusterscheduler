@@ -116,8 +116,8 @@ ocs_attr_list_add(ocs::tom::ListPtr<A> &this_list, ocs::tom::ListPtr<ocs::tom::A
             static_cast<void>(attr_elem.template copy_if_present<ocs_attr_traits<A>::value>(*attr));
             ret = true;
          } else {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTR_VALUEMULDEFINED_S, href.c_str());
-            answer_list_add(answer_list, SGE_EVENT, STATUS_ERROR1, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(answer_list, STATUS_ERROR1, ANSWER_QUALITY_ERROR,
+                                    MSG_ATTR_VALUEMULDEFINED_S, href.c_str());
          }
       } else {
          this_list->push_back(std::move(attr));
@@ -213,8 +213,7 @@ ocs_attr_list_ops<A>::find(const ocs::tom::ConstList<A> this_list, ocs::tom::Lis
                /*
                 * Should never happen.
                 */
-               snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_ATTR_NOCONFVALUE);
-               answer_list_add(answer_list, SGE_EVENT, STATUS_ERROR1, ANSWER_QUALITY_ERROR);
+               answer_list_add_sprintf(answer_list, STATUS_ERROR1, ANSWER_QUALITY_ERROR, SFNMAX, MSG_ATTR_NOCONFVALUE);
             }
          }
       }
@@ -268,8 +267,7 @@ ocs_attr_list_ops<A>::find_href(const ocs::tom::ConstList<A> this_list, ocs::tom
             /*
              * Should never happen.
              */
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_ATTR_NOCONFVALUE);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_ERROR1, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(answer_list, STATUS_ERROR1, ANSWER_QUALITY_ERROR, SFNMAX, MSG_ATTR_NOCONFVALUE);
          }
       }
    }
@@ -431,14 +429,14 @@ ocs_attr_list_ops<A>::parse_from_string(ocs::tom::ListPtr<A> &this_list, ocs::to
                   token[length - 1] = '\0';
                   length--;
                } else {
-                  snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTR_MISSINGCOMMA_S, string);
-                  answer_list_add(answer_list, SGE_EVENT, STATUS_ERROR1, ANSWER_QUALITY_ERROR);
+                  answer_list_add_sprintf(answer_list, STATUS_ERROR1, ANSWER_QUALITY_ERROR,
+                                          MSG_ATTR_MISSINGCOMMA_S, string);
                   ret = false;
                }
             }
             else if (ret && is_last_token && (token[length - 1] == ',')) {
-               snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTR_TRAILINGCOMMA_S, string);
-               answer_list_add(answer_list, SGE_EVENT, STATUS_ERROR1, ANSWER_QUALITY_ERROR);
+               answer_list_add_sprintf(answer_list, STATUS_ERROR1, ANSWER_QUALITY_ERROR,
+                                       MSG_ATTR_TRAILINGCOMMA_S, string);
                ret = false;
             }
 
@@ -458,8 +456,8 @@ ocs_attr_list_ops<A>::parse_from_string(ocs::tom::ListPtr<A> &this_list, ocs::to
                   token[length - 1] = '\0';
                   length--;
                } else {
-                  snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTR_MISSINGBRACKET_S, string);
-                  answer_list_add(answer_list, SGE_EVENT, STATUS_ERROR1, ANSWER_QUALITY_ERROR);
+                  answer_list_add_sprintf(answer_list, STATUS_ERROR1, ANSWER_QUALITY_ERROR,
+                                          MSG_ATTR_MISSINGBRACKET_S, string);
                   ret = false;
                }
             }
@@ -490,8 +488,8 @@ ocs_attr_list_ops<A>::parse_from_string(ocs::tom::ListPtr<A> &this_list, ocs::to
                      value[0] = '\0';
                      value++;
                   } else {
-                     snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_ATTR_EQUALSIGNEXPRECTED);
-                     answer_list_add(answer_list, SGE_EVENT, STATUS_ERROR1, ANSWER_QUALITY_ERROR);
+                     answer_list_add_sprintf(answer_list, STATUS_ERROR1, ANSWER_QUALITY_ERROR,
+                                             SFNMAX, MSG_ATTR_EQUALSIGNEXPRECTED);
                      ret = false;
                   }
                } else {
@@ -512,22 +510,18 @@ ocs_attr_list_ops<A>::parse_from_string(ocs::tom::ListPtr<A> &this_list, ocs::to
                if (ret) {
                   ret &= ocs_attr_list_add(this_list, answer_list, std::move(attr_elem), flags);
                } else {
-                  snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTR_PARSINGERROR_S, value);
-                  answer_list_add(answer_list, SGE_EVENT, STATUS_ERROR1, ANSWER_QUALITY_ERROR);
+                  answer_list_add_sprintf(answer_list, STATUS_ERROR1, ANSWER_QUALITY_ERROR,
+                                          MSG_ATTR_PARSINGERROR_S, value);
                }
             }
          } else {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_ATTR_NOVALUEGIVEN);
-            answer_list_add(answer_list, SGE_EVENT,
-                            STATUS_ERROR1, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(answer_list, STATUS_ERROR1, ANSWER_QUALITY_ERROR, SFNMAX, MSG_ATTR_NOVALUEGIVEN);
             ret = false;
          }
          is_first_token = false;
       }
    } else {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_INAVLID_PARAMETER_IN_S, __func__);
-      answer_list_add(answer_list, SGE_EVENT, 
-                      STATUS_ERROR1, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_ERROR1, ANSWER_QUALITY_ERROR, MSG_INAVLID_PARAMETER_IN_S, __func__);
       ret = false;
    } 
 

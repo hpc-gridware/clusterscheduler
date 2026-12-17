@@ -507,8 +507,7 @@ bool sconf_set_config(ocs::tom::ListPtr<ocs::tom::SC> &config, ocs::tom::ListPtr
       // the previous configuration goes back into the master list, the rejected one back to the caller
       config = ocs::DataStore::replace_master_list<SGE_TYPE_SCHEDD_CONF>(std::move(store));
       if (!ocs::DataStore::master_list<SGE_TYPE_SCHEDD_CONF>()) {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_USE_DEFAULT_CONFIG);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_WARNING);
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_WARNING, SFNMAX, MSG_USE_DEFAULT_CONFIG);
 
          auto default_list = ocs::tom::ListPtr<ocs::tom::SC>::create("schedd config list");
          default_list->push_back(sconf_create_default());
@@ -2079,8 +2078,7 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
                }
             }
             if (!added){
-               snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_UNKNOWN_PARAM_S, s);
-               answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+               answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_UNKNOWN_PARAM_S, s);
                ret = false;
             }
          }
@@ -2099,22 +2097,25 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    s = get_algorithm();
    if ( !s || (strcmp(s, "default") && strcmp(s, "simple_sched") && strncmp(s, "ext_", 4))) {
       if (!s) {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XNOTDEFINED_S, "algorithm");
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                 MSG_ATTRIB_XNOTDEFINED_S, "algorithm");
       } else {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_ALGORITHMNOVALIDNAME_S, s);
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                 MSG_ATTRIB_ALGORITHMNOVALIDNAME_S, s);
       }
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
       ret = false;
    }
 
    /* --- SC_schedule_interval */
    s = get_schedule_interval_str();
    if (!s || !extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME, s, tmp_error, 0, true)) {
-      if (!s)
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XNOTDEFINED_S, "schedule_interval");
-      else
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XISNOTAY_SS , "schedule_interval", tmp_error.c_str());
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      if (!s) {
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                 MSG_ATTRIB_XNOTDEFINED_S, "schedule_interval");
+      } else {
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                 MSG_ATTRIB_XISNOTAY_SS, "schedule_interval", tmp_error.c_str());
+      }
       ret =  false;
    }
 
@@ -2122,12 +2123,12 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    s = get_load_adjustment_decay_time_str();
    if (!s || !extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME, s, tmp_error, 0, true)) {
       if (!s) {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XNOTDEFINED_S, "load_adjustment_decay_time");
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                 MSG_ATTRIB_XNOTDEFINED_S, "load_adjustment_decay_time");
+      } else {
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                 MSG_ATTRIB_XISNOTAY_SS, "load_adjustment_decay_time", tmp_error.c_str());
       }
-      else {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XISNOTAY_SS, "load_adjustment_decay_time", tmp_error.c_str());
-      }
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
       ret = false;
    }
 
@@ -2139,8 +2140,8 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
       const char *schedd_info = ocs_sconf_elem().get<SC_schedd_job_info>();
 
       if (schedd_info == nullptr){
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_ATTRIB_SCHEDDJOBINFONOVALIDPARAM );
-         answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                 SFNMAX, MSG_ATTRIB_SCHEDDJOBINFONOVALIDPARAM);
          ret = false;
       }
       else {
@@ -2154,8 +2155,8 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
          else if (key && *key == "job_list")
             ikey = SCHEDD_JOB_INFO_JOB_LIST;
          else {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_ATTRIB_SCHEDDJOBINFONOVALIDPARAM );
-            answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                    SFNMAX, MSG_ATTRIB_SCHEDDJOBINFONOVALIDPARAM);
             ret = false;
          }
          /* check list of groups */
@@ -2165,8 +2166,8 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
                                          INF_NOT_ALLOWED);
             if (!rlp) {
                alp.reset();
-               snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_ATTRIB_SCHEDDJOBINFONOVALIDJOBLIST);
-               answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+               answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                       SFNMAX, MSG_ATTRIB_SCHEDDJOBINFONOVALIDJOBLIST);
                ret = false;
             }
             else{
@@ -2186,12 +2187,12 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    if (s == nullptr || !extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME, s, tmp_error,
                                               0, true)) {
       if (s == nullptr) {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XNOTDEFINED_S, "reprioritize_interval");
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                 MSG_ATTRIB_XNOTDEFINED_S, "reprioritize_interval");
+      } else {
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                 MSG_ATTRIB_XISNOTAY_SS, "reprioritize_interval", tmp_error.c_str());
       }
-      else {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XISNOTAY_SS , "reprioritize_interval", tmp_error.c_str());
-      }
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
       ret = false;
    }
 
@@ -2245,8 +2246,8 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
          }
       }
       else {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XNOTDEFINED_S, "policy_hierarchy");
-         answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                 MSG_ATTRIB_XNOTDEFINED_S, "policy_hierarchy");
          ret = false;
       }
    }
@@ -2258,17 +2259,18 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
       if (s == nullptr || !extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME, s, tmp_error,
                                                  1, true) ) {
          if (s == nullptr) {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XNOTDEFINED_S, "default_duration");
+            answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                    MSG_ATTRIB_XNOTDEFINED_S, "default_duration");
          } else {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_XISNOTAY_SS , "default_duration", tmp_error.c_str());
+            answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                    MSG_ATTRIB_XISNOTAY_SS, "default_duration", tmp_error.c_str());
          }
-         answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
          ret =  false;
       } else {
          /* ensure we get a non-zero/non-infinity duration default in reservation scheduling mode */
          if (max_reservation != 0 && uval == 0) {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_RR_REQUIRES_DEFAULT_DURATION);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                    SFNMAX, MSG_RR_REQUIRES_DEFAULT_DURATION);
             ret = false;
          } else {
             pos.c_default_duration = uval;
@@ -2278,17 +2280,17 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
 
    /* --- SC_usage_weight_list */
    if (!ocs_sconf_list_fits(get_usage_weight_list(), usage_fields)) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SCHEDD_USAGE_WEIGHT_LIST_S,
-               ocs_sconf_list_string(get_usage_weight_list(), usage_fields).c_str());
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                              MSG_SCHEDD_USAGE_WEIGHT_LIST_S,
+                              ocs_sconf_list_string(get_usage_weight_list(), usage_fields).c_str());
       ret = false;
    }
 
    /* --- SC_job_load_adjustments */
    if (!ocs_sconf_list_fits(get_job_load_adjustments(), load_adjustment_fields)) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SCHEDD_JOB_LOAD_ADJUSTMENTS_S,
-               ocs_sconf_list_string(get_job_load_adjustments(), load_adjustment_fields).c_str());
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                              MSG_SCHEDD_JOB_LOAD_ADJUSTMENTS_S,
+                              ocs_sconf_list_string(get_job_load_adjustments(), load_adjustment_fields).c_str());
       ret = false;
    }
 
@@ -2305,8 +2307,8 @@ bool sconf_validate_config_(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
 
    /* --- max_pending_tasks_per_job */
    if (sconf_get_max_pending_tasks_per_job() == 0) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTRIB_WRONG_SETTING_SS, "max_pending_tasks_per_job", ">0");
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                              MSG_ATTRIB_WRONG_SETTING_SS, "max_pending_tasks_per_job", ">0");
       ret = false;
    }
 
@@ -2585,8 +2587,7 @@ static bool sconf_eval_set_profiling(const ocs::tom::List<ocs::tom::PARA> param_
       elem->set<PARA_value>("false");
    }
    else {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_INVALID_PARAM_SETTING_S, param);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_INVALID_PARAM_SETTING_S, param);
       ret = false;
    }
    if (elem && param_list) {
@@ -2633,8 +2634,7 @@ static bool sconf_eval_set_monitoring(const ocs::tom::List<ocs::tom::PARA> param
       elem->set<PARA_value>("false");
    }
    else {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_INVALID_PARAM_SETTING_S, param);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_INVALID_PARAM_SETTING_S, param);
       ret = false;
    }
    if (elem && param_list) {
@@ -2668,8 +2668,7 @@ static bool sconf_eval_set_duration_offset([[maybe_unused]] const ocs::tom::List
 
    if (s == nullptr || !extended_parse_ulong_val(nullptr, &uval, ocs::CEntry::Type::TIME, s + 1, 0, true)) {
       pos.s_duration_offset = DEFAULT_DURATION_OFFSET;
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_INVALID_PARAM_SETTING_S, param);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_INVALID_PARAM_SETTING_S, param);
       DRETURN(false);
    }
    pos.s_duration_offset = uval;
@@ -2717,8 +2716,7 @@ static bool sconf_eval_set_pe_range_alg([[maybe_unused]] const ocs::tom::List<oc
       }
    }
 
-   snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_INVALID_PARAM_SETTING_S, param);
-   answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+   answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_INVALID_PARAM_SETTING_S, param);
    DRETURN(false);
 }
 

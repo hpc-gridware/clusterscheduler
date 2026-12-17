@@ -658,14 +658,12 @@ bool ulong_parse_priority(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, int *val
    errno = 0;
    const long long value = strtoll(priority_str, &s, 10);
    if (s == priority_str || *s != '\0' || errno == ERANGE || value > INT_MAX || value < INT_MIN) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ULNG_INVALIDPRIO_S, priority_str);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_ULNG_INVALIDPRIO_S, priority_str);
       ret = false;
    } else {
       *valp = static_cast<int>(value);
       if (*valp > 1024 || *valp < -1023) {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ULNG_INVALIDPRIO_I, *valp);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_ULNG_INVALIDPRIO_I, *valp);
          ret = false;
       }
    }
@@ -693,14 +691,13 @@ bool ulong_parse_binding_amount(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, in
    errno = 0;
    const long long value = strtoll(bamount_str, &s, 10);
    if (s == bamount_str || *s != '\0' || errno == ERANGE || value > INT_MAX || value < INT_MIN) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ULNG_INVALID_BAMOUNT_S, bamount_str);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                              MSG_ULNG_INVALID_BAMOUNT_S, bamount_str);
       ret = false;
    } else {
       *valp = static_cast<int>(value);
       if (*valp < 0) {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ULNG_INVALID_BAMOUNT_I, *valp);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_ULNG_INVALID_BAMOUNT_I, *valp);
          ret = false;
       }
    }
@@ -730,9 +727,9 @@ bool ulong_parse_task_concurrency(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, 
    const long long value = task_concurrency_str != nullptr ? strtoll(task_concurrency_str, &s, 10) : 0;
    if (task_concurrency_str == nullptr || s == task_concurrency_str || *s != '\0' || errno == ERANGE ||
        value < 0 || value > INT_MAX) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ULNG_INVALID_TASK_CONCURRENCY_S,
-               task_concurrency_str != nullptr ? task_concurrency_str : "");
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                              MSG_ULNG_INVALID_TASK_CONCURRENCY_S,
+                              task_concurrency_str != nullptr ? task_concurrency_str : "");
       ret = false;
    } else {
       *valp = static_cast<int>(value);

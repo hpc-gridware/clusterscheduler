@@ -259,8 +259,8 @@ static int path_alias_read_from_file(ocs::tom::ListPtr<ocs::tom::PA> &path_alias
        */
       pal.set<PA_submit_host>(ocs::tom::Host(submit_host.c_str()));
       if (submit_host != "*" && (ocs_resolve_host<PA_submit_host>(pal) != CL_RETVAL_OK)) {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_CANTRESOLVEHOST_S, submit_host.c_str());
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(alpp, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
+                                 MSG_SGETEXT_CANTRESOLVEHOST_S, submit_host.c_str());
          ret = -1;
          break;
       }
@@ -272,8 +272,8 @@ static int path_alias_read_from_file(ocs::tom::ListPtr<ocs::tom::PA> &path_alias
 
    DRETURN(ret);
 FCLOSE_ERROR:
-   snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_FILE_ERRORCLOSEINGXY_SS, file_name, ocs_strerror(errno));
-   answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+   answer_list_add_sprintf(alpp, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
+                           MSG_FILE_ERRORCLOSEINGXY_SS, file_name, ocs_strerror(errno));
    return -1;
 }
 

@@ -109,8 +109,8 @@ bool cqueue_verify_calendar(const ocs::tom::ConstElement<ocs::tom::CQ> cqueue,
       if (name != nullptr && strcasecmp(NONE_STR, name)) {
          const auto calendar = master_calendar_list.find_first<CAL_name>(name);
          if (!calendar) {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_CQUEUE_UNKNOWNCALENDAR_S, name);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
+                                    MSG_CQUEUE_UNKNOWNCALENDAR_S, name);
             ret = false;
          }
       }
@@ -222,9 +222,8 @@ bool cqueue_verify_initial_state(const ocs::tom::ConstElement<ocs::tom::CQ> cque
          i++;
       }
       if (!found) {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_CQUEUE_UNKNOWNINITSTATE_S, name);
-         answer_list_add(answer_list, SGE_EVENT,
-                         STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
+                                 MSG_CQUEUE_UNKNOWNINITSTATE_S, name);
          ret = false;
       }
    }
@@ -398,9 +397,8 @@ bool cqueue_verify_shell_start_mode(const ocs::tom::ConstElement<ocs::tom::CQ> c
          i++;
       }
       if (!found) {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_CQUEUE_UNKNOWNSTARTMODE_S, name);
-         answer_list_add(answer_list, SGE_EVENT,
-                         STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
+                                 MSG_CQUEUE_UNKNOWNSTARTMODE_S, name);
          ret = false;
       }
    }
@@ -431,9 +429,7 @@ bool cqueue_verify_shell(const ocs::tom::ConstElement<ocs::tom::CQ> cqueue,
    path_found = path_verify(name, answer_list, "shell", true);
 
    if (!path_found) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_CQUEUE_UNKNOWNSHELL_S, name);
-      answer_list_add(answer_list, SGE_EVENT,
-                      STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_CQUEUE_UNKNOWNSHELL_S, name);
       ret = false;
    }
 

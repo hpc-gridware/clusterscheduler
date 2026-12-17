@@ -628,13 +628,12 @@ hgroup_create(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *name,
             ret->set<HGRP_name>(ocs::tom::Host(name));
             ret->set<HGRP_host_list>(std::move(href_or_groupref));
          } else {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_MEM_MEMORYALLOCFAILED_S, __func__);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_EMALLOC, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(answer_list, STATUS_EMALLOC, ANSWER_QUALITY_ERROR,
+                                    MSG_MEM_MEMORYALLOCFAILED_S, __func__);
          }
       }
    } else {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_INAVLID_PARAMETER_IN_S, __func__);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ERROR1, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_ERROR1, ANSWER_QUALITY_ERROR, MSG_INAVLID_PARAMETER_IN_S, __func__);
    }
    DRETURN(ret);
 }
@@ -672,8 +671,7 @@ bool hgroup_add_references(const ocs::tom::Element<ocs::tom::HGRP> this_elem,
       }
       static_cast<void>(this_elem.exchange<HGRP_host_list>(std::move(href_list)));
    } else {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_INAVLID_PARAMETER_IN_S, __func__);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ERROR1, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_ERROR1, ANSWER_QUALITY_ERROR, MSG_INAVLID_PARAMETER_IN_S, __func__);
       ret = false;
    }
    DRETURN(ret);
@@ -847,8 +845,8 @@ bool hgroup_list_exists(const ocs::tom::ConstList<ocs::tom::HGRP> this_list,
          if (ocs::is_hgroup_name(name)) {
             if (!this_list.find_first<HGRP_name>(ocs::tom::Host(name))) {
                ret = false;
-               snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_DOESNOTEXIST_SS, "host group", name);
-               answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+               answer_list_add_sprintf(answer_list, STATUS_EEXIST, ANSWER_QUALITY_ERROR,
+                                       MSG_SGETEXT_DOESNOTEXIST_SS, "host group", name);
                break;
             }
          }
