@@ -39,9 +39,6 @@
 #define THREAD_RUN_TIME 60   ///< how long they keep at it, in seconds
 
 static int thread_count;
-#if 0
-static uint32_t maxlocks;
-#endif
 static uint32_t results[THREAD_COUNT];
 
 static void *thread_function(void *anArg);

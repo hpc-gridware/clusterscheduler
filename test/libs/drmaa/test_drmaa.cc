@@ -5169,19 +5169,10 @@ static drmaa_job_template_t *create_exit_job_template(const char *exit_job, int 
       ret = drmaa_set_attribute(jt, DRMAA_JOIN_FILES, "y", nullptr, 0);
    }
 
-#if 0
-   if (!as_bulk_job) {
-      ret = drmaa_set_attribute(jt, DRMAA_OUTPUT_PATH, ":"DRMAA_PLACEHOLDER_HD"/DRMAA_JOB.$JOB_ID", nullptr, 0);
-   }
-   else {
-      ret = drmaa_set_attribute(jt, DRMAA_OUTPUT_PATH, ":"DRMAA_PLACEHOLDER_HD"/DRMAA_JOB.$JOB_ID."DRMAA_PLACEHOLDER_INCR, nullptr, 0);
-   }
-#else
    if (ret == DRMAA_ERRNO_SUCCESS) {
       /* no output please */
       ret = drmaa_set_attribute(jt, DRMAA_OUTPUT_PATH, ":/dev/null", nullptr, 0);
    }
-#endif
 
    if (ret == DRMAA_ERRNO_SUCCESS) {   
       return jt;
@@ -5219,17 +5210,8 @@ static drmaa_job_template_t *create_sleeper_job_template(int seconds, int as_bul
    }
 
    if (ret == DRMAA_ERRNO_SUCCESS) {
-#if 0
-      if (!as_bulk_job) {
-         ret = drmaa_set_attribute(jt, DRMAA_OUTPUT_PATH, ":"DRMAA_PLACEHOLDER_HD"/DRMAA_JOB.$JOB_ID", nullptr, 0);
-      }
-      else {
-         ret = drmaa_set_attribute(jt, DRMAA_OUTPUT_PATH, ":"DRMAA_PLACEHOLDER_HD"/DRMAA_JOB.$JOB_ID."DRMAA_PLACEHOLDER_INCR, nullptr, 0);
-      }
-#else
       /* no output please */
       ret = drmaa_set_attribute(jt, DRMAA_OUTPUT_PATH, ":/dev/null", nullptr, 0);
-#endif
    }
 
    if (ret == DRMAA_ERRNO_SUCCESS) {
@@ -5516,17 +5498,6 @@ static void report_session_key() {
       
    }
 }
-
-#if 0
-static init_signal_handling()
-{
-   struct sigaction nact;
-   
-   nact.sa_handler = SIG_IGN;
-
-   sigaction(SIGPIPE, &act, nullptr);
-}
-#endif
 
 
 /** @var errno_vector

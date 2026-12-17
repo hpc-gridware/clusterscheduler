@@ -232,18 +232,6 @@ int main(int argc, char *argv[]) {
       return 1;
    }
 
-#if 0
-   printf("job_path: \"%s\"\n", job_path);
-   printf("njobs:    %d\n", njobs);
-   printf("nthreads: %d\n", nthreads);
-   printf("native:   %s\n", native_spec);
-   printf("dowait:   %s\n", dowait?"yes":"no");
-   printf("quiet:    %s\n", quiet?"yes":"no");
-   printf("scenario: %s\n", scenario?scenario:"<no such>");
-   printf("site_b:   %s\n", site_b?site_b:"<no such>");
-   printf("1st arg:  %s\n", job_args?job_args[0]:"<noargs>");
-#endif
-
    if (drmaa_init(nullptr, diagnosis, sizeof(diagnosis)-1) != DRMAA_ERRNO_SUCCESS) {
       fprintf(stderr, "drmaa_init() failed: %s\n", diagnosis);
       return 1;
