@@ -48,11 +48,7 @@
 #include <string>
 #include <vector>
 
-#if defined(LINUX)
-
-#  include <limits.h>
-
-#endif
+#include <climits>
 
 #include "uti/msg_utilib.h"
 #include "uti/ocs_string_format.h"
@@ -347,6 +343,35 @@ int sge_mkdir2(const char *base_dir, const char *name, int fmode, bool exit_on_e
 }
 
 /**
+ * @brief The name ocs_mkdir_for_owner() moves a directory of another user aside to
+ *
+ * The name is `<path>.stale.<pid>.<time>`, the pattern ocs_moved_aside_paths() searches for. It is built
+ * without a fixed bound: it used to be cut to 1023 bytes, so below a long TMPDIR it lost its suffix and
+ * ocs_moved_aside_paths() never found the directory again (CS-3497). A name that does not fit into PATH_MAX
+ * cannot be used for rename() and is an error instead of a cut name.
+ *
+ * @param path the directory that was to be created
+ * @param pid the process that moves the directory aside
+ * @param now the time the directory is moved aside
+ * @param[out] name receives the name, its content is replaced
+ * @param[out] error receives the error message, its content is replaced; untouched on success
+ * @return true when @p name holds the complete name, false when it would be longer than PATH_MAX allows
+ */
+bool ocs_moved_aside_name(const char *path, const pid_t pid, const time_t now, std::string &name, std::string &error) {
+   name = path;
+   name += OCS_MOVED_ASIDE_INFIX;
+   ocs::uti::append_number(name, static_cast<int>(pid));
+   name += '.';
+   ocs::uti::append_number(name, static_cast<long>(now));
+   // PATH_MAX counts the terminating NUL
+   if (name.size() >= PATH_MAX) {
+      ocs::uti::sprintf_assign(error, MSG_FILE_MOVEDASIDENAMETOOLONG_SI, path, static_cast<int>(PATH_MAX - 1));
+      return false;
+   }
+   return true;
+}
+
+/**
  * @brief Create a directory and hand it over to a user without following a symbolic link
  *
  * Meant for a directory at a predictable path in a parent that users can write to, created by a
@@ -361,7 +386,8 @@ int sge_mkdir2(const char *base_dir, const char *name, int fmode, bool exit_on_e
  *   (`<path>.stale.<pid>.<time>`, rename() does not follow a link either), with a warning that names
  *   both paths and the uid and gid of the directory, and the directory is created once more. Nothing
  *   here removes it: the caller does that with ocs_moved_aside_paths() and ocs_rmdir() once the
- *   directory at @p path is no longer needed (CS-3221).
+ *   directory at @p path is no longer needed (CS-3221). When that name would be longer than PATH_MAX
+ *   allows, the directory stays where it is (CS-3497).
  *
  * A failing mkdir() (e.g. EACCES or ENOSPC) and a failing fchown() or fchmod() are problems of the
  * host and give #OCS_MKDIR_FOR_OWNER_ERROR: the latter two act on the descriptor of a directory
@@ -441,15 +467,9 @@ int ocs_mkdir_for_owner(const char *path, const int fmode, const uid_t uid, cons
       if (stat_buffer.st_uid != geteuid() && stat_buffer.st_uid != uid) {
          // a directory of another user: keep it, but out of the way
          close(fd);
-         std::string aside{path};
-         aside += OCS_MOVED_ASIDE_INFIX;
-         ocs::uti::append_number(aside, static_cast<int>(getpid()));
-         aside += '.';
-         ocs::uti::append_number(aside, static_cast<long>(time(nullptr)));
-         // cut like the former buffer of SGE_PATH_MAX bytes; for a path near that length the name loses its
-         // ".<pid>.<time>" suffix and ocs_moved_aside_paths() does not find it (CS-3463: kept, reported)
-         if (aside.size() > SGE_PATH_MAX - 1) {
-            aside.resize(SGE_PATH_MAX - 1);
+         std::string aside;
+         if (!ocs_moved_aside_name(path, getpid(), time(nullptr), aside, error)) {
+            break;
          }
          WARNING(MSG_FILE_MOVINGASIDE_SSUU, path, aside.c_str(), stat_buffer.st_uid, stat_buffer.st_gid);
          if (rename(path, aside.c_str()) != 0 && errno != ENOENT) {

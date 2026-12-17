@@ -412,9 +412,9 @@ DRETURN_VOID;
  * 4095 bytes was split and its rest was read as a line of its own. A value is still cut to 4096 bytes, the
  * size of the @p value rows.
  *
- * @note MT-NOTE: get_confval_array() is MT safe
+ * An entry that occurs more than once is logged as a warning, the last occurrence is used (CS-3497).
  *
- * @bug Function can not differ multiple similar named entries.
+ * @note MT-NOTE: get_confval_array() is MT safe
  *
  * @param fname path of the bootstrap file to read
  * @param n number of entries in @p name and @p value
@@ -422,8 +422,8 @@ DRETURN_VOID;
  * @param name the keys to look for, see #bootstrap_entry_t
  * @param value receives the value of each key, in the order of @p name
  * @param error receives the error message, its content is replaced; nullptr logs the error as CRITICAL instead
- * @return 0 on success (also when closing the file fails), else @p nmissing less the required entries found, which
- *         is negative when a required entry occurs more than once; @p n when the file cannot be opened
+ * @return 0 on success (also when closing the file fails), else @p nmissing less the required entries found, each
+ *         counted once; @p n when the file cannot be opened
  */
 static int
 get_confval_array(const char *fname, int n, int nmissing, bootstrap_entry_t name[], char value[][4097],
@@ -509,10 +509,14 @@ get_confval_array(const char *fname, int n, int nmissing, bootstrap_entry_t name
                   memcpy(value[i], pos, len);
                   value[i][len] = '\0';
                   cp = value[i];
-                  is_found[i] = true;
-                  if (name[i].is_required) {
+                  // an entry is counted once: counted twice, the count of the missing ones went below 0 and the
+                  // file was refused without a message, or it hid another entry that is missing (CS-3497)
+                  if (is_found[i]) {
+                     WARNING(MSG_UTI_DUPLICATEATTRIBUTE_SS, name[i].name, fname);
+                  } else if (name[i].is_required) {
                      --nmissing;
                   }
+                  is_found[i] = true;
                }
             }
             break;
@@ -548,7 +552,8 @@ get_confval_array(const char *fname, int n, int nmissing, bootstrap_entry_t name
  *
  * The lines are read with ocs_read_line(), so they can have any length (CS-3409); before, a line longer than
  * 4095 bytes was split and its rest was read as a line of its own. A value is still cut to 4096 bytes, the
- * size of the @p value rows.
+ * size of the @p value rows. An entry that occurs more than once is logged as a warning, the last occurrence is
+ * used (CS-3497).
  *
  * @param fname path of the bootstrap file to read
  * @param n number of entries in @p name and @p value
@@ -556,12 +561,10 @@ get_confval_array(const char *fname, int n, int nmissing, bootstrap_entry_t name
  * @param name the keys to look for, see #bootstrap_entry_t
  * @param value receives the value of each key, in the order of @p name
  * @param[out] error receives the error message, its content is replaced; untouched on success
- * @return 0 on success (also when closing the file fails), else @p nmissing less the required entries found, which
- *         is negative when a required entry occurs more than once; @p n when the file cannot be opened
+ * @return 0 on success (also when closing the file fails), else @p nmissing less the required entries found, each
+ *         counted once; @p n when the file cannot be opened
  *
  * @note MT-NOTE: sge_get_confval_array() is MT safe
- *
- * @bug Function can not differ multiple similar named entries.
  */
 int sge_get_confval_array(const char *fname, const int n, const int nmissing, bootstrap_entry_t name[],
                           char value[][4097], std::string &error) {
@@ -578,8 +581,8 @@ int sge_get_confval_array(const char *fname, const int n, const int nmissing, bo
  * @param nmissing how many of the entries may be absent without it being an error
  * @param name the keys to look for, see #bootstrap_entry_t
  * @param value receives the value of each key, in the order of @p name
- * @return 0 on success (also when closing the file fails), else @p nmissing less the required entries found, which
- *         is negative when a required entry occurs more than once; @p n when the file cannot be opened
+ * @return 0 on success (also when closing the file fails), else @p nmissing less the required entries found, each
+ *         counted once; @p n when the file cannot be opened
  *
  * @note MT-NOTE: sge_get_confval_array() is MT safe
  */

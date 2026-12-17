@@ -40,6 +40,7 @@
  */
 
 #include <cerrno>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -614,6 +615,58 @@ static void test_moved_aside(const std::string &base, int &id) {
    cleanup(target);
 }
 
+/**
+ * @brief Test the name a directory is moved aside to when its path is long (CS-3497)
+ *
+ * A directory of another user is moved aside to `<path>.stale.<pid>.<time>`. The name used to be cut
+ * to 1023 bytes, so below a long TMPDIR it lost its suffix and ocs_moved_aside_paths() never found
+ * it again. A path of about 1020 bytes has to keep the full name, and one whose name would exceed
+ * PATH_MAX has to be an error instead of a cut name.
+ *
+ * @param base scratch directory
+ * @param id running test number, incremented per check
+ */
+static void test_moved_aside_long_path(const std::string &base, int &id) {
+   printf("\n--- moved aside name of a long path (CS-3497)\n");
+   std::string err;
+
+   // a parent of about 1010 bytes, built from components below NAME_MAX: a name cut at 1023 bytes keeps
+   // nothing of the suffix; where PATH_MAX is 1024 (FreeBSD, macOS) a bit shorter, so that the full name fits
+   const size_t length = std::min<size_t>(1012, PATH_MAX - 64);
+   std::string parent = base + "/long";
+   bool ok = make_dir(parent);
+   while (ok && parent.size() < length) {
+      parent += "/" + std::string(std::min<size_t>(200, length - parent.size()), 'd');
+      ok = make_dir(parent);
+   }
+   const std::string path = parent + "/7.1.all.q";
+   CHECK(id++, "setup of a parent of about 1010 bytes", ok);
+   printf("      path length %zu\n", path.size());
+
+   std::string name;
+   const bool named = ocs_moved_aside_name(path.c_str(), 123, 1700000000, name, err);
+   CHECK(id++, "the name of a path of about 1020 bytes keeps its suffix",
+         named && name == path + ".stale.123.1700000000");
+   printf("      name length %zu, error: %s\n", name.size(), err.c_str());
+
+   std::vector<std::string> paths;
+   const bool made = named && mkdir(name.c_str(), 0755) == 0;
+   CHECK(id++, "the directory moved aside below a long path is found again",
+         made && ocs_moved_aside_paths(path.c_str(), getuid() + 1, paths, err) == 0 && paths.size() == 1 &&
+         paths[0] == path + ".stale.123.1700000000");
+
+   // a name longer than PATH_MAX cannot be used, it is an error and not cut
+   const std::string too_long = "/" + std::string(PATH_MAX - 8, 'x');
+   err.clear();
+   name.clear();
+   const bool too_long_named = ocs_moved_aside_name(too_long.c_str(), 123, 1700000000, name, err);
+   CHECK(id++, "a name longer than PATH_MAX is an error, not a cut name", !too_long_named && !err.empty());
+   // the message starts with the path of several thousand bytes, its end says what went wrong
+   printf("      error: ...%s\n", err.size() > 60 ? err.substr(err.size() - 60).c_str() : err.c_str());
+
+   cleanup(base + "/long");
+}
+
 int main(int /*argc*/, char * /*argv*/[]) {
    DENTER_MAIN(TOP_LAYER, "test_uti_dir_symlink");
 
@@ -630,6 +683,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_rmdir_deep(base, id);
    test_mkdir_for_owner(base, id);
    test_moved_aside(base, id);
+   test_moved_aside_long_path(base, id);
 
    cleanup(base);
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);

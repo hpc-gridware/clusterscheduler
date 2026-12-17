@@ -560,7 +560,6 @@ ocs::Bootstrap::init_from_file() {
 
    /* read bootstrapping information */
    if (sge_get_confval_array(bootstrap_file, NUM_BOOTSTRAP, NUM_REQ_BOOTSTRAP, name, value, error)) {
-      // empty, not "(null)" as before, when no required entry is missing but the count went below 0 (duplicates)
       CRITICAL(SFNMAX, error.c_str());
       sge_exit(1);
    } else {

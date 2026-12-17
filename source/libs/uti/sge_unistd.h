@@ -172,6 +172,8 @@ int ocs_mkdir_for_owner(const char *path, int fmode, uid_t uid, gid_t gid, std::
 /** @brief ocs_mkdir_for_owner(): what follows the path in the name of a directory it moved aside */
 #define OCS_MOVED_ASIDE_INFIX ".stale."
 
+bool ocs_moved_aside_name(const char *path, pid_t pid, time_t now, std::string &name, std::string &error);
+
 int ocs_moved_aside_paths(const char *path, uid_t owner, std::vector<std::string> &paths, std::string &error);
 
 int ocs_rmdir(const char *path, std::string &error, bool recursive = true, bool ignore_notempty = false);

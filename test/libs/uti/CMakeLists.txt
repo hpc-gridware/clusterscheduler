@@ -32,6 +32,12 @@ target_include_directories(test_uti_bits PRIVATE "./")
 target_link_libraries(test_uti_bits PRIVATE uti commlists ${SGE_LIBS})
 add_test(NAME test_uti_bits COMMAND test_uti_bits)
 
+# CS-3497: a mandatory entry of the bootstrap file that occurs more than once
+add_executable(test_uti_bootstrap_entries test_uti_bootstrap_entries.cc)
+target_include_directories(test_uti_bootstrap_entries PRIVATE "./")
+target_link_libraries(test_uti_bootstrap_entries PRIVATE uti commlists ${SGE_LIBS})
+add_test(NAME test_uti_bootstrap_entries COMMAND test_uti_bootstrap_entries)
+
 # No add_test() for test_uti_bootstrap: it reads the bootstrap file of the installation
 # SGE_ROOT and SGE_CELL point at, so it needs a caller that prepares one. The testsuite
 # check drives it with a directory it built itself.
@@ -316,6 +322,7 @@ endif ()
 if (INSTALL_SGE_TEST)
    install(TARGETS test_uti_bits DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_bootstrap DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_uti_bootstrap_entries DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_cpus DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_cpp_features test_uti_cpp_features_module DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_uti_format_text DESTINATION testbin/${SGE_ARCH})

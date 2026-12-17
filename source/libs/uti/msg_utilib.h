@@ -106,6 +106,8 @@
 #define MSG_FILE_RENAMEFAILED_SSS               _MESSAGE(49128, _("rename(" PFNMAX ", " PFNMAX ") failed: " SFN))
 #define MSG_FILE_MOVINGASIDE_SSUU               _MESSAGE(49129, _("moving " PFNMAX " aside to " PFNMAX ": a directory of another user (uid " uid_t_fmt ", gid " gid_t_fmt ") in the place of one to be created"))
 #define MSG_SYSTEM_EXECFAILED_SSS               _MESSAGE(49130, _("can't exec " SFQ " to run " SFQ ": " SFN))
+#define MSG_FILE_MOVEDASIDENAMETOOLONG_SI       _MESSAGE(49131, _("can't move " PFNMAX " aside: the new name would be longer than %d bytes"))
+#define MSG_UTI_DUPLICATEATTRIBUTE_SS           _MESSAGE(49132, _("attribute <" SFN "> occurs more than once in bootstrap file " PFNMAX " - the last one is used"))
 
 #define MSG_MEMORY_MALLOCFAILED                 _MESSAGE(49072, _("malloc() failure"))
 #define MSG_MEMORY_REALLOCFAILED                _MESSAGE(49073, _("realloc() failure"))
