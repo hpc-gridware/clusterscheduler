@@ -261,10 +261,6 @@ static cl_error_func_t cl_com_error_status_func = nullptr;
 static pthread_mutex_t cl_com_tag_name_mutex = PTHREAD_MUTEX_INITIALIZER;
 static cl_tag_name_func_t cl_com_tag_name_func = nullptr;
 
-/* global application function pointer for debug clients */
-static pthread_mutex_t cl_com_debug_client_callback_func_mutex = PTHREAD_MUTEX_INITIALIZER;
-static cl_app_debug_client_func_t cl_com_debug_client_callback_func = cl_com_default_application_debug_client_callback;
-
 static pthread_mutex_t cl_com_ssl_setup_mutex = PTHREAD_MUTEX_INITIALIZER;
 static cl_ssl_setup_t *cl_com_ssl_setup_config = nullptr;
 
@@ -1606,7 +1602,6 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    new_handle->send_message_queue.reset(ocs::uti::create<ocs::comm::SendMessageQueue>());
    new_handle->received_message_queue.reset(ocs::uti::create<ocs::comm::ReceivedMessageQueue>());
    new_handle->connection_list.reset(ocs::uti::create<ocs::comm::ConnectionList>());
-   new_handle->allowed_host_list = std::make_unique<ocs::comm::StringList>();
 
    if (new_handle->service_provider) {
       /* create service */
@@ -2300,7 +2295,6 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
       handle->received_message_queue.reset();
       handle->connection_list.reset();
       handle->local.reset();
-      handle->allowed_host_list.reset();
 
       pthread_mutex_destroy(&handle->messages_ready_mutex);
       pthread_mutex_destroy(&handle->connection_list_mutex);
@@ -3090,42 +3084,6 @@ int cl_com_get_connect_port(cl_com_handle_t *handle, int *port) {
    return CL_RETVAL_UNKNOWN;
 }
 
-/** @brief Allow a host to connect to this service
- *
- * While the list is empty every host may connect; the first entry turns it
- * into a whitelist.
- *
- * @param handle the handle
- * @param hostname the host to allow
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_add_allowed_host(cl_com_handle_t *handle, const char *hostname) {
-   DENTER(COMMD_LAYER);
-   int retval = CL_RETVAL_OK;
-   std::string resolved_name;
-
-   if (handle == nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "no handle specified");
-      DRETURN(CL_RETVAL_PARAMS);
-   }
-   if (hostname == nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "no host specified");
-      DRETURN(CL_RETVAL_PARAMS);
-   }
-   retval = cl_com_cached_gethostbyname(hostname, &resolved_name, nullptr, nullptr, nullptr);
-   if (retval != CL_RETVAL_OK) {
-      DPRINTF_LAYER(COMMD_LAYER, "could not resolve host %s", ocs::uti::or_null(hostname));
-      DRETURN(retval);
-   }
-   if (handle->allowed_host_list == nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "could not add host to allowed host list: %s", ocs::uti::or_null(hostname));
-      DRETURN(CL_RETVAL_PARAMS);
-   }
-   handle->allowed_host_list->append(hostname);
-   DPRINTF_LAYER(COMMD_LAYER, "added host to allowed host list: %s", ocs::uti::or_null(hostname));
-   DRETURN(CL_RETVAL_OK);
-}
-
 /** @brief Let the commlib do its work
  *
  * In #CL_NO_THREAD mode this is the only thing that moves data - it has to be
@@ -3606,25 +3564,15 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                   if (changed_mode) {
                      switch (connection->handler->debug_client_setup->dc_mode) {
                         case CL_DEBUG_CLIENT_MSG:
-                        case CL_DEBUG_CLIENT_OFF: {
-                           ocs::uti::ScopedMutex callback_func_lock("cl_com_debug_client_callback_func_mutex",
-                                                                    &cl_com_debug_client_callback_func_mutex);
-                           if (cl_com_debug_client_callback_func != nullptr) {
-                              cl_com_debug_client_callback_func(0,
-                                                                connection->handler->debug_client_setup->dc_app_log_level);
-                           }
+                        case CL_DEBUG_CLIENT_OFF:
+                           cl_com_default_application_debug_client_callback(
+                              0, connection->handler->debug_client_setup->dc_app_log_level);
                            break;
-                        }
                         case CL_DEBUG_CLIENT_ALL:
-                        case CL_DEBUG_CLIENT_APP: {
-                           ocs::uti::ScopedMutex callback_func_lock("cl_com_debug_client_callback_func_mutex",
-                                                                    &cl_com_debug_client_callback_func_mutex);
-                           if (cl_com_debug_client_callback_func != nullptr) {
-                              cl_com_debug_client_callback_func(1,
-                                                                connection->handler->debug_client_setup->dc_app_log_level);
-                           }
+                        case CL_DEBUG_CLIENT_APP:
+                           cl_com_default_application_debug_client_callback(
+                              1, connection->handler->debug_client_setup->dc_app_log_level);
                            break;
-                        }
                      }
                   }
                   break; /* found complete string */
@@ -4516,11 +4464,7 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle) {
       /* no connected debug clients, turn off debug message flushing */
       DPRINTF_LAYER(COMMD_LAYER, "disable debug client message creation");
       handle->debug_client_setup->dc_mode = CL_DEBUG_CLIENT_OFF;
-      ocs::uti::ScopedMutex callback_func_lock("cl_com_debug_client_callback_func_mutex",
-                                               &cl_com_debug_client_callback_func_mutex);
-      if (cl_com_debug_client_callback_func != nullptr) {
-         cl_com_debug_client_callback_func(0, handle->debug_client_setup->dc_app_log_level);
-      }
+      cl_com_default_application_debug_client_callback(0, handle->debug_client_setup->dc_app_log_level);
    }
 
    connection_list_lock.unlock();
@@ -5550,7 +5494,6 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
       DPRINTF_LAYER(COMMD_LAYER, "message filtering not supported");
    }
 
-   bool done_on_app_condition_triggered = false;
    do {
       leave_reason = CL_RETVAL_OK;
 
@@ -5685,13 +5628,8 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
             prevent this we do the core part of the trigger and wait
             for the timeout or till a new message was received */
          if (cl_com_create_threads == CL_RW_THREAD) {
-            if (cl_thread_wait_for_thread_condition(handle->app_condition,
-                                                handle->select_sec_timeout,
-                                                handle->select_usec_timeout) == CL_RETVAL_OK) {
-               // @todo CS-1740 Leaving the loop when the app_condition was triggered without new messages
-               //       (messages_ready_for_read == 0) would speed up the shutdown of qrsh and of the listener
-               //       threads, but breaks drmaa - needs further analysis.
-            }
+            cl_thread_wait_for_thread_condition(handle->app_condition, handle->select_sec_timeout,
+                                                handle->select_usec_timeout);
          }
       } else {
          messages_ready_lock.unlock();
@@ -5729,9 +5667,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                if (return_value == CL_RETVAL_CONDITION_WAIT_TIMEOUT) {
                   DPRINTF_LAYER(COMMD_LAYER, "APPLICATION GOT CONDITION WAIT TIMEOUT");
                }
-               // @todo CS-1740 Leaving the loop when the app_condition was triggered without new messages
-               //       (messages_ready_for_read == 0) would speed up the shutdown of qrsh and of the listener
-               //       threads, but breaks drmaa - needs further analysis.
+               // CS-1740: leaving the loop on a trigger without new messages would break drmaa
                break;
          }
          /* at this point the handle->connection_list must be unlocked */
@@ -5747,7 +5683,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
             DRETURN(CL_RETVAL_SYNC_RECEIVE_TIMEOUT);
          }
       }
-   } while (synchron && !cl_com_get_ignore_timeouts_flag() && !done_on_app_condition_triggered);
+   } while (synchron && !cl_com_get_ignore_timeouts_flag());
    /*
     * when leave_reason is CL_RETVAL_CONNECTION_NOT_FOUND the connection list
     * is empty return this as indication for an error otherwise return

@@ -230,8 +230,6 @@ extern int main(int argc, char **argv) {
                   handle->local->comp_name.c_str(),
                   handle->local->comp_id);
 
-   cl_com_add_allowed_host(handle, handle->local->comp_host.c_str());
-
    cl_com_get_max_connections(handle, &max_connections);
    printf("max open connections is set to %lu\n", max_connections);
    cl_com_set_max_connection_close_mode(handle, CL_ON_MAX_COUNT_CLOSE_AUTOCLOSE_CLIENTS);

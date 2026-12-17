@@ -160,7 +160,6 @@ int cl_com_get_service_port(cl_com_handle_t *handle, int *port);
 
 int cl_com_get_connect_port(cl_com_handle_t *handle, int *port);
 
-int cl_com_add_allowed_host(cl_com_handle_t *handle, const char *hostname);
 
 int cl_com_set_alias_file(const char *alias_file);
 

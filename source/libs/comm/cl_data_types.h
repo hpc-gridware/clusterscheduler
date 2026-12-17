@@ -502,7 +502,6 @@ struct cl_com_handle_t {
 
    pthread_mutex_t connection_list_mutex;   ///< Serializes opening a connection, so no peer gets two
    ocs::comm::ConnectionListPtr connection_list;               ///< Every connection of this handle
-   std::unique_ptr<ocs::comm::StringList> allowed_host_list;   ///< Host names allowed to connect; empty: no restriction
    ocs::comm::FdListPtr file_descriptor_list;                  ///< Application descriptors, see #cl_com_fd_data_t
    unsigned long next_free_client_id;       ///< Id handed to the next accepted client
 

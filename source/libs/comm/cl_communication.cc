@@ -90,8 +90,7 @@
 #define CL_DO_COMMUNICATION_DEBUG 0
 
 #if CL_DO_COMMUNICATION_DEBUG
-static void  cl_dump_connection(cl_com_connection_t* connection);
-static void cl_dump_private(cl_com_connection_t* connection);
+static void cl_dump_connection(cl_com_connection_t *connection);
 #endif
 
 static int cl_com_gethostbyname(const char *hostname, std::optional<cl_com_hostent_t> &hostent, int *system_error);
@@ -717,7 +716,11 @@ int cl_com_create_connection(cl_com_connection_t **connection) {
 }
 
 #if CL_DO_COMMUNICATION_DEBUG
-static void  cl_dump_connection(cl_com_connection_t* connection) {   /* CR check */
+/** @brief Write the state of a connection as debug messages, only with CL_DO_COMMUNICATION_DEBUG
+ *
+ * @param connection the connection, may be nullptr
+ */
+static void cl_dump_connection(cl_com_connection_t *connection) {
    if (connection == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "connection is nullptr");
    } else {
@@ -728,11 +731,9 @@ static void  cl_dump_connection(cl_com_connection_t* connection) {   /* CR check
          DPRINTF_LAYER(COMMD_LAYER, "this is local service handler:");
          cl_com_dump_endpoint(connection->local.get(), "local:    ");
       }
-#if CL_DO_COMMUNICATION_DEBUG
       DPRINTF_LAYER(COMMD_LAYER, "elements in received_message_list: %d",
                     (int)connection->received_message_list->size());
       DPRINTF_LAYER(COMMD_LAYER, "elements in send_message_list: %d", (int)connection->send_message_list->size());
-#endif
       if (connection->handler == nullptr) {
          DPRINTF_LAYER(COMMD_LAYER, "no handler pointer is set");
       } else {
@@ -747,29 +748,6 @@ static void  cl_dump_connection(cl_com_connection_t* connection) {   /* CR check
       DPRINTF_LAYER(COMMD_LAYER, "data_read_flag: %s", ocs::uti::or_null(cl_com_get_data_read_flag(connection)));
       DPRINTF_LAYER(COMMD_LAYER, "connection_state: %s", cl_com_get_connection_state(connection));
       DPRINTF_LAYER(COMMD_LAYER, "data_flow_type: %s", ocs::uti::or_null(cl_com_get_data_flow_type(connection)));
-
-      if (connection->com_private == nullptr) {
-         DPRINTF_LAYER(COMMD_LAYER, "com_private is not set");
-      } else {
-         cl_dump_private(connection);
-      }
-   }
-}
-
-static void cl_dump_private(cl_com_connection_t* connection) {  /* CR check */
-   if (connection != nullptr) {
-      switch(connection->framework_type) {
-         case CL_CT_TCP:
-         case CL_CT_SSL_TLS: {
-            cl_dump_tcp_private(connection);
-            break;
-         }
-         case CL_CT_UNDEFINED: {
-            break;
-         }
-      }
-   } else {
-      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
    }
 }
 #endif
@@ -4035,8 +4013,6 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             }
          }
 
-         // @todo Accepted connections are not checked against the allowed host list of the handler
-         //       (cl_com_add_allowed_host()); such a check would deny clients that are not in it.
          {
             std::string tmp_str;
             const int tmp_retval = cl_com_get_parameter_list_string(&tmp_str);

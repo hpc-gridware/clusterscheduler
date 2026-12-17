@@ -229,7 +229,7 @@
 #define CL_CONNECT_RESPONSE_MESSAGE_VERSION                      "0.3"   ///< Protocol version this side writes into the CRM
 #define CL_CONNECT_RESPONSE_MESSAGE_SIZE                         101   ///< Length of the CRM format string without its parameters, for sizing the buffer
 #define CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK         "connected"   ///< The service admits the client
-#define CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED     "access denied"   ///< Refused: the client is not on the allowed host list
+#define CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED     "access denied"   ///< Refused, see #CL_CRM_CS_DENIED
 #define CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_UNIQUE "endpoint not unique"   ///< Refused: a component of that name and id is already connected
 #define CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_UNSUP_DATA_FORMAT "unsupported data format"   ///< Refused: the service does not speak the data format the client asked for
 /** @} */
@@ -480,7 +480,7 @@ typedef enum cl_xml_connection_autoclose_def {
 typedef enum cl_xml_connection_status_def {
    CL_CRM_CS_UNDEFINED = 1,        ///< Unset
    CL_CRM_CS_CONNECTED,            ///< Admitted
-   CL_CRM_CS_DENIED,               ///< Refused: not on the allowed host list
+   CL_CRM_CS_DENIED,               ///< Refused: host name check failed, or the port or debug client rules not met
    CL_CRM_CS_ENDPOINT_NOT_UNIQUE,  ///< Refused: a component of that name and id is already connected
    CL_CRM_CS_UNSUPPORTED           ///< Refused: the data format asked for is not supported
 } cl_xml_connection_status_t;
