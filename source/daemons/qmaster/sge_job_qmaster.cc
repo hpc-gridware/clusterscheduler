@@ -1045,6 +1045,9 @@ void get_rid_of_job_due_to_qdel(lListElem *j,
          } else {
             ERROR(MSG_JOB_FORCEDDELJOB_SU, ruser, sge_u32c(job_number));
          }
+         // the answer is added before the accounting and the commit below, which may log themselves and
+         // would overwrite SGE_EVENT (CS-3595)
+         answer_list_add(answer_list, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
 
          job_report_init_from_job_with_usage(dummy_jr, j, t, nullptr, now);
          ocs::ReportingFileWriter::create_acct_records(nullptr, dummy_jr, j, t, false);
@@ -1071,8 +1074,8 @@ void get_rid_of_job_due_to_qdel(lListElem *j,
          } else {
             INFO(MSG_JOB_REGDELX_SSU, ruser, SGE_OBJ_JOB, sge_u32c(job_number));
          }
+         answer_list_add(answer_list, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
       }
-      answer_list_add(answer_list, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
    }
    job_mark_job_as_deleted(j, t);
    DRETURN_VOID;
