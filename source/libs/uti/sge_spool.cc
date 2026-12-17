@@ -412,7 +412,8 @@ DRETURN_VOID;
  * 4095 bytes was split and its rest was read as a line of its own. A value is still cut to 4096 bytes, the
  * size of the @p value rows.
  *
- * An entry that occurs more than once is logged as a warning, the last occurrence is used (CS-3497).
+ * An entry that occurs more than once with a value is logged as a warning, and the last non-empty value wins;
+ * an occurrence with an empty value is ignored, neither stored nor counted nor warned about (CS-3497).
  *
  * @note MT-NOTE: get_confval_array() is MT safe
  *
@@ -552,8 +553,9 @@ get_confval_array(const char *fname, int n, int nmissing, bootstrap_entry_t name
  *
  * The lines are read with ocs_read_line(), so they can have any length (CS-3409); before, a line longer than
  * 4095 bytes was split and its rest was read as a line of its own. A value is still cut to 4096 bytes, the
- * size of the @p value rows. An entry that occurs more than once is logged as a warning, the last occurrence is
- * used (CS-3497).
+ * size of the @p value rows. An entry that occurs more than once with a value is logged as a warning, and the last
+ * non-empty value wins; an occurrence with an empty value is ignored, neither stored nor counted nor warned about
+ * (CS-3497).
  *
  * @param fname path of the bootstrap file to read
  * @param n number of entries in @p name and @p value

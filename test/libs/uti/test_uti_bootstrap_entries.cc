@@ -137,12 +137,16 @@ namespace {
    /**
     * @brief A daemon reads a bootstrap file with a mandatory entry twice and goes on
     *
-    * ocs::Bootstrap ends the process when it refuses the file, so it is read in a child.
+    * ocs::Bootstrap ends the process when it refuses the file, so it is read in a child. The second admin_user
+    * line is appended here as well, so the scenario does not depend on BSE-01; after BSE-01 the file holds it
+    * three times, and the last one is still root.
     *
     * @return nothing
     */
    void
    test_bootstrap_class() {
+      CHECK(7, "setup: admin_user another time", append_line(bootstrap_path(), "admin_user        root"));
+
       const pid_t pid = fork();
       if (pid == 0) {
          const char *admin_user = ocs::Bootstrap::get_admin_user();
@@ -151,7 +155,7 @@ namespace {
       int status = 0;
       const bool waited = pid > 0 && waitpid(pid, &status, 0) == pid;
       printf("      child exit status %d\n", WIFEXITED(status) ? WEXITSTATUS(status) : -1);
-      CHECK(7, "ocs::Bootstrap accepts the file and uses the last admin_user",
+      CHECK(8, "ocs::Bootstrap accepts the file and uses the last admin_user",
             waited && WIFEXITED(status) && WEXITSTATUS(status) == 0);
    }
 }
@@ -183,9 +187,10 @@ main(int argc, char *argv[]) {
        "the file is refused, the error names spooling_lib",
        {}, {4, 5, 6}, test_duplicate_and_missing},
       {"BSE-03", "daemon start",
-       "ocs::Bootstrap reading the file of BSE-01",
-       {"ask ocs::Bootstrap for the admin user in a child process"},
+       "a bootstrap file with admin_user twice, read by ocs::Bootstrap",
+       {"append a second admin_user line to the bootstrap file",
+        "ask ocs::Bootstrap for the admin user in a child process"},
        "the child does not end in init_from_file() and gets the last admin_user",
-       {}, {7}, test_bootstrap_class},
+       {}, {7, 8}, test_bootstrap_class},
    });
 }
