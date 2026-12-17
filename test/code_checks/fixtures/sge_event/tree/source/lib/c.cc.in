@@ -1,2 +1,0 @@
-// fewer uses than permitted
-void c() { answer_list_add(alpp, SGE_EVENT, 0, 0); }

@@ -23,7 +23,7 @@
 #
 #   sh run_code_check.sh <check> [--enforce] <scan_root> <scan_dirs> <allowlist>
 #
-#   <check>      c_alloc_sites (CS-3105), raw_locks (CS-3261), unsafe_calls (CS-3405) or sge_event (CS-609); the
+#   <check>      c_alloc_sites (CS-3105), raw_locks (CS-3261), unsafe_calls (CS-3405) or log_buffer (CS-609); the
 #                rules are in the header of check_<check>.awk
 #   --enforce    raw_locks only: every manual lock site fails the check (without it the sites are only counted)
 #   <scan_root>  the repository whose files are scanned; paths are reported and listed relative to it
@@ -43,7 +43,7 @@ export LC_ALL
 ## @brief Prints the usage and ends the script with exit status 2.
 # @return does not return
 usage() {
-   echo "usage: sh run_code_check.sh c_alloc_sites|raw_locks|unsafe_calls|sge_event [--enforce] <scan_root>" \
+   echo "usage: sh run_code_check.sh c_alloc_sites|raw_locks|unsafe_calls|log_buffer [--enforce] <scan_root>" \
         "<scan_dirs> <allowlist>" >&2
    exit 2
 }
@@ -52,7 +52,7 @@ usage() {
 check=$1
 shift
 case "$check" in
-   c_alloc_sites|raw_locks|unsafe_calls|sge_event) ;;
+   c_alloc_sites|raw_locks|unsafe_calls|log_buffer) ;;
    *) usage ;;
 esac
 enforce=0

@@ -1,0 +1,2 @@
+check_log_buffer: allowlist line is not '<path> <count> # <remark>' with a count above 0: source/a.cc
+exit=1

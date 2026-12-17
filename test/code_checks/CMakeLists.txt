@@ -31,12 +31,12 @@ set(OCS_CODE_CHECK_SCRIPTS
     "${CMAKE_CURRENT_SOURCE_DIR}/check_c_alloc_sites.awk"
     "${CMAKE_CURRENT_SOURCE_DIR}/check_raw_locks.awk"
     "${CMAKE_CURRENT_SOURCE_DIR}/check_unsafe_calls.awk"
-    "${CMAKE_CURRENT_SOURCE_DIR}/check_sge_event.awk"
+    "${CMAKE_CURRENT_SOURCE_DIR}/check_log_buffer.awk"
     CACHE INTERNAL "the code check scripts")
 
 # ocs_code_check(<name> <check> <scan_root> <scan_dirs> <allowlist> [--enforce])
 #
-# Registers the ctest <name> that runs the code check <check> (c_alloc_sites, raw_locks, unsafe_calls or sge_event)
+# Registers the ctest <name> that runs the code check <check> (c_alloc_sites, raw_locks, unsafe_calls or log_buffer)
 # on the directories <scan_dirs> (separated by ',') of <scan_root> with <allowlist>. With WITH_CODE_CHECKS the check
 # is also run by the build: a custom command with a stamp file that depends on the scanned C/C++ files, the
 # allowlist and the scripts, attached to the target code_checks of the calling directory. Its output file is
@@ -83,11 +83,11 @@ ocs_code_check(check_raw_locks raw_locks "${PROJECT_SOURCE_DIR}" source
 ocs_code_check(check_unsafe_calls unsafe_calls "${PROJECT_SOURCE_DIR}" source,test
                "${CMAKE_CURRENT_SOURCE_DIR}/unsafe_call_allowlist.txt")
 
-# no new uses of the log buffer SGE_EVENT: every file may use it at most as often as sge_event_allowlist.txt
-# permits, and an entry above the actual number fails as well, so that the list shrinks with every conversion
-# (CS-609)
-ocs_code_check(check_sge_event sge_event "${PROJECT_SOURCE_DIR}" source,test
-               "${CMAKE_CURRENT_SOURCE_DIR}/sge_event_allowlist.txt")
+# the thread local log buffer of the log macros (component_get_log_buffer(), until CS-609 public as SGE_EVENT) only
+# in the files of log_buffer_allowlist.txt, each exactly as often as listed: the log macros and the paired log and
+# answer macros (CS-609)
+ocs_code_check(check_log_buffer log_buffer "${PROJECT_SOURCE_DIR}" source,test
+               "${CMAKE_CURRENT_SOURCE_DIR}/log_buffer_allowlist.txt")
 
 # one target for the build, in ALL; the code checks of gcs-extensions are added to it as a dependency
 if (WITH_CODE_CHECKS)
@@ -95,7 +95,7 @@ if (WITH_CODE_CHECKS)
 endif ()
 
 # the checks themselves, on their fixtures (fixtures/<check>)
-foreach (check c_alloc_sites raw_locks unsafe_calls sge_event)
+foreach (check c_alloc_sites raw_locks unsafe_calls log_buffer)
    add_test(NAME check_${check}_fixture
             COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/run_fixtures.sh" ${check})
 endforeach ()

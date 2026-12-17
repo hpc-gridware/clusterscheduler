@@ -1,0 +1,2 @@
+// fewer uses than permitted
+void c() { answer_list_add(alpp, component_get_log_buffer(), 0, 0); }

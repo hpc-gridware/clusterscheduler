@@ -1,2 +1,0 @@
-check_sge_event: allowlist entry given twice: source/a.cc
-exit=1

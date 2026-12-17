@@ -1,0 +1,12 @@
+# The files that use the thread local log buffer of the log macros (component_get_log_buffer() and
+# component_get_log_buffer_size(), until CS-609 public as SGE_EVENT and SGE_EVENT_SIZE), and how often. Checked by
+# check_log_buffer.awk (ctest check_log_buffer, CS-609). One entry per line: the path relative to the repository
+# root, the number of uses the file may have, then optionally '#' and a remark. A file with more or fewer uses than
+# its entry fails the check. Only the macros themselves belong here: other code builds an answer with
+# answer_list_add_sprintf() or a paired log and answer macro, and formats a text that is logged and used otherwise
+# with OCS_LOG_TEXT().
+
+source/libs/uti/sge_component.cc        2   # the definitions
+source/libs/uti/sge_component.h         2   # the declarations
+source/libs/uti/sge_log.h              31   # the log macros
+source/libs/sgeobj/sge_answer.h         5   # the paired log and answer macros

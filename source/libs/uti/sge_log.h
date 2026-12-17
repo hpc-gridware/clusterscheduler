@@ -68,19 +68,23 @@ int log_state_get_log_verbose();
 void
 sge_log(int log_level, const char *msg, const char *file, int line);
 
-/// the calling component's log message buffer
-#define SGE_EVENT component_get_log_buffer()
-/// size of #SGE_EVENT in bytes
-#define SGE_EVENT_SIZE component_get_log_buffer_size()
+/*
+ * The log macros below format into the thread local log buffer of the component (component_get_log_buffer()) and
+ * log it. The buffer belongs to the macros: what it holds after a macro depends on the macros run before on this
+ * thread (NOTICE and DEBUG fill it only at their log level), so code outside the log macros and the paired log and
+ * answer macros of sgeobj/sge_answer.h never reads it (CS-609, enforced by the code check check_log_buffer).
+ * A text that is logged and also used otherwise is formatted into a std::string with OCS_LOG_TEXT() and logged
+ * with "%s".
+ */
 
 #if defined(__INSURE__)
-#   define PROFILING(x)     (sprintf x,sge_log(LOG_PROF,   SGE_EVENT,__FILE__,__LINE__)) ? 1 : 0
-#   define CRITICAL(x) (sprintf x,sge_log(LOG_CRIT,   SGE_EVENT,__FILE__,__LINE__)) ? 1 : 0
-#   define ERROR(x)    (sprintf x,sge_log(LOG_ERR,    SGE_EVENT,__FILE__,__LINE__)) ? 1 : 0
-#   define WARNING(x)  (sprintf x,sge_log(LOG_WARNING,SGE_EVENT,__FILE__,__LINE__)) ? 1 : 0
-#   define NOTICE(x)   (sprintf x,sge_log(LOG_NOTICE, SGE_EVENT,__FILE__,__LINE__)) ? 1 : 0
-#   define INFO(x)     (sprintf x,sge_log(LOG_INFO,   SGE_EVENT,__FILE__,__LINE__)) ? 1 : 0
-#   define DEBUG(x)    (sprintf x,sge_log(LOG_DEBUG,  SGE_EVENT,__FILE__,__LINE__)) ? 1 : 0
+#   define PROFILING(x) (sprintf x,sge_log(LOG_PROF,   component_get_log_buffer(),__FILE__,__LINE__)) ? 1 : 0
+#   define CRITICAL(x)  (sprintf x,sge_log(LOG_CRIT,   component_get_log_buffer(),__FILE__,__LINE__)) ? 1 : 0
+#   define ERROR(x)     (sprintf x,sge_log(LOG_ERR,    component_get_log_buffer(),__FILE__,__LINE__)) ? 1 : 0
+#   define WARNING(x)   (sprintf x,sge_log(LOG_WARNING,component_get_log_buffer(),__FILE__,__LINE__)) ? 1 : 0
+#   define NOTICE(x)    (sprintf x,sge_log(LOG_NOTICE, component_get_log_buffer(),__FILE__,__LINE__)) ? 1 : 0
+#   define INFO(x)      (sprintf x,sge_log(LOG_INFO,   component_get_log_buffer(),__FILE__,__LINE__)) ? 1 : 0
+#   define DEBUG(x)     (sprintf x,sge_log(LOG_DEBUG,  component_get_log_buffer(),__FILE__,__LINE__)) ? 1 : 0
 #else
 
 /**

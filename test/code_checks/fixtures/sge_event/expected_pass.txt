@@ -1,2 +1,0 @@
-check_sge_event: 1 uses of SGE_EVENT in 1 files, as allowlist_pass.txt permits
-exit=0

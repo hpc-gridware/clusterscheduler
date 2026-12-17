@@ -1,7 +1,0 @@
-# Files that still use the thread local log buffer SGE_EVENT (or SGE_EVENT_SIZE), and how often. Checked by
-# check_sge_event.awk (ctest check_sge_event, CS-609). One entry per line: the path relative to the repository
-# root, the number of uses the file may have, then optionally '#' and a remark. A file with more uses fails the
-# check (build the answer with answer_list_add_sprintf() instead), and so does a file with fewer uses than its
-# entry: lower or remove the entry, so that the list shrinks with every conversion.
-
-source/libs/uti/sge_log.h                                    7   # the log macros that fill the buffer

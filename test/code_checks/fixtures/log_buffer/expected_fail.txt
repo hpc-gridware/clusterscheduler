@@ -1,0 +1,11 @@
+source/b.h: 2 uses of the log buffer, the allowlist permits 1:
+   source/b.h:2: inline void b() { INFO(component_get_log_buffer()); ERROR(component_get_log_buffer()); }
+source/lib/c.cc: 1 uses of the log buffer, the allowlist permits 3, lower its entry:
+   source/lib/c.cc:2: void c() { answer_list_add(alpp, component_get_log_buffer(), 0, 0); }
+source/lib/new.cpp: 1 uses of the log buffer, the allowlist permits 0:
+   source/lib/new.cpp:2: void n() { const char *p = component_get_log_buffer(); }
+allowlist entry without a use of the log buffer, remove it: source/clean.cc
+allowlist entry without a use of the log buffer, remove it: outside/o.cc
+A new use of the log buffer: build the answer with answer_list_add_sprintf() or a paired macro, or format the text with OCS_LOG_TEXT(). A use that is gone: lower or remove its entry in allowlist.txt.
+check_log_buffer failed
+exit=1

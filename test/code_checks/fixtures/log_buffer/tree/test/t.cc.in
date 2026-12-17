@@ -1,0 +1,2 @@
+// in a test: counted, as permitted
+void t() { snprintf(component_get_log_buffer(), component_get_log_buffer_size(), "t"); }

@@ -1,0 +1,30 @@
+// fixture of check_log_buffer: uses that are counted and names that are not
+#define component_get_log_buffer() thread_buffer()       // the name a #define defines: no use
+#define MY_EVENT component_get_log_buffer()               // the replacement text: one use
+
+void counted(lList **alpp) {
+   snprintf(component_get_log_buffer(), component_get_log_buffer_size(), "%s", "x");   // two uses
+   answer_list_add(alpp, component_get_log_buffer(), 0, 0);            // one use
+   const char *s = component_get_log_buffer();const char *t=component_get_log_buffer();// two uses without blanks
+   char c = component_get_log_buffer()[0];                              // one use before '['
+}
+
+void not_counted() {
+   int component_get_log_buffer_x = 0;                                // a longer name
+   int my_component_get_log_buffer = 0;                               // a longer name
+   const char *s = "component_get_log_buffer()";                        // a string literal
+   char q = '\''; const char *u = "a\"component_get_log_buffer()";      // escaped quotes
+   /* component_get_log_buffer() in a comment */
+   /*
+    * component_get_log_buffer() in a block comment
+    */
+}
+
+#if 0
+void old() { answer_list_add(alpp, component_get_log_buffer(), 0, 0); }
+#if 1
+const char *n = component_get_log_buffer();
+#endif
+#else
+const char *e = component_get_log_buffer();                             // counted: the #else branch is compiled
+#endif

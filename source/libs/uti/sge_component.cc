@@ -915,7 +915,11 @@ const char *component_get_groupname() {
 }
 
 /**
- * @brief Get the log buffer.
+ * @brief Get the thread local log buffer.
+ *
+ * The buffer of the log macros of uti/sge_log.h and the paired log and answer macros of sgeobj/sge_answer.h. Other
+ * code does not read it (CS-609, code check check_log_buffer): what it holds depends on the log macros run before
+ * on this thread.
  *
  * @return Pointer to the log buffer.
  */

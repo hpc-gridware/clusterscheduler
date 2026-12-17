@@ -1,0 +1,2 @@
+check_log_buffer: allowlist entry given twice: source/a.cc
+exit=1

@@ -1,0 +1,2 @@
+// more uses than permitted
+inline void b() { INFO(component_get_log_buffer()); ERROR(component_get_log_buffer()); }

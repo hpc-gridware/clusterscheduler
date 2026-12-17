@@ -1,2 +1,0 @@
-// a new file with a use and no entry
-void n() { const char *p = SGE_EVENT; }

@@ -1,0 +1,2 @@
+// a clean directory: the only use is permitted
+void ok() { answer_list_add(alpp, component_get_log_buffer(), 0, 0); }
