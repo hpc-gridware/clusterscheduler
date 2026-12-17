@@ -61,9 +61,11 @@
 
 #define CLIENT_WAIT_TIME_S 1 ///< how long a client waits for a packet to be handled before checking again
 #define GDI_PACKET_MUTEX "gdi_packet_mutex" ///< name of Packet::mutex, used in the lock trace
-sge_tq_queue_t *GlobalRequestQueue = nullptr;
-sge_tq_queue_t *ReaderRequestQueue = nullptr;
-sge_tq_queue_t *ReaderWaitingRequestQueue = nullptr;
+// Never destroyed: a thread still blocked in a queue when the process exits must not meet a destroyed
+// condition variable. ocs::gdi::destroy_task_queues() frees the packets still queued at shutdown.
+ocs::uti::TaskQueue &GlobalRequestQueue = *new ocs::uti::TaskQueue;
+ocs::uti::TaskQueue &ReaderRequestQueue = *new ocs::uti::TaskQueue;
+ocs::uti::TaskQueue &ReaderWaitingRequestQueue = *new ocs::uti::TaskQueue;
 
 /**
  * @brief Fetch a value from the commlib parameter list
@@ -138,34 +140,28 @@ sge_gdi_map_pack_errors(int pack_ret, ocs::tom::ListPtr<ocs::tom::AN> *answer_li
    DRETURN(pack_ret == PACK_SUCCESS);
 }
 
-static bool
-destroy_tq_task(sge_tq_task_t **task) {
-   if (task != nullptr && *task != nullptr) {
-      // check if the task is a GDI packet task and if so, destroy the packet
-      if ((*task)->type == SGE_TQ_GDI_PACKET) {
-         auto *packet = static_cast<ocs::gdi::Packet *>((*task)->data);
-         if (packet != nullptr) {
-            // destroy the packet
-            delete packet;
-         }
-      }
-      // destroy the sge_tq_task_t structure
-      sge_tq_task_destroy(task);
-   }
-
-   return true;
-}
-
+/**
+ * @brief Delete the GDI packet a task carries; the queue does not own it
+ * @param task a task taken off a request queue
+ * @return nothing
+ */
 static void
-destroy_task_queue(sge_tq_queue_t **queue) {
-   sge_tq_destroy(queue, (sge_sl_destroy_f)destroy_tq_task);
+destroy_queued_packet(const ocs::uti::Task &task) {
+   if (task.type == ocs::uti::TaskType::GDI_PACKET) {
+      delete static_cast<ocs::gdi::Packet *>(task.data);
+   }
 }
 
+/**
+ * @brief Delete the packets still queued in the three request queues; called at shutdown after the worker and
+ * reader threads have ended
+ * @return nothing
+ */
 void
 ocs::gdi::destroy_task_queues() {
-   destroy_task_queue(&GlobalRequestQueue);
-   destroy_task_queue(&ReaderRequestQueue);
-   destroy_task_queue(&ReaderWaitingRequestQueue);
+   GlobalRequestQueue.clear(destroy_queued_packet);
+   ReaderRequestQueue.clear(destroy_queued_packet);
+   ReaderWaitingRequestQueue.clear(destroy_queued_packet);
 }
 
 /**
@@ -638,7 +634,7 @@ ocs::gdi::Packet::execute_internal(ocs::tom::ListPtr<ocs::tom::AN> *answer_list)
    /*
     * append the packet to the packet list of the worker threads
     */
-   sge_tq_store_notify(GlobalRequestQueue, SGE_TQ_GDI_PACKET, this);
+   GlobalRequestQueue.store_notify(ocs::uti::TaskType::GDI_PACKET, this);
    DRETURN(ret);
 }
 

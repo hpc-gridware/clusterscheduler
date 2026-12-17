@@ -102,11 +102,6 @@ sge_worker_initialize() {
    const int max_initial_worker_threads = ocs::Bootstrap::get_worker_thread_count();
    cl_thread_settings_t *dummy_thread_p = nullptr;
 
-   /*
-    * TODO: EB: corresponding destroy function is missing during shutdown
-    */
-   sge_tq_create(&GlobalRequestQueue);
-
    sge_init_job_number();
    sge_init_ar_id();
    DPRINTF("job/ar counter have been initialized\n");
@@ -143,7 +138,7 @@ sge_worker_terminate() {
       cl_thread_shutdown(pool_thread);
    }
 
-   sge_tq_wakeup_waiting(GlobalRequestQueue);
+   GlobalRequestQueue.wakeup_waiting();
 
    /*
     * Shutdown/delete the threads and wait for termination
@@ -237,12 +232,13 @@ sge_worker_main(void *arg) {
        * thread takes care that packet producers will be terminated 
        * before all worker threads so that this won't be a problem.
        */
-      MONITOR_IDLE_TIME(sge_tq_wait_for_task(GlobalRequestQueue, 1, SGE_TQ_GDI_PACKET, (void **) &packet),
+      MONITOR_IDLE_TIME(packet = static_cast<ocs::gdi::Packet *>(
+                           GlobalRequestQueue.wait_for_task(1, ocs::uti::TaskType::GDI_PACKET)),
                         p_monitor, mconf_get_monitoring_options());
 
-      MONITOR_SET_QLEN(p_monitor, sge_tq_get_task_count(GlobalRequestQueue));
+      MONITOR_SET_QLEN(p_monitor, GlobalRequestQueue.get_task_count());
 
-      // during shutdown sge_tq_wait_for_task() returns at once, also without a packet
+      // during shutdown wait_for_task() returns at once, also without a packet
       const bool got_packet = packet != nullptr;
 
       // handle the packet if there is one, also during shutdown

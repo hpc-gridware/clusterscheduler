@@ -37,6 +37,7 @@ set(LIBRARY_SOURCES
         ocs_strerror.cc
         ocs_string_format.cc
         ocs_Systemd.cc
+        ocs_TaskQueue.cc
         ocs_TerminationManager.cc
         ocs_Ternary.cc
         ocs_Topo.cc
@@ -76,7 +77,6 @@ set(LIBRARY_SOURCES
         sge_thread_ctrl.cc
         sge_time.cc
         sge_tmpnam.cc
-        sge_tq.cc
         sge_uidgid.cc
         sge_unistd.cc)
 

@@ -116,6 +116,7 @@ sge_c_job_ack(const char *host, const char *commproc, uint32_t ack_tag, uint32_t
  * @param message The message containing the data required to create a packet/task
  * @param data_list The list containing the request data (GDI objects/Report or ACK data); the task takes it over
  * @param type The type of the packet
+ * @return nothing
  */
 static void
 ocs_store_packet(const ocs::gdi::ClientServerBase::struct_msg_t *message, ocs::tom::RawListPtr data_list,
@@ -137,7 +138,7 @@ ocs_store_packet(const ocs::gdi::ClientServerBase::struct_msg_t *message, ocs::t
    packet->append_task(task);
 
    // Put the packet into the task queue so that workers can handle it
-   sge_tq_store_notify(GlobalRequestQueue, SGE_TQ_GDI_PACKET, packet);
+   GlobalRequestQueue.store_notify(ocs::uti::TaskType::GDI_PACKET, packet);
 }
 
 /**
@@ -527,6 +528,7 @@ get_gdi_executor_ds(ocs::gdi::Packet *packet) {
  *
  * @param aMsg the message holding the packed request
  * @param monitor for monitoring qmaster threads
+ * @return nothing
  */
 static void
 do_gdi_packet(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, monitoring_t *monitor) {
@@ -728,29 +730,29 @@ do_gdi_packet(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, monitoring_t *moni
    } else if (ds_enabled && ds_type == ocs::DataStore::READER) {
 
       // Default is the global request queue unless readers are enabled
-      sge_tq_queue_t *queue = GlobalRequestQueue;
+      ocs::uti::TaskQueue *queue = &GlobalRequestQueue;
       if (!mconf_get_disable_secondary_ds_reader()) {
          const uint64_t session_id = ocs::SessionManager::get_session_id(packet->user);
 
          // Reader DS is enabled so as default we will use the ReaderRequestQueue unless the auto sessions are enabled
-         queue = ReaderRequestQueue;
+         queue = &ReaderRequestQueue;
          if (!mconf_get_disable_automatic_session()) {
 
             // Sessions are enabled so we have to check if the session is up-to-date
             if (!ocs::SessionManager::is_uptodate(session_id)) {
-               queue = ReaderWaitingRequestQueue;
+               queue = &ReaderWaitingRequestQueue;
             }
          }
       }
 
       // Store the decision about the DS also in the packet
       packet->ds_type = ds_type;
-      sge_tq_store_notify(queue, SGE_TQ_GDI_PACKET, packet);
+      queue->store_notify(ocs::uti::TaskType::GDI_PACKET, packet);
    } else {
       DTRACE;
       // add to the worker request queue
       packet->ds_type = ds_type;
-      sge_tq_store_notify(GlobalRequestQueue, SGE_TQ_GDI_PACKET, packet);
+      GlobalRequestQueue.store_notify(ocs::uti::TaskType::GDI_PACKET, packet);
    }
 
    DRETURN_VOID;

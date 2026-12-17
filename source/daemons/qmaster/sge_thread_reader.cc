@@ -206,7 +206,7 @@ sge_reader_terminate() {
       cl_thread_shutdown(pool_thread);
    }
 
-   sge_tq_wakeup_waiting(ReaderRequestQueue);
+   ReaderRequestQueue.wakeup_waiting();
    // no need to handle ReaderWaitingRequestQueue because we have no threads waiting there
 
    /*
@@ -270,12 +270,13 @@ sge_reader_main(void *arg) {
        * thread takes care that packet producers will be terminated
        * before all reader threads so that this won't be a problem.
        */
-      MONITOR_IDLE_TIME(sge_tq_wait_for_task(ReaderRequestQueue, 1, SGE_TQ_GDI_PACKET, (void **) &packet),
+      MONITOR_IDLE_TIME(packet = static_cast<ocs::gdi::Packet *>(
+                           ReaderRequestQueue.wait_for_task(1, ocs::uti::TaskType::GDI_PACKET)),
                         p_monitor, mconf_get_monitoring_options());
 
-      MONITOR_SET_QLEN(p_monitor, sge_tq_get_task_count(GlobalRequestQueue));
-      MONITOR_SET_RQLEN(p_monitor, sge_tq_get_task_count(ReaderRequestQueue));
-      MONITOR_SET_WRQLEN(p_monitor, sge_tq_get_task_count(ReaderWaitingRequestQueue));
+      MONITOR_SET_QLEN(p_monitor, GlobalRequestQueue.get_task_count());
+      MONITOR_SET_RQLEN(p_monitor, ReaderRequestQueue.get_task_count());
+      MONITOR_SET_WRQLEN(p_monitor, ReaderWaitingRequestQueue.get_task_count());
 
       // handle the packet only if it is not nullptr and the shutdown has not started
       if (packet != nullptr && !sge_thread_has_shutdown_started()) {

@@ -28,7 +28,7 @@
 
 #include "ocs_MirrorReaderDataStore.h"
 
-#include <sge_tq.h>
+#include "gdi/ocs_gdi_Packet.h"
 
 /**
  * @brief Subscribe all object types, the reader threads may be asked for any of them
@@ -41,32 +41,33 @@ bool ocs::MirrorReaderDataStore::subscribe_events() {
    return ret;
 }
 
+/**
+ * @brief Note the last event and release the waiting read requests whose session is up to date now
+ *
+ * Moves the packets of ReaderWaitingRequestQueue whose session the reader data store has caught up with to
+ * ReaderRequestQueue; the move wakes the reader threads.
+ *
+ * @param unique_id the unique id of the last event the reader data store has processed
+ * @return nothing
+ */
 void ocs::MirrorReaderDataStore::update_sessions_and_move_requests(const uint64_t unique_id){
    DENTER(TOP_LAYER);
 
    // Update the session with the unique ID of the last event
    SessionManager::set_process_unique_id(unique_id);
 
-   // Move waiting reader requests that can now be handled
-   // to the reader request queue (or global request queue if readers are disabled)
-   const int moved_elements = sge_tq_move_from_to_if(ReaderWaitingRequestQueue, ReaderRequestQueue,
-                                                    [](const void *always_nullptr, const void *task_void) -> int {
-      // Find the packet stored in the task of the TQ
-      const auto *task = *static_cast<sge_tq_task_t *const *>(task_void);
-      const auto *packet = static_cast<ocs::gdi::Packet *>(task->data);
+   // Move waiting reader requests that can now be handled to the reader request queue
+   const size_t moved_elements = ReaderWaitingRequestQueue.move_to_if(ReaderRequestQueue,
+                                                                     [](const ocs::uti::Task &task) {
+      // Find the packet stored in the task
+      const auto *packet = static_cast<const ocs::gdi::Packet *>(task.data);
 
-      // Check if the session is up-to-date
+      // Move the packet if its session is up-to-date
       const uint64_t session_id = SessionManager::get_session_id(packet->user);
-      const bool is_uptodate = SessionManager::is_uptodate(session_id);
-
-      // Return the outcome so that the task is moved
-      return is_uptodate ? 0 : -1;
+      return SessionManager::is_uptodate(session_id);
    });
-
-   // Wake up the reader request queue if there are tasks to handle
    if (moved_elements > 0) {
-      DPRINTF("Moved %d elements so that they can now be handled by reader threads\n", moved_elements);
-      sge_tq_wakeup_waiting(ReaderRequestQueue);
+      DPRINTF("Moved %zu elements so that they can now be handled by reader threads\n", moved_elements);
    }
    DRETURN_VOID;
 }

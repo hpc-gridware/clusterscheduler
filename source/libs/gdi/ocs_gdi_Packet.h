@@ -29,7 +29,7 @@
 
 #include <cinttypes>
 #include "uti/sge_uidgid.h"
-#include "uti/sge_tq.h"
+#include "uti/ocs_TaskQueue.h"
 
 #include "comm/cl_communication.h"
 
@@ -40,11 +40,11 @@
 #include "tom/ocs_PackBuffer.h"
 
 /// Queue the worker threads take GDI packets from
-extern sge_tq_queue_t *GlobalRequestQueue;
+extern ocs::uti::TaskQueue &GlobalRequestQueue;
 /// Queue the reader threads take read-only GDI packets from
-extern sge_tq_queue_t *ReaderRequestQueue;
+extern ocs::uti::TaskQueue &ReaderRequestQueue;
 /// Packets waiting for the reader data store to catch up before they may run
-extern sge_tq_queue_t *ReaderWaitingRequestQueue;
+extern ocs::uti::TaskQueue &ReaderWaitingRequestQueue;
 
 /// What kind of message a packet carries
 typedef enum {
@@ -54,7 +54,10 @@ typedef enum {
 } gdi_packet_request_type_t;
 
 namespace ocs::gdi {
-   /// Release the request queues at shutdown
+   /**
+    * @brief Delete the packets still queued in the request queues at shutdown
+    * @return nothing
+    */
    void
    destroy_task_queues();
 

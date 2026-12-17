@@ -45,16 +45,12 @@ namespace ocs {
     * own data store up to date from the event master, so that GDI read requests
     * and event clients can be served without taking a lock on the data the
     * worker threads are modifying.
+    *
+    * @return nothing
     */
    void
    event_mirror_initialize() {
       DENTER(TOP_LAYER);
-
-      /*
-       * TODO: EB: corresponding destroy function is missing during shutdown
-       */
-      sge_tq_create(&ReaderRequestQueue);
-      sge_tq_create(&ReaderWaitingRequestQueue);
 
       // create reader mirror
       auto reader_mirror_thread = new ocs::MirrorReaderDataStore();
