@@ -61,6 +61,10 @@ Show full status information on each ping interval.
   * *2* One or more threads has reached error timeout. This may happen when at least one thread has not incremented
     its time stamp for longer than 10 minutes.
   * *3* The time measurement is not initialized.
+  * *4* The qmaster is still starting up: it reads its spooled data and refuses clients for now with a
+    "service not ready" that says so. Clients send their request again until their timeout is used up. The info
+    message then is the line `STARTING: ...` instead of the thread information. `qping` exits with 0 in this state,
+    the qmaster is running; *xxqs_name_sxx_shadowd(8)* does not take over from it.
 
   **execd**:
   * *0* There is no unusual timing situation.

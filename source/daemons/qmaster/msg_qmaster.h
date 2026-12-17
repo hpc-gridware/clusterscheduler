@@ -813,4 +813,8 @@
 #define MSG_JOB_PREWRITEEXCEPTION_S           _MESSAGE(34039, _("writing or removing job scripts outside the global lock stopped: " SFNMAX))
 #define MSG_AR_IDOUTOFRANGE_S                 _MESSAGE(34040, _("denied: " SFQ " is beyond the range of an advance reservation id"))
 
+// CS-3522: qmaster refuses clients until it has read its spooled data and started its threads
+#define MSG_QMASTER_STARTING_UP_REFUSED        _MESSAGE(34041, _("sge_qmaster is still starting up and reading its spooled data, try again later"))
+#define MSG_QMASTER_STARTING_UP_STATUS         _MESSAGE(34042, _("STARTING: sge_qmaster is reading its spooled data and does not accept requests yet"))
+
 // clang-format on

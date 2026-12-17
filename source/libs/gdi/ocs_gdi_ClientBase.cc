@@ -68,6 +68,7 @@
 #include "uti/sge_unistd.h"
 #include "uti/sge_time.h"
 #include "uti/ocs_ScopedLock.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge.h"
 #include "uti/ocs_strerror.h"
@@ -190,6 +191,14 @@ ocs::gdi::ClientBase::general_communication_error(const cl_application_error_lis
                   sge_gdi_communication_error.com_access_denied_time = now.tv_sec;
                }
             }
+            break;
+         }
+         case CL_RETVAL_SERVICE_NOT_READY: {
+            /* qmaster refused the connection for now, it is still reading its spooled data (CS-3522): transient,
+             * so it does not count as access denied; a daemon reconnects, a GDI request is sent again. Whether a
+             * request was refused is decided by the serial of the connection it was queued on, not here: this
+             * callback runs in whichever thread calls into the commlib next, see connection_refused_not_ready() */
+            sge_gdi_communication_error.com_was_error = true;
             break;
          }
          case CL_RETVAL_ENDPOINT_NOT_UNIQUE: {
@@ -342,7 +351,31 @@ bool ocs::gdi::ClientBase::sge_get_com_error_flag(uint32_t progid, sge_gdi_store
 }
 
 /**
+ * @brief Did qmaster refuse exactly this connection of this component's commlib handle for now? (CS-3522)
+ *
+ * qmaster refuses clients with "service not ready" while it is still reading its spooled data. The caller passes
+ * the serial of the connection its message was queued on, as the send returned it; refusals of other connections,
+ * also those of other threads sharing the handle, are not reported, see cl_com_connection_refused_not_ready().
+ *
+ * @param connection_serial the serial of the connection, 0 when unknown
+ * @param[out] reason receives the reason qmaster gave with the refusal, may be nullptr
+ * @return true when exactly this connection was refused; false when it was not, when the serial is unknown and
+ *         when the component has no commlib handle (any more)
+ *
+ * @note MT-NOTE: connection_refused_not_ready() is MT safe
+ */
+bool ocs::gdi::ClientBase::connection_refused_not_ready(const uint64_t connection_serial, std::string *reason) {
+   DENTER(GDI_LAYER);
+   const bool ret = cl_com_connection_refused_not_ready(cl_com_get_handle(component_get_component_name(), 0),
+                                                        connection_serial, reason);
+   DRETURN(ret);
+}
+
+/**
  * @brief Register this component with the commlib
+ *
+ * For the testsuite, a qmaster started with `SGE_TEST_SOCKET_BIND` waits after it created its listening handle,
+ * before it reads its spooled data: 60 seconds, or as many as `SGE_TEST_SOCKET_BIND_TIME` says (CS-3522).
  *
  * @param[out] answer_list receives the reason on failure
  * @return CL_RETVAL_OK on success
@@ -574,10 +607,10 @@ int ocs::gdi::ClientBase::prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer
                                                    CL_CM_AC_DISABLED,
                                                    true);
 
-            /* do a later qmaster commlib listen before creating qmaster handle */
-            /* CL_COMMLIB_DELAYED_LISTEN is set to false, because
-                     enabling it might cause problems with current shadowd and
-                     startup qmaster implementation */
+            /* qmaster listens at once and does not delay it until it has read its spooled data: sge_shadowd
+             * and a second sge_qmaster take the master over only when the running one does not answer a status
+             * request, and a qmaster still starting up must answer it. Clients that would have to wait for the
+             * data are refused while qmaster starts up instead, see sge_qmaster_admit_endpoint() (CS-3522). */
             cl_commlib_set_global_param(CL_COMMLIB_DELAYED_LISTEN, false);
             handle = cl_com_create_handle(&cl_ret,
                                           communication_framework,
@@ -654,10 +687,16 @@ int ocs::gdi::ClientBase::prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer
       struct timeval now{};
       gettimeofday(&now, nullptr);
 
-      /* if this environment variable is set, we wait 15 seconds after
-         communication lib setup */
-      DPRINTF("waiting for 60 seconds, because environment SGE_TEST_SOCKET_BIND is set\n");
-      while (handle != nullptr && now.tv_sec - handle->start_time.tv_sec <= 60) {
+      /* if this environment variable is set, we wait 60 seconds, or as long as SGE_TEST_SOCKET_BIND_TIME says,
+         after communication lib setup */
+      int bind_wait = 60;
+      if (const char *bind_wait_str = getenv("SGE_TEST_SOCKET_BIND_TIME"); bind_wait_str != nullptr) {
+         if (int value = 0; ocs::uti::parse_number(bind_wait_str, value) && value > 0) {
+            bind_wait = value;
+         }
+      }
+      DPRINTF("waiting for %d seconds, because environment SGE_TEST_SOCKET_BIND is set\n", bind_wait);
+      while (handle != nullptr && now.tv_sec - handle->start_time.tv_sec <= bind_wait) {
          DPRINTF("timeout: " sge_u32 "\n", static_cast<uint32_t>(now.tv_sec - handle->start_time.tv_sec));
          cl_commlib_trigger(handle, 1);
          gettimeofday(&now, nullptr);
@@ -1018,11 +1057,19 @@ ocs::gdi::ClientBase::gdi_get_act_master_host(bool reread) {
 /**
  * @brief Is qmaster reachable?
  *
+ * A qmaster that is still reading its spooled data refuses the connection of most components for now (CS-3522).
+ * It is running then, but does not answer requests yet; this is reported as #CL_RETVAL_SERVICE_NOT_READY, so a
+ * caller can wait a little and try again instead of taking qmaster as down. It is reported only when the
+ * connection this status request was queued on was refused, not for a refusal another thread of the process got.
+ *
  * @param[out] answer_list not used, the reason is not reported
- * @return CL_RETVAL_OK when qmaster answered
+ * @param[out] not_ready_reason receives the reason qmaster gave when it refused the connection for now, may be
+ *             nullptr
+ * @return CL_RETVAL_OK when qmaster answered, #CL_RETVAL_SERVICE_NOT_READY when it refused the connection for now,
+ *         another `CL_RETVAL_*` code when it could not be reached
  */
 int
-ocs::gdi::ClientBase::gdi_is_alive(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+ocs::gdi::ClientBase::gdi_is_alive(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, std::string *not_ready_reason) {
    DENTER(TOP_LAYER);
 
    cl_com_handle_t *handle = cl_com_get_handle(component_get_component_name(), 0);
@@ -1043,9 +1090,15 @@ ocs::gdi::ClientBase::gdi_is_alive(ocs::tom::ListPtr<ocs::tom::AN> *answer_list)
 
    DPRINTF("to->comp_host, to->comp_name, to->comp_id: %s/%s/%d\n", comp_host ? comp_host : "", comp_name ? comp_name : "", comp_id);
    std::unique_ptr<cl_com_SIRM_t> status;
-   const int cl_ret = cl_commlib_get_endpoint_status(handle, (char *) comp_host, (char *) comp_name, comp_id, status);
+   uint64_t connection_serial = 0;
+   int cl_ret = cl_commlib_get_endpoint_status(handle, (char *) comp_host, (char *) comp_name, comp_id, status,
+                                               &connection_serial);
    if (cl_ret == CL_RETVAL_OK) {
       DEBUG(SFNMAX, MSG_GDI_QMASTER_STILL_RUNNING);
+   } else if (cl_com_connection_refused_not_ready(handle, connection_serial, not_ready_reason)) {
+      // qmaster is running, but still starting up (CS-3522)
+      DPRINTF("qmaster refused the connection for now, it is still starting up\n");
+      cl_ret = CL_RETVAL_SERVICE_NOT_READY;
    }
 
    if (status != nullptr) {

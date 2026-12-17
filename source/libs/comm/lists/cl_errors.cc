@@ -430,6 +430,9 @@ const char *cl_get_error_text(int error_id) {
       case CL_RETVAL_UNKNOWN_PARAMETER: {
          return MSG_CL_RETVAL_UNKNOWN_PARAMETER;
       }
+      case CL_RETVAL_SERVICE_NOT_READY: {
+         return MSG_CL_RETVAL_SERVICE_NOT_READY;
+      }
    }
    return CL_RETVAL_UNDEFINED_STR;
 }

@@ -190,11 +190,18 @@
  */
 #define CL_RETVAL_SSL_CANT_GET_LIB_PATH            (CL_RETVAL_START_ID + 126)
 
+/** @brief The service refused the connection for now, e.g. qmaster while it is still reading its spooled data
+ *
+ * Reported for a connect response "service not ready" (CS-3522). Unlike #CL_RETVAL_ACCESS_DENIED the refusal is
+ * transient: the request never reached the service and may be sent again a little later.
+ */
+#define CL_RETVAL_SERVICE_NOT_READY                (CL_RETVAL_START_ID + 127)
+
 /** @brief One past the highest code; the end of the commlib code range
  *
  * @warning Must stay the last number + 1.
  */
-#define CL_RETVAL_LAST_ID                     (CL_RETVAL_START_ID + 127)
+#define CL_RETVAL_LAST_ID                     (CL_RETVAL_START_ID + 128)
 
 /** @brief What #cl_get_error_text returns for a code it has no case for */
 #define CL_RETVAL_UNDEFINED_STR "undefined commlib error code"

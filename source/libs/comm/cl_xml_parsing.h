@@ -232,6 +232,7 @@
 #define CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED     "access denied"   ///< Refused, see #CL_CRM_CS_DENIED
 #define CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_UNIQUE "endpoint not unique"   ///< Refused: a component of that name and id is already connected
 #define CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_UNSUP_DATA_FORMAT "unsupported data format"   ///< Refused: the service does not speak the data format the client asked for
+#define CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_READY  "service not ready"   ///< Refused for now, see #CL_CRM_CS_NOT_READY
 /** @} */
 
 /** @name SIM - Status Information Message - what `qping` sends
@@ -482,7 +483,8 @@ typedef enum cl_xml_connection_status_def {
    CL_CRM_CS_CONNECTED,            ///< Admitted
    CL_CRM_CS_DENIED,               ///< Refused: host name check failed, or the port or debug client rules not met
    CL_CRM_CS_ENDPOINT_NOT_UNIQUE,  ///< Refused: a component of that name and id is already connected
-   CL_CRM_CS_UNSUPPORTED           ///< Refused: the data format asked for is not supported
+   CL_CRM_CS_UNSUPPORTED,          ///< Refused: the data format asked for is not supported
+   CL_CRM_CS_NOT_READY             ///< Refused for now: the service is not ready yet, the client may retry (CS-3522)
 } cl_xml_connection_status_t;
 
 

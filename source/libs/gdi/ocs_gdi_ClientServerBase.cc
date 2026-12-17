@@ -449,12 +449,15 @@ ocs::gdi::ClientServerBase::gdi_receive_message(char *fromcommproc, u_short *fro
  * @param tag what the message contains
  * @param response_id id the answer must carry, so the sender can match it
  * @param[out] alpp receives the reason on failure
+ * @param[out] connection_serial receives the serial of the commlib connection the message was queued on, 0 when
+ *             unknown; may be nullptr. See cl_commlib_send_message() and cl_com_connection_refused_not_ready()
+ *             (CS-3522)
  * @return CL_RETVAL_OK on success, otherwise a commlib error
  */
 int
 ocs::gdi::ClientServerBase::sge_gdi_send_any_request(int synchron, uint32_t *mid, const char *rhost, const char *commproc, int id,
                                                  sge_pack_buffer *pb, ClientServerBaseTag tag, uint32_t response_id,
-                                                 ocs::tom::ListPtr<ocs::tom::AN> *alpp) {
+                                                 ocs::tom::ListPtr<ocs::tom::AN> *alpp, uint64_t *connection_serial) {
    DENTER(TOP_LAYER);
    int i;
    cl_xml_ack_type_t ack_type = CL_MIH_MAT_NAK;
@@ -462,6 +465,10 @@ ocs::gdi::ClientServerBase::sge_gdi_send_any_request(int synchron, uint32_t *mid
    unsigned long dummy_mid = 0;
    unsigned long *mid_pointer = nullptr;
    uint32_t to_port = bootstrap_get_sge_qmaster_port();
+
+   if (connection_serial != nullptr) {
+      *connection_serial = 0;
+   }
 
    if (rhost == nullptr) {
       answer_list_add(alpp, MSG_GDI_RHOSTISNULLFORSENDREQUEST, STATUS_ESYNTAX,
@@ -488,7 +495,7 @@ ocs::gdi::ClientServerBase::sge_gdi_send_any_request(int synchron, uint32_t *mid
 
    ocs_gdi_trim_to_packed(pb);
    i = cl_commlib_send_message(handle, rhost, commproc, id, ack_type, std::move(pb->bytes), mid_pointer, response_id,
-                               tag, synchron != 0);
+                               tag, synchron != 0, connection_serial);
 
    if (mid) {
       *mid = dummy_mid;

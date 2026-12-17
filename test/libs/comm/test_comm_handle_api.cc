@@ -26,7 +26,10 @@
  *   - SEARCH-01 cl_commlib_search_endpoint() over the connections of a handle;
  *   - SEARCH-02 cl_commlib_search_endpoint() over the known endpoints: name matching, order, duplicates;
  *   - EXTFD-01 cl_com_external_fd_register(), _set_write_ready() and _unregister() and their codes;
- *   - EXTFD-02 a registered descriptor that becomes readable gets its callback from cl_commlib_trigger().
+ *   - EXTFD-02 a registered descriptor that becomes readable gets its callback from cl_commlib_trigger();
+ *   - REFUSE-01 a connection refused with "service not ready" is found by its serial only, not by the serial of
+ *     another connection of the same handle (CS-3522);
+ *   - REFUSE-02 the bounded record of refused connections.
  */
 
 #include <cstdio>
@@ -50,11 +53,15 @@ namespace {
    constexpr unsigned long SERVER_ID = 1;   ///< component id of the server handle
    constexpr unsigned long CLIENT_ID = 2;   ///< component id of the client handle, not the server's
    constexpr unsigned long KNOWN_ID = 7;    ///< component id of the known endpoint that has no connection
+   constexpr unsigned long SHARER_ID = 8;   ///< component id of the client handle REFUSE-01 sends through
+   constexpr unsigned long STARTING_ID = 9; ///< component id of the server handle that refuses for now
    constexpr unsigned long TEST_TAG = 4712; ///< tag of the test message
    constexpr int RECEIVE_SECONDS = 20;      ///< how long a message or a callback may take
 
    cl_com_handle_t *server = nullptr; ///< the receiving handle, listening on a free port
    cl_com_handle_t *client = nullptr; ///< the sending handle
+   cl_com_handle_t *sharer = nullptr;   ///< a client handle without connect port, connecting by known endpoints
+   cl_com_handle_t *starting = nullptr; ///< a second server, refusing every endpoint while REFUSE-01 runs
 
    int callback_calls = 0;      ///< how often fd_callback() was called
    int callback_fd = -1;        ///< the descriptor of its last call
@@ -69,19 +76,28 @@ namespace {
    trigger_all() {
       cl_commlib_trigger(client, 0);
       cl_commlib_trigger(server, 0);
+      if (sharer != nullptr) {
+         cl_commlib_trigger(sharer, 0);
+      }
+      if (starting != nullptr) {
+         cl_commlib_trigger(starting, 0);
+      }
    }
 
    /**
-    * @brief Send one message from the client to the server and receive it, so that both have a connection
+    * @brief Send one message to the server and receive it, so that both have a connection
+    * @param from the sending handle, nullptr for the client
+    * @param[out] serial receives the serial of the connection the message was queued on, may be nullptr
     * @return true if the message arrived
     */
    bool
-   round_trip() {
+   round_trip(cl_com_handle_t *from = nullptr, uint64_t *serial = nullptr) {
       ocs::ByteBuffer payload;
       payload.resize(16);
       memset(payload.data(), 'x', payload.size());
-      if (cl_commlib_send_message(client, server->local->comp_host.c_str(), "server", SERVER_ID, CL_MIH_MAT_NAK,
-                                  std::move(payload), nullptr, 0, TEST_TAG, false) != CL_RETVAL_OK) {
+      if (cl_commlib_send_message(from != nullptr ? from : client, server->local->comp_host.c_str(), "server",
+                                  SERVER_ID, CL_MIH_MAT_NAK, std::move(payload), nullptr, 0, TEST_TAG, false,
+                                  serial) != CL_RETVAL_OK) {
          return false;
       }
       struct timeval start{};
@@ -303,6 +319,114 @@ namespace {
       close(fds[1]);
    }
 
+   /**
+    * @brief Admission hook of REFUSE-01: refuses every endpoint for now, as qmaster does while it starts up
+    * @param comp_host host of the connecting endpoint, unused
+    * @param comp_name name of the connecting endpoint, unused
+    * @param comp_id id of the connecting endpoint, unused
+    * @param[out] refusal_text receives the reason
+    * @return false, the endpoint is refused
+    */
+   bool
+   refuse_all([[maybe_unused]] const char *comp_host, [[maybe_unused]] const char *comp_name,
+              [[maybe_unused]] const unsigned long comp_id, std::string *refusal_text) {
+      *refusal_text = "test service starting";
+      return false;
+   }
+
+   /**
+    * @brief REFUSE-01: the refusal of one connection does not count for another connection of the same handle
+    *
+    * This is the situation of a client whose threads share one handle: one thread's request went out on an
+    * admitted connection, another thread's new connection is refused. Only the refused connection's own messages
+    * may be sent again (CS-3522).
+    * @return nothing
+    */
+   void
+   test_refused_serial() {
+      int error = CL_RETVAL_OK;
+      int server_port = 0;
+      cl_com_get_service_port(server, &server_port);
+      // without a connect port of its own the handle connects to the port of the known endpoint, as GDI does
+      sharer = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, false, 0, CL_TCP_DEFAULT, "sharer",
+                                    SHARER_ID, 0, 10000);
+      starting = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, true, 0, CL_TCP_DEFAULT, "starting",
+                                      STARTING_ID, 0, 10000);
+      int port = 0;
+      if (sharer == nullptr || starting == nullptr || cl_com_get_service_port(starting, &port) != CL_RETVAL_OK ||
+          port <= 0) {
+         CHECK(41, "a second client and a second server handle are created", false);
+         return;
+      }
+      const char *host = starting->local->comp_host.c_str();
+      cl_com_append_known_endpoint_from_name(host, "server", SERVER_ID, server_port, CL_CM_AC_DISABLED, true);
+      cl_com_append_known_endpoint_from_name(host, "starting", STARTING_ID, port, CL_CM_AC_DISABLED, true);
+
+      uint64_t admitted_serial = 0;
+      const bool delivered = round_trip(sharer, &admitted_serial);
+      cl_com_set_admission_func(refuse_all);
+
+      ocs::ByteBuffer payload;
+      payload.resize(16);
+      memset(payload.data(), 'y', payload.size());
+      uint64_t refused_serial = 0;
+      unsigned long mid = 0;
+      const int sent = cl_commlib_send_message(sharer, host, "starting", STARTING_ID, CL_MIH_MAT_NAK,
+                                               std::move(payload), &mid, 0, TEST_TAG, false, &refused_serial);
+      CHECK(41, "the message to the refusing server is queued on a new connection with a serial of its own",
+            delivered && admitted_serial != 0 && sent == CL_RETVAL_OK && refused_serial != 0 &&
+            refused_serial != admitted_serial);
+
+      std::string reason;
+      bool refused = false;
+      struct timeval start{};
+      gettimeofday(&start, nullptr);
+      while (!refused) {
+         trigger_all();
+         refused = cl_com_connection_refused_not_ready(sharer, refused_serial, &reason);
+         struct timeval now{};
+         gettimeofday(&now, nullptr);
+         if (now.tv_sec - start.tv_sec > RECEIVE_SECONDS) {
+            break;
+         }
+      }
+      CHECK(42, "the refused connection is found by its serial, with the reason the service gave",
+            refused && reason == "test service starting");
+      CHECK(43, "the admitted connection of the same handle is not taken as refused",
+            !cl_com_connection_refused_not_ready(sharer, admitted_serial, nullptr));
+      CHECK(44, "an unknown serial, a nullptr handle and another handle never read as refused",
+            !cl_com_connection_refused_not_ready(sharer, 0, nullptr) &&
+            !cl_com_connection_refused_not_ready(nullptr, refused_serial, nullptr) &&
+            !cl_com_connection_refused_not_ready(client, refused_serial, nullptr));
+
+      cl_com_set_admission_func(nullptr);
+      sharer->close_connection_timeout = 1;
+      cl_commlib_shutdown_handle(sharer, false);
+      sharer = nullptr;
+      starting->close_connection_timeout = 1;
+      cl_commlib_shutdown_handle(starting, false);
+      starting = nullptr;
+   }
+
+   /**
+    * @brief REFUSE-02: the record keeps the latest refusals only, and ignores serial 0
+    * @return nothing
+    */
+   void
+   test_refused_record() {
+      ocs::comm::RefusedConnections record;
+      record.record(0, "ignored");
+      CHECK(51, "serial 0 is neither recorded nor found", !record.was_refused(0, nullptr));
+      for (uint64_t serial = 1; serial <= ocs::comm::RefusedConnections::KEPT + 1; ++serial) {
+         record.record(serial, "reason " + std::to_string(serial));
+      }
+      std::string reason;
+      const bool newest = record.was_refused(ocs::comm::RefusedConnections::KEPT + 1, &reason);
+      CHECK(52, "the newest refusal is found with its reason, the oldest fell out of the record",
+            newest && reason == "reason " + std::to_string(ocs::comm::RefusedConnections::KEPT + 1) &&
+            record.was_refused(2, nullptr) && !record.was_refused(1, nullptr));
+   }
+
 } // namespace
 
 /**
@@ -364,6 +488,19 @@ main(int argc, char *argv[]) {
        {"register a pipe", "trigger, write a byte, trigger", "unregister, write, trigger"},
        "a call with the read flag only after the write, none after unregister",
        {}, {31, 32}, test_external_fd_callback},
+      {"REFUSE-01", "a refusal belongs to its connection (CS-3522)",
+       "a connection refused with \"service not ready\" is found by the serial the send returned; another "
+       "connection of the same handle, serial 0, a nullptr handle and another handle are not",
+       {"make a round trip from a client handle without connect port and keep its serial",
+        "send through the same handle to a second server that refuses every endpoint",
+        "trigger until the refusal is recorded", "ask for the admitted serial, 0, nullptr and another handle"},
+       "only the refused serial reads as refused, with the reason of the service",
+       {}, {41, 42, 43, 44}, test_refused_serial},
+      {"REFUSE-02", "the bounded record of refusals (CS-3522)",
+       "ocs::comm::RefusedConnections keeps the latest KEPT refusals and ignores serial 0",
+       {"record serial 0", "record KEPT + 1 serials", "ask for 0, the newest, the second and the first"},
+       "0 and the first are not found, the second and the newest are, the newest with its reason",
+       {}, {51, 52}, test_refused_record},
    });
 
    // without threads closing a connection waits for the peer's answer until the close timeout ends it

@@ -44,6 +44,12 @@
 /* from execd.cc import the working dir of the execd */
 extern char execd_spool_dir[SGE_PATH_MAX];
 
+/// sge_execd_register_at_qmaster() returns it when qmaster is still starting up: register again in a few seconds
+constexpr int EXECD_REGISTER_QMASTER_STARTING = 2;
+
+/// The longest pause between two registrations while qmaster is still starting up, in seconds (CS-3522)
+constexpr int EXECD_REGISTER_STARTING_MAX_PAUSE = 4;
+
 int sge_execd_register_at_qmaster(bool is_restart);
 uint64_t get_last_qmaster_register_time();
 bool execd_get_job_ja_task(uint32_t job_id, uint32_t ja_task_id, ocs::tom::Element<ocs::tom::JB> *job,

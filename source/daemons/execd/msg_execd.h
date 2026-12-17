@@ -267,6 +267,8 @@
 #define MSG_EXECD_LOADVALUENONUMBER_SSS                  _MESSAGE(29250, _("load value " SFN " " SFQ " is no finite number, " SFN " is not reported"))
 // CS-3489: a value with a line break would add entries of its own to the config file of sge_shepherd
 #define MSG_EXECD_CONFIGLINEBREAK_S                      _MESSAGE(29251, _("the value of " SFQ " in the config file of the job contains a line break, the job is not started"))
+// CS-3522: qmaster refuses the registration while it is still reading its spooled data
+#define MSG_EXECD_QMASTERSTARTINGUP_S                    _MESSAGE(29252, _("qmaster on host " SFQ " is still starting up, registering again in a few seconds"))
 
 // clang-format on
 

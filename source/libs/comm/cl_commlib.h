@@ -221,6 +221,15 @@ int cl_com_external_fd_set_write_ready(cl_com_handle_t *handle, int fd);
 /* application can set application status for SIRM messages */
 int cl_com_set_status_func(cl_app_status_func_t status_func);
 
+/* application can refuse connecting endpoints, e.g. while it is still starting up */
+int cl_com_set_admission_func(cl_app_admission_func_t admission_func);
+
+cl_app_admission_func_t cl_com_get_admission_func();
+
+/* whether the service refused exactly this connection of the handle as "service not ready", and why */
+bool cl_com_connection_refused_not_ready(const cl_com_handle_t *handle, uint64_t connection_serial,
+                                         std::string *reason);
+
 /* application can set an error function */
 int cl_com_set_error_func(cl_error_func_t error_func);
 
@@ -306,7 +315,8 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
                             unsigned long *mid,
                             unsigned long response_mid,
                             unsigned long tag,
-                            bool wait_for_ack);
+                            bool wait_for_ack,
+                            uint64_t *connection_serial = nullptr);
 
 int cl_commlib_check_for_ack(cl_com_handle_t *handle,
                              const char *un_resolved_hostname, const char *component_name, unsigned long component_id,
@@ -315,7 +325,7 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle,
 
 int cl_commlib_get_endpoint_status(cl_com_handle_t *handle,
                                    char *un_resolved_hostname, const char *component_name, unsigned long component_id,
-                                   std::unique_ptr<cl_com_SIRM_t> &status);
+                                   std::unique_ptr<cl_com_SIRM_t> &status, uint64_t *connection_serial = nullptr);
 
 int cl_commlib_search_endpoint(cl_com_handle_t *handle,
                                const char *un_resolved_hostname, const char *component_name, unsigned long component_id,

@@ -24,17 +24,22 @@
 
 #include <pthread.h>
 
+#include <algorithm>
+#include <chrono>
 #include <cinttypes>
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_cond.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_string.h"
+#include "uti/sge_time.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_bootstrap_env.h"
 #include "uti/ocs_Alloc.h"
@@ -347,6 +352,115 @@ void ocs::gdi::Packet::broadcast_that_handled() {
 }
 
 /**
+ * @brief Report a request to qmaster that failed, in a way a user understands, unless it is to be sent again
+ *
+ * When qmaster does not answer at all, the user is told that it cannot be contacted, and the commlib error only
+ * when it is an unusual one; when qmaster is alive, `alive_text` says what went wrong. The act_qmaster file is
+ * read again, so that the next request goes to a qmaster that took over meanwhile.
+ *
+ * A qmaster that is still reading its spooled data refuses the connection for now (CS-3522). Invariant: a request
+ * is resent only if the connection it was queued on was refused at CRM time, which proves the message was never
+ * transmitted - qmaster decides at the connect response only, never refuses an endpoint it admitted, and the commlib
+ * writes a message only once the connection is connected. The connection is identified by its serial, which the
+ * send returned (`request_serial`); a refusal of any other connection, also one another thread sharing the commlib
+ * handle got while it reconnected, is not taken for the request's. Hence:
+ * - The request was queued (`not_sent` false): it is sent again only when exactly `request_serial` was refused.
+ *   An unknown serial (0), a serial the handle no longer remembers and a handle that vanished or was re-created
+ *   meanwhile all read as not refused: the request is not sent again. When qmaster refuses the alive check, it
+ *   is starting up again and the request may have reached its predecessor; that is reported, not retried.
+ * - The request was not queued (`not_sent` true): nothing was transmitted whatever happened, so it is sent again
+ *   when the connection the send found was refused, or when qmaster refuses the alive check for now.
+ *
+ * @param[out] answer_list receives the error
+ * @param alive_text what failed, for the case that qmaster is alive
+ * @param request_serial serial of the commlib connection the request was queued on, or the send found, 0 when
+ *                       unknown; see ocs::gdi::ClientBase::connection_refused_not_ready()
+ * @param not_sent true when the request could not be sent, false when the receive of the answer failed
+ * @param[out] not_ready_reason receives the reason qmaster gave when it refused the connection for now
+ * @return true when the request did not reach qmaster because it refused the connection for now and nothing was
+ *         reported: the caller sends it again; false when the failure was reported
+ */
+static bool
+ocs_gdi_report_qmaster_failure(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *alive_text,
+                               const uint64_t request_serial, const bool not_sent, std::string &not_ready_reason) {
+   DENTER(TOP_LAYER);
+   // exactly the connection of the request was refused; asked before the alive check, which opens its own
+   if (ocs::gdi::ClientBase::connection_refused_not_ready(request_serial, &not_ready_reason)) {
+      DRETURN(true);
+   }
+   const int commlib_error = ocs::gdi::ClientBase::gdi_is_alive(answer_list, &not_ready_reason);
+   if (commlib_error == CL_RETVAL_SERVICE_NOT_READY) {
+      if (not_sent) {
+         // nothing was queued, nothing can have been transmitted
+         DRETURN(true);
+      }
+      // qmaster is starting up again; whether the request reached its predecessor is unknown, it is not resent
+      const char *mastername = ocs::gdi::ClientBase::gdi_get_act_master_host(false);
+      answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR,
+                              MSG_GDI_QMASTER_RESTARTING_SUSS, to_cstr(QMASTER), bootstrap_get_sge_qmaster_port(),
+                              mastername != nullptr ? mastername : "<nullptr>",
+                              not_ready_reason.empty() ? cl_get_error_text(CL_RETVAL_SERVICE_NOT_READY)
+                                                       : not_ready_reason.c_str());
+      DRETURN(false);
+   }
+   if (commlib_error != CL_RETVAL_OK) {
+      const uint32_t sge_qmaster_port = bootstrap_get_sge_qmaster_port();
+      // Here we update the qmaster name in ClientBase.
+      // When we next try to connect to sge_qmaster we will connect to the right host.
+      const char *mastername = ocs::gdi::ClientBase::gdi_get_act_master_host(true);
+
+      if (commlib_error == CL_RETVAL_CONNECT_ERROR || commlib_error == CL_RETVAL_CONNECTION_NOT_FOUND) {
+         /* For the default case, just print a simple message */
+         answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR,
+                                 MSG_GDI_UNABLE_TO_CONNECT_SUS, to_cstr(QMASTER), sge_qmaster_port,
+                                 mastername != nullptr ? mastername : "<nullptr>");
+      } else {
+         /* For unusual errors, give more detail */
+         answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR,
+                                 MSG_GDI_CANT_SEND_MSG_TO_PORT_ON_HOST_SUSS, to_cstr(QMASTER), sge_qmaster_port,
+                                 mastername != nullptr ? mastername : "<nullptr>", cl_get_error_text(commlib_error));
+      }
+   } else {
+      answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR, SFNMAX, alive_text);
+   }
+   DRETURN(false);
+}
+
+/**
+ * @brief Pause before a request that qmaster refused for now is sent again (CS-3522)
+ *
+ * The pause starts with 1 s and doubles up to 4 s. No pause is made, and false is returned, when the time since
+ * the first attempt plus the pause would exceed the synchronous receive timeout of the client's commlib handle:
+ * a request refused for now is not delayed longer than an answer is waited for.
+ *
+ * During the pause the commlib is triggered, so that it finishes closing the refused connection also in a client
+ * without commlib threads; otherwise the next attempt would find the connection still closing.
+ *
+ * @param first_attempt when the request was sent the first time, see sge_get_gmt64()
+ * @param[in,out] pause seconds to pause now, set to the pause before the next attempt
+ * @param[out] waited seconds since the first attempt
+ * @return true after the pause, false when the request is to be given up
+ */
+static bool
+ocs_gdi_pause_before_retry(const uint64_t first_attempt, int &pause, uint32_t &waited) {
+   DENTER(TOP_LAYER);
+   const uint64_t now = sge_get_gmt64();
+   waited = now > first_attempt ? static_cast<uint32_t>(sge_gmt64_to_gmt32(now - first_attempt)) : 0;
+
+   cl_com_handle_t *handle = cl_com_get_handle(component_get_component_name(), 0);
+   if (handle == nullptr || waited + pause > static_cast<uint32_t>(std::max(handle->synchron_receive_timeout, 0))) {
+      DRETURN(false);
+   }
+   const uint64_t pause_end = now + sge_gmt32_to_gmt64(pause);
+   while (sge_get_gmt64() < pause_end) {
+      cl_commlib_trigger(handle, 1);
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+   }
+   pause = std::min(pause * 2, 4);
+   DRETURN(true);
+}
+
+/**
  * @brief Pack this packet and send it to qmaster through the commlib
  *
  * The path an ordinary client takes.
@@ -357,11 +471,9 @@ void ocs::gdi::Packet::broadcast_that_handled() {
 bool ocs::gdi::Packet::execute_external(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    DENTER(TOP_LAYER);
    bool ret = true;
-   sge_pack_buffer pb;
-   bool pb_initialized = false;
    sge_pack_buffer rpb;
    int commlib_error;
-   uint32_t message_id;
+   uint32_t message_id = 0;
 
 
     /*
@@ -390,9 +502,23 @@ bool ocs::gdi::Packet::execute_external(ocs::tom::ListPtr<ocs::tom::AN> *answer_
     }
 
    /*
-    * pack packet into packbuffer
+    * Pack, send and wait for the answer. A qmaster that is still reading its spooled data refuses the connection
+    * for now (CS-3522). Such a request did not reach it, so it is packed and sent again after a short pause until
+    * the synchronous receive timeout of the client is used up; a short startup only delays the request.
     */
-   if (ret) {
+   const uint64_t first_attempt = sge_get_gmt64();
+   int retry_pause = 1;
+   while (ret) {
+      sge_pack_buffer pb;
+      bool pb_initialized = false;
+      bool not_ready = false;
+      std::string not_ready_reason;
+      // the connection this attempt is queued on, see ocs_gdi_report_qmaster_failure()
+      uint64_t request_serial = 0;
+
+      /*
+       * pack packet into packbuffer
+       */
       if (size_t size = get_pb_size(); size > 0) {
          int pack_ret = ocs::tom::try_init_buffer(&pb, size);
          if (pack_ret != PACK_SUCCESS) {
@@ -403,155 +529,141 @@ bool ocs::gdi::Packet::execute_external(ocs::tom::ListPtr<ocs::tom::AN> *answer_
             pb_initialized = true;
          }
       }
-   }
-   if (ret) {
-      ret = pack(answer_list, &pb);
-   }
-
-   /*
-    * send packbuffer to master. keep care that user does not see
-    * commlib related error messages if master is not up and running
-    */
-   if (ret) {
-      const char *tmp_commproc = to_cstr(QMASTER);
-      const char *tmp_host = ClientBase::gdi_get_act_master_host(false);
-      int tmp_id = 1;
-      int tmp_response_id = 0;
-      commlib_error = ClientServerBase::sge_gdi_send_any_request(0, &message_id, tmp_host, tmp_commproc, tmp_id, &pb,
-                                                             ClientServerBase::TAG_GDI_REQUEST, tmp_response_id, nullptr);
-      if (commlib_error != CL_RETVAL_OK) {
-         commlib_error = ClientBase::gdi_is_alive(answer_list);
-         if (commlib_error != CL_RETVAL_OK) {
-            uint32_t sge_qmaster_port = bootstrap_get_sge_qmaster_port();
-            // Here we update the qmaster name in ClientBase.
-            // When we next try to connect to sge_qmaster we will connect to the right host.
-            const char *mastername = ClientBase::gdi_get_act_master_host(true);
-
-            if (commlib_error == CL_RETVAL_CONNECT_ERROR ||
-                commlib_error == CL_RETVAL_CONNECTION_NOT_FOUND ) {
-               /* For the default case, just print a simple message */
-               answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR,
-                                       MSG_GDI_UNABLE_TO_CONNECT_SUS, to_cstr(QMASTER), sge_qmaster_port,
-                                       mastername?mastername:"<nullptr>");
-            } else {
-               /* For unusual errors, give more detail */
-               answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR,
-                                       MSG_GDI_CANT_SEND_MSG_TO_PORT_ON_HOST_SUSS, to_cstr(QMASTER), sge_qmaster_port,
-                                       mastername?mastername:"<nullptr>", cl_get_error_text(commlib_error));
-            }
-         } else {
-            answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR, SFNMAX,
-                                    MSG_GDI_SENDINGGDIREQUESTFAILED);
-         }
-         ret = false;
+      if (ret) {
+         ret = pack(answer_list, &pb);
       }
-   }
 
-   /* after this point we do no longer need pb - free its resources */
-   if (pb_initialized) {
-      ocs::tom::clear_buffer(&pb);
-   }
+      /*
+       * send packbuffer to master. keep care that user does not see
+       * commlib related error messages if master is not up and running
+       */
+      if (ret) {
+         const char *tmp_commproc = to_cstr(QMASTER);
+         const char *tmp_host = ClientBase::gdi_get_act_master_host(false);
+         int tmp_id = 1;
+         int tmp_response_id = 0;
+         commlib_error = ClientServerBase::sge_gdi_send_any_request(0, &message_id, tmp_host, tmp_commproc, tmp_id, &pb,
+                                                                ClientServerBase::TAG_GDI_REQUEST, tmp_response_id,
+                                                                nullptr, &request_serial);
+         if (commlib_error != CL_RETVAL_OK) {
+            not_ready = ocs_gdi_report_qmaster_failure(answer_list, MSG_GDI_SENDINGGDIREQUESTFAILED,
+                                                       request_serial, true, not_ready_reason);
+            ret = false;
+         }
+      }
 
-   /*
-    * wait for response from master; also here keep care that commlib
-    * related error messages are hidden if master is not up and running anymore
-    */
-   if (ret) {
-      const char *commproc = to_cstr(QMASTER);
-      const char *host = ClientBase::gdi_get_act_master_host(false);
-      char rcv_host[CL_MAXHOSTNAMELEN+1];
-      char rcv_commproc[CL_MAXHOSTNAMELEN+1];
-      ClientServerBase::ClientServerBaseTag tag = ClientServerBase::TAG_GDI_REQUEST;
-      u_short id = 1;
-      int gdi_error = CL_RETVAL_OK;
-      int runs = 0;
-      int retries;
+      /* after this point we do no longer need pb - free its resources */
+      if (pb_initialized) {
+         ocs::tom::clear_buffer(&pb);
+      }
 
-      sge_strlcpy(rcv_host, host, sizeof(rcv_host));
-      sge_strlcpy(rcv_commproc, commproc, sizeof(rcv_commproc));
+      /*
+       * wait for response from master; also here keep care that commlib
+       * related error messages are hidden if master is not up and running anymore
+       */
+      if (ret) {
+         const char *commproc = to_cstr(QMASTER);
+         const char *host = ClientBase::gdi_get_act_master_host(false);
+         char rcv_host[CL_MAXHOSTNAMELEN+1];
+         char rcv_commproc[CL_MAXHOSTNAMELEN+1];
+         ClientServerBase::ClientServerBaseTag tag = ClientServerBase::TAG_GDI_REQUEST;
+         u_short id = 1;
+         int gdi_error = CL_RETVAL_OK;
+         int runs = 0;
+         int retries;
 
-      // running this loop as long as configured in gdi_retries, doing a break after getting a gdi_request
-      do {
-         // If GDI parameter (like gdi_timeout) changed then we will update the handle within this loop
-         cl_com_handle_t *handle = cl_com_get_handle(component_get_component_name(), 0);
-         if (handle != nullptr) {
-            if (const auto gdi_timeout_str = ocs_get_cl_parameter("gdi_timeout"); gdi_timeout_str) {
-               // strict (CS-3438): a value that is no number keeps the timeout, atoi() set it to 0
-               if (int gdi_timeout = 0; ocs::uti::parse_number(*gdi_timeout_str, gdi_timeout)) {
-                  cl_com_set_synchron_receive_timeout(handle, gdi_timeout);
-               } else {
-                  DPRINTF("gdi_timeout \"%s\" is no number, the timeout is kept\n", gdi_timeout_str->c_str());
+         sge_strlcpy(rcv_host, host, sizeof(rcv_host));
+         sge_strlcpy(rcv_commproc, commproc, sizeof(rcv_commproc));
+
+         // running this loop as long as configured in gdi_retries, doing a break after getting a gdi_request
+         do {
+            // If GDI parameter (like gdi_timeout) changed then we will update the handle within this loop
+            cl_com_handle_t *handle = cl_com_get_handle(component_get_component_name(), 0);
+            if (handle != nullptr) {
+               if (const auto gdi_timeout_str = ocs_get_cl_parameter("gdi_timeout"); gdi_timeout_str) {
+                  // strict (CS-3438): a value that is no number keeps the timeout, atoi() set it to 0
+                  if (int gdi_timeout = 0; ocs::uti::parse_number(*gdi_timeout_str, gdi_timeout)) {
+                     cl_com_set_synchron_receive_timeout(handle, gdi_timeout);
+                  } else {
+                     DPRINTF("gdi_timeout \"%s\" is no number, the timeout is kept\n", gdi_timeout_str->c_str());
+                  }
                }
             }
-         }
 
-         gdi_error = ClientServerBase::sge_gdi_get_any_request(rcv_host, rcv_commproc, &id, &rpb, &tag, true, message_id, nullptr);
+            gdi_error = ClientServerBase::sge_gdi_get_any_request(rcv_host, rcv_commproc, &id, &rpb, &tag, true,
+                                                                  message_id, nullptr);
 
-         bool do_ping = get_cl_ping_value();
-         retries = get_gdi_retries_value();
+            bool do_ping = get_cl_ping_value();
+            retries = get_gdi_retries_value();
 
-         if (gdi_error == CL_RETVAL_OK) {
-            /*no error happened, leaving while*/
-            ret = true;
-            break;
-         } else {
-            ret = false;
-            // this error appears if qmaster or any qmaster thread is not responding or overloaded
-            if (gdi_error == CL_RETVAL_SYNC_RECEIVE_TIMEOUT) {
-               std::unique_ptr<cl_com_SIRM_t> cl_endpoint_status;
-               DPRINTF("TEST_2372_OUTPUT: CL_RETVAL_SYNC_RECEIVE_TIMEOUT: RUNS=" sge_u32 "\n", runs);
+            if (gdi_error == CL_RETVAL_OK) {
+               /*no error happened, leaving while*/
+               ret = true;
+               break;
+            } else {
+               ret = false;
+               // this error appears if qmaster or any qmaster thread is not responding or overloaded
+               if (gdi_error == CL_RETVAL_SYNC_RECEIVE_TIMEOUT) {
+                  std::unique_ptr<cl_com_SIRM_t> cl_endpoint_status;
+                  DPRINTF("TEST_2372_OUTPUT: CL_RETVAL_SYNC_RECEIVE_TIMEOUT: RUNS=" sge_u32 "\n", runs);
 
-               cl_com_handle_t *handle = cl_com_get_handle(component_get_component_name(), 0);
-               if (handle != nullptr) {
-                  DPRINTF("TEST_2372_OUTPUT: GDI_TIMEOUT=%d\n", handle->synchron_receive_timeout);
-               }
-               if (do_ping) {
-                  DPRINTF("TEST_2372_OUTPUT: CL_PING=TRUE\n");
-                  cl_commlib_get_endpoint_status(handle, rcv_host, rcv_commproc, id, cl_endpoint_status);
-                  if (cl_endpoint_status != nullptr) {
-                     if (cl_endpoint_status->application_status != 0) {
-                        DPRINTF("TEST_2372_OUTPUT: QPING: error\n");
+                  cl_com_handle_t *handle = cl_com_get_handle(component_get_component_name(), 0);
+                  if (handle != nullptr) {
+                     DPRINTF("TEST_2372_OUTPUT: GDI_TIMEOUT=%d\n", handle->synchron_receive_timeout);
+                  }
+                  if (do_ping) {
+                     DPRINTF("TEST_2372_OUTPUT: CL_PING=TRUE\n");
+                     cl_commlib_get_endpoint_status(handle, rcv_host, rcv_commproc, id, cl_endpoint_status);
+                     if (cl_endpoint_status != nullptr) {
+                        if (cl_endpoint_status->application_status != 0) {
+                           DPRINTF("TEST_2372_OUTPUT: QPING: error\n");
+                        } else {
+                           DPRINTF("TEST_2372_OUTPUT: QPING: ok\n");
+                        }
+                        cl_endpoint_status.reset();
                      } else {
-                        DPRINTF("TEST_2372_OUTPUT: QPING: ok\n");
+                        DPRINTF("TEST_2372_OUTPUT: QPING: failed\n");
+                        break;
                      }
-                     cl_endpoint_status.reset();
                   } else {
-                     DPRINTF("TEST_2372_OUTPUT: QPING: failed\n");
-                     break;
+                     DPRINTF("TEST_2372_OUTPUT: CL_PING=FALSE\n");
                   }
                } else {
-                  DPRINTF("TEST_2372_OUTPUT: CL_PING=FALSE\n");
+                  break;
                }
-            } else {
-               break;
             }
-         }
-         /* only increment runs if retries != -1 (-1 means retry forever) */
-      } while (retries == -1 || runs++ < retries);
+            /* only increment runs if retries != -1 (-1 means retry forever) */
+         } while (retries == -1 || runs++ < retries);
 
-      if (!ret) {
-         commlib_error = ClientBase::gdi_is_alive(answer_list);
-         if (commlib_error != CL_RETVAL_OK) {
-            uint32_t sge_qmaster_port = bootstrap_get_sge_qmaster_port();
-            const char *mastername = ClientBase::gdi_get_act_master_host(true);
-
-            if (commlib_error == CL_RETVAL_CONNECT_ERROR ||
-                commlib_error == CL_RETVAL_CONNECTION_NOT_FOUND ) {
-               /* For the default case, just print a simple message */
-               answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR,
-                                       MSG_GDI_UNABLE_TO_CONNECT_SUS, to_cstr(QMASTER), sge_qmaster_port,
-                                       mastername?mastername:"<nullptr>");
-            } else {
-               /* For unusual errors, give more detail */
-               answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR,
-                                       MSG_GDI_CANT_SEND_MSG_TO_PORT_ON_HOST_SUSS, to_cstr(QMASTER), sge_qmaster_port,
-                                       mastername?mastername:"<nullptr>", cl_get_error_text(commlib_error));
-            }
-         } else {
-            answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR,
-                                    MSG_GDI_RECEIVEGDIREQUESTFAILED_US, message_id, cl_get_error_text(gdi_error));
+         if (!ret) {
+            /* The request was handed to the commlib. It is sent again only when the connection it was queued on
+             * was refused for now, which proves it did not reach qmaster; a refused alive check proves nothing
+             * here, the request may have been delivered to a qmaster that died and is starting up again
+             * (CS-3522). */
+            std::string receive_failed;
+            ocs::uti::sprintf_assign(receive_failed, MSG_GDI_RECEIVEGDIREQUESTFAILED_US, message_id,
+                                     cl_get_error_text(gdi_error));
+            not_ready = ocs_gdi_report_qmaster_failure(answer_list, receive_failed.c_str(), request_serial, false,
+                                                       not_ready_reason);
          }
       }
+
+      if (!not_ready) {
+         break;
+      }
+      uint32_t waited = 0;
+      if (!ocs_gdi_pause_before_retry(first_attempt, retry_pause, waited)) {
+         // one line that says why, instead of the commlib error and a failing alive check (CS-3522)
+         const char *mastername = ClientBase::gdi_get_act_master_host(false);
+         answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR,
+                                 MSG_GDI_QMASTER_NOT_READY_SUSUS, to_cstr(QMASTER), bootstrap_get_sge_qmaster_port(),
+                                 mastername != nullptr ? mastername : "<nullptr>", waited,
+                                 not_ready_reason.empty() ? cl_get_error_text(CL_RETVAL_SERVICE_NOT_READY)
+                                                          : not_ready_reason.c_str());
+         break;
+      }
+      DPRINTF("qmaster is not ready yet, sending the request again\n");
+      ret = true;
    }
 
    /*

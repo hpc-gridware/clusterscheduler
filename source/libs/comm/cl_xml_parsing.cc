@@ -783,6 +783,8 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, std::un
          message->cs_condition = CL_CRM_CS_UNSUPPORTED;
       } else if (condition == CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_UNIQUE) {
          message->cs_condition = CL_CRM_CS_ENDPOINT_NOT_UNIQUE;
+      } else if (condition == CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_READY) {
+         message->cs_condition = CL_CRM_CS_NOT_READY;
       }
       // the text follows the '>' of the opening tag, it is kept in full (CS-3574)
       i++;

@@ -387,9 +387,21 @@ CheckRunningQmaster()
    # timeout instead of leaving the two to drift apart
    max_retries=`expr $startup_timeout / 2`
 
+   # a qmaster that answers with status 4 is still reading its spooled data and
+   # refuses clients (CS-3522); wait for it like for one that does not answer
+   # yet, but if the wait ends while it is starting up, it is running
+   starting=false
    while [ $retries -le $max_retries ]; do
-      $bin_dir/qping -info $masterhost $ping_port qmaster 1 > /dev/null 2>&1
-      if [ $? -eq 0 ]; then
+      qping_output=`$bin_dir/qping -info $masterhost $ping_port qmaster 1 2>/dev/null`
+      qping_exit=$?
+      if [ $qping_exit -eq 0 ] && \
+         echo "$qping_output" | grep '^status: *4$' > /dev/null 2>&1; then
+         starting=true
+         qping_exit=1
+      elif [ $qping_exit -eq 0 ]; then
+         starting=false
+      fi
+      if [ $qping_exit -eq 0 ]; then
          running=true
          break
       else
@@ -409,6 +421,11 @@ CheckRunningQmaster()
          retries=`expr $retries + 1`
       fi
    done
+
+   if [ $running = false -a $starting = true ]; then
+      echo "sge_qmaster is still reading its spooled data, it accepts requests once it is done"
+      running=true
+   fi
 
    if [ $running = "true" ]; then
       if [ `CheckIfQmasterHost $HOST` = false ]; then
@@ -615,7 +632,9 @@ if [ "$startup" = true ]; then
         \( $primary_qmaster_host = true -o $migrate_qmaster = true \) ]; then
        actual_qmaster_host=`cat $SGE_ROOT/$SGE_CELL/common/act_qmaster`
        echo "   shutting down qmaster on host \"$actual_qmaster_host\" ..."
-       qconf_output=`$bin_dir/qconf -ks 2>&1 | grep "denied"`
+       # only the admin host denial counts here, not a qmaster that refuses the request
+       # while it is still starting up (CS-3522)
+       qconf_output=`$bin_dir/qconf -ks 2>&1 | grep "denied: host .* is no admin host"`
        if [ "$qconf_output" != "" ]; then
           echo "   denied: host \"$HOST\" is no admin host."
           exit 1

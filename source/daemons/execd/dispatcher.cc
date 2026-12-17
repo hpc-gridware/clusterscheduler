@@ -36,6 +36,7 @@
  * @brief The execution daemon's main loop: receive a message, act on it, repeat
  */
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <unistd.h>
@@ -171,7 +172,8 @@ execd_setup_reap_wakeup(cl_com_handle_t *handle) {
  *
  * A lost or failed connection to qmaster makes execd reconnect. A message that GDI refused
  * (CL_RETVAL_READ_ERROR, e.g. an over-long sender name, CS-3224) does not: any client could send one, and
- * the connection to qmaster is fine.
+ * the connection to qmaster is fine. execd registers again every EXECD_MAX_RECONNECT_TIMEOUT seconds, and after
+ * 1, 2, 4, 4 ... seconds while qmaster is still reading its spooled data and refuses it for now (CS-3522).
  *
  * @return the exit status the daemon should end with
  */
@@ -373,19 +375,31 @@ int sge_execd_process_messages() {
           */
          if (!terminate) {
             static uint64_t last_qmaster_file_read = 0;
+            // seconds until the next registration while qmaster is still starting up, 0 otherwise (CS-3522)
+            static int starting_pause = 0;
 
             /* fix system clock moved back situation */
             if (last_qmaster_file_read > now) {
                last_qmaster_file_read = 0;
             }
 
-            if (now - last_qmaster_file_read >= sge_gmt32_to_gmt64(EXECD_MAX_RECONNECT_TIMEOUT)) {
-               /* re-read act_qmaster file (max. every EXECD_MAX_RECONNECT_TIMEOUT seconds) */
+            const int reconnect_interval = starting_pause > 0 ? starting_pause : EXECD_MAX_RECONNECT_TIMEOUT;
+            if (now - last_qmaster_file_read >= sge_gmt32_to_gmt64(reconnect_interval)) {
+               /* re-read act_qmaster file (max. every EXECD_MAX_RECONNECT_TIMEOUT seconds, every few seconds
+                * while qmaster is still starting up) */
                DPRINTF("re-read actual qmaster file\n");
                last_qmaster_file_read = now;
 
                /* Try to re-register at qmaster */
-               if (sge_execd_register_at_qmaster(true) == 0) {
+               const int register_ret = sge_execd_register_at_qmaster(true);
+               if (register_ret == EXECD_REGISTER_QMASTER_STARTING) {
+                  // qmaster is running but still reading its spooled data: register again soon, 1, 2, 4, 4 ... s
+                  starting_pause = starting_pause == 0 ? 1 : std::min(starting_pause * 2,
+                                                                      EXECD_REGISTER_STARTING_MAX_PAUSE);
+               } else {
+                  starting_pause = 0;
+               }
+               if (register_ret == 0) {
                   do_reconnect = false;    /* we are reconnected */
                   last_heard = sge_get_gmt64();
                   ocs::gdi::ClientBase::sge_get_com_error_flag(EXECD, ocs::gdi::SGE_COM_WAS_COMMUNICATION_ERROR, true);

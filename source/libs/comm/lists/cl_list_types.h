@@ -93,6 +93,10 @@ struct cl_application_error_list_elem_t {
 typedef unsigned long     (*cl_app_status_func_t)(std::string *info_message);
 typedef void              (*cl_error_func_t)(const cl_application_error_list_elem_t *commlib_error);   ///< Take one queued commlib error
 typedef const char *(*cl_tag_name_func_t)(unsigned long tag);   ///< Turn a numeric message tag into a name, for readable traces
+/// Decide whether a connecting endpoint is admitted, answered in its connect response (CS-3522);
+/// return false and fill `refusal_text` to refuse it for now with that reason ("service not ready")
+typedef bool              (*cl_app_admission_func_t)(const char *comp_host, const char *comp_name,
+                                                     unsigned long comp_id, std::string *refusal_text);
 /** @} */
 
 

@@ -68,11 +68,14 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+#include <array>
 #include <atomic>
 #include <cinttypes>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 #include "comm/lists/cl_lists.h"
 #include "comm/cl_xml_parsing.h"
@@ -129,6 +132,77 @@ namespace ocs::comm {
    using ReceivedMessageQueuePtr = std::unique_ptr<ReceivedMessageQueue, ForwardDeleter>; ///< Owns a queue
    using MessageListPtr = std::unique_ptr<MessageList, ForwardDeleter>;                   ///< Owns a list
    using ConnectionListPtr = std::unique_ptr<ConnectionList, ForwardDeleter>;             ///< Owns a list
+
+   /** @brief The connections of a handle the service refused with "service not ready" (CS-3522)
+    *
+    * Each connection carries a serial number unique within the process, see cl_com_connection_t::serial. When the
+    * connect response of a connection says "service not ready", its serial is recorded here, before the connection
+    * is removed together with the messages queued on it. A sender that learnt the serial of the connection its
+    * message was queued on can therefore still ask afterwards whether exactly that connection was refused.
+    *
+    * A refused connection never transmitted a message: the service decides at the connect response only, and a
+    * message is written only once the connection is connected. So a recorded serial proves that every message
+    * queued on that connection is lost unsent and may be sent again. A refusal of another connection, also one of
+    * another thread using the same handle, proves nothing about the message and is not found by its serial.
+    *
+    * The record is bounded: it keeps the latest #KEPT refusals. A serial that fell out of it reads as not refused,
+    * which is the safe direction - the message is not sent again.
+    *
+    * @note MT-NOTE: all members are MT safe
+    */
+   class RefusedConnections {
+   public:
+      static constexpr size_t KEPT = 64;   ///< How many refusals are remembered
+
+      /**
+       * @brief Record that the connection with this serial was refused
+       * @param serial the serial of the connection, 0 is ignored
+       * @param reason the reason the service gave
+       * @return nothing
+       */
+      void record(const uint64_t serial, std::string reason) {
+         if (serial == 0) {
+            return;
+         }
+         const std::lock_guard lock(mutex);
+         Refusal &slot = refusals[next % KEPT];
+         slot.serial = serial;
+         slot.reason = std::move(reason);
+         ++next;
+      }
+
+      /**
+       * @brief Was the connection with this serial refused?
+       * @param serial the serial of the connection, 0 (unknown) is never refused
+       * @param[out] reason receives the reason the service gave when it was, may be nullptr
+       * @return true when the refusal of exactly this connection is recorded
+       */
+      bool was_refused(const uint64_t serial, std::string *reason) const {
+         if (serial == 0) {
+            return false;
+         }
+         const std::lock_guard lock(mutex);
+         for (const Refusal &refusal : refusals) {
+            if (refusal.serial == serial) {
+               if (reason != nullptr) {
+                  *reason = refusal.reason;
+               }
+               return true;
+            }
+         }
+         return false;
+      }
+
+   private:
+      /** @brief One recorded refusal */
+      struct Refusal {
+         uint64_t serial{0};   ///< Serial of the refused connection, 0 for an unused slot
+         std::string reason;   ///< The reason the service gave
+      };
+      mutable std::mutex mutex;              ///< Guards #refusals and #next
+      std::array<Refusal, KEPT> refusals{};  ///< Ring of the latest refusals
+      uint64_t next{0};                      ///< How many refusals were recorded, the next slot modulo #KEPT
+   };
 }
 
 /** @brief What a line in the debug client stream describes */
@@ -563,6 +637,13 @@ struct cl_com_handle_t {
    struct timeval last_message_queue_cleanup_time;   ///< Service thread: when the received queue was last swept
    struct timeval last_trigger_work_time;      ///< CL_NO_THREAD: when the once-a-second work ran
    /** @} */
+
+   /** @brief The connections this handle opened that the service refused with "service not ready" (CS-3522)
+    *
+    * Kept per handle, so that a sender asks only the handle its message was sent through; within the handle a
+    * refusal is found by the serial of the refused connection, so that threads sharing the handle do not take
+    * each other's refusals for their own, see cl_com_connection_refused_not_ready(). */
+   ocs::comm::RefusedConnections refused_not_ready;
 };
 
 /** @brief The `poll()` arrays, kept allocated between calls
@@ -703,6 +784,12 @@ struct cl_com_con_statistic_t {
  * which is what makes the mismatch diagnosable instead of just a refusal.
  */
 struct cl_com_connection_t {
+
+   /** @brief Number of this connection, unique within the process and never reused, 0 for none (CS-3522)
+    *
+    * Set once when the connection is created. A sender learns the serial of the connection its message is queued
+    * on and can ask afterwards whether exactly that connection was refused, see ocs::comm::RefusedConnections. */
+   uint64_t serial;
 
    bool check_endpoint_flag;   ///< A SIM is out asking whether the peer is still there; set means one is already in flight, so a second is not sent
    unsigned long check_endpoint_mid;   ///< Message id of that SIM

@@ -162,7 +162,8 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
                                                    unsigned long response_mid,
                                                    unsigned long tag,
                                                    unsigned long *mid,
-                                                   bool ack_awaited);
+                                                   bool ack_awaited,
+                                                   uint64_t *connection_serial = nullptr);
 
 /* global lists */
 
@@ -251,6 +252,9 @@ static cl_thread_mode_t cl_com_create_threads = CL_NO_THREAD;
 /* see cl_commlib_calculate_statistic() */
 static pthread_mutex_t cl_com_application_mutex = PTHREAD_MUTEX_INITIALIZER;
 static cl_app_status_func_t cl_com_application_status_func = nullptr;
+
+/* global application function pointer deciding about connecting endpoints, see cl_com_set_admission_func() */
+static std::atomic<cl_app_admission_func_t> cl_com_application_admission_func{nullptr};
 
 /* global application function pointer for errors */
 // also guards the pointer cl_com_application_error_list
@@ -441,6 +445,58 @@ ocs::comm::EndpointList *cl_com_get_endpoint_list() {
    ocs::uti::ScopedMutex endpoint_list_mutex_lock("cl_com_endpoint_list_mutex", &cl_com_endpoint_list_mutex);
    endpoint_list = cl_com_endpoint_list;
    return endpoint_list;
+}
+
+/** @brief Register the hook that decides whether a connecting endpoint is admitted
+ *
+ * The hook is asked once per incoming connection, when its connect message has been read and before the
+ * connect response is sent. It runs in a commlib thread with the connection list of the handle locked, so it
+ * must be cheap and must not call back into the commlib. A refused endpoint gets a connect response
+ * "service not ready" carrying the text of the hook, which its commlib reports as #CL_RETVAL_SERVICE_NOT_READY:
+ * the refusal is meant to be transient, the client may send its request again later. qmaster uses it to refuse
+ * clients while it is still reading its spooled data (CS-3522).
+ *
+ * The hook can be registered before the commlib is set up and before any handle exists.
+ *
+ * @param admission_func the hook, or nullptr to admit every endpoint again
+ * @return #CL_RETVAL_OK
+ */
+int cl_com_set_admission_func(cl_app_admission_func_t admission_func) {
+   cl_com_application_admission_func.store(admission_func, std::memory_order_release);
+   return CL_RETVAL_OK;
+}
+
+/** @brief The hook registered with cl_com_set_admission_func()
+ * @return the hook, or nullptr when every endpoint is admitted
+ */
+cl_app_admission_func_t cl_com_get_admission_func() {
+   return cl_com_application_admission_func.load(std::memory_order_acquire);
+}
+
+/** @brief Did the service refuse exactly this connection of the handle with "service not ready"? (CS-3522)
+ *
+ * A sender learns the serial of the connection its message was queued on from cl_commlib_send_message() or
+ * cl_commlib_get_endpoint_status() and asks here after a failure. A true answer proves the message was never
+ * transmitted: the service decides at the connect response only and never refuses an endpoint it admitted, and a
+ * message is written only once the connection is connected. The refusal is recorded before the connection and the
+ * messages queued on it are removed, so a send or receive failing because of it finds it recorded already.
+ *
+ * Refusals of other connections of the handle, also those of other threads sharing it, are not reported: they say
+ * nothing about this message. A serial the handle does not remember, 0 included, reads as not refused.
+ *
+ * @param handle the handle the message was sent through, may be nullptr
+ * @param connection_serial the serial of the connection the message was queued on, 0 when unknown
+ * @param[out] reason receives the reason the service gave with the refusal, may be nullptr
+ * @return true when exactly this connection was refused; false for a nullptr handle and an unknown serial
+ *
+ * @note MT-NOTE: cl_com_connection_refused_not_ready() is MT safe
+ */
+bool cl_com_connection_refused_not_ready(const cl_com_handle_t *handle, const uint64_t connection_serial,
+                                         std::string *reason) {
+   if (handle == nullptr) {
+      return false;
+   }
+   return handle->refused_not_ready.was_refused(connection_serial, reason);
 }
 
 /** @brief Register the hook answering a SIM, i.e. `qping -info`
@@ -6537,11 +6593,14 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, const char *un_resolved
  * @param component_name name of the peer component, e.g. `"qmaster"`
  * @param component_id id of the peer component
  * @param status must be empty; receives the peer's answer, which the caller owns
+ * @param[out] connection_serial receives the serial of the connection the SIM was queued on, or of the connection
+ *             that did not take it, 0 when no connection was found; may be nullptr. See
+ *             cl_com_connection_refused_not_ready() (CS-3522)
  * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for no handle or a set @p status, else a `CL_RETVAL_*` code
  */
 int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_hostname,
                                    const char *component_name, unsigned long component_id,
-                                   std::unique_ptr<cl_com_SIRM_t> &status) {
+                                   std::unique_ptr<cl_com_SIRM_t> &status, uint64_t *connection_serial) {
    DENTER(COMMD_LAYER);
    cl_com_connection_t *connection = nullptr;
    cl_com_connection_t *found = nullptr;
@@ -6555,6 +6614,9 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
 
    cl_com_message_t *message = nullptr;
 
+   if (connection_serial != nullptr) {
+      *connection_serial = 0;
+   }
    cl_commlib_check_callback_functions();
 
    if (handle == nullptr) {
@@ -6591,7 +6653,7 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
    return_value = cl_commlib_append_message_to_connection(handle, unique_hostname.c_str(), component_name, component_id,
                                                           in_addr,
                                                           CL_MIH_MAT_UNDEFINED, ocs::ByteBuffer{},
-                                                          0, 0, &my_mid, false);
+                                                          0, 0, &my_mid, false, connection_serial);
    /* we return as fast as possible with error */
    if (return_value != CL_RETVAL_OK) {
       DRETURN(return_value);
@@ -6729,6 +6791,9 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
  * @param mid receives the id of the new message, may be nullptr
  * @param ack_awaited the caller waits for the acknowledgement of the message: it holds up the close of the
  *        connection until it is checked (CS-3458)
+ * @param[out] connection_serial receives the serial of the connection found for the endpoint, under the same lock
+ *             the message is queued under: on #CL_RETVAL_OK the connection the message is queued on, on an error
+ *             the one that did not take it; 0 when no connection was found. May be nullptr (CS-3522)
  * @return CL_RETVAL_OK, CL_RETVAL_SEND_ERROR if the connection does not accept messages, else a `CL_RETVAL_*` code
  */
 static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
@@ -6741,7 +6806,8 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
                                                    const unsigned long response_mid,
                                                    const unsigned long tag,
                                                    unsigned long *mid,
-                                                   const bool ack_awaited) {
+                                                   const bool ack_awaited,
+                                                   uint64_t *connection_serial) {
 
    cl_com_connection_t *connection = nullptr;
    cl_com_connection_t *found = nullptr;
@@ -6816,6 +6882,9 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
    }
 
    connection = found;
+   if (connection_serial != nullptr) {
+      *connection_serial = connection->serial;
+   }
 
    /*
     * If message shall be sent to a client without access, don't send a message to it
@@ -6975,6 +7044,10 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
  * @param response_mid the message id this one answers, or 0
  * @param tag         the application's own tag, passed through untouched
  * @param wait_for_ack block until the acknowledgement arrives
+ * @param[out] connection_serial receives the serial of the connection the message was queued on, or on an error of
+ *             the connection that did not take it; 0 when no connection was found or the message went into the send
+ *             queue of the handle (no @p mid, no @p wait_for_ack, commlib threads), where no connection is chosen
+ *             yet. May be nullptr. See cl_com_connection_refused_not_ready() (CS-3522)
  *
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  *
@@ -6991,8 +7064,12 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
                             unsigned long *mid,
                             const unsigned long response_mid,
                             const unsigned long tag,
-                            const bool wait_for_ack) {
+                            const bool wait_for_ack,
+                            uint64_t *connection_serial) {
    DENTER(COMMD_LAYER);
+   if (connection_serial != nullptr) {
+      *connection_serial = 0;
+   }
    int return_value = CL_RETVAL_OK;
    std::string unique_hostname;
    struct in_addr in_addr;
@@ -7068,7 +7145,8 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
       return_value = cl_commlib_append_message_to_connection(handle, unique_hostname.c_str(), component_name,
                                                              component_id, in_addr, ack_type, std::move(help_data),
                                                              response_mid, tag, &my_mid,
-                                                             wait_for_ack && ack_type != CL_MIH_MAT_NAK);
+                                                             wait_for_ack && ack_type != CL_MIH_MAT_NAK,
+                                                             connection_serial);
       /* We return as fast as possible */
       if (return_value != CL_RETVAL_OK) {
          DRETURN(return_value);

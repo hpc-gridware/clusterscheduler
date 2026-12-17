@@ -74,6 +74,7 @@ namespace ocs::gdi {
       static void general_communication_error(const cl_application_error_list_elem_t *commlib_error);
    public:
       static bool sge_get_com_error_flag(uint32_t progid, sge_gdi_stored_com_error_t error_type, bool reset_error_flag);
+      static bool connection_refused_not_ready(uint64_t connection_serial, std::string *reason);
 
       // find qmaster
       static int get_qm_name(char *master_host, const char *master_file, std::string &err_str);
@@ -81,7 +82,7 @@ namespace ocs::gdi {
       static int write_qm_name(const char *master_host, const char *master_file, std::string &err_str);
       static int write_qm_name(const char *master_host, const char *master_file);
       static const char *gdi_get_act_master_host(bool reread);
-      static int gdi_is_alive(ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
+      static int gdi_is_alive(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, std::string *not_ready_reason = nullptr);
 
       // connect to qmaster
       static int prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer_list);

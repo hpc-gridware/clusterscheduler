@@ -545,6 +545,9 @@ qmaster_init() {
  * and the operating system did not get around to free the port or there
  * is a qmaster already running.
  *
+ * It does not open the port for clients: qmaster listens since prepare_enroll() and refuses clients until
+ * its startup is done (CS-3522).
+ *
  * @note MT-NOTE: communication_setup() is NOT MT safe
  */
 static void
@@ -615,8 +618,7 @@ communication_setup() {
    cl_com_update_parameter_list(qmaster_params ? qmaster_params->c_str() : nullptr);
    DPRINTF("received qmaster_params are: %s\n", ocs_conf_c_str(qmaster_params));
 
-   /* now enable qmaster communication */
-   cl_commlib_set_global_param(CL_COMMLIB_DELAYED_LISTEN, false);
+   // qmaster listens since its commlib handle exists; clients are admitted once the startup is done (CS-3522)
 
    DRETURN_VOID;
 } /* communication_setup() */

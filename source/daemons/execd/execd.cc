@@ -35,6 +35,7 @@
 /** @file
  * @brief sge_execd - runs the jobs qmaster assigns to this host
  */
+#include <algorithm>
 #include <cstring>
 #include <sys/stat.h>
 #include <cerrno>
@@ -327,7 +328,9 @@ int main(int argc, char **argv) {
     * adds itself to the cluster is not known to the qmaster before it registered and may not read
     * the configuration yet. See the qmaster_params AUTO_ADD_HOSTS.
     */
-   while (sge_execd_register_at_qmaster(false) != 0) {
+   int register_ret;
+   int starting_pause = 1;
+   while ((register_ret = sge_execd_register_at_qmaster(false)) != 0) {
       if (ocs::gdi::ClientBase::sge_get_com_error_flag(EXECD, ocs::gdi::SGE_COM_ACCESS_DENIED, true)) {
          /* This is no error */
          DPRINTF("*****  got SGE_COM_ACCESS_DENIED from qmaster  *****\n");
@@ -339,6 +342,13 @@ int main(int argc, char **argv) {
       if (shut_me_down != 0) {
          break;
       }
+      if (register_ret == EXECD_REGISTER_QMASTER_STARTING) {
+         // qmaster is running but still reading its spooled data: try again soon, not after 30 s (CS-3522)
+         sleep(starting_pause);
+         starting_pause = std::min(starting_pause * 2, EXECD_REGISTER_STARTING_MAX_PAUSE);
+         continue;
+      }
+      starting_pause = 1;
       sleep(30);
 
       // the qmaster might have been started on a different host or the act_qmaster file
@@ -477,8 +487,13 @@ static void execd_exit_func(int i) {
  * add local execd name to SGE_EH_LIST in order to register at
  * qmaster
  *
+ * A qmaster that is still reading its spooled data refuses the connection of sge_execd for now (CS-3522). It is
+ * running then: no request is sent, #EXECD_REGISTER_QMASTER_STARTING tells the caller to register again in a few
+ * seconds. The job reports stay in the job report list until qmaster acknowledges them, so the ones that piled up
+ * meanwhile are sent with the next report after the registration.
+ *
  * @param is_restart whether the daemon is re-registering after losing contact
- * @return 0 = success / 1 = error
+ * @return 0 = success / 1 = error / #EXECD_REGISTER_QMASTER_STARTING = qmaster is still starting up
  *
  * @note MT-NOTE: sge_execd_register_at_qmaster() is not MT safe
  */
@@ -487,6 +502,7 @@ int sge_execd_register_at_qmaster(bool is_restart) {
 
    int return_value = 0;
    static int sge_last_register_error_flag = 0;
+   static bool qmaster_starting_reported = false;
    // the answer list, filled through an ocs::tom::ListData ** by gdi_is_alive() and returned by sge_gdi()
    ocs::tom::ListPtr<ocs::tom::AN> alp;
 
@@ -500,7 +516,18 @@ int sge_execd_register_at_qmaster(bool is_restart) {
     * gdi will return with timeout after one minute. If qmaster is not alive
     * we will not try a gdi request!
     */
-   if (master_host != nullptr && ocs::gdi::ClientBase::gdi_is_alive(&alp) == CL_RETVAL_OK) {
+   const int alive = master_host != nullptr ? ocs::gdi::ClientBase::gdi_is_alive(&alp) : CL_RETVAL_UNKNOWN;
+   if (alive == CL_RETVAL_SERVICE_NOT_READY) {
+      // running, but it does not accept the registration before it has read its spooled data (CS-3522)
+      DPRINTF("*****  Register at qmaster - qmaster is still starting up  *****\n");
+      if (!qmaster_starting_reported) {
+         INFO(MSG_EXECD_QMASTERSTARTINGUP_S, master_host);
+         qmaster_starting_reported = true;
+      }
+      DRETURN(EXECD_REGISTER_QMASTER_STARTING);
+   }
+   qmaster_starting_reported = false;
+   if (alive == CL_RETVAL_OK) {
       auto hlp = ocs::tom::ListPtr<ocs::tom::EH>::create("exechost starting");
       hlp->push_back(ocs::tom::ElementPtr<ocs::tom::EH>::create());
 

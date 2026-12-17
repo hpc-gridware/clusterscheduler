@@ -36,8 +36,10 @@
  * @brief sge_qmaster - the cluster's master daemon
  */
 
+#include <atomic>
 #include <csignal>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <iostream>
 
@@ -108,6 +110,17 @@
 
 static void init_sig_action_and_mask();
 
+/// Set once the spooled data is read and the threads answering requests run; until then clients are refused and
+/// qping reports #QMASTER_STATUS_STARTING_UP (CS-3522)
+static std::atomic<bool> qmaster_startup_done{false};
+
+/// The application status a SIRM carries while qmaster is still starting up, see sge_qmaster_application_status()
+static constexpr unsigned long QMASTER_STATUS_STARTING_UP = 4;
+
+static bool
+sge_qmaster_admit_endpoint(const char *comp_host, const char *comp_name, unsigned long comp_id,
+                           std::string *refusal_text);
+
 /**
  * @brief Commlib status callback function
  *
@@ -115,8 +128,8 @@ static void init_sig_action_and_mask();
  *  function. This function is called from the commlib when a connected
  *  client wants to get a SIRM (Status Information Response Message).
  *  The standard client for this action is the qping command.
- *  The callback function is set with cl_com_set_status_func() after
- *  commlib initalization.
+ *  The callback function is set with cl_com_set_status_func() before the
+ *  commlib handle of qmaster is created.
  *  The function is called by a commlib thread which is not in the
  *  context of the qmaster application. This means no qmaster specific
  *  functions should be called (locking of global variables).
@@ -124,6 +137,9 @@ static void init_sig_action_and_mask();
  *  status 1:  one or more threads has reached warning timeout
  *  status 2:  one or more threads has reached error timeout
  *  status 3:  thread alive timeout struct not initalized
+ *  status 4:  qmaster is still starting up, it reads its spooled data and
+ *             refuses clients (CS-3522); the endpoint answers nevertheless, so
+ *             sge_shadowd and a second sge_qmaster see it as running
  *  With monitoring on, the phase timing of the stored procedures (CS-3331) and
  *  of the job submissions (CS-3368) is appended to the info message; it only
  *  reads atomic counters.
@@ -136,12 +152,57 @@ static void init_sig_action_and_mask();
  */
 unsigned long
 sge_qmaster_application_status(std::string *info_message) {
+   if (!qmaster_startup_done.load(std::memory_order_acquire)) {
+      if (info_message != nullptr) {
+         *info_message = MSG_QMASTER_STARTING_UP_STATUS;
+         info_message->append("\n");
+      }
+      return QMASTER_STATUS_STARTING_UP;
+   }
    const uint32_t monitor_time = mconf_get_monitor_time();
    // CS-3331: with monitoring on, the phase timing of the stored procedures follows the thread lines
    // CS-3368: and the phase timing of the job submissions
    const std::string report = monitor_time != 0 ? ocs_procedure_timing_report() + ocs::JobAddTiming::report()
                                                 : std::string{};
    return sge_monitor_status(info_message, monitor_time, report);
+}
+
+/**
+ * @brief Commlib admission callback: refuse clients while qmaster is starting up
+ *
+ *  qmaster listens on its port before it reads the spooled data: the endpoint has to answer a status request
+ *  (SIM) during the whole startup, because sge_shadowd and a second sge_qmaster take the master over only from
+ *  a qmaster that does not answer. A request of a client, however, is not processed before the listener
+ *  threads run, and the client ran into its synchronous receive timeout (CS-3522). So until the startup is done
+ *  only the endpoints are admitted that ask for the status: qping, sge_shadowd and sge_qmaster. All others get
+ *  a connect response "service not ready" with a text that says why, at once; a GDI client takes it as
+ *  transient and sends its request again until its synchronous receive timeout is used up.
+ *
+ *  The function is called by a commlib thread with the connection list locked; it only reads an atomic flag.
+ *
+ * @param comp_host host of the connecting endpoint, not used
+ * @param comp_name component name of the connecting endpoint
+ * @param comp_id component id of the connecting endpoint, not used
+ * @param refusal_text receives the reason when the endpoint is refused
+ * @return true to admit the endpoint, false to refuse it
+ *
+ * @note MT-NOTE: sge_qmaster_admit_endpoint() is MT safe
+ */
+static bool
+sge_qmaster_admit_endpoint([[maybe_unused]] const char *comp_host, const char *comp_name,
+                           [[maybe_unused]] unsigned long comp_id, std::string *refusal_text) {
+   if (qmaster_startup_done.load(std::memory_order_acquire)) {
+      return true;
+   }
+   if (comp_name != nullptr &&
+       (strcmp(comp_name, "qping") == 0 || strcmp(comp_name, CL_COM_DEBUG_CLIENT_NAME) == 0 ||
+        strcmp(comp_name, to_cstr(SHADOWD)) == 0 || strcmp(comp_name, to_cstr(QMASTER)) == 0)) {
+      return true;
+   }
+   if (refusal_text != nullptr) {
+      *refusal_text = MSG_QMASTER_STARTING_UP_REFUSED;
+   }
+   return false;
 }
 
 /**
@@ -250,6 +311,17 @@ int main(int argc, char *argv[]) {
 
    component_set_daemonized(has_daemonized);
 
+   /*
+    * The port is listened on as soon as the commlib handle exists, long before the spooled data is read, so that
+    * sge_shadowd and a second qmaster see this one as running. The hooks refusing clients and reporting the
+    * startup to qping are set before, so no client gets through before qmaster can answer it (CS-3522).
+    */
+   cl_com_set_admission_func(sge_qmaster_admit_endpoint);
+   ret_val = cl_com_set_status_func(sge_qmaster_application_status);
+   if (ret_val != CL_RETVAL_OK) {
+      ERROR(SFNMAX, cl_get_error_text(ret_val));
+   }
+
    /* this must be done as root user to be able to bind ports < 1024 */
    max_enroll_tries = 30;
    while (cl_com_get_handle(to_cstr(QMASTER), 1) == nullptr) {
@@ -273,16 +345,6 @@ int main(int argc, char *argv[]) {
          /* sleep when prepare_enroll() failed */
          sleep(1);
       }
-   }
-
-   /*
-    * now the commlib up and running. Set qmaster application status function
-    * (commlib callback function for qping status information response
-    *  messages (SIRM))
-    */
-   ret_val = cl_com_set_status_func(sge_qmaster_application_status);
-   if (ret_val != CL_RETVAL_OK) {
-      ERROR(SFNMAX, cl_get_error_text(ret_val));
    }
 
    /*
@@ -361,6 +423,10 @@ int main(int argc, char *argv[]) {
       sge_reader_initialize();
       sge_listener_initialize();
       sge_scheduler_initialize(nullptr);
+
+      // the listener threads run, clients are admitted from now on and qping reports the threads (CS-3522)
+      qmaster_startup_done.store(true, std::memory_order_release);
+      cl_com_set_admission_func(nullptr);
 
       INFO("qmaster startup took %f seconds", sge_gmt64_to_gmt32_double(sge_get_gmt64() - start_time));
    } else {

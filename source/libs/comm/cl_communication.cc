@@ -37,6 +37,7 @@
  */
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdarg>
 #include <cstdio>
@@ -648,7 +649,10 @@ int cl_com_create_message(cl_com_message_t **message) {
    return CL_RETVAL_OK;
 }
 
-/** @brief Allocate an empty connection
+/** @brief The serial the next connection gets, see cl_com_connection_t::serial; starts at 1, 0 means none */
+static std::atomic<uint64_t> cl_com_next_connection_serial{1};
+
+/** @brief Allocate an empty connection, with a serial number of its own (CS-3522)
  * @param connection receives it
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
@@ -661,6 +665,7 @@ int cl_com_create_connection(cl_com_connection_t **connection) {
    *connection = ocs::uti::create<cl_com_connection_t>();
 
    /* init connection struct */
+   (*connection)->serial = cl_com_next_connection_serial.fetch_add(1, std::memory_order_relaxed);
    (*connection)->check_endpoint_flag = false;
    (*connection)->is_read_selected = false;
    (*connection)->is_write_selected = false;
@@ -3844,6 +3849,23 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             }
          }
 
+         /* the application may refuse the endpoint for now, e.g. qmaster while it is still starting up (CS-3522);
+          * checked before the endpoint is indexed, so a refused client leaves nothing behind. The condition is
+          * "service not ready", so the client can tell this transient refusal from a denial and retry. */
+         if (connection->crm_state == CL_CRM_CS_CONNECTED) {
+            if (cl_app_admission_func_t admission_func = cl_com_get_admission_func(); admission_func != nullptr) {
+               std::string refusal_text;
+               if (!admission_func(connection->remote->comp_host.c_str(), connection->remote->comp_name.c_str(),
+                                   connection->remote->comp_id, &refusal_text)) {
+                  DPRINTF_LAYER(COMMD_LAYER, "application refuses endpoint for now: %s", refusal_text.c_str());
+                  connection->crm_state = CL_CRM_CS_NOT_READY;
+                  connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_READY;
+                  connection->crm_state_error = std::move(refusal_text);
+                  connection_status_text = connection->crm_state_error.c_str();
+               }
+            }
+         }
+
          if (connection->crm_state == CL_CRM_CS_CONNECTED) {
             cl_com_handle_t *handler = connection->handler;
             if (handler != nullptr) {
@@ -4330,6 +4352,16 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                   break;
                case CL_CRM_CS_ENDPOINT_NOT_UNIQUE:
                   cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ENDPOINT_NOT_UNIQUE, cs_text);
+                  break;
+               case CL_CRM_CS_NOT_READY:
+                  /* transient, the application retries and reports it once it gives up (CS-3522). Recorded at
+                   * the handle by the serial of this connection, before the connection and the messages queued on
+                   * it are removed, so a sender whose message was queued on exactly this connection finds it, see
+                   * cl_com_connection_refused_not_ready() */
+                  if (cl_com_handle_t *refused_handle = connection->handler; refused_handle != nullptr) {
+                     refused_handle->refused_not_ready.record(connection->serial, cs_text != nullptr ? cs_text : "");
+                  }
+                  cl_commlib_push_application_error(CL_LOG_INFO, CL_RETVAL_SERVICE_NOT_READY, cs_text);
                   break;
                default:
                   cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_UNKNOWN, cs_text);

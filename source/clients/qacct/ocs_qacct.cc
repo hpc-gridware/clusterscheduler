@@ -682,7 +682,10 @@ int main(int argc, char **argv) {
          if (!is_path_setup) {
             ocs::gdi::ClientBase::prepare_enroll(&alp);
             ocs::gdi::ClientBase::gdi_get_act_master_host(true);
-            if (ocs::gdi::ClientBase::gdi_is_alive(&alp) != CL_RETVAL_OK) {
+            // a qmaster that is still starting up is running: the requests below wait for it like any GDI
+            // request, and fail with a line naming the reason when its startup outlasts the timeout (CS-3522)
+            if (const int alive = ocs::gdi::ClientBase::gdi_is_alive(&alp);
+                alive != CL_RETVAL_OK && alive != CL_RETVAL_SERVICE_NOT_READY) {
                answer_list_output(&alp);
                goto QACCT_EXIT;
             }

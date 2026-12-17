@@ -111,7 +111,8 @@ namespace ocs::gdi {
 
       static int sge_gdi_send_any_request(int synchron, uint32_t *mid, const char *rhost, const char *commproc, int id,
                                           sge_pack_buffer *pb, ClientServerBaseTag tag, uint32_t response_id,
-                                          ocs::tom::ListPtr<ocs::tom::AN> *alpp);
+                                          ocs::tom::ListPtr<ocs::tom::AN> *alpp,
+                                          uint64_t *connection_serial = nullptr);
       static bool sge_gdi_reresolve_check_user(sge_pack_buffer *pb, bool local_uid_gid, bool reresolve_user,
                                                bool reresolve_supp_grp);
 #if defined(OCS_WITH_OPENSSL)

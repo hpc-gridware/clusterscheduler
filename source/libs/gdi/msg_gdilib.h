@@ -126,4 +126,10 @@
 #define MSG_GDI_AUTHINFO_CORRECTINGGROUPNAME_SS _MESSAGE(55023, _("correcting group name from authinfo: " SFQ " to re-resolved name " SFQ))
 #define MSG_GDI_SENDERNAMETOOLONG_UUUU          _MESSAGE(55024, _("refusing a message from component id " sge_u32 ": its sender host name has " sge_u32 " and its component name " sge_u32 " characters, at most " sge_u32 " are allowed"))
 
+
+// CS-3522: qmaster refused the request for now while it was still reading its spooled data, until the timeout
+#define MSG_GDI_QMASTER_NOT_READY_SUSUS         _MESSAGE(55026, _(SFN " using port " sge_u32 " on host " SFQ " did not accept the request within " sge_u32 " seconds: " SFNMAX))
+// CS-3522: the answer was lost and qmaster is starting up again; the request may have been executed, not resent
+#define MSG_GDI_QMASTER_RESTARTING_SUSS         _MESSAGE(55027, _(SFN " using port " sge_u32 " on host " SFQ " is starting up again and the answer to the request was lost, it may have been executed already and is not sent again: " SFNMAX))
+
 // clang-format on
