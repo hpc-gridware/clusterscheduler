@@ -6,7 +6,6 @@
 
 source/clients/qconf/ocs_qconf_attr.cc                       3
 source/clients/qsh/ocs_qsh.cc                                3
-source/daemons/execd/execd_job_exec.cc                       2
 source/daemons/qmaster/sge_give_jobs.cc                      2
 source/daemons/qmaster/sge_host_qmaster.cc                   1
 source/daemons/qmaster/sge_qinstance_qmaster.cc              3

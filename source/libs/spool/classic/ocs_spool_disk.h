@@ -29,6 +29,8 @@
  * logged by the core, as before.
  */
 
+#include <string>
+
 #include "uti/ocs_Exception.h"
 
 #include "tom/ocs_Element.h"
@@ -66,6 +68,7 @@ namespace ocs::spool::classic {
     * @param prefix the directory, or nullptr
     * @param name the file name, or nullptr
     * @param obj_name the kind of object, for the messages logged on a failure
+    * @param error_text if not nullptr, receives the message logged on a failure; untouched on success
     * @return 0 on success; 1 if the handle is empty, no file is named, the object cannot be packed or the file
     *         cannot be written
     * @see Old form: lWriteElemToDisk(); typed form: ocs::tom::ConstElement<T>::write_to_disk()
@@ -73,14 +76,20 @@ namespace ocs::spool::classic {
    template <ocs::tom::ObjectType T>
    [[nodiscard]] int
    ocs_spool_write_elem(const ocs::tom::ConstElement<T> element, const char *prefix, const char *name,
-                        const char *obj_name) {
+                        const char *obj_name, std::string *error_text = nullptr) {
       try {
          element.write_to_disk(prefix, name, obj_name);
-      } catch (const ocs::RuntimeException &) {
-         // logged by the core; 1, as lWriteElemToDisk() gave
+      } catch (const ocs::RuntimeException &e) {
+         // logged by the core, the exception carries the logged text; 1, as lWriteElemToDisk() gave
+         if (error_text != nullptr) {
+            *error_text = e.what();
+         }
          return 1;
-      } catch (const ocs::tom::FieldException &) {
+      } catch (const ocs::tom::FieldException &e) {
          // an empty handle, where lWriteElemToDisk() failed on the null element
+         if (error_text != nullptr) {
+            *error_text = e.what();
+         }
          return 1;
       }
       return 0;

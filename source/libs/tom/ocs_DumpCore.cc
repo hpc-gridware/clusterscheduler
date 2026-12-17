@@ -1000,9 +1000,12 @@ namespace ocs::tom {
                            const char *obj_name) {
       DENTER(TOP_LAYER);
 
+      // the exception carries the text that is logged, so that a caller can report it (CS-609)
+      std::string text;
       if (prefix == nullptr && name == nullptr) {
-         ERROR(SFNMAX, MSG_TOM_WRITETODISK_NOPREFIXANDNOFILENAME);
-         throw ocs::RuntimeException(MSG_TOM_WRITETODISK_NOPREFIXANDNOFILENAME);
+         OCS_LOG_TEXT(text, SFNMAX, MSG_TOM_WRITETODISK_NOPREFIXANDNOFILENAME);
+         ERROR("%s", text.c_str());
+         throw ocs::RuntimeException(text);
       }
 
       sge_pack_buffer pb{};
@@ -1015,29 +1018,32 @@ namespace ocs::tom {
       } catch (const PackException &e) {
          switch (e.code()) {
             case PACK_ENOMEM:
-               ERROR(MSG_TOM_NOTENOUGHMEMORYFORPACKINGXY_SS, obj_name, name ? name : "null");
+               OCS_LOG_TEXT(text, MSG_TOM_NOTENOUGHMEMORYFORPACKINGXY_SS, obj_name, name ? name : "null");
                break;
             case PACK_FORMAT:
-               ERROR(MSG_TOM_FORMATERRORWHILEPACKINGXY_SS, obj_name, name ? name : "null");
+               OCS_LOG_TEXT(text, MSG_TOM_FORMATERRORWHILEPACKINGXY_SS, obj_name, name ? name : "null");
                break;
             default:
-               ERROR(MSG_TOM_UNEXPECTEDERRORWHILEPACKINGXY_SS, obj_name, name ? name : "null");
+               OCS_LOG_TEXT(text, MSG_TOM_UNEXPECTEDERRORWHILEPACKINGXY_SS, obj_name, name ? name : "null");
                break;
          }
-         throw;
+         ERROR("%s", text.c_str());
+         throw ocs::RuntimeException(text);
       }
 
       const std::string filename = element_file(prefix, name);
       SpoolingProfile profile;
       const int fd = SGE_OPEN3(filename.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
       if (fd < 0) {
-         CRITICAL(MSG_TOM_CANTOPENXFORWRITINGOFYZ_SSS, filename.c_str(), obj_name, ocs_strerror(errno));
-         throw ocs::RuntimeException("cannot open " + filename + " for writing");
+         OCS_LOG_TEXT(text, MSG_TOM_CANTOPENXFORWRITINGOFYZ_SSS, filename.c_str(), obj_name, ocs_strerror(errno));
+         CRITICAL("%s", text.c_str());
+         throw ocs::RuntimeException(text);
       }
       if (sge_writenbytes(fd, pb.bytes.data(), pb.bytes_used) != static_cast<int>(pb.bytes_used)) {
-         CRITICAL(MSG_TOM_CANTWRITEXTOFILEY_SS, obj_name, filename.c_str());
+         OCS_LOG_TEXT(text, MSG_TOM_CANTWRITEXTOFILEY_SS, obj_name, filename.c_str());
+         CRITICAL("%s", text.c_str());
          close(fd);
-         throw ocs::RuntimeException("cannot write " + filename);
+         throw ocs::RuntimeException(text);
       }
       close(fd);
 

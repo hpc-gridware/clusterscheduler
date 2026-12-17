@@ -87,16 +87,32 @@ static ocs::tom::ElementPtr<ocs::tom::JAT> ja_task_create_from_file(uint32_t job
                                                                     const char *pe_task_id, sge_spool_flags_t flags);
 
 static int ja_task_write_to_disk(ocs::tom::Element<ocs::tom::JAT> ja_task, uint32_t job_id, const char *pe_task_id,
-                                 sge_spool_flags_t flags);
+                                 sge_spool_flags_t flags, std::string *error_text);
 
 static int job_write_ja_task_part(ocs::tom::Element<ocs::tom::JB> job, uint32_t ja_task_id, const char *pe_task_id,
-                                  sge_spool_flags_t flags);
+                                  sge_spool_flags_t flags, std::string *error_text);
 
 static int job_write_as_single_file(ocs::tom::ConstElement<ocs::tom::JB> job, uint32_t ja_task_id,
-                                    sge_spool_flags_t flags);
+                                    sge_spool_flags_t flags, std::string *error_text);
 
 static ocs::tom::ElementPtr<ocs::tom::JB> job_create_from_file(uint32_t job_id, uint32_t task_id,
                                                                sge_spool_flags_t flags);
+
+/**
+ * @brief Report a failed rename() of a temporary spool file as the reason of a failed write
+ *
+ * Called right after rename() failed, errno is still its error.
+ *
+ * @param error_text if not nullptr, receives the message
+ * @param from the temporary file
+ * @param to the spool file
+ */
+static void rename_failed(std::string *error_text, const std::string &from, const std::string &to) {
+   const int error = errno;
+   if (error_text != nullptr) {
+      OCS_LOG_TEXT(*error_text, MSG_FILE_RENAMEFAILED_SSS, from.c_str(), to.c_str(), ocs_strerror(error));
+   }
+}
 
 static int job_has_to_spool_one_file(ocs::tom::ConstElement<ocs::tom::JB> job,
                                      ocs::tom::ConstList<ocs::tom::PE> pe_list, sge_spool_flags_t flags);
@@ -338,11 +354,13 @@ pe_task_create_from_file(const uint32_t job_id, const uint32_t ja_task_id, const
  * @param ja_taskid 0 or a allowed array job task id
  * @param pe_task_id pe task id
  * @param flags where/how should we spool the object SPOOL_WITHIN_EXECD       -> has to be used within the execd SPOOL_DEFAULT            -> if no other flags are needed
+ * @param error_text if not nullptr, receives the reason of a failure (the message logged for it, or the failed
+ *                   rename); untouched on success
  *
  * @return 0 on success otherwise != 0
  */
 int job_write_spool_file(const ocs::tom::Element<ocs::tom::JB> job, const uint32_t ja_taskid,
-                         const char *pe_task_id, const sge_spool_flags_t flags) {
+                         const char *pe_task_id, const sge_spool_flags_t flags, std::string *error_text) {
    DENTER(TOP_LAYER);
 
    int ret = 0;
@@ -356,13 +374,13 @@ int job_write_spool_file(const ocs::tom::Element<ocs::tom::JB> job, const uint32
    const auto master_pe_list = ocs::DataStore::master_list<SGE_TYPE_PE>();
    const uint32_t job_id = job.get<JB_job_number>();
    if (job_is_spooled_as_one_file(job, job_id, ja_taskid, master_pe_list, flags)) {
-      ret = job_write_as_single_file(job, ja_taskid, flags);
+      ret = job_write_as_single_file(job, ja_taskid, flags, error_text);
    } else {
       if (!ocs::uti::has_all(flags, SPOOL_ONLY_JATASK) && !ocs::uti::has_all(flags, SPOOL_ONLY_PETASK)) {
-         ret = job_write_common_part(job, ja_taskid, flags);
+         ret = job_write_common_part(job, ja_taskid, flags, error_text);
       }
       if (!ret && !ocs::uti::has_all(flags, SPOOL_IGNORE_TASK_INSTANCES)) {
-         ret = job_write_ja_task_part(job, ja_taskid, pe_task_id, flags);
+         ret = job_write_ja_task_part(job, ja_taskid, pe_task_id, flags, error_text);
       }
    }
 
@@ -450,11 +468,12 @@ static int job_is_spooled_as_one_file(const ocs::tom::ConstElement<ocs::tom::JB>
  * @param job the job
  * @param ja_task_id the array task the path is built for
  * @param flags spooling flags, see `sge_spool_flags_t`
+ * @param error_text if not nullptr, receives the reason of a failure
  *
  * @return 0 on success, else != 0
  */
 static int job_write_as_single_file(const ocs::tom::ConstElement<ocs::tom::JB> job, const uint32_t ja_task_id,
-                                    const sge_spool_flags_t flags) {
+                                    const sge_spool_flags_t flags, std::string *error_text) {
    DENTER(TOP_LAYER);
 
    int ret = 0;
@@ -466,8 +485,10 @@ static int job_write_as_single_file(const ocs::tom::ConstElement<ocs::tom::JB> j
                                              nullptr);
    const auto tmp_spool_file = sge_get_file_path(JOB_SPOOL_DIR_AS_FILE, FORMAT_DOT_FILENAME, flags, job_id,
                                                  ja_task_id, nullptr);
-   ret = ocs::spool::classic::ocs_spool_write_elem<ocs::tom::JB>(job, tmp_spool_file.c_str(), nullptr, "job");
+   ret = ocs::spool::classic::ocs_spool_write_elem<ocs::tom::JB>(job, tmp_spool_file.c_str(), nullptr, "job",
+                                                                 error_text);
    if (!ret && (rename(tmp_spool_file.c_str(), spool_file.c_str()) == -1)) {
+      rename_failed(error_text, tmp_spool_file, spool_file);
       ret = 1;
    }
    if (ret != 0) {
@@ -486,11 +507,12 @@ static int job_write_as_single_file(const ocs::tom::ConstElement<ocs::tom::JB> j
  * @param ja_task_id the array task to write, or 0 for all
  * @param pe_task_id the parallel task to write, or nullptr for all
  * @param flags spooling flags, see `sge_spool_flags_t`
+ * @param error_text if not nullptr, receives the reason of a failure
  *
  * @return 0 on success, else the error of the first array task that failed
  */
 static int job_write_ja_task_part(const ocs::tom::Element<ocs::tom::JB> job, const uint32_t ja_task_id,
-                                  const char *pe_task_id, sge_spool_flags_t flags) {
+                                  const char *pe_task_id, sge_spool_flags_t flags, std::string *error_text) {
    DENTER(TOP_LAYER);
 
    int ret = 0;
@@ -511,7 +533,7 @@ static int job_write_ja_task_part(const ocs::tom::Element<ocs::tom::JB> job, con
             flags = (sge_spool_flags_t)((int)flags | SPOOL_HANDLE_PARALLEL_TASKS);
          }
 
-         ret = ja_task_write_to_disk(ja_task, job_id, pe_task_id, flags);
+         ret = ja_task_write_to_disk(ja_task, job_id, pe_task_id, flags, error_text);
          if (ret) {
             DTRACE;
             break;
@@ -530,11 +552,12 @@ static int job_write_ja_task_part(const ocs::tom::Element<ocs::tom::JB> job, con
  * @param job the job
  * @param ja_task_id the array task the write was triggered by
  * @param flags spooling flags, see `sge_spool_flags_t`
+ * @param error_text if not nullptr, receives the reason of a failure
  *
  * @return 0 on success, else 1
  */
 int job_write_common_part(const ocs::tom::Element<ocs::tom::JB> job, const uint32_t ja_task_id,
-                          const sge_spool_flags_t flags) {
+                          const sge_spool_flags_t flags, std::string *error_text) {
    DENTER(TOP_LAYER);
 
    int ret = 0;
@@ -548,10 +571,12 @@ int job_write_common_part(const ocs::tom::Element<ocs::tom::JB> job, const uint3
                                                        ja_task_id, nullptr);
 
    auto ja_tasks = job.exchange<JB_ja_tasks>(nullptr);
-   ret = ocs::spool::classic::ocs_spool_write_elem<ocs::tom::JB>(job, tmp_spoolpath_common.c_str(), nullptr, "job");
+   ret = ocs::spool::classic::ocs_spool_write_elem<ocs::tom::JB>(job, tmp_spoolpath_common.c_str(), nullptr, "job",
+                                                                 error_text);
    static_cast<void>(job.exchange<JB_ja_tasks>(std::move(ja_tasks)));
 
    if (!ret && (rename(tmp_spoolpath_common.c_str(), spoolpath_common.c_str()) == -1)) {
+      rename_failed(error_text, tmp_spoolpath_common, spoolpath_common);
       DTRACE;
       ret = 1;
    }
@@ -575,11 +600,12 @@ int job_write_common_part(const ocs::tom::Element<ocs::tom::JB> job, const uint3
  * @param job_id the job
  * @param pe_task_id the parallel task to write, or nullptr for all
  * @param flags spooling flags, see `sge_spool_flags_t`
+ * @param error_text if not nullptr, receives the reason of a failure
  *
  * @return 0 on success, else != 0
  */
 static int ja_task_write_to_disk(const ocs::tom::Element<ocs::tom::JAT> ja_task, const uint32_t job_id,
-                                 const char *pe_task_id, const sge_spool_flags_t flags) {
+                                 const char *pe_task_id, const sge_spool_flags_t flags, std::string *error_text) {
    DENTER(TOP_LAYER);
 
    const bool handle_pe_tasks = ocs::uti::has_all(flags, SPOOL_HANDLE_PARALLEL_TASKS);
@@ -607,10 +633,11 @@ static int ja_task_write_to_disk(const ocs::tom::Element<ocs::tom::JAT> ja_task,
          auto tmp_task_list = ja_task.exchange<JAT_task_list>(nullptr);
          /* spool ja_task to temporary file */
          ret = ocs::spool::classic::ocs_spool_write_elem<ocs::tom::JAT>(ja_task, tmp_task_spool_file.c_str(),
-                                                                        nullptr, "ja_task");
+                                                                        nullptr, "ja_task", error_text);
          static_cast<void>(ja_task.exchange<JAT_task_list>(std::move(tmp_task_list)));
          /* make spooling permanent = COMMIT */
          if (!ret && (rename(tmp_task_spool_file.c_str(), task_spool_file.c_str()) == -1)) {
+            rename_failed(error_text, tmp_task_spool_file, task_spool_file);
             DTRACE;
             ret = 1;    // the task is not spooled: report it (CS-3120)
             goto error;
@@ -642,9 +669,10 @@ static int ja_task_write_to_disk(const ocs::tom::Element<ocs::tom::JAT> ja_task,
 
             /* spool pe_task to temporary file */
             ret = ocs::spool::classic::ocs_spool_write_elem<ocs::tom::PET>(pe_task, tmp_pe_task_spool_file.c_str(),
-                                                                           nullptr, "pe_task");
+                                                                           nullptr, "pe_task", error_text);
             /* make spooling permanent = COMMIT */
             if (!ret && (rename(tmp_pe_task_spool_file.c_str(), pe_task_spool_file.c_str()) == -1)) {
+               rename_failed(error_text, tmp_pe_task_spool_file, pe_task_spool_file);
                DTRACE;
                ret = 1;    // the pe task is not spooled: report it (CS-3120)
                goto error;
@@ -676,9 +704,10 @@ static int ja_task_write_to_disk(const ocs::tom::Element<ocs::tom::JAT> ja_task,
 
       /* spool ja_task to temporary file */
       ret = ocs::spool::classic::ocs_spool_write_elem<ocs::tom::JAT>(ja_task, tmp_task_spool_file.c_str(), nullptr,
-                                                                     "ja_task");
+                                                                     "ja_task", error_text);
       /* make spooling permanent = COMMIT */
       if (!ret && (rename(tmp_task_spool_file.c_str(), task_spool_file.c_str()) == -1)) {
+         rename_failed(error_text, tmp_task_spool_file, task_spool_file);
          DTRACE;
          ret = 1;    // the task is not spooled: report it (CS-3120)
          goto error;

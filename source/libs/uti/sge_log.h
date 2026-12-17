@@ -44,6 +44,8 @@
 #include <cinttypes>
 #include "msg_utilib.h"
 
+#include "uti/ocs_string_format.h"
+
 #include "uti/sge_component.h"
 
 /// pseudo log level for profiling output, which is always written
@@ -266,6 +268,28 @@ if (LOG_INFO <= std::max(log_state_get_log_level(), LOG_WARNING)) { \
    sge_log(LOG_DEBUG, log_buffer, __FILE__, __LINE__); \
 } void()
 #endif
+#endif
+
+/**
+ * @brief Format a message into a std::string as CRITICAL, ERROR and WARNING format their log line
+ *
+ * The gettext message id output is switched on while the arguments are evaluated, as these log macros do, so that
+ * the string holds the very text they would log. For a text that is logged and used otherwise as well (an answer,
+ * a job log entry, an error text returned to the caller): format it with this macro, then log it with "%s".
+ *
+ * @param out the std::string that receives the text
+ * @param ... printf style format string followed by its arguments
+ */
+#ifdef __SGE_COMPILE_WITH_GETTEXT__
+#   define OCS_LOG_TEXT(out, ...) { \
+   sge_set_message_id_output(1); \
+   ocs::uti::sprintf_assign((out), __VA_ARGS__); \
+   sge_set_message_id_output(0); \
+} void()
+#else
+#   define OCS_LOG_TEXT(out, ...) { \
+   ocs::uti::sprintf_assign((out), __VA_ARGS__); \
+} void()
 #endif
 
 /**

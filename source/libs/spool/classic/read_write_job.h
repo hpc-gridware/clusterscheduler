@@ -37,6 +37,8 @@
  * @brief The job spool directory: one file per job, array task and parallel task
  */
 
+#include <string>
+
 #include "tom/ocs_Types.h"
 
 #include "uti/sge_spool.h"
@@ -45,7 +47,7 @@
 #include "sgeobj/tom/ocs_tom_JB.h"
 
 int job_write_spool_file(ocs::tom::Element<ocs::tom::JB> job, uint32_t ja_taskid, const char *pe_task_id,
-                         sge_spool_flags_t flags);
+                         sge_spool_flags_t flags, std::string *error_text = nullptr);
 
 int job_remove_spool_file(uint32_t job_id, uint32_t ja_taskid,
                           const char *pe_task_id,
@@ -54,4 +56,5 @@ int job_remove_spool_file(uint32_t job_id, uint32_t ja_taskid,
 int job_list_read_from_disk(ocs::tom::ListData **job_list, const char *list_name, int check, sge_spool_flags_t flags,
                             int (*init_function)(ocs::tom::ElementData*));
 
-int job_write_common_part(ocs::tom::Element<ocs::tom::JB> job, uint32_t ja_task_id, sge_spool_flags_t flags);
+int job_write_common_part(ocs::tom::Element<ocs::tom::JB> job, uint32_t ja_task_id, sge_spool_flags_t flags,
+                          std::string *error_text = nullptr);

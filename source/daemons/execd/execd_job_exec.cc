@@ -421,9 +421,9 @@ static int handle_job(ocs::tom::ElementPtr<ocs::tom::JB> &owned_job, const ocs::
 
    if (!mconf_get_simulate_jobs()) {
       jelem.set<JB_script_size>(0);
-      if (job_write_spool_file(jelem, jataskid, nullptr, SPOOL_WITHIN_EXECD)) {
-         /* SGE_EVENT is written by job_write_spool_file() */
-         err_str = SGE_EVENT;
+      // the reason of a failure comes back from the write itself: the log buffer was overwritten by a later log
+      // line or, for a failed rename, not written at all (CS-609)
+      if (job_write_spool_file(jelem, jataskid, nullptr, SPOOL_WITHIN_EXECD, &err_str)) {
          goto Error;
       }
    }
@@ -446,7 +446,7 @@ static int handle_job(ocs::tom::ElementPtr<ocs::tom::JB> &owned_job, const ocs::
 Error:
    if (report_job_error) {
       // nullptr when no error text was written, as before CS-3463 (only for an empty job or
-      // array task handle in sge_make_ja_task_active_dir(), or an empty SGE_EVENT)
+      // array task handle in sge_make_ja_task_active_dir())
       execd_job_start_failure(jelem, jatep, nullptr, err_str.empty() ? nullptr : err_str.c_str(), general);
    }
 
@@ -797,9 +797,8 @@ static int handle_task(const ocs::tom::ConstElement<ocs::tom::PETR> petrep, char
    petep = jatep.get_or_create<JAT_task_list>("task_list").push_back(std::move(new_petep));
 
    if (!mconf_get_simulate_jobs()) {
-      if (job_write_spool_file(jep, jataskid, nullptr, SPOOL_WITHIN_EXECD)) {
-         // a copy, SGE_EVENT may be overwritten while the failure is handled
-         const std::string err_str = SGE_EVENT;
+      std::string err_str;
+      if (job_write_spool_file(jep, jataskid, nullptr, SPOOL_WITHIN_EXECD, &err_str)) {
          handle_task_start_failure(jep, jatep, petep, err_str.c_str(), 1);
          goto Error;
       }
