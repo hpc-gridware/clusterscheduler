@@ -1287,11 +1287,16 @@ sge_commit_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_jatep,
       case COMMIT_ST_RESCHEDULED:
       case COMMIT_ST_USER_RESCHEDULED:
       case COMMIT_ST_FAILED_AND_ERROR:
-         WARNING(MSG_JOB_RESCHEDULE_UU, jobid, jataskid);
+         {
+            // the job log entry is the logged text
+            std::string text;
+            OCS_LOG_TEXT(text, MSG_JOB_RESCHEDULE_UU, jobid, jataskid);
+            WARNING("%s", text.c_str());
 
-         ocs::ReportingFileWriter::create_job_logs(nullptr, now, JL_RESTART, MSG_QMASTER, qualified_hostname,
-                                                   jr, jep, jatep,
-                                                   ocs::tom::ConstElement<ocs::tom::PET>(), SGE_EVENT);
+            ocs::ReportingFileWriter::create_job_logs(nullptr, now, JL_RESTART, MSG_QMASTER, qualified_hostname,
+                                                      jr, jep, jatep,
+                                                      ocs::tom::ConstElement<ocs::tom::PET>(), text.c_str());
+         }
          /* JG: TODO: no accounting record created? Or somewhere else? */
          /* add a reschedule unknown list entry to all slave
             hosts where a part of that job ran */
@@ -1538,10 +1543,15 @@ sge_commit_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_jatep,
 
       case COMMIT_ST_DELIVERY_FAILED:
          /* The same as case COMMIT_ST_RESCHEDULED except sge_clear_granted_resources() may not increase free slots. */
-         WARNING(MSG_JOB_RESCHEDULE_UU, jobid, jataskid);
-         ocs::ReportingFileWriter::create_job_logs(nullptr, now, JL_RESTART, MSG_QMASTER, qualified_hostname,
-                                                   jr, jep, jatep,
-                                                   ocs::tom::ConstElement<ocs::tom::PET>(), SGE_EVENT);
+         {
+            // the job log entry is the logged text
+            std::string text;
+            OCS_LOG_TEXT(text, MSG_JOB_RESCHEDULE_UU, jobid, jataskid);
+            WARNING("%s", text.c_str());
+            ocs::ReportingFileWriter::create_job_logs(nullptr, now, JL_RESTART, MSG_QMASTER, qualified_hostname,
+                                                      jr, jep, jatep,
+                                                      ocs::tom::ConstElement<ocs::tom::PET>(), text.c_str());
+         }
          jatep.set<JAT_status>(JIDLE);
          jatep.set<JAT_state>(JQUEUED | JWAITING);
          sge_clear_granted_resources(jep, jatep, 0, monitor, gdi_session);

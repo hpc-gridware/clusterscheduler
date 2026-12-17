@@ -1551,7 +1551,9 @@ notify(const ocs::tom::Element<ocs::tom::EH> lel, ocs::gdi::Packet *packet, ocs:
          INFO_ANSWER(&(task->answer_list), STATUS_OK, MSG_COM_NOTIFICATION_SSS, action_str,
                      (execd_alive ? "" : MSG_OBJ_UNKNOWN), hostname);
       }
-      DPRINTF("%s\n", SGE_EVENT);
+      if (const auto last = task->answer_list->back()) {
+         DPRINTF("%s\n", last.get<AN_text>());
+      }
    }
 
    if (kill_jobs) {

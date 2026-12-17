@@ -535,9 +535,10 @@ qinstance_modify_attributes(const ocs::tom::Element<ocs::tom::QU> this_elem,
                 * Add a message which explains the reason for
                 * ambiguous state
                 */
-               snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ATTR_HASAMBVAL_SSS, attr.name, matching_host_or_group,
-                        matching_group);
-               qinstance_message_add(this_elem, QI_AMBIGUOUS, SGE_EVENT);
+               std::string text;
+               ocs::uti::sprintf_assign(text, MSG_ATTR_HASAMBVAL_SSS, attr.name, matching_host_or_group,
+                                        matching_group);
+               qinstance_message_add(this_elem, QI_AMBIGUOUS, text.c_str());
             }
          }
          *is_ambiguous |= tmp_is_ambiguous;
