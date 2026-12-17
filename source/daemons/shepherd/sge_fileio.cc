@@ -238,31 +238,6 @@ FCLOSE_ERROR:
    return false;
 }
 
-/** @brief Record that a task was signalled, and with what result
- * @param filename the file to write
- * @param task_id the task
- * @param exit_status the status to record
- * @return true on success
- */
-bool shepherd_write_sig_info_file(const char *filename, const char *task_id, uint32_t exit_status) {
-   bool ret = true;
-   FILE *fp = nullptr;
-
-   fp = fopen(filename, "a");
-   if (fp != nullptr) {
-      FPRINTF((fp, "%s " sge_u32 "\n", task_id, exit_status));
-      FCLOSE(fp);
-   } else {
-      shepherd_error(1, MSG_FILE_NOOPEN_SS, filename, ocs_strerror(errno));
-      ret = false;
-   }
-   return ret;
-FPRINTF_ERROR:
-FCLOSE_ERROR:
-   shepherd_error(1, MSG_FILE_NOCLOSE_SS, filename, ocs_strerror(errno));
-   return false;
-}
-
 /** @brief Record which processor set the job was placed in
  * @param proc_set the processor set
  * @return true on success
