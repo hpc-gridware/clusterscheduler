@@ -59,22 +59,24 @@ first_answer_text(const ocs::tom::ConstList<ocs::tom::AN> answer_list) {
  *
  * ulong_parse_date_time_from_string() parses an attacker-controlled
  * [[CC]YY]MMDDhhmm[.SS] date/time string (qsub/qalter -a, qacct -b/-e, DRMAA)
- * into seconds since the epoch. An input of OCS_DATE_TIME_MAX_LENGTH (= 2048)
- * bytes or more is rejected; up to CS-3559 the string was copied into a stack
- * buffer of that size.
+ * into seconds since the epoch. The string is no longer copied: its length is
+ * checked against OCS_DATE_TIME_MAX_LENGTH (= 2048), and an input of that many
+ * bytes or more is rejected by the length guard. Since CS-3559 the constant
+ * replaces the size of the stack buffer the string was copied into before, and
+ * the guard keeps the limit that buffer set.
  *
  * SECURITY REGRESSION (CS-2349, MEDIUM-SGEOBJ-001, CWE-193/CWE-787): the length
  * guard used to be 'strlen(string) > OCS_DATE_TIME_MAX_LENGTH', which let a string of
  * length exactly 2048 through, after which strcpy() wrote 2049 bytes (data + NUL)
- * into the 2048-byte buffer — a one-byte out-of-bounds stack write. The fix
- * rejects 'strlen(string) >= OCS_DATE_TIME_MAX_LENGTH'.
+ * into the 2048-byte buffer — a one-byte out-of-bounds stack write. CS-2349
+ * changed it to 'strlen(string) >= OCS_DATE_TIME_MAX_LENGTH', the check that is
+ * still made today.
  *
- * The single-NUL overflow is not deterministically observable, but the boundary
- * fix has a clean behavioural discriminator: an input of exactly 2048 bytes is
- * now rejected by the length guard ("Starttime ... exceeds maximum"), whereas
- * the buggy code passed the guard, overflowed, and only later rejected the value
- * as a malformed date ("Invalid format of date/hour-minute field"). T03
- * therefore fails against the unpatched code.
+ * The boundary has a clean behavioural discriminator: an input of exactly 2048
+ * bytes is rejected by the length guard ("Starttime ... exceeds maximum"), whereas
+ * the old code passed the guard and only later rejected the value as a malformed
+ * date ("Invalid format of date/hour-minute field"). T03 therefore keeps the
+ * limit at OCS_DATE_TIME_MAX_LENGTH and the guard in front of the format check.
  *
  * @return nothing; CHECK records the results
  */
@@ -92,8 +94,8 @@ test_parse_date_time() {
    }
 
    // T02: RED->GREEN. An input of exactly OCS_DATE_TIME_MAX_LENGTH bytes must be
-   //      rejected by the length guard, *before* the copy. With the off-by-one
-   //      it slipped through into the strcpy.
+   //      rejected by the length guard, before the format check. With the
+   //      off-by-one of CS-2349 it passed the guard.
    {
       std::string s(cap, '9'); // exactly 2048 chars
       ocs::tom::ListPtr<ocs::tom::AN> al;
@@ -106,7 +108,7 @@ test_parse_date_time() {
       al.reset();
    }
 
-   // T04: an over-long input (sizeof+1) is likewise rejected by the guard.
+   // T04: an over-long input (OCS_DATE_TIME_MAX_LENGTH+1) is likewise rejected by the guard.
    {
       std::string s(cap + 1, '9');
       ocs::tom::ListPtr<ocs::tom::AN> al;
@@ -119,8 +121,8 @@ test_parse_date_time() {
       al.reset();
    }
 
-   // T06: a string just under the buffer capacity (sizeof-1) must NOT be
-   //      treated as "too long" — it fits with its terminator and proceeds to
+   // T06: a string just under the limit (OCS_DATE_TIME_MAX_LENGTH-1) must NOT be
+   //      treated as "too long" — it passes the length guard and proceeds to
    //      the format check (which rejects it as a malformed date). Guards
    //      against over-tightening the bound.
    {
@@ -446,9 +448,9 @@ int main(int argc, char *argv[]) {
    ocs::module_test::install_gcs_model();
 
    return ocs::module_test::run(argc, argv, {
-      {"ULONG-01", "date/time parsing at the buffer boundary (CS-2349)",
+      {"ULONG-01", "date/time parsing at the length limit (CS-2349)",
        "ulong_parse_date_time_from_string() rejects an input of OCS_DATE_TIME_MAX_LENGTH bytes or more by its "
-       "length guard, before the copy, and still parses a valid date",
+       "length guard, before the format check, and still parses a valid date",
        {"parse a valid MMDDhhmm date",
         "parse an input of exactly OCS_DATE_TIME_MAX_LENGTH bytes and one of OCS_DATE_TIME_MAX_LENGTH+1 bytes",
         "parse an input of OCS_DATE_TIME_MAX_LENGTH-1 bytes",
