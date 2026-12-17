@@ -1428,13 +1428,25 @@ void ocs::QStatJobViewPlain::report_ja_task_concurrency(OutputBuffer &out,
 
 /**
  * @brief Report the job context, as plain text
+ *
+ * A job the qmaster has not seen yet, the one `qsub -verify` shows, holds its context switches as instructions in
+ * `JB_context_change` (CS-3058); the row shows the context the job gets once they are applied (CS-3601). A qalter
+ * request holds no `JB_context` and shows no row here; its instructions are its context change.
+ *
  * @param out buffer to write to
  * @param job the job
+ * @return none
  */
 void ocs::QStatJobViewPlain::report_ctx_list(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
    DENTER(TOP_LAYER);
    if (job.has<JB_context>()) {
-      if (ocs::tom::ConstList<ocs::tom::VA> list = job.get<JB_context>()) {
+      ocs::tom::ListPtr<ocs::tom::VA> effective;
+      ocs::tom::ConstList<ocs::tom::VA> list = job.get<JB_context>();
+      if (job.has<JB_context_change>() && job.get<JB_context_change>()) {
+         effective = ocs_context_get_effective(job);
+         list = effective ? effective.get() : ocs::tom::ConstList<ocs::tom::VA>();
+      }
+      if (list) {
          constexpr int fields[] = {VA_variable, VA_value, 0};
          delis[0] = "=";
          out.format("{:<{}} ", ocs::ascii_width("context:"), left_width);
