@@ -106,6 +106,7 @@ static ocs::tom::ElementPtr<ocs::tom::JB> job_create_from_file(uint32_t job_id, 
  * @param error_text if not nullptr, receives the message
  * @param from the temporary file
  * @param to the spool file
+ * @return nothing
  */
 static void rename_failed(std::string *error_text, const std::string &from, const std::string &to) {
    const int error = errno;

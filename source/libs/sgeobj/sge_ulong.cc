@@ -262,6 +262,7 @@ std::string &ocs_double_append(std::string &out, const double value, const ocs::
  * @param[out] this_ulong  the result of the parse, set to -1 (cast to uint32_t)
  * @param[out] answer_list receives the error answer; if nullptr the message is printed to stderr instead
  * @param[in]  text        the error message
+ * @return nothing
  */
 static void
 date_parse_error(uint32_t *this_ulong, ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *text) {

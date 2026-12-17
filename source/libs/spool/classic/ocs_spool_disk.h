@@ -68,7 +68,8 @@ namespace ocs::spool::classic {
     * @param prefix the directory, or nullptr
     * @param name the file name, or nullptr
     * @param obj_name the kind of object, for the messages logged on a failure
-    * @param error_text if not nullptr, receives the message logged on a failure; untouched on success
+    * @param error_text if not nullptr, receives the reason of a failure: the message logged for it, or for an empty
+    *                   handle the text of the FieldException; untouched on success
     * @return 0 on success; 1 if the handle is empty, no file is named, the object cannot be packed or the file
     *         cannot be written
     * @see Old form: lWriteElemToDisk(); typed form: ocs::tom::ConstElement<T>::write_to_disk()

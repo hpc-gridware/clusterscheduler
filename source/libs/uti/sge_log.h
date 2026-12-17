@@ -45,6 +45,7 @@
 #include "msg_utilib.h"
 
 #include "uti/ocs_string_format.h"
+#include "uti/sge_language.h"
 
 #include "uti/sge_component.h"
 
@@ -285,10 +286,30 @@ if (LOG_INFO <= std::max(log_state_get_log_level(), LOG_WARNING)) { \
  * @param ... printf style format string followed by its arguments
  */
 #ifdef __SGE_COMPILE_WITH_GETTEXT__
+namespace ocs::uti {
+   /**
+    * @brief Switches the gettext message id output of the thread on for its lifetime, also if formatting throws
+    */
+   class MessageIdOutputScope {
+   public:
+      /** @brief Switch the message id output on */
+      MessageIdOutputScope() {
+         sge_set_message_id_output(1);
+      }
+
+      /** @brief Switch the message id output off again */
+      ~MessageIdOutputScope() {
+         sge_set_message_id_output(0);
+      }
+
+      MessageIdOutputScope(const MessageIdOutputScope &) = delete;
+      MessageIdOutputScope &operator=(const MessageIdOutputScope &) = delete;
+   };
+}
+
 #   define OCS_LOG_TEXT(out, ...) { \
-   sge_set_message_id_output(1); \
+   const ocs::uti::MessageIdOutputScope ocs_log_text_message_id_scope; \
    ocs::uti::sprintf_assign((out), __VA_ARGS__); \
-   sge_set_message_id_output(0); \
 } void()
 #else
 #   define OCS_LOG_TEXT(out, ...) { \
