@@ -261,58 +261,6 @@ bool spool_berkeleydb_create_environment(ocs::tom::ListPtr<ocs::tom::AN> *answer
          }
       }
 
-#if 0
-      /* the lock parameters only can be set, if we have local spooling. */
-      {
-         /* worst case scenario: n lockers, all changing m objects in 
-          * parallel 
-          */
-         int lockers = 5;
-         int objects = 5000;
-         int locks = lockers * 2 * objects;
-
-         /* set locking params: max lockers */
-         if (ret) {
-            prof_start_measurement(sge_prof_spoolingio);
-            dbret = env->set_lk_max_lockers(env, lockers);
-            prof_stop_measurement(sge_prof_spoolingio);
-            if (dbret != 0) {
-               answer_list_add_sprintf(answer_list, status_eunknown,
-                                       answer_quality_error,
-                                       msg_berkeley_couldntsetlockers_is,
-                                       dbret, db_strerror(dbret));
-               ret = false;
-            }
-         }
-         /* set locking params: max objects */
-         if (ret) {
-            prof_start_measurement(sge_prof_spoolingio);
-            dbret = env->set_lk_max_objects(env, objects);
-            prof_stop_measurement(sge_prof_spoolingio);
-            if (dbret != 0) {
-               answer_list_add_sprintf(answer_list, status_eunknown,
-                                       answer_quality_error,
-                                       msg_berkeley_couldntsetobjects_is,
-                                       dbret, db_strerror(dbret));
-               ret = false;
-            }
-         }
-         /* set locking params: max locks */
-         if (ret) {
-            prof_start_measurement(sge_prof_spoolingio);
-            dbret = env->set_lk_max_locks(env, locks);
-            prof_stop_measurement(sge_prof_spoolingio);
-            if (dbret != 0) {
-               answer_list_add_sprintf(answer_list, status_eunknown,
-                                       answer_quality_error,
-                                       msg_berkeley_couldntsetlocks_is,
-                                       dbret, db_strerror(dbret));
-               ret = false;
-            } 
-         }
-      }
-#endif
-
       /* open the environment */
       if (ret) {
          int flags = DB_CREATE | DB_INIT_LOCK | DB_INIT_LOG | DB_INIT_MPOOL | 

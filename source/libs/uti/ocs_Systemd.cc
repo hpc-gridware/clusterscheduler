@@ -1164,17 +1164,8 @@ namespace ocs::uti {
          sd_bus_message_unref_func(m);
       }
 
-#if 0
-      // Enable for debugging the situation, that the scope did not exist, according to GetUnit,
-      // but when we try to create it, it suddenly exists.
-      // This can happen if sge_execd forks multiple shepherds in short succession,
-      // they all see that the unit does not exist, but only one of them can create it, the others fail.
-      // Submit an array job to the test host, and you should see the DPRINTF output below.
-      srand(pid);
-      int microsecs = rand() % 1000000;
-      DPRINTF("===> sleeping for %d µsec, then %s shepherd scope %s", microsecs, create ? "creating" : "attaching to", full_scope_name.c_str());
-      usleep(microsecs);
-#endif
+      // A scope that GetUnit reported as missing may exist by the time it is created: execd forks several
+      // shepherds in short succession, all see no unit and only one can create it.
 
       // the scope exists, we can attach the shepherd to it
       if (ret && !create) {

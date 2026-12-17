@@ -624,17 +624,7 @@ static int contracts_post_fork(int ctfd, int pid, char *err_str, int err_length)
    shared_contract_func__ct_tmpl_clear(ctfd);
    close(ctfd);
    if (pid == 0) {
-      /* We modify the child env not to contain SMF vars (not part of the service) */
-#if 0
-   /*
-    * are the unset functions necessary for smf? touching the environment is a real
-    * problem after the fork because the functions which modify the environment are
-    * not asyn-signal safe. This might cause a deadlock in the child.
-    */
-   unsetenv("SMF_FMRI");
-   unsetenv("SMF_METHOD");
-   unsetenv("SMF_RESTARTER");
-#endif
+      // the SMF variables stay in the child environment, changing it after fork() is not async-signal safe
    return pid;
 } else if (pid < 0) {
    return pid;

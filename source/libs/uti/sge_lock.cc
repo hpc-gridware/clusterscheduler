@@ -59,9 +59,7 @@ static double writer_all[NUM_OF_LOCK_TYPES] = {0.0, 0.0};
 static double writer_count[NUM_OF_LOCK_TYPES] = {0.0, 0.0};
 #endif
 
-#if 0
-#define PRINT_LOCK
-#endif
+// define PRINT_LOCK to print every lock and unlock attempt to stdout
 
 /**
  * @brief The Cluster Scheduler Locking API is a mediator between a lock service provider

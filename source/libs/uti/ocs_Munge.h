@@ -74,16 +74,8 @@ private:
    static munge_enum_int_to_str_func_t munge_enum_int_to_str_func;
    static munge_enum_str_to_int_func_t munge_enum_str_to_int_func;
 
-#if 0
-   // Apparently we do not necessarily need a munge context to call munge_encode() and munge_decode().
-   // When nullptr is passed as context it will use default options (?).
-   // Only if we want to configure specific options, e.g. select a specific cipher, we need a context.
-   // As a context may not be shared between threads, we need to create a new context for each thread.
-   // Do this by instantiating an instance of Munge having a context as member.
-   // @todo for now start with just the static functions and see if we need a context later.
-   munge_ctx_t *munge_ctx;
-   Munge();
-#endif
+   // No MUNGE context is used: munge_encode() and munge_decode() take nullptr for the default options. A context,
+   // e.g. to select a cipher, may not be shared between threads and would need one Munge instance per thread.
 
 public:
    /// libmunge's `munge_encode()`; nullptr until #initialize has succeeded

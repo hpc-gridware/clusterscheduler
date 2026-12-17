@@ -284,7 +284,7 @@ if (nk != ok)\
  * Opens the kstat chain on the first call and grows the per-CPU arrays with ocs::uti::c_realloc() when the
  * number of CPUs grows.
  *
- * @param avenrun receives the 1, 5 and 15 minute load averages in the kstat fixed point format
+ * @param avenrun not filled in, the load averages are not read from kstat
  * @return the number of CPUs found, -1 on an error
  */
 int kupdate(int avenrun[3]) {
@@ -329,29 +329,6 @@ int kupdate(int avenrun[3]) {
       perror("kstat_read");
       return -1;
    }
-
-#if 0
-   /* load average */
-   kn = kstat_data_lookup(ks, "avenrun_1min");
-   if (kn)
-      avenrun[0] = kn->value.ui32;
-   kn = kstat_data_lookup(ks, "avenrun_5min");
-   if (kn)
-      avenrun[1] = kn->value.ui32;
-   kn = kstat_data_lookup(ks, "avenrun_15min");
-   if (kn)
-      avenrun[2] = kn->value.ui32;
-
-   /* nproc */
-   kn = kstat_data_lookup(ks, "nproc");
-   if (kn) {
-      nproc = kn->value.ui32;
-#ifdef NO_NPROC
-      if (nproc > maxprocs)
-      reallocproc(2 * nproc);
-#endif
-   }
-#endif
 
    if (changed) {
       int ncpus = 0;
@@ -442,12 +419,6 @@ double get_cpu_load() {
    cpu_load = cpu_states[1] + cpu_states[2] + cpu_states[3] + cpu_states[4];
    DPRINTF("cpu_load %f ( %f %f %f %f )\n", cpu_load,
          cpu_states[1], cpu_states[2], cpu_states[3], cpu_states[4]);
-#if 0
-#if defined(SOLARIS) && !defined(SOLARIS64)
-   DPRINTF("avenrun(%d %d %d) -> (%f %f %f)\n", avenrun[0], avenrun[1], avenrun[2],
-      KERNEL_TO_USER_AVG(avenrun[0]), KERNEL_TO_USER_AVG(avenrun[1]), KERNEL_TO_USER_AVG(avenrun[2]));
-#endif
-#endif
 
    DRETURN(cpu_load);
 }
@@ -725,10 +696,6 @@ static long percentages(int cnt, double *out, long *new_value, long *old_value, 
    half_total = total_change / 2l;
    for (i = 0; i < cnt; i++) {
       *out = ((double) ((*diffs++ * 1000 + half_total) / total_change)) / 10;
-#if 0
-      DPRINTF("diffs: %lu half_total: %lu total_change: %lu -> %f",
-            *diffs, half_total, total_change, *out);
-#endif
       out++;
    }
 

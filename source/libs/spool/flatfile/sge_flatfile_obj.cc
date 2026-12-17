@@ -192,14 +192,6 @@ static constexpr std::tuple ocs_spool_ST_sub{
    OcsSpoolField<ST_name>{nullptr, 0},
 };
 
-#if 0
-static spooling_field ST_sub_fields_binding[] = {
-   {  ST_id,               0, nullptr,                false, nullptr, false, nullptr, nullptr},
-   {  ST_name,             0, nullptr,                false, nullptr, false, nullptr, nullptr},
-   {  NoName,              0, nullptr,                false, nullptr, false, nullptr, nullptr}
-};
-#endif
-
 static constexpr std::tuple ocs_spool_ASTRLIST_sub{
    OcsSpoolField<ASTRLIST_href>{nullptr, 0},
    OcsSpoolField<ASTRLIST_value, ocs_spool_ST_sub>{nullptr, 0},
@@ -722,10 +714,6 @@ static constexpr std::tuple ocs_spool_QU_table{
    OcsSpoolField<QU_xprojects, ocs_spool_PR_sub>{"xprojects", 21, nullptr, nullptr, nullptr, QS},
    OcsSpoolField<QU_calendar>{"calendar", 21, nullptr, nullptr, nullptr, QS},
    OcsSpoolField<QU_initial_state>{"initial_state", 21, nullptr, nullptr, nullptr, QS},
-#if 0
-   OcsSpoolField<QU_fshare>{"fshare", 21, nullptr, nullptr, nullptr, QS},
-   OcsSpoolField<QU_oticket>{"oticket", 21, nullptr, nullptr, nullptr, QS},
-#endif
    OcsSpoolField<QU_s_rt>{"s_rt", 21, nullptr, nullptr, nullptr, QS},
    OcsSpoolField<QU_h_rt>{"h_rt", 21, nullptr, nullptr, nullptr, QS},
    OcsSpoolField<QU_s_cpu>{"s_cpu", 21, nullptr, nullptr, nullptr, QS},
@@ -748,10 +736,6 @@ static constexpr std::tuple ocs_spool_QU_table{
    OcsSpoolField<QU_pending_signal_delivery_time>{"pending_signal_del", 21, nullptr, nullptr, nullptr, QF},
    OcsSpoolField<QU_version>{"version", 21, nullptr, nullptr, nullptr, QF},
    ocs_spool_joker<QU_joker>(21, QF),
-   /* SG: not supported */
-#if 0
-   OcsSpoolField<QU_error_messages>{"error_messages", 21, nullptr, nullptr, nullptr, QF},
-#endif
 };
 
 /* *INDENT-ON* */

@@ -42,10 +42,8 @@
 #include <source_location>
 #include "uti/sge_rmon_macros.h"
 
-#if 0
-/// define to record how long taking a lock takes (not how long it is held); sge_debug_time() prints it
-#define SGE_DEBUG_LOCK_TIME 
-#endif
+// define SGE_DEBUG_LOCK_TIME to record how long taking a lock takes (not how long it is held);
+// sge_debug_time() prints it
 
 #if 1
 /// define to hand out the locks in request order, so writers cannot starve

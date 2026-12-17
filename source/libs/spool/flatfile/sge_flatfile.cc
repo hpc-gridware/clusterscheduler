@@ -1247,31 +1247,6 @@ spool_flatfile_open_file(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                DRETURN(fd);
             }
 
-#if 0 // EB: Remove
-            /* open file */
-#ifdef USE_FOPEN
-            fd = fopen(filepath_in, "w");
-            if (fd == nullptr) {
-#else
-            // owner-only, hardened create (see SP_DEST_SPOOL above, CS-2352)
-            fd = open(filepath_in, O_WRONLY|O_CREAT|O_TRUNC|O_NOFOLLOW, S_IRUSR|S_IWUSR);
-            // O_CREAT does not change the mode of a file that already exists (e.g. a
-            // temp file left behind by an older version) - set it explicitly
-            if (fd != -1 && fchmod(fd, S_IRUSR|S_IWUSR) != 0) {
-               const int saved_errno = errno;
-               close(fd);
-               fd = -1;
-               errno = saved_errno;
-            }
-            if (fd == -1) {
-#endif
-               answer_list_add_sprintf(answer_list, STATUS_EDISK, 
-                                       ANSWER_QUALITY_ERROR, 
-                                       MSG_ERROROPENINGFILEFORWRITING_SS, 
-                                       filepath_in, ocs_strerror(errno));
-               DRETURN(fd);
-            }
-#endif
             filepath_out = filepath_in;
          }   
          break;

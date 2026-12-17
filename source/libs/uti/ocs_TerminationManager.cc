@@ -210,32 +210,16 @@ ocs::TerminationManager::show_stacktrace(uint32_t level) {
 
 /** @brief Allow core dumps to be generated.
  *
- * This method removes the core file size limit and enables core dumps in the kernel.
- * Should be called as `root` in order to succeed.
+ * Not implemented yet (CS-964), does nothing. It is meant to remove the core file size limit and to
+ * enable core dumps in the kernel, called as `root`.
  *
  * @todo
  *    CS-964: Add support for at least LINUX and BSD
  *
- * @return True if core dumps are allowed, false otherwise.
+ * @return always true
  */
 bool
 ocs::TerminationManager::allow_core_dumps() {
-#if 0
-   // Remove core file size limit
-   struct rlimit limit;
-   limit.rlim_cur = RLIM_INFINITY;
-   limit.rlim_max = RLIM_INFINITY;
-   int lret = setrlimit(RLIMIT_CORE, &limit);
-   if (lret == -1) {
-      return false;
-   }
-
-   // Ensure core dumps are enabled in the kernel
-   lret = system("echo 1 > /proc/sys/kernel/core_uses_pid");
-   if (lret == -1) {
-      return false;
-   }
-#endif
    return true;
 }
 

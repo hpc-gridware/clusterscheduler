@@ -373,23 +373,10 @@ std::set<int> get_all_fds(pid_t pid) {
    } else {
       proc_path += std::to_string(pid) + "/fd";
    }
-#if 0
    // Unfortunately, we cannot use the C++ directory_iterator for iterating over /proc/*/fdinfo:
    // It opens itself a file handle which shows up in the /proc/*/fdinfo - but we cannot figure
    // out which one belongs to the iterator!
    // With opendir() we can use dirfd() to get the fd of the directory stream itself and can ignore it.
-   try {
-      std::filesystem::directory_iterator iter{proc_path};
-      for (const auto &entry : iter) {
-         // strict (CS-3423), as below
-         if (int fd = 0; ocs::uti::parse_number(entry.path().filename().string(), fd)) {
-            fds.insert(fd);
-         }
-      }
-   } catch (std::filesystem::filesystem_error &e) {
-      // this should never happen
-   }
-#else
    DIR *cwd = opendir(proc_path.c_str());
    if (cwd == nullptr) {
       DPRINTF("get_all_fds(): cannot open directory %s: %s", proc_path.c_str(), ocs_strerror(errno));
@@ -418,8 +405,6 @@ std::set<int> get_all_fds(pid_t pid) {
       }
       closedir(cwd);
    }
-
-#endif
 
    DRETURN(fds);
 }

@@ -614,11 +614,6 @@ prof_stop_measurement_intern(prof_level level, std::string *error) {
             const clock_t stime =
                theInfo[thread_num][level].tms_end.tms_stime - theInfo[thread_num][level].tms_start.tms_stime;
 
-#if 0
-            if (time < (utime + stime)) {
-               DPRINTF("---> utime + stime > time, difference is %d clock ticks\n", (utime + stime) - time);
-            }
-#endif
             theInfo[thread_num][level].total += time;
             theInfo[thread_num][level].total_utime += utime;
             theInfo[thread_num][level].total_stime += stime;

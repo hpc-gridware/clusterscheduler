@@ -239,24 +239,5 @@ namespace ocs::uti {
 
    }
 
-#if 0
-   Munge *Munge::get_instance() {
-      Munge *ret{nullptr};
-
-      if (lib_handle != nullptr) {
-         ret = new Munge();
-      }
-
-      return ret;
-   }
-
-   Munge::Munge() {
-      munge_ctx = munge_ctx_create_func();
-   }
-
-   void Munge::print_munge_config() {
-   }
-#endif
-
 } // ocs
 #endif
