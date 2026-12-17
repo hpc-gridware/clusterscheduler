@@ -76,7 +76,7 @@ void set_thread_count(int count) {
  * @brief Thread function: lock the global lock in read mode, sleep, then unlock it
  * @param anArg the thread function arguments, unused
  * @return nullptr
- * @see get_thrd_func()
+ * @see get_thread_func()
  */
 static void *thread_function(void *anArg) {
    DENTER(TOP_LAYER);

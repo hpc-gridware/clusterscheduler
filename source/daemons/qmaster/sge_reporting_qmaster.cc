@@ -82,27 +82,15 @@
 #include "sge_reporting_qmaster.h"
 #include "sge_rusage.h"
 
-/****** qmaster/reporting/--Introduction ***************************
-*  NAME
-*     qmaster reporting -- creation of a reporting file 
-*
-*  FUNCTION
-*     This module provides a set of functions that are used to write
-*     the SGE reporting file and the accounting file.
-*
-*     See the manpages accounting.5 and qacct.1 for information about the
-*     accounting file.
-*
-*     The reporting file contains entries for queues, hosts, accounting
-*     and sharetree usage.
-*     It can for example be used to transfer SGE data useful for reporting
-*     and analysis purposes to a database.
-*
-*  SEE ALSO
-*     qmaster/reporting/reporting_initialize()
-*     qmaster/reporting/reporting_shutdown()
-*     qmaster/reporting/reporting_trigger_handler()
-*******************************************************************************/
+/*
+ * qmaster reporting: writes the reporting file and the accounting file.
+ *
+ * See the man pages accounting.5 and qacct.1 for the accounting file. The reporting file
+ * contains entries for queues, hosts, accounting and sharetree usage; it can for example be
+ * used to transfer data for reporting and analysis purposes to a database.
+ *
+ * Entry points: reporting_initialize(), reporting_shutdown(), reporting_trigger_handler().
+ */
 
 /* ------------- public functions ------------- */
 /**

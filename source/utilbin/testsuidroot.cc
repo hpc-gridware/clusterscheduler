@@ -50,50 +50,22 @@
 #include "msg_utilbin.h"
 #include "uti/sge_uidgid.h"
 
-/****** testsuidroot ***************************************
-*
-*  NAME
-*     testsuidroot -- test if suid root flag works
-*
-*  SYNOPSIS
-*     testsuidroot
-*
-*  FUNCTION
-*     Tests, if the set user id flag works for user id root on
-*     the filesystem where testsuidroot is installed (might be
-*     disabled on NFS mounted filesystems).
-*
-*     testsuidroot must be owned by root and the suid flag must be set.
-*     Example:
-*     -rwsr-xr-x   1 root     root        7632 Mar 21 09:23 testsuidroot
-*     
-*     testsuidroot will perform the following checks:
-*        - has the program been started under a uid != 0
-*        - is the effective uid 0
-*        - can the program bind a privileged socket
-*     
-*     If a test fails, testsuid exits with an error message and return code
-*     != 0.
-*
-*  INPUTS
-*     -q - optional parameter, sets quiet mode, no output will be generated
-*
-*  RESULT
-*     0, if all tests are OK
-*     1, if testsuidroot has been started with uid 0
-*     2, if effective uid != 0
-*     3, if binding a privileged port fails
-*
-*  EXAMPLE
-*
-*  NOTES
-*
-*  BUGS
-*
-*  SEE ALSO
-*
-****************************************************************************
-*/
+/**
+ * @brief Test whether the set-user-id flag works for root on the file system of testsuidroot
+ *
+ * It might be disabled on NFS mounted file systems. testsuidroot must be owned by root and
+ * have the suid flag set, e.g.
+ * `-rwsr-xr-x   1 root     root        7632 Mar 21 09:23 testsuidroot`.
+ *
+ * Checks that the program was started under a uid != 0, that the effective uid is 0 and that
+ * it can bind a privileged socket. A failing test is reported with an error message unless `-q`
+ * is given.
+ *
+ * @param argc number of arguments
+ * @param argv arguments; `-q` sets the quiet mode, no output is generated
+ * @return 0 if all tests are OK, 1 if testsuidroot was started with uid 0, 2 if the effective
+ *         uid is not 0, 3 if binding a privileged port fails
+ */
 
 int main(int argc, char *argv[]) {
    int sock;

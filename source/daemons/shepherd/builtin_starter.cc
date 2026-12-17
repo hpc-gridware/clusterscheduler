@@ -1697,31 +1697,15 @@ build_path(int type) {
    }
 }
 
-/****** Shepherd/parse_script_params() *****************************************
-*  NAME
-*     parse_script_params() -- Parse prolog/epilog/pe_start/pe_stop line from
-*                              config
-*
-*  SYNOPSIS
-*     static char *parse_script_params(char **script_file)
-*
-*  FUNCTION
-*     Parses the config value for prolog/epilog/pe_start or pe_stop.
-*     Retrieves the target user (as whom the script should be run) and
-*     eats the target user from the config value string, so that the path of
-*     the script file remains.
-*
-*  INPUTS
-*     char **script_file - Pointer to the string containing the conf value.
-*                          syntax: [<user>@]<path>, e.g. joe@/home/joe/script
-*
-*  OUTPUT
-*     char **script_file - Pointer to the string containing the script path.
-*
-*  RESULT
-*     char* - If one is given, the name of the user.
-*             Else nullptr.
-*******************************************************************************/
+/**
+ * @brief Split the target user off a prolog/epilog/pe_start/pe_stop configuration value
+ *
+ * The value has the syntax `[<user>@]<path> [<arguments>]`, e.g. `joe@/home/joe/script`. The
+ * user part is cut off, so that only the path and the arguments remain in `*script_file`.
+ *
+ * @param script_file in: the configuration value, out: the path and the arguments of the script
+ * @return the name of the user the script is run as, or nullptr if none is given
+ */
 static char *
 parse_script_params(char **script_file) {
    char* target_user = nullptr;
@@ -1737,24 +1721,15 @@ parse_script_params(char **script_file) {
    return target_user;
 }
 
-/****** Shepherd/inherit_env() *************************************************
-*  NAME
-*     inherit_env() -- Test whether the evironment should be inherited from the
-*                       parent process or not
-*
-*  SYNOPSIS
-*     static bool inherit_env()
-*
-*  FUNCTION
-*     Tests the INHERIT_ENV execd param to see if the job should inherit the
-*     environment of the execd that spawned this shepherd.
-*
-*  RESULT
-*     bool - whether the environment should be inherited
-*
-*  NOTES
-*      MT-NOTE: inherit_env() is not MT safe
-*******************************************************************************/
+/**
+ * @brief Test whether the job inherits the environment of the execd that spawned this shepherd
+ *
+ * Evaluates the INHERIT_ENV execd parameter once and caches the result.
+ *
+ * @return true if the environment is inherited, false otherwise
+ *
+ * @note MT-NOTE: inherit_env() is not MT safe
+ */
 static bool inherit_env() {
    if (inherit_environ == -1) {
       /* We have to use search_conf_val() instead of get_conf_val() because this
@@ -1774,32 +1749,17 @@ static bool inherit_env() {
    return (inherit_environ == 1) ? true : false;
 }
 
-/****** builtin_starter/start_qlogin_job() *************************************
-*  NAME
-*     start_qlogin_job() -- starts the qlogin/qrsh (without command) job
-*
-*  SYNOPSIS
-*     static void start_qlogin_job(const char *shell_path)
-*
-*  FUNCTION
-*     Prepares the argument list, the environment and starts the qlogin/qrsh
-*     (without command) job, i.e. usually starts the users login shell.
-*     This function doesn't return if it succeeds, because it exec's the job.
-*
-*  INPUTS
-*     const char *shell_path - The path of the users login shell,
-*                              i.e. "/bin/bash".
-*
-*  RESULT
-*     static void - no result. If this function succeeds, it doesn't return,
-*                   because it execs the job.
-*
-*  NOTES
-*     MT-NOTE: start_qlogin_job() is not MT safe
-*
-*  SEE ALSO
-*     builtin_starter/start_qrsh_job
-*******************************************************************************/
+/**
+ * @brief Start a qlogin job or a qrsh job without command
+ *
+ * Prepares the argument list and the environment and execs the job, usually the login shell
+ * of the user. The function does not return if it succeeds.
+ *
+ * @param shell_path the path of the login shell of the user, e.g. "/bin/bash"
+ *
+ * @note MT-NOTE: start_qlogin_job() is not MT safe
+ * @see start_qrsh_job()
+ */
 static void start_qlogin_job(const char *shell_path) {
    char minusname[50];
 

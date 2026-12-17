@@ -171,27 +171,14 @@ void *get_thread_func_arg() {
    return nullptr;
 }
 
-/****** test_sge_lock_multiple/thread_function() *********************************
-*  NAME
-*     thread_function() -- Thread function to execute 
-*
-*  SYNOPSIS
-*     static void* thread_function(void *anArg) 
-*
-*  FUNCTION
-*     Acquire multiple locks and sleep. Release the locks. After each 'sge_lock()'
-*     and 'sge_unlock()' sleep to increase the probability of interlocked execution. 
-*     Note that we deliberately test the boundaries of 'sge_locktype_t'.
-*
-*  INPUTS
-*     void *anArg - thread function arguments 
-*
-*  RESULT
-*     static void* - none
-*
-*  SEE ALSO
-*     test_sge_lock_multiple/get_thrd_func()
-*******************************************************************************/
+/**
+ * @brief Thread function: measure the cost of variable access, thread local data, pthread_once(),
+ *        a mutex and the read and write lock of LOCK_GLOBAL, each in a loop, and report the times
+ *
+ * @param anArg thread function arguments (not used)
+ * @return nullptr
+ * @see get_thread_func()
+ */
 static void *thread_function(void *anArg) {
    DENTER(TOP_LAYER);
 

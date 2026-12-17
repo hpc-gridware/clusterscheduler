@@ -72,28 +72,16 @@ static void  reap_thrds();
 static int   should_quit();
 
 
-/****** /utilbin/tst_pthread_signals/main() ************************************
-*  NAME
-*     main() -- test pthread signal handling
-*
-*  SYNOPSIS
-*     int main(int argc, char* argv[]) 
-*
-*  FUNCTION
-*     Test pthread signal handling. Create a signal handling thread and multiple
-*     threads which do emit signals. Shutdown if a 'SIGINT' is received.
-*
-*     Please note that all signals are send to the process, not a particular
-*     thread.
-*
-*  INPUTS
-*     int argc     - not used
-*     char* argv[] - not used 
-*
-*  RESULT
-*     int - 0
-*
-*******************************************************************************/
+/**
+ * @brief Test pthread signal handling
+ *
+ * Creates a signal handling thread and multiple threads which emit signals and shuts down when
+ * SIGINT is received. All signals are sent to the process, not to a particular thread.
+ *
+ * @param argc not used
+ * @param argv not used
+ * @return 0
+ */
 int main(int argc, char *argv[]) {
    sigset_t sig_set;
    pthread_t id[NUM_THRDS];
@@ -124,32 +112,14 @@ int main(int argc, char *argv[]) {
    return 0;
 } /* main() */
 
-/****** utilbin/tst_pthread_signals/incr_thrd_cnt() ***************************
-*  NAME
-*     incr_thrd_cnt() -- increment thread count 
-*
-*  SYNOPSIS
-*     static void incr_thrd_cnt() 
-*
-*  FUNCTION
-*     Increment number of active threads. The so called 'main thread' is NOT
-*     counted. The unmber of active threads is used to coordinate the shutdown
-*     process.
-*
-*  INPUTS
-*     void - none 
-*
-*  RESULT
-*     void - none 
-*
-*  NOTES
-*     MT-NOTE: incr_thrd_cnt() is MT safe. 
-*
-*  SEE ALSO
-*     utilbin/tst_pthread_signals/should_quit()
-*     utilbin/tst_pthread_signals/reap_thrds()
-*
-*******************************************************************************/
+/**
+ * @brief Increment the number of active threads
+ *
+ * The main thread is not counted. The number of active threads coordinates the shutdown.
+ *
+ * @note MT-NOTE: incr_thrd_cnt() is MT safe.
+ * @see should_quit(), reap_thrds()
+ */
 static void incr_thrd_cnt() {
    pthread_mutex_lock(&cb.mtx);
    cb.cntr++;
@@ -158,28 +128,17 @@ static void incr_thrd_cnt() {
    return;
 } /* incr_thrd_cnt() */
 
-/****** utilbin/tst_pthread_signals/signal_emitter() ***************************
-*  NAME
-*     signal_emitter() -- emit signals 
-*
-*  SYNOPSIS
-*     static void* signal_emitter(void* anArg) 
-*
-*  FUNCTION
-*     Emit signals, randomly selected from a fixed set of signals. Enter
-*     infinite loop. Select signal. Send signal to the process. After
-*     each iteration check for termination.
-*
-*  INPUTS
-*     void* anArg - not used 
-*
-*  RESULT
-*     void* - nullptr
-*
-*  NOTES
-*     MT-NOTE: signal_emitter() is a thread function.
-*
-*******************************************************************************/
+/**
+ * @brief Thread function: emit signals until the test quits
+ *
+ * Sends signals, randomly selected from a fixed set, to the process and checks for termination
+ * after each iteration.
+ *
+ * @param anArg not used
+ * @return nullptr
+ *
+ * @note MT-NOTE: signal_emitter() is a thread function.
+ */
 static void *signal_emitter(void *anArg) {
    int sig[3] = {SIGPIPE, SIGUSR1, SIGUSR2};
    unsigned int i = (unsigned int)pthread_self(); /* seed */
@@ -202,29 +161,16 @@ static void *signal_emitter(void *anArg) {
    return nullptr;
 } /* signal_emitter() */
 
-/****** utilbin/tst_pthread_signals/should_quit() ******************************
-*  NAME
-*     should_quit() -- should thread quit? 
-*
-*  SYNOPSIS
-*     static int should_quit() 
-*
-*  FUNCTION
-*     Determine if thread should quit. Lock control block mutex. Inspect quit
-*     flag. Decrement thread counter. Signal control block condition variable
-*     waiters. Unlock control block mutex.
-*
-*  INPUTS
-*     void - none 
-*
-*  RESULT
-*     FALSE - continue 
-*     TRUE  - quit
-*
-*  NOTES
-*     MT-NOTE: should_quit() is MT safe. 
-*
-*******************************************************************************/
+/**
+ * @brief Determine whether the calling thread should quit
+ *
+ * Inspects the quit flag under the control block mutex; a quitting thread decrements the thread
+ * counter and signals the waiters of the control block condition variable.
+ *
+ * @return TRUE if the thread should quit, FALSE to continue
+ *
+ * @note MT-NOTE: should_quit() is MT safe.
+ */
 static int should_quit() {
    int res = FALSE;
 
@@ -242,28 +188,17 @@ static int should_quit() {
    return res;
 } /* should_quit() */
 
-/****** utilbin/tst_pthread_signals/signal_waiter() ****************************
-*  NAME
-*     signal_waiter() -- wait for signals
-*
-*  SYNOPSIS
-*     static void* signal_waiter(void* anArg) 
-*
-*  FUNCTION
-*     Wait for signals. Establish recognized signal set. Enter infinite loop.
-*     Wait for signal. Announce signal received. If signal is 'SIGINT', wait
-*     for all other threads (except main thread) to terminate. Terminate.
-*
-*  INPUTS
-*     void* anArg - not used 
-*
-*  RESULT
-*     void* - nullptr
-*
-*  NOTES
-*     MT-NOTE: signal_waiter() is a thread function.
-*
-*******************************************************************************/
+/**
+ * @brief Thread function: wait for signals and announce them
+ *
+ * On SIGINT it waits for all other threads (except the main thread) to terminate and then
+ * terminates.
+ *
+ * @param anArg not used
+ * @return nullptr
+ *
+ * @note MT-NOTE: signal_waiter() is a thread function.
+ */
 static void *signal_waiter(void *anArg) {
    sigset_t set;
    int num;
@@ -314,26 +249,11 @@ static void *signal_waiter(void *anArg) {
    return nullptr;
 } /* signal_waiter() */
 
-/****** utilbin/tst_pthread_signals/ignore_signals() ***************************
-*  NAME
-*     ignore_signals() -- ignore signals 
-*
-*  SYNOPSIS
-*     static void ignore_signals() 
-*
-*  FUNCTION
-*     Ignore all signals, which 'signal_waiter()' should not recognize.
-*
-*  INPUTS
-*     void - none 
-*
-*  RESULT
-*     void - none 
-*
-*  NOTES
-*     MT-NOTE: ignore_signals() is NOT MT safe. 
-*
-*******************************************************************************/
+/**
+ * @brief Ignore all signals that signal_waiter() should not recognize
+ *
+ * @note MT-NOTE: ignore_signals() is NOT MT safe.
+ */
 static void ignore_signals() {
    struct sigaction act;
 
@@ -358,28 +278,14 @@ static void ignore_signals() {
    return;
 } /* ignore_signals() */
 
-/****** utilbin/tst_pthread_signals/reap_thrds() *******************************
-*  NAME
-*     reap_thrds() -- reap threads 
-*
-*  SYNOPSIS
-*     static void reap_thrds() 
-*
-*  FUNCTION
-*     Reap threads. Lock control block mutex. Set quit flag to true. If there
-*     is more than one remaining, wait on control block condition variable.
-*     Unlock control block mutex. 
-*
-*  INPUTS
-*     void - none 
-*
-*  RESULT
-*     void - none 
-*
-*  NOTES
-*     MT-NOTE: reap_thrds() must be called from within a single thread only.
-*
-*******************************************************************************/
+/**
+ * @brief Reap the threads
+ *
+ * Sets the quit flag under the control block mutex and, while more than one thread remains,
+ * waits on the control block condition variable.
+ *
+ * @note MT-NOTE: reap_thrds() must be called from within a single thread only.
+ */
 static void reap_thrds() {
    printf("reap_thrds: start to reap threads\n");
 

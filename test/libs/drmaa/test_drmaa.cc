@@ -5537,22 +5537,12 @@ const struct drmaa_errno_descr_s {
 };
 
 
-/****** test_drmaa/str2drmaa_errno() ********************************************
-*  NAME
-*     str2drmaa_errno() -- Map string into DRMAA errno constant 
-*
-*  SYNOPSIS
-*     static int str2drmaa_errno(const char *str) 
-*
-*  FUNCTION
-*     Map string into DRMAA errno constant.
-*
-*  INPUTS
-*     const char *str - ??? 
-*
-*  RESULT
-*     static int - DRMAA_ERRNO_* constant or -1 on failre
-*******************************************************************************/
+/**
+ * @brief Map the name of a DRMAA errno constant to its value
+ *
+ * @param str the name, e.g. "DRMAA_ERRNO_SUCCESS"
+ * @return the DRMAA_ERRNO_* value, -1 if the name is unknown
+ */
 static int str2drmaa_errno(const char *str) {
    int i;
    for (i = 0; errno_vector[i].descr != nullptr; i++)
@@ -5561,22 +5551,12 @@ static int str2drmaa_errno(const char *str) {
   return -1;
 }
 
-/****** test_drmaa/drmaa_errno2str() *******************************************
-*  NAME
-*     drmaa_errno2str() -- Map DRMAA errno constant into string
-*
-*  SYNOPSIS
-*     static const char* drmaa_errno2str(int drmaa_errno) 
-*
-*  FUNCTION
-*     Map DRMAA errno constant into string
-*
-*  INPUTS
-*     int drmaa_errno - Any DRMAA errno
-*
-*  RESULT
-*     static const char* - String representation
-*******************************************************************************/
+/**
+ * @brief Map a DRMAA errno constant to its name
+ *
+ * @param drmaa_errno any DRMAA errno
+ * @return the name, "DRMAA_ERRNO_???UNKNOWN???" for an unknown value
+ */
 static const char *drmaa_errno2str(int drmaa_errno) {
    int i;
    for (i = 0; errno_vector[i].descr != nullptr; i++)
@@ -5602,23 +5582,12 @@ const struct ctrl_descr_s {
   { nullptr, 0 }
 };
 
-/****** test_drmaa/drmaa_ctrl2str() ********************************************
-*  NAME
-*     drmaa_ctrl2str() -- Map DRMAA control constant into string 
-*
-*  SYNOPSIS
-*     static const char* drmaa_ctrl2str(int ctrl) 
-*
-*  FUNCTION
-*     Map DRMAA control constant into string 
-*
-*  INPUTS
-*     int ctrl - Any DRMAA_CONTROL_* value
-*
-*  RESULT
-*     static const char* - DRMAA constant name or "unknown" string
-*
-*******************************************************************************/
+/**
+ * @brief Map a DRMAA control constant to its name
+ *
+ * @param ctrl any DRMAA_CONTROL_* value
+ * @return the name, "DRMAA_CONTROL_???UNKNOWN???" for an unknown value
+ */
 static const char *drmaa_ctrl2str(int ctrl) {
    int i;
    for (i = 0; ctrl_vector[i].descr != nullptr; i++)
@@ -5627,22 +5596,12 @@ static const char *drmaa_ctrl2str(int ctrl) {
   return "DRMAA_CONTROL_???UNKNOWN???";
 }
 
-/****** test_drmaa/str2drmaa_ctrl() ********************************************
-*  NAME
-*     str2drmaa_ctrl() -- Map string into DRMAA control constant
-*
-*  SYNOPSIS
-*     static int str2drmaa_ctrl(const char *str) 
-*
-*  FUNCTION
-*     Map string into DRMAA control constant.
-*
-*  INPUTS
-*     const char *str - ??? 
-*
-*  RESULT
-*     static int - DRMAA_CONTROL_* constant or -1 on failure
-*******************************************************************************/
+/**
+ * @brief Map the name of a DRMAA control constant to its value
+ *
+ * @param str the name, e.g. "DRMAA_CONTROL_SUSPEND"
+ * @return the DRMAA_CONTROL_* value, -1 if the name is unknown
+ */
 static int str2drmaa_ctrl(const char *str) {
    int i;
    for (i = 0; ctrl_vector[i].descr != nullptr; i++) {
@@ -5675,22 +5634,12 @@ const struct state_descr_s {
   { nullptr, 0 }
 };
 
-/****** test_drmaa/drmaa_state2str() *******************************************
-*  NAME
-*     drmaa_state2str() -- Map DRMAA state constant into string
-*
-*  SYNOPSIS
-*     static const char* drmaa_state2str(int state) 
-*
-*  FUNCTION
-*     Map DRMAA state constant into string
-*
-*  INPUTS
-*     int state - Any DRMAA_PS_* value.
-*
-*  RESULT
-*     static const char* - 
-*******************************************************************************/
+/**
+ * @brief Map a DRMAA state constant to its name
+ *
+ * @param state any DRMAA_PS_* value
+ * @return the name, "DRMAA_PS_???UNKNOWN???" for an unknown value
+ */
 static const char *drmaa_state2str(int state) {
    int i;
    for (i = 0; state_vector[i].descr != nullptr; i++)
@@ -5699,22 +5648,12 @@ static const char *drmaa_state2str(int state) {
   return "DRMAA_PS_???UNKNOWN???";
 }
 
-/****** test_drmaa/str2drmaa_state() *******************************************
-*  NAME
-*     str2drmaa_state() -- Map string into DRMAA state constant
-*
-*  SYNOPSIS
-*     int str2drmaa_state(const char *str) 
-*
-*  FUNCTION
-*     Map string into DRMAA state constant.
-*
-*  INPUTS
-*     const char *str - 
-*
-*  RESULT
-*     static int - 
-*******************************************************************************/
+/**
+ * @brief Map the name of a DRMAA state constant to its value
+ *
+ * @param str the name, e.g. "DRMAA_PS_RUNNING"
+ * @return the DRMAA_PS_* value, -1 if the name is unknown
+ */
 int str2drmaa_state(const char *str) {
    int i;
    for (i = 0; state_vector[i].descr != nullptr; i++)
@@ -5724,23 +5663,13 @@ int str2drmaa_state(const char *str) {
 }
 
 
-/****** test_drmaa/report_wrong_job_finish() ***********************************
-*  NAME
-*     report_wrong_job_finish() -- Report how job finished
-*
-*  SYNOPSIS
-*     static void report_wrong_job_finish(const char *comment, const char 
-*     *jobid, int stat) 
-*
-*  FUNCTION
-*     Report how job finished based on the stat value returned by drmaa_wait().
-*     The information is printed to stderr.
-*
-*  INPUTS
-*     const char *comment - provided by the caller
-*     const char *jobid   - provided by the caller
-*     int stat            - stat value as returned by drmaa_wait()
-*******************************************************************************/
+/**
+ * @brief Report to stderr how a job finished, based on the stat value of drmaa_wait()
+ *
+ * @param comment text provided by the caller
+ * @param jobid the job id provided by the caller
+ * @param stat the stat value as returned by drmaa_wait()
+ */
 static void report_wrong_job_finish(const char *comment, const char *jobid, int stat) {
    int aborted, exited, exit_status, signaled;
 

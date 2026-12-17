@@ -119,39 +119,21 @@ static void *thread_function_1(void *anArg) {
    DRETURN((void *) nullptr);
 } /* thread_function_1 */
 
-/****** test_sge_deadlock/thread_function_2() **********************************
-*  NAME
-*     thread_function_2() -- Thread function to execute
-*
-*  SYNOPSIS
-*     static void* thread_function_2(void *anArg) 
-*
-*  FUNCTION
-*     Acquire multiple locks and sleep. Release the locks. After each 'sge_lock()'
-*     and 'sge_unlock()' sleep to increase the probability of interlocked execution. 
-*
-*     Note: This function for itself is perfectly reasonable. However, a race
-*     condition, and thus a potential deadlock, does emerge if this function is
-*     run in parallel with 'thread_function_1()'.
-*
-*     The reason for this is, that 'thread_function_2()' and 'thread_function_1()'
-*     each follow their own local acquire/release protocol. As a consequence,
-*     'thread_function_2()' and 'thread_function_1()' acquire and release their
-*     respective locks in different orders.
-*
-*     This example does reveal how important it is to obey a GLOBAL acquire/release
-*     protocol. 
-*
-*  INPUTS
-*     void *anArg - thread function arguments
-*
-*  RESULT
-*     static void* - none
-*
-*  SEE ALSO
-*     test_sge_deadlock/get_thrd_func()
-*     test_sge_deadlock/thread_function_1()
-*******************************************************************************/
+/**
+ * @brief Thread function: acquire multiple locks, sleep, release them
+ *
+ * Sleeps after each sge_lock() and sge_unlock() to increase the probability of interlocked
+ * execution.
+ *
+ * The function by itself is perfectly reasonable. However, a race condition, and thus a
+ * potential deadlock, emerges if it runs in parallel with thread_function_1(): both follow
+ * their own local acquire/release protocol and take their locks in different orders. This
+ * shows how important it is to obey a GLOBAL acquire/release protocol.
+ *
+ * @param anArg thread function arguments
+ * @return nullptr
+ * @see get_thread_func(), thread_function_1()
+ */
 static void *thread_function_2(void *anArg) {
    DENTER(TOP_LAYER);
 

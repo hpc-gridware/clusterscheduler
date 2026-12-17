@@ -1601,34 +1601,16 @@ static void verify_method(const char *method_name) {
    }
 }
 
-/****** shepherd/core/forward_signal_to_job() *********************************
-*  NAME
-*     forward_signal_to_job() -- Forward signal to job.
-*
-*  SYNOPSIS
-*     static void forward_signal_to_job(int pid, int timeout,
-*                                       int *postponed_signal,
-*                                       int remaining_alarm,
-*                                       pid_t ctrl_pid[3])
-*
-*  FUNCTION
-*     We have gotten a signal. Look for it and forward it to the
-*     group of the jobs.
-*
-*  INPUTS
-*     int pid               - pid of the process (group) to be signaled
-*     int timeout           - timeout value (0 means implicitly the job)
-*     int *postponed_signal - input/output parameter.
-*                             used to detect and prevent repeated
-*                             initiation of notify mechanism
-*                             as this can delay final job
-*                             suspension endlessly
-*     int remaining_alarm   - if it is necessary to set the alarm
-*                             clock, then this timeout value
-*                             will be used.
-*     pid_t ctrl_pid[3]     - used to store the pids of:
-*                             resume_method, stop_method, terminate_method
-*******************************************************************************/
+/**
+ * @brief Forward a received signal to the process group of the job
+ *
+ * @param pid pid of the process (group) to be signaled
+ * @param timeout timeout value (0 means implicitly the job)
+ * @param postponed_signal in/out: detects and prevents a repeated initiation of the notify
+ *                         mechanism, which could delay the final suspension of the job endlessly
+ * @param remaining_alarm timeout used if the alarm clock has to be set
+ * @param ctrl_pid stores the pids of the resume_method, the stop_method and the terminate_method
+ */
 static void forward_signal_to_job(int pid, int timeout,
                                   int *postponed_signal,
                                   int remaining_alarm,
@@ -1754,20 +1736,12 @@ static const char *notify_name[] = {
       nullptr
 };
 
-/****** shepherd/core/shepherd_find_method() *********************************
-*  NAME
-*     shepherd_find_method() -- find the method_name for a signal
-*
-*  SYNOPSIS
-*     static const char* shepherd_find_method(int sig)
-*
-*  FUNCTION
-*
-*    find the method_name for a signal
-*
-*  INPUTS
-*     int pid               - the signal
-*******************************************************************************/
+/**
+ * @brief Find the name of the method configured for a signal
+ *
+ * @param sig the signal
+ * @return the name of the method variable, nullptr if the signal has none
+ */
 static const char* shepherd_find_method(int sig) {
 
    int index;
@@ -1783,20 +1757,13 @@ static const char* shepherd_find_method(int sig) {
    return method_name[index];
 }
 
-/****** shepherd/core/shepherd_find_notify() *********************************
-*  NAME
-*     shepherd_find_method() -- find the notify_name for a signal
-*
-*  SYNOPSIS
-*     static const char* shepherd_find_notify(int sig)
-*
-*  FUNCTION
-*
-*    find the notify_name for a signal
-*
-*  INPUTS
-*     int pid               - the signal
-*******************************************************************************/
+/**
+ * @brief Find the name of the notify variable for a signal
+ *
+ * @param sig the signal
+ * @return the name of the notify variable, an empty string for a signal without notification
+ *         (SIGCONT), nullptr for an unknown signal
+ */
 static const char* shepherd_find_notify(int sig) {
 
    int index;
@@ -1812,42 +1779,23 @@ static const char* shepherd_find_notify(int sig) {
    return notify_name[index];
 }
 
-/****** shepherd/core/shepherd_deliver_signal() ********************************
-*  NAME
-*     shepherd_deliver_signal() -- Resume/Suspend/Terminate processgroup
-*
-*  SYNOPSIS
-*     void shepherd_deliver_signal(int sig,
-*                                  int pid,
-*                                  int *postponed_signal,
-*                                  int *remaining_alarm,
-*                                  pid_t *ctrl_pid)
-*
-*  FUNCTION
-*     Depending on "sig" the function either resumes, suspends or
-*     terminates all processes being part of process group "-pid".
-*     This function heeds the configured resume, suspend and terminate
-*     method just as the notify mechanism.
-*
-*     "postponed_signal" and "remaining_alarm" will be used to detect
-*     repeated signals which arrive during the time between the processes
-*     got their notification signal and the final signal/method
-*     (e.g. SIGKILL arrives but SIGUSR2 was already sent due to a
-*      previous SIGKILL).
-*
-*     "ctrl_pid" will only be used if a script has to be started.
-*     This variable will then contain the pid of the scripts process.
-*
-*  INPUTS
-*     int sig               - signal (SIGCONT, SIGSTOP or SIGKILL)
-*     int pid               - pid
-*     int *postponed_signal - used for notification mechanism
-*     int remaining_alarm   - used for notification mechanism
-*     pid_t *ctrl_pid       - pid of applications which might be started
-*
-*  RESULT
-*     void - none
-*******************************************************************************/
+/**
+ * @brief Resume, suspend or terminate the process group of the job
+ *
+ * Depending on `sig` all processes of the process group `-pid` are resumed, suspended or
+ * terminated. The configured resume, suspend and terminate methods and the notify mechanism
+ * are honoured.
+ *
+ * `postponed_signal` and `remaining_alarm` detect repeated signals arriving between the
+ * notification signal and the final signal or method (e.g. SIGKILL arrives, but SIGUSR2 was
+ * already sent because of a previous SIGKILL).
+ *
+ * @param sig the signal (SIGCONT, SIGSTOP or SIGKILL)
+ * @param pid pid of the job
+ * @param postponed_signal used for the notify mechanism
+ * @param remaining_alarm used for the notify mechanism
+ * @param ctrl_pid receives the pid of a method script if one has to be started
+ */
 void shepherd_deliver_signal(int sig, int pid, int *postponed_signal,
                              int remaining_alarm, pid_t *ctrl_pid) {
    const char* notify_name = shepherd_find_notify(sig);
@@ -1975,46 +1923,34 @@ static bool shepconf_deliver_signal_or_method(int sig, int pid, pid_t *ctrl_pid)
    return delivered;
 }
 
-/****** shepherd/core/deliver_signal_or_method_with_retry() *******************
-*  NAME
-*     deliver_signal_or_method_with_retry() -- deliver, retry on a lost race
-*
-*  SYNOPSIS
-*     static bool deliver_signal_or_method_with_retry(int sig, int pid,
-*                                                     int remaining_alarm,
-*                                                     pid_t *ctrl_pid)
-*
-*  FUNCTION
-*     CS-2476: wrapper around shepconf_deliver_signal_or_method() which makes
-*     a failed SIGSTOP/SIGCONT delivery survive.
-*
-*     Right after the job child has been forked it is neither in its own
-*     process group nor in its systemd scope yet - the child creates both
-*     itself, which takes a few tens of milliseconds (moving into the cgroup
-*     v2 scope alone is measured at ~23 ms). A suspend arriving inside that
-*     window fails: kill(-job_pid) returns ESRCH and FreezeUnit() reports
-*     "Unit ... not loaded". Before, such a failure was only traced and the
-*     suspend was lost until the qmaster resent the signal after 60 s.
-*
-*     Now the signal is remembered and re-delivered from the SIGALRM path
-*     every SUSPEND_RETRY_DELAY seconds until it sticks (or SUSPEND_RETRY_MAX
-*     attempts have been made). Any foreign alarm the retry had to preempt
-*     (notify, checkpoint interval) is restored once the retry is done.
-*
-*     Only SIGSTOP/SIGCONT are retried. SIGKILL and friends have their own
-*     resend/escalation handling in execd and qmaster and must not be delayed.
-*
-*  INPUTS
-*     int sig               - signal to deliver
-*     int pid               - pid of the job
-*     int remaining_alarm   - remainder of the alarm the caller paused, 0 if none;
-*                             restored once the retries are done
-*     pid_t *ctrl_pid       - pid of applications which might be started
-*
-*  RESULT
-*     bool - true if the signal reached the job, false if a retry was armed
-*            (or the retry budget is exhausted)
-*******************************************************************************/
+/**
+ * @brief Deliver a signal or method, re-deliver a SIGSTOP/SIGCONT that lost a race (CS-2476)
+ *
+ * Wrapper around shepconf_deliver_signal_or_method() which makes a failed SIGSTOP/SIGCONT
+ * delivery survive.
+ *
+ * Right after the job child has been forked it is neither in its own process group nor in its
+ * systemd scope yet - the child creates both itself, which takes a few tens of milliseconds
+ * (moving into the cgroup v2 scope alone is measured at ~23 ms). A suspend arriving inside that
+ * window fails: kill(-job_pid) returns ESRCH and FreezeUnit() reports "Unit ... not loaded".
+ * Before, such a failure was only traced and the suspend was lost until the qmaster resent the
+ * signal after 60 s.
+ *
+ * Now the signal is remembered and re-delivered from the SIGALRM path every SUSPEND_RETRY_DELAY
+ * seconds until it sticks (or SUSPEND_RETRY_MAX attempts have been made). Any foreign alarm the
+ * retry had to preempt (notify, checkpoint interval) is restored once the retry is done.
+ *
+ * Only SIGSTOP/SIGCONT are retried. SIGKILL and friends have their own resend/escalation
+ * handling in execd and qmaster and must not be delayed.
+ *
+ * @param sig the signal to deliver
+ * @param pid pid of the job
+ * @param remaining_alarm remainder of the alarm the caller paused, 0 if none; restored once the
+ *                        retries are done
+ * @param ctrl_pid receives the pid of a method script if one has to be started
+ * @return true if the signal reached the job, false if a retry was armed (or the retry budget is
+ *         exhausted); for other signals than SIGSTOP/SIGCONT the result of the delivery
+ */
 static bool deliver_signal_or_method_with_retry(int sig, int pid, int remaining_alarm,
                                                 pid_t *ctrl_pid) {
    bool delivered = shepconf_deliver_signal_or_method(sig, pid, ctrl_pid);
