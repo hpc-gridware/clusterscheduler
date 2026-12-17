@@ -55,5 +55,4 @@ source/libs/sgeobj/sge_range.cc                              2
 source/libs/sgeobj/sge_resource_quota.cc                     1
 source/libs/sgeobj/sge_ulong.cc                             44
 source/libs/sgeobj/sge_userset.cc                            3
-source/libs/sgeobj/sge_utility.cc                           22
 source/libs/uti/sge_log.h                                    7   # the log macros that fill the buffer

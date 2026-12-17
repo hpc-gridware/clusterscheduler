@@ -174,15 +174,14 @@ verify_str_key(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *str, size_t st
    }
 
    if (str == nullptr) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_GDI_KEYSTR_NULL_S, name);
-      answer_list_add(alpp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_GDI_KEYSTR_NULL_S, name);
       return STATUS_EUNKNOWN;
    }
 
    /* check string length first, if too long -> error */
    if (strlen(str) > str_length) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_GDI_KEYSTR_LENGTH_U, static_cast<uint32_t>(str_length));
-      answer_list_add(alpp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                              MSG_GDI_KEYSTR_LENGTH_U, static_cast<uint32_t>(str_length));
       return STATUS_EUNKNOWN;
    }
 
@@ -191,11 +190,12 @@ verify_str_key(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *str, size_t st
    while ((forbidden_char = begin_chars[table][++i])) {
       if (str[0] == forbidden_char) {
          if (isprint((int) forbidden_char)) {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_GDI_KEYSTR_FIRSTCHAR_SC, begin_strings[table][i], begin_chars[table][i]);
+            answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                    MSG_GDI_KEYSTR_FIRSTCHAR_SC, begin_strings[table][i], begin_chars[table][i]);
          } else {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_GDI_KEYSTR_FIRSTCHAR_S, begin_strings[table][i]);
+            answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                    MSG_GDI_KEYSTR_FIRSTCHAR_S, begin_strings[table][i]);
          }
-         answer_list_add(alpp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
          return STATUS_EUNKNOWN;
       }
    }
@@ -208,11 +208,12 @@ verify_str_key(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *str, size_t st
       }
       if (strchr(str, forbidden_char)) {
          if (isprint((int) forbidden_char)) {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_GDI_KEYSTR_MIDCHAR_SC, mid_strings[table][i], mid_characters[table][i]);
+            answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                    MSG_GDI_KEYSTR_MIDCHAR_SC, mid_strings[table][i], mid_characters[table][i]);
          } else {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_GDI_KEYSTR_MIDCHAR_S, mid_strings[table][i]);
+            answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                    MSG_GDI_KEYSTR_MIDCHAR_S, mid_strings[table][i]);
          }
-         answer_list_add(alpp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
          return STATUS_EUNKNOWN;
       }
    }
@@ -221,8 +222,8 @@ verify_str_key(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *str, size_t st
    i = -1;
    while ((forbidden_string = keyword[++i])) {
       if (!strcasecmp(str, forbidden_string)) {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_GDI_KEYSTR_KEYWORD_SS, keyword_strings[i], forbidden_string);
-         answer_list_add(alpp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                 MSG_GDI_KEYSTR_KEYWORD_SS, keyword_strings[i], forbidden_string);
          return STATUS_EUNKNOWN;
       }
    }
@@ -273,8 +274,7 @@ verify_obj_name(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *str, size_t s
    }
 
    if (ocs::is_expression(str)) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_GDI_KEYSTR_PATTERNCHAR_SS, name, str);
-      answer_list_add(alpp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_GDI_KEYSTR_PATTERNCHAR_SS, name, str);
       return STATUS_EUNKNOWN;
    }
 
