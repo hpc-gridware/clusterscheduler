@@ -128,7 +128,3 @@ ocs_order_count_priority(std::array<std::uint32_t, ocs::PRIORITY_ORDER_KINDS> &c
 void
 ocs_order_count_priority(std::array<std::uint32_t, ocs::PRIORITY_ORDER_KINDS> &counters,
                          ocs::tom::ConstElement<ocs::tom::OR> order);
-
-#if 0
-int sge_send_job_start_orders(sge_evc_class_t *evc, order_t *orders);
-#endif

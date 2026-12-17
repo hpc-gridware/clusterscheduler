@@ -99,9 +99,6 @@ ocs::SessionManager::set_write_unique_id(const uint64_t session_id, const uint64
       session_map[session_id] = s;
    }
 
-#if 0
-   dump_all();
-#endif
 }
 
 /**

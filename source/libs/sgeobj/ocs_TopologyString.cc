@@ -1100,15 +1100,6 @@ ocs::TopologyString::find_n_packed_units(const unsigned bamount, const BindingUn
             }
          }
 
-#if 0
-         DPRINTF("Topology: Visiting node %c id=%s start_node=%p stop_node=%p ids_found=%zu\n",
-                  n.c,
-                  (n.characteristics.find(ID_PREFIX) != n.characteristics.end()) ? n.characteristics.at(ID_PREFIX).c_str() : "N/A",
-                  start_node,
-                  stop_node,
-                  ids.size());
-#endif
-
          // we are between start and end => collect IDs
          if (start_node != nullptr && stop_node == nullptr) {
             bool add_id = false;

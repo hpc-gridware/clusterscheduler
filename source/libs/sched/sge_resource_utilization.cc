@@ -808,12 +808,6 @@ int utilization_add(const ocs::tom::Element<ocs::tom::RUE> cr, uint64_t start_ti
 
    utilization_normalize(resource_diagram);
 
-#if 0
-   std::string combined_name;
-   ocs::uti::sprintf_append(combined_name, "after normalize %s-%s", object_name, name);
-   utilization_print(cr, combined_name.c_str(), handle_binding);
-#endif
-
    DRETURN(0);
 }
 

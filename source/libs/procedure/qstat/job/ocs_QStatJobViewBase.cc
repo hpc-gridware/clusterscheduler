@@ -59,19 +59,12 @@
 void ocs::QStatJobViewBase::show_jobs_and_reasons(OutputBuffer &out, QStatParameter &parameter, QStatModelBase &model) {
    DENTER(TOP_LAYER);
    bool first_job = true;
-#if 0
-   gdi::Packet *packet = parameter.get_packet();
-#endif
 
    /* print scheduler job information and global scheduler info */
    const ocs::tom::ConstList<ocs::tom::SME> ilp = *model.ilp;
    for (const ocs::tom::ConstElement<ocs::tom::JB> job : *model.jlp) {
-#if 0
-      // Do not show jobs that should not be visible
-      if (!job_is_visible(packet, job.get<JB_owner>(), model.is_manager())) {
-         continue;
-      }
-#endif
+      // @todo check whether the jobs must be filtered with job_is_visible() as in the default view (disabled
+      //       since CS-1991)
 
       if (first_job) {
          report_jobs_started(out, parameter);
@@ -141,14 +134,9 @@ void ocs::QStatJobViewBase::show_job(OutputBuffer &out, const ocs::tom::ConstLis
    report_env_list(out, job);
    report_verify(out, job);
    report_job_args(out, job);
-#if 0
-   report_job_identifier_list(out, job); // What is this?
-#endif
    report_script_size(out, job);
    report_script_file(out, job);
-#if 0 // data is not subscribed and also not available in worker
-   report_script_ptr(out, job);
-#endif
+   // no report_script_ptr(): the script is not subscribed and not available in the worker
    report_pe(out, job);
    report_jid_request_list(out, job);
    report_jid_predecessor_list(out, job);
@@ -157,10 +145,7 @@ void ocs::QStatJobViewBase::show_job(OutputBuffer &out, const ocs::tom::ConstLis
    report_ja_ad_predecessor_list(out, job);
    report_ja_ad_successor_list(out, job);
    report_verify_suitable_queues(out, job);
-#if 0 // this is data only available in execd. why should this be shown here. data also subscribed unnecessarily
-   report_soft_wallclock_gmt(out, job);
-   report_hard_wallclock_gmt(out, job);
-#endif
+   // no report_soft/hard_wallclock_gmt(): that data exists only in execd
    report_version(out, job);
    report_override_tickets(out, job);
    report_ar(out, job);

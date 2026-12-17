@@ -185,10 +185,7 @@ struct sge_ref_list_t {
 static void tix_range_set(double min_tix, double max_tix);
 static void tix_range_get(double *min_tix, double *max_tix);
 
-/* EB: debug */
-#if 0
-#define DEBUG_TASK_REF
-#endif
+// define DEBUG_TASK_REF to print the task reference table
 
 #ifdef DEBUG_TASK_REF
 static void task_ref_print_table();

@@ -237,13 +237,7 @@ namespace ocs {
                CRITICAL("Reader thread is trying to access data store %d for list %d", ds_id, type);
                ocs::TerminationManager::trigger_abort();
             }
-            // @todo enable once CS-825 is fixed
-#if 0
-            if (!for_read) {
-               CRITICAL("Reader thread is trying to get master list with write access");
-               ocs::TerminationManager::trigger_abort();
-            }
-#endif
+            // @todo abort on write access of the reader thread to a master list once CS-825 is fixed
          }
       }
 
@@ -262,14 +256,8 @@ namespace ocs {
                      thread_name, object_type_get_name(type), type, data_store_name(ds_id), ds_id);
             ocs::TerminationManager::trigger_abort();
          }
-         // @todo enable once CS-825 is fixed and a full testsuite run shows no violation
-#if 0
-         if (!for_read && !ocs_lock_is_held_for_write(lock)) {
-            CRITICAL("Thread %s is trying to get list %d of data store %d with write access holding only a read lock",
-                     thread_name, type, ds_id);
-            ocs::TerminationManager::trigger_abort();
-         }
-#endif
+         // @todo abort on write access holding only a read lock once CS-825 is fixed and a full testsuite run
+         //       shows no violation
       }
 #endif
 

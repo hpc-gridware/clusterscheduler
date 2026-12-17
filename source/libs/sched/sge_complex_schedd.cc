@@ -1049,14 +1049,8 @@ int compare_complexes(int slots, const ocs::tom::ConstElement<ocs::tom::CE> req_
 
       offer = src_cplx.get<CE_stringval>();
       monitor_dominance(dom_str, src_cplx.get<CE_dominant>());
-#if 0
-      DPRINTF("%s(\"%s\", \"%s\")\n", type==ocs::CEntry::Type::STR?"strcmp":"strcasecmp", request, offer);
-#endif
       match = string_cmp(type, used_relop, request, offer);
       snprintf(availability_text, STR_LEN_AVAIL_TEXT, "%s:%s=%s", dom_str, name, offer);
-#if 0
-      DPRINTF("-l %s=%s, Q: %s:%s%s%s, Comparison: %s\n", name, request, dom_str, name, map_op2str(relop), offer, match?"ok":"no match");
-#endif
       DRETURN(match);
 
    case ocs::CEntry::Type::RSMAP:

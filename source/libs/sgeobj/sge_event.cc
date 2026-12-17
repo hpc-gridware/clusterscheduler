@@ -174,13 +174,6 @@ ocs_event_text_append(std::string &out, const ocs::tom::ConstElement<ocs::tom::E
       ocs::uti::sprintf_append(out, MSG_EVENT_DELOBJECTX_USS, number, "PETASK",
                                ocs_job_id_string(intkey, intkey2, pe_task_id).c_str());
       break;
-#if 0      
-   /* JG: we'll have it soon ;-) */
-   case sgeE_PETASK_MOD:
-      ocs::uti::sprintf_append(out, MSG_EVENT_MODOBJECTX_USS, number, "PETASK",
-                               ocs_job_id_string(intkey, intkey2, pe_task_id).c_str());
-      break;
-#endif
 
    /* -------------------- */
    case sgeE_JOB_LIST:

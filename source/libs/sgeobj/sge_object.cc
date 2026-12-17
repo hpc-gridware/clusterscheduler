@@ -1154,11 +1154,6 @@ object_get_primary_key(const ocs::tom::FieldDescr *descr) {
       }
    }
 
-#if 0
-   ret = MR_user; /* JG: TODO: is this really the primary key? */
-   ret = PA_origin; /* JG: TODO: this is most probably no primary key! */
-#endif
-
    return ret;
 }
 

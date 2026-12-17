@@ -280,10 +280,6 @@ bool job_move_first_pending_to_running(ocs::tom::Element<ocs::tom::JB> &pending_
       ret = true;
    }
 
-#if 0 /* EB: DEBUG */
-   job_lists_print(splitted_jobs);
-#endif
-
    DRETURN(ret);
 }
 
@@ -478,9 +474,7 @@ void split_jobs(const ocs::tom::List<ocs::tom::JB> job_list, const uint32_t max_
                 ocs::tom::ListPtr<ocs::tom::JB> *result_list[], const bool do_copy) {
    DENTER(TOP_LAYER);
 
-#if 0 /* EB: DEBUG: enable debug messages for split_jobs() */
-#define JOB_SPLIT_DEBUG
-#endif
+   // define JOB_SPLIT_DEBUG to enable debug messages for split_jobs()
    // the input list belongs to the caller; the handle does not replace it
    const auto jobs = job_list;
    ocs::tom::Element<ocs::tom::JB> job;
