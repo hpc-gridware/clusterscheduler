@@ -239,8 +239,6 @@ sge_reader_main(void *arg) {
             )");
 #endif
 
-            pybind11::eval_file("/home/ebablick/test.py");
-
 #endif
 
 #ifdef OBSERVE
