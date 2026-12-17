@@ -118,7 +118,7 @@ static std::atomic<bool> qmaster_startup_done{false};
 static constexpr unsigned long QMASTER_STATUS_STARTING_UP = 4;
 
 static bool
-sge_qmaster_admit_endpoint(const char *comp_host, const char *comp_name, unsigned long comp_id,
+ocs_qmaster_admit_endpoint(const char *comp_host, const char *comp_name, unsigned long comp_id,
                            std::string *refusal_text);
 
 /**
@@ -186,10 +186,10 @@ sge_qmaster_application_status(std::string *info_message) {
  * @param refusal_text receives the reason when the endpoint is refused
  * @return true to admit the endpoint, false to refuse it
  *
- * @note MT-NOTE: sge_qmaster_admit_endpoint() is MT safe
+ * @note MT-NOTE: ocs_qmaster_admit_endpoint() is MT safe
  */
 static bool
-sge_qmaster_admit_endpoint([[maybe_unused]] const char *comp_host, const char *comp_name,
+ocs_qmaster_admit_endpoint([[maybe_unused]] const char *comp_host, const char *comp_name,
                            [[maybe_unused]] unsigned long comp_id, std::string *refusal_text) {
    if (qmaster_startup_done.load(std::memory_order_acquire)) {
       return true;
@@ -316,7 +316,7 @@ int main(int argc, char *argv[]) {
     * sge_shadowd and a second qmaster see this one as running. The hooks refusing clients and reporting the
     * startup to qping are set before, so no client gets through before qmaster can answer it (CS-3522).
     */
-   cl_com_set_admission_func(sge_qmaster_admit_endpoint);
+   cl_com_set_admission_func(ocs_qmaster_admit_endpoint);
    ret_val = cl_com_set_status_func(sge_qmaster_application_status);
    if (ret_val != CL_RETVAL_OK) {
       ERROR(SFNMAX, cl_get_error_text(ret_val));

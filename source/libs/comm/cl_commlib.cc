@@ -6593,9 +6593,10 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, const char *un_resolved
  * @param component_name name of the peer component, e.g. `"qmaster"`
  * @param component_id id of the peer component
  * @param status must be empty; receives the peer's answer, which the caller owns
- * @param[out] connection_serial receives the serial of the connection the SIM was queued on, or of the connection
- *             that did not take it, 0 when no connection was found; may be nullptr. See
- *             cl_com_connection_refused_not_ready() (CS-3522)
+ * @param[out] connection_serial receives the serial of the connection the commlib found for the peer: the one the
+ *             SIM was queued on, also when the wait for the answer failed afterwards, or the one that did not take
+ *             it; 0 when no connection was found. May be nullptr. See cl_com_connection_refused_not_ready()
+ *             (CS-3522)
  * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for no handle or a set @p status, else a `CL_RETVAL_*` code
  */
 int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_hostname,
@@ -7044,10 +7045,15 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
  * @param response_mid the message id this one answers, or 0
  * @param tag         the application's own tag, passed through untouched
  * @param wait_for_ack block until the acknowledgement arrives
- * @param[out] connection_serial receives the serial of the connection the message was queued on, or on an error of
- *             the connection that did not take it; 0 when no connection was found or the message went into the send
- *             queue of the handle (no @p mid, no @p wait_for_ack, commlib threads), where no connection is chosen
- *             yet. May be nullptr. See cl_com_connection_refused_not_ready() (CS-3522)
+ * @param[out] connection_serial receives the serial of the connection the message was queued on; when the message
+ *             was not queued (@p queued false), of the connection the commlib found but that did not take it.
+ *             0 when no connection was found or the message went into the send queue of the handle (no @p mid,
+ *             no @p wait_for_ack, commlib threads), where no connection is chosen yet. May be nullptr.
+ *             See cl_com_connection_refused_not_ready() (CS-3522)
+ * @param[out] queued receives true once the message is in the send list of a connection or in the send queue of
+ *             the handle, false when the call failed before. With @p wait_for_ack an error can be returned for a
+ *             queued message, when the acknowledgement does not arrive: the message may have been transmitted, and
+ *             only a false @p queued proves it was not. May be nullptr
  *
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  *
@@ -7065,10 +7071,14 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
                             const unsigned long response_mid,
                             const unsigned long tag,
                             const bool wait_for_ack,
-                            uint64_t *connection_serial) {
+                            uint64_t *connection_serial,
+                            bool *queued) {
    DENTER(COMMD_LAYER);
    if (connection_serial != nullptr) {
       *connection_serial = 0;
+   }
+   if (queued != nullptr) {
+      *queued = false;
    }
    int return_value = CL_RETVAL_OK;
    std::string unique_hostname;
@@ -7135,6 +7145,9 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
          const ocs::comm::SendMessageQueue::Lock send_queue_lock = handle->send_message_queue->lock();
          handle->send_message_queue->push(send_queue_lock, std::move(entry));
       }
+      if (queued != nullptr) {
+         *queued = true;
+      }
       /* trigger write thread. He can also add the messages to the send lists */
       cl_thread_trigger_event(handle->write_thread);
    } else {
@@ -7150,6 +7163,10 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
       /* We return as fast as possible */
       if (return_value != CL_RETVAL_OK) {
          DRETURN(return_value);
+      }
+      // from here on an error, from waiting for the acknowledgement, is one of a queued message
+      if (queued != nullptr) {
+         *queued = true;
       }
 
       switch (cl_com_create_threads) {

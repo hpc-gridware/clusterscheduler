@@ -610,7 +610,7 @@ int ocs::gdi::ClientBase::prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer
             /* qmaster listens at once and does not delay it until it has read its spooled data: sge_shadowd
              * and a second sge_qmaster take the master over only when the running one does not answer a status
              * request, and a qmaster still starting up must answer it. Clients that would have to wait for the
-             * data are refused while qmaster starts up instead, see sge_qmaster_admit_endpoint() (CS-3522). */
+             * data are refused while qmaster starts up instead, see ocs_qmaster_admit_endpoint() (CS-3522). */
             cl_commlib_set_global_param(CL_COMMLIB_DELAYED_LISTEN, false);
             handle = cl_com_create_handle(&cl_ret,
                                           communication_framework,

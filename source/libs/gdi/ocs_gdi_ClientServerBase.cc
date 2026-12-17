@@ -452,12 +452,17 @@ ocs::gdi::ClientServerBase::gdi_receive_message(char *fromcommproc, u_short *fro
  * @param[out] connection_serial receives the serial of the commlib connection the message was queued on, 0 when
  *             unknown; may be nullptr. See cl_commlib_send_message() and cl_com_connection_refused_not_ready()
  *             (CS-3522)
+ * @param[out] queued receives true once the commlib took the message, false when the send failed before; with
+ *             @p synchron an error can follow for a taken message, which may have been transmitted. May be
+ *             nullptr. See cl_commlib_send_message()
  * @return CL_RETVAL_OK on success, otherwise a commlib error
  */
 int
-ocs::gdi::ClientServerBase::sge_gdi_send_any_request(int synchron, uint32_t *mid, const char *rhost, const char *commproc, int id,
-                                                 sge_pack_buffer *pb, ClientServerBaseTag tag, uint32_t response_id,
-                                                 ocs::tom::ListPtr<ocs::tom::AN> *alpp, uint64_t *connection_serial) {
+ocs::gdi::ClientServerBase::sge_gdi_send_any_request(int synchron, uint32_t *mid, const char *rhost,
+                                                     const char *commproc, int id, sge_pack_buffer *pb,
+                                                     ClientServerBaseTag tag, uint32_t response_id,
+                                                     ocs::tom::ListPtr<ocs::tom::AN> *alpp,
+                                                     uint64_t *connection_serial, bool *queued) {
    DENTER(TOP_LAYER);
    int i;
    cl_xml_ack_type_t ack_type = CL_MIH_MAT_NAK;
@@ -468,6 +473,9 @@ ocs::gdi::ClientServerBase::sge_gdi_send_any_request(int synchron, uint32_t *mid
 
    if (connection_serial != nullptr) {
       *connection_serial = 0;
+   }
+   if (queued != nullptr) {
+      *queued = false;
    }
 
    if (rhost == nullptr) {
@@ -482,7 +490,8 @@ ocs::gdi::ClientServerBase::sge_gdi_send_any_request(int synchron, uint32_t *mid
    }
 
    if (strcmp(commproc, to_cstr(QMASTER)) == 0 && id == 1) {
-      cl_com_append_known_endpoint_from_name((char *) rhost, (char *) commproc, id, (int)to_port, CL_CM_AC_DISABLED, true);
+      cl_com_append_known_endpoint_from_name((char *) rhost, (char *) commproc, id, (int)to_port, CL_CM_AC_DISABLED,
+                                             true);
    }
 
    if (synchron) {
@@ -495,7 +504,7 @@ ocs::gdi::ClientServerBase::sge_gdi_send_any_request(int synchron, uint32_t *mid
 
    ocs_gdi_trim_to_packed(pb);
    i = cl_commlib_send_message(handle, rhost, commproc, id, ack_type, std::move(pb->bytes), mid_pointer, response_id,
-                               tag, synchron != 0, connection_serial);
+                               tag, synchron != 0, connection_serial, queued);
 
    if (mid) {
       *mid = dummy_mid;

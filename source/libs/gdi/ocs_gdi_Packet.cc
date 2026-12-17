@@ -375,7 +375,8 @@ void ocs::gdi::Packet::broadcast_that_handled() {
  * @param alive_text what failed, for the case that qmaster is alive
  * @param request_serial serial of the commlib connection the request was queued on, or the send found, 0 when
  *                       unknown; see ocs::gdi::ClientBase::connection_refused_not_ready()
- * @param not_sent true when the request could not be sent, false when the receive of the answer failed
+ * @param not_sent true when the commlib did not take the request, so that it was certainly not transmitted; false
+ *                 when it was queued, also when the send failed afterwards or the receive of the answer failed
  * @param[out] not_ready_reason receives the reason qmaster gave when it refused the connection for now
  * @return true when the request did not reach qmaster because it refused the connection for now and nothing was
  *         reported: the caller sends it again; false when the failure was reported
@@ -461,12 +462,27 @@ ocs_gdi_pause_before_retry(const uint64_t first_attempt, int &pause, uint32_t &w
 }
 
 /**
- * @brief Pack this packet and send it to qmaster through the commlib
+ * @brief Pack this packet, send it to qmaster through the commlib and receive the answer
  *
- * The path an ordinary client takes.
+ * The path an ordinary client takes. A job submission is verified by the client JSV first.
  *
- * @param[out] answer_list receives packing or communication errors
- * @return true when the packet was sent
+ * A qmaster that is still reading its spooled data refuses new connections with "service not ready" (CS-3522).
+ * The request is then packed and sent again in a loop: every attempt packs the packet anew, sends it and waits for
+ * the answer; after a failure ocs_gdi_report_qmaster_failure() decides whether the attempt is repeated, and
+ * ocs_gdi_pause_before_retry() pauses 1 s, 2 s, then 4 s between attempts until the synchronous receive timeout of
+ * the client's commlib handle, counted from the first attempt, would be exceeded. Then one error says that qmaster
+ * was not ready in time. Every other failure ends the loop with the error reported.
+ *
+ * Invariant: a request is resent only if it cannot have reached qmaster, i.e.
+ * - the commlib never took it (the send failed before it was queued), or
+ * - the connection it was queued on, identified by the serial the send returned, was refused at CRM time.
+ *   qmaster decides at the connect response only and never refuses an endpoint it admitted, and the commlib
+ *   writes a message only once its connection is connected, so a refused connection transmitted nothing.
+ * A refusal of any other connection, also one of another thread sharing the commlib handle, and a refused alive
+ * check after a queued request (qmaster may be starting up again after it got the request) never lead to a resend.
+ *
+ * @param[out] answer_list receives packing, JSV or communication errors
+ * @return true when the answer of qmaster was received and matches the request
  */
 bool ocs::gdi::Packet::execute_external(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    DENTER(TOP_LAYER);
@@ -515,6 +531,8 @@ bool ocs::gdi::Packet::execute_external(ocs::tom::ListPtr<ocs::tom::AN> *answer_
       std::string not_ready_reason;
       // the connection this attempt is queued on, see ocs_gdi_report_qmaster_failure()
       uint64_t request_serial = 0;
+      // whether the commlib took this attempt; only one it did not take is certainly not transmitted
+      bool request_queued = false;
 
       /*
        * pack packet into packbuffer
@@ -544,10 +562,10 @@ bool ocs::gdi::Packet::execute_external(ocs::tom::ListPtr<ocs::tom::AN> *answer_
          int tmp_response_id = 0;
          commlib_error = ClientServerBase::sge_gdi_send_any_request(0, &message_id, tmp_host, tmp_commproc, tmp_id, &pb,
                                                                 ClientServerBase::TAG_GDI_REQUEST, tmp_response_id,
-                                                                nullptr, &request_serial);
+                                                                nullptr, &request_serial, &request_queued);
          if (commlib_error != CL_RETVAL_OK) {
             not_ready = ocs_gdi_report_qmaster_failure(answer_list, MSG_GDI_SENDINGGDIREQUESTFAILED,
-                                                       request_serial, true, not_ready_reason);
+                                                       request_serial, !request_queued, not_ready_reason);
             ret = false;
          }
       }

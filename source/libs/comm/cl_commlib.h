@@ -316,7 +316,8 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
                             unsigned long response_mid,
                             unsigned long tag,
                             bool wait_for_ack,
-                            uint64_t *connection_serial = nullptr);
+                            uint64_t *connection_serial = nullptr,
+                            bool *queued = nullptr);
 
 int cl_commlib_check_for_ack(cl_com_handle_t *handle,
                              const char *un_resolved_hostname, const char *component_name, unsigned long component_id,
