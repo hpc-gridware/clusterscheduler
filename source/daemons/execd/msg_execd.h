@@ -249,6 +249,8 @@
 #define MSG_REJECT_TASK_NO_FREE_SLOT_FOUND_UU            _MESSAGE(29225, _("rejecting pe task request for job " sge_uu32 "." sge_uu32 ": no free slot found"))
 
 #define MSG_EXECD_CUSTOMUSAGENOTANUMBER_UUSS             _MESSAGE(29249, _("job " sge_u32 "." sge_u32 ": custom usage variable " SFQ " has the value " SFQ ", which is not a number - the variable is left out of the usage"))
+// CS-3489: a value with a line break would add entries of its own to the config file of sge_shepherd
+#define MSG_EXECD_CONFIGLINEBREAK_S                      _MESSAGE(29250, _("the value of " SFQ " in the config file of the job contains a line break, the job is not started"))
 
 // clang-format on
 

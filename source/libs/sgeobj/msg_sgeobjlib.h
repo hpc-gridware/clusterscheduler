@@ -368,4 +368,10 @@
 #define MSG_CONF_USAGEPATTERNS_RESERVED_S    _MESSAGE(64599, _("invalid setting for \"reporting_params\", attribute \"usage_patterns\" - group name " SFQ " is reserved (rusage, eusage and usage cannot be used)"))
 #define MSG_CONF_USAGEPATTERNS_DUPLICATE_S   _MESSAGE(64600, _("invalid setting for \"reporting_params\", attribute \"usage_patterns\" - group name " SFQ " is given more than once"))
 
+// CS-3489: a line break in a value sge_execd writes into the config file of sge_shepherd would add entries of its own
+#define MSG_PATH_LINEBREAK_S                   _MESSAGE(64601, _("the path given for " SFQ " contains a line break, which is not allowed in a path"))
+#define MSG_JOB_ARG_LINEBREAK_I                _MESSAGE(64602, _("job argument %d contains a line break, which is not allowed in a job argument"))
+#define MSG_JOB_MAIL_LINEBREAK_S               _MESSAGE(64603, _("the mail recipient " SFQ " contains a line break, which is not allowed in a mail address"))
+#define MSG_VAR_NAME_INVALID_S                 _MESSAGE(64604, _("the variable name " SFQ " contains a line break or \"=\", which is not allowed in a variable name"))
+
 // clang-format on

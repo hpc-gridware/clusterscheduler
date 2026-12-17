@@ -448,32 +448,20 @@ int path_alias_list_get_path(const lList *path_aliases, lList **alpp,
 
 }
 
-/****** sge_path_alias/path_verify() *******************************************
-*  NAME
-*     path_verify() -- verify a path string
-*
-*  SYNOPSIS
-*     bool 
-*     path_verify(const char *path, lList **answer_list, const char *name,
-*                 bool absolute)
-*
-*  FUNCTION
-*     Verifies if a path string has valid contents.
-*
-*  INPUTS
-*     const char *path    - the string to verify
-*     lList **answer_list - answer list to pass back error messages
-*     const char *name    - name of the path to check, e.g. "prolog"
-*                           for error output
-*     bool absolute       - does it have to be an absolute path?
-*
-*  RESULT
-*     bool - true on success,
-*            false on error with error message in answer_list
-*
-*  NOTES
-*     MT-NOTE: path_verify() is MT safe 
-*******************************************************************************/
+/**
+ * @brief Verify a path string
+ *
+ * Verifies if a path string has valid contents: it must not be empty, not be longer than SGE_PATH_MAX and
+ * must not contain a line break (CS-3489).
+ *
+ * @param path the string to verify
+ * @param answer_list answer list to pass back error messages
+ * @param name name of the path to check, e.g. "prolog", for error output
+ * @param absolute does it have to be an absolute path?
+ * @return true on success, false on error with the error message in @p answer_list
+ *
+ * @note MT-NOTE: path_verify() is MT safe
+ */
 bool 
 path_verify(const char *path, lList **answer_list, const char *name, bool absolute)
 {
@@ -493,8 +481,15 @@ path_verify(const char *path, lList **answer_list, const char *name, bool absolu
       }
    }
 
+   // a line break would end the line in a file written line by line, e.g. the cwd in the config file of
+   // sge_shepherd, and add lines of its own there (CS-3489)
+   if (ret && strpbrk(path, "\n\r") != nullptr) {
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_PATH_LINEBREAK_S, name);
+      ret = false;
+   }
+
    /* check for absolute path */
-   if (absolute) {
+   if (ret && absolute) {
       if (path[0] != '/') {
          answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, 
                                  MSG_CONF_THEPATHGIVENFORXMUSTSTARTWITHANY_S, name);

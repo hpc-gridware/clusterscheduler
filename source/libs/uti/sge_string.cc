@@ -1683,3 +1683,29 @@ const char *sge_str_move_left(char *start, char *substr) {
    }
    return start;
 }
+
+/**
+ * @brief Encode a value so that it fits into one line
+ *
+ * A newline in the value is written as "\n" and, so that a literal "\n" in a value is not taken for one, a
+ * backslash as "\\". It is the encoding later releases use for the `environment` file of a job (CS-3319);
+ * here it shows a value with a line break in a message, of which a client prints the first line only
+ * (CS-3489).
+ *
+ * @param value the value, may be nullptr
+ * @return the encoded value
+ */
+std::string
+ocs_env_file_encode_value(const char *value) {
+   std::string encoded;
+   for (const char *c = value; c != nullptr && *c != '\0'; c++) {
+      if (*c == '\\') {
+         encoded += "\\\\";
+      } else if (*c == '\n') {
+         encoded += "\\n";
+      } else {
+         encoded += *c;
+      }
+   }
+   return encoded;
+}

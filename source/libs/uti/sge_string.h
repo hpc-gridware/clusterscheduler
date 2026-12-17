@@ -33,6 +33,8 @@
  ************************************************************************/
 /*___INFO__MARK_END__*/
 
+#include <string>
+
 #include "sge_dstring.h"
 
 struct saved_vars_s {
@@ -114,5 +116,7 @@ bool sge_str_is_number(const char *string);
 const char *sge_replace_substring(const char *input, const char *search, const char *replace);
 
 const char *sge_str_move_left(char *start, char *substr);
+
+std::string ocs_env_file_encode_value(const char *value);
 
 #define SGE_STRCASECMP(a, b) strcasecmp(a, b)

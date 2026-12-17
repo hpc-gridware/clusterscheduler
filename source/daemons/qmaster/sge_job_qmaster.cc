@@ -70,6 +70,7 @@
 #include "sgeobj/sge_job.h"
 #include "sgeobj/sge_suser.h"
 #include "sgeobj/sge_var.h"
+#include "sgeobj/sge_path_alias.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_schedd_conf.h"
 #include "sgeobj/sge_qinstance.h"
@@ -1868,6 +1869,16 @@ int deny_soft_consumables(lList **alpp, const lList *srl, const lList *master_ce
    DRETURN(0);
 }
 
+/**
+ * @brief Apply the attributes of a qalter request to a copy of the job
+ *
+ * @param packet the client request
+ * @param new_job the copy of the job that receives the changes
+ * @param jep the request, a reduced job holding the attributes to change
+ * @param alpp receives messages for the caller
+ * @param[out] trigger receives the events and actions the change calls for
+ * @return STATUS_OK if every change was applied, another status if one was rejected
+ */
 static int
 mod_job_attributes(const sge_gdi_packet_class_t *packet, lListElem *new_job, lListElem *jep, lList **alpp, int *trigger) {
    DENTER(TOP_LAYER);
@@ -2136,6 +2147,10 @@ mod_job_attributes(const sge_gdi_packet_class_t *packet, lListElem *new_job, lLi
    /* ---- JB_cwd */
    if ((pos = lGetPosViaElem(jep, JB_cwd, SGE_NO_ABORT)) >= 0) {
       DPRINTF("got new JB_cwd\n");
+      // the same check as job_verify() does at submission, e.g. for a line break (CS-3489)
+      if (lGetString(jep, JB_cwd) != nullptr && !path_verify(lGetString(jep, JB_cwd), alpp, "cwd", false)) {
+         DRETURN(STATUS_ESYNTAX);
+      }
       lSetString(new_job, JB_cwd, lGetString(jep, JB_cwd));
       *trigger |= MOD_EVENT;
       snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_WD, sge_u32c(jobid));
@@ -2164,6 +2179,10 @@ mod_job_attributes(const sge_gdi_packet_class_t *packet, lListElem *new_job, lLi
       int status;
       DPRINTF("got new JB_stderr_path_list\n");
 
+      // the same check as job_verify() does at submission, e.g. for a line break (CS-3489)
+      if (!path_list_verify(lGetList(jep, JB_stderr_path_list), alpp, "stderr path")) {
+         DRETURN(STATUS_ESYNTAX);
+      }
       if ((status = job_resolve_host_for_path_list(jep, alpp, JB_stderr_path_list)) != STATUS_OK) {
          DRETURN(status);
       }
@@ -2178,6 +2197,10 @@ mod_job_attributes(const sge_gdi_packet_class_t *packet, lListElem *new_job, lLi
       int status;
       DPRINTF("got new JB_stdin_path_list\n");
 
+      // the same check as job_verify() does at submission, e.g. for a line break (CS-3489)
+      if (!path_list_verify(lGetList(jep, JB_stdin_path_list), alpp, "stdin path")) {
+         DRETURN(STATUS_ESYNTAX);
+      }
       if ((status = job_resolve_host_for_path_list(jep, alpp, JB_stdin_path_list)) != STATUS_OK) {
          DRETURN(status);
       }
@@ -2367,6 +2390,10 @@ mod_job_attributes(const sge_gdi_packet_class_t *packet, lListElem *new_job, lLi
    /* ---- JB_mail_list */
    if ((pos = lGetPosViaElem(jep, JB_mail_list, SGE_NO_ABORT)) >= 0) {
       DPRINTF("got new JB_mail_list\n");
+      // the same check as job_verify() does at submission (CS-3489)
+      if (!ocs_job_verify_mail_list(lGetList(jep, JB_mail_list), alpp)) {
+         DRETURN(STATUS_ESYNTAX);
+      }
       lSetList(new_job, JB_mail_list,
                lCopyList("", lGetList(jep, JB_mail_list)));
       snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_MAILLIST, sge_u32c(jobid));
@@ -2582,6 +2609,10 @@ mod_job_attributes(const sge_gdi_packet_class_t *packet, lListElem *new_job, lLi
       int status;
       DPRINTF("got new JB_stdout_path_list?\n");
 
+      // the same check as job_verify() does at submission, e.g. for a line break (CS-3489)
+      if (!path_list_verify(lGetList(jep, JB_stdout_path_list), alpp, "stdout path")) {
+         DRETURN(STATUS_ESYNTAX);
+      }
       if ((status = job_resolve_host_for_path_list(jep, alpp, JB_stdout_path_list)) != STATUS_OK) {
          DRETURN(status);
       }
@@ -2649,6 +2680,10 @@ mod_job_attributes(const sge_gdi_packet_class_t *packet, lListElem *new_job, lLi
       int status;
       DPRINTF("got new JB_shell_list\n");
 
+      // the same check as job_verify() does at submission, e.g. for a line break (CS-3489)
+      if (!path_list_verify(lGetList(jep, JB_shell_list), alpp, "shell")) {
+         DRETURN(STATUS_ESYNTAX);
+      }
       if ((status = job_resolve_host_for_path_list(jep, alpp, JB_shell_list)) != STATUS_OK) {
          DRETURN(status);
       }
@@ -2664,6 +2699,10 @@ mod_job_attributes(const sge_gdi_packet_class_t *packet, lListElem *new_job, lLi
       lList *tmp_var_list = nullptr;
 
       DPRINTF("got new JB_env_list\n");
+      // the same check as job_verify() does at submission (CS-3489)
+      if (!var_list_verify(lGetList(jep, JB_env_list), alpp)) {
+         DRETURN(STATUS_ESYNTAX);
+      }
 
       /* check for qsh without DISPLAY set */
       if (JOB_TYPE_IS_QSH(lGetUlong(new_job, JB_type))) {
@@ -2700,6 +2739,10 @@ mod_job_attributes(const sge_gdi_packet_class_t *packet, lListElem *new_job, lLi
    /* ---- JB_job_args */
    if ((pos = lGetPosViaElem(jep, JB_job_args, SGE_NO_ABORT)) >= 0) {
       DPRINTF("got new JB_job_args\n");
+      // the same check as job_verify() does at submission (CS-3489)
+      if (!ocs_job_verify_args(lGetList(jep, JB_job_args), alpp)) {
+         DRETURN(STATUS_ESYNTAX);
+      }
       lSetList(new_job, JB_job_args, lCopyList("", lGetList(jep, JB_job_args)));
       *trigger |= MOD_EVENT;
       snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_SCRIPTARGS, sge_u32c(jobid));
