@@ -1076,7 +1076,7 @@ static void set_builtin_ijs_signals_and_handlers() {
  */
 static void write_builtin_ijs_connection_data_to_job_object(
         const char *qualified_hostname,
-        cl_com_handle *com_handle,
+        cl_com_handle_t *com_handle,
         const ocs::tom::Element<ocs::tom::JB> job,
         const ocs::tom::ConstList<ocs::tom::SPA> opts_qrsh) {
    DENTER(TOP_LAYER);

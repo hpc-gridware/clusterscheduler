@@ -333,13 +333,13 @@
  * freed with cl_com_free_endpoint(). A lookup does not need one: the lists take an ocs::comm::EndpointKey, which
  * only views the names.
  */
-typedef struct cl_com_endpoint {
+struct cl_com_endpoint_t {
    std::string comp_host;     ///< Host the component runs on
    std::string comp_name;     ///< Component name, e.g. `"qmaster"`
    unsigned long comp_id{0};  ///< Component id
    struct in_addr addr{};     ///< Resolved address of `comp_host`
    std::string hash_id;       ///< Address, name and id as one string, the key of the endpoint indexes; empty: no key
-} cl_com_endpoint_t;
+};
 
 namespace ocs::comm {
 
@@ -488,16 +488,16 @@ typedef enum cl_xml_connection_status_def {
 
 /* XML data types */
 /** @brief A parsed GMSH - the length prefix */
-typedef struct cl_com_GMSH_type {
+struct cl_com_GMSH_t {
    unsigned long dl;   ///< Byte length of the message that follows
-} cl_com_GMSH_t;
+};
 
 /** @brief A parsed CM - what a client says when it connects
  *
  * Made by cl_xml_parse_CM() and owned by the caller's `std::unique_ptr`. A field the message does not carry keeps
  * its default; an optional field is not set.
  */
-typedef struct cl_com_CM_type {
+struct cl_com_CM_t {
    std::optional<std::string> version;              ///< Protocol version the client speaks
    cl_xml_data_format_t df{CL_CM_DF_UNDEFINED};     ///< Payload encoding it asks for
    cl_xml_connection_type_t ct{CL_CM_CT_UNDEFINED}; ///< Stream or message oriented
@@ -506,14 +506,14 @@ typedef struct cl_com_CM_type {
    /// Who the client thinks it is connecting to - need not be what the service calls itself
    std::optional<cl_com_endpoint_t> dst;
    std::optional<cl_com_endpoint_t> rdata;          ///< Who the client is
-} cl_com_CM_t;
+};
 
 /** @brief A parsed CRM - the service's answer to a CM
  *
  * Made by cl_xml_parse_CRM() and owned by the caller's `std::unique_ptr`. An optional field the message does not
  * carry is not set.
  */
-typedef struct cl_com_CRM_type {
+struct cl_com_CRM_t {
    std::optional<std::string> version;                          ///< Protocol version the service speaks
    cl_xml_connection_status_t cs_condition{CL_CRM_CS_UNDEFINED}; ///< Admitted, or why not
    std::optional<std::string> cs_text;                          ///< The refusal in words, shown to the user
@@ -521,14 +521,14 @@ typedef struct cl_com_CRM_type {
    std::string formats;
    std::optional<cl_com_endpoint_t> rdata;                      ///< Who the service is
    std::optional<std::string> params;                           ///< Free-form parameters the service passes back
-} cl_com_CRM_t;
+};
 
 /** @brief A parsed MIH - the header of every message
  *
  * Made by cl_xml_parse_MIH() and owned by the caller's `std::unique_ptr`. A field the header does not carry keeps
  * its default.
  */
-typedef struct cl_com_MIH_type {
+struct cl_com_MIH_t {
    std::optional<std::string> version;          ///< Protocol version
    unsigned long mid{0};                        ///< Message id
    unsigned long dl{0};                         ///< Byte length of the payload
@@ -536,24 +536,24 @@ typedef struct cl_com_MIH_type {
    cl_xml_ack_type_t mat{CL_MIH_MAT_UNDEFINED}; ///< What acknowledgement the sender wants
    unsigned long tag{0};                        ///< The application's own tag, passed through untouched
    unsigned long rid{0};                        ///< The message id this one answers, or 0
-} cl_com_MIH_t;
+};
 
 /** @brief A parsed AM - an acknowledgement
  *
  * Made by cl_xml_parse_AM() and owned by the caller's `std::unique_ptr`.
  */
-typedef struct cl_com_AM_type {
+struct cl_com_AM_t {
    std::optional<std::string> version;   ///< Protocol version, not set if the message carries none
    unsigned long mid{0};                 ///< The message being acknowledged, 0 if the message names none
-} cl_com_AM_t;
+};
 
 /** @brief A parsed SIM - a status request, carrying nothing but its version
  *
  * Made by cl_xml_parse_SIM() and owned by the caller's `std::unique_ptr`.
  */
-typedef struct cl_com_SIM_type {
+struct cl_com_SIM_t {
    std::optional<std::string> version;   ///< Protocol version, not set if the message carries none
-} cl_com_SIM_t;
+};
 
 /** @brief A parsed SIRM - what `qping` prints
  *
@@ -561,7 +561,7 @@ typedef struct cl_com_SIM_type {
  * by a `std::unique_ptr`: the message it answers holds it, cl_commlib_get_endpoint_status() hands it to the caller.
  * A counter the message does not carry is 0.
  */
-typedef struct cl_com_SIRM_type {
+struct cl_com_SIRM_t {
    std::optional<std::string> version;              ///< Protocol version, not set if the message carries none
    unsigned long mid{0};                            ///< The SIM being answered
    unsigned long starttime{0};                      ///< When the answering component started
@@ -572,23 +572,23 @@ typedef struct cl_com_SIRM_type {
    unsigned long application_connections_noc{0};    ///< Number of open connections
    unsigned long application_status{0};             ///< Whatever the application's #cl_app_status_func_t returned
    std::optional<std::string> info;                 ///< The text that came with it, not set if there is none
-} cl_com_SIRM_t;
+};
 
 /** @brief A parsed CCM - a request to close, carrying nothing but its version
  *
  * Made by cl_xml_parse_CCM() and owned by the caller's `std::unique_ptr`.
  */
-typedef struct cl_com_CCM_type {
+struct cl_com_CCM_t {
    std::optional<std::string> version;   ///< Protocol version, not set if the message carries none
-} cl_com_CCM_t;
+};
 
 /** @brief A parsed CCRM - the answer confirming a close
  *
  * Made by cl_xml_parse_CCRM() and owned by the caller's `std::unique_ptr`.
  */
-typedef struct cl_com_CCRM_type {
+struct cl_com_CCRM_t {
    std::optional<std::string> version;   ///< Protocol version, not set if the message carries none
-} cl_com_CCRM_t;
+};
 
 
 const char *cl_com_get_mih_df_string(cl_xml_mih_data_format_t df);

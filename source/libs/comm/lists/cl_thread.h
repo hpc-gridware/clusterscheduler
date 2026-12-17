@@ -81,7 +81,7 @@
 
 /** @name Thread states
  *
- * The value of #cl_thread_settings_type::thread_state.
+ * The value of #cl_thread_settings_t::thread_state.
  * @{
  */
 #define CL_THREAD_STARTING 1   ///< Created, has not reached #cl_thread_func_startup yet
@@ -152,7 +152,7 @@ namespace ocs::comm {
  * Each thread holds a pointer to its own, reachable from inside the thread
  * with #cl_thread_get_thread_config.
  */
-struct cl_thread_settings_type {
+struct cl_thread_settings_t {
    /** @brief When the thread last called #cl_thread_func_testcancel - a thread that stops testing can no longer be
     * cancelled. Only set with CL_DO_COMMLIB_DEBUG; a member in every build, so that the layout of the struct does not
     * depend on the flag of a translation unit (CS-3262). */
@@ -190,7 +190,7 @@ struct cl_thread_settings_type {
  * lost: #cl_thread_wait_for_thread_condition returns at once when triggers
  * are pending rather than sleeping through them.
  */
-struct cl_thread_condition_type {
+struct cl_thread_condition_t {
    pthread_mutex_t thread_mutex_lock;    ///< Guards the condition variable and both counters
    pthread_cond_t thread_cond_var;       ///< What a waiting thread sleeps on
 

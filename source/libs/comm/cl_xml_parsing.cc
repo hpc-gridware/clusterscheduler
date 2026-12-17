@@ -62,11 +62,11 @@
  * The length is stored rather than measured because the table is walked for
  * every character of every message.
  */
-typedef struct cl_xml_sequence_type {
+struct cl_xml_sequence_t {
    char character;          ///< The character in a plain string
    const char *sequence;    ///< What it is written as in XML
    int sequence_length;     ///< Length of `sequence`, precomputed
-} cl_xml_sequence_t;
+};
 
 /* 
  * sequence array for XML escape sequences (used by cl_com_transformXML2String()

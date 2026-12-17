@@ -262,7 +262,7 @@ int main(int argc, char *argv[]) {
          CRITICAL(SFNMAX, MSG_QMASTER_COMMUNICATION_ERRORS);
          sge_exit(1);
       }
-      cl_com_handle *handle = cl_com_get_handle(to_cstr(QMASTER), 1);
+      cl_com_handle_t *handle = cl_com_get_handle(to_cstr(QMASTER), 1);
       if (handle != nullptr) {
          // this is the smallest possible synchron receive timeout
          // it is used by listener threads waiting for messages

@@ -46,8 +46,8 @@
 #include <string>
 #include <vector>
 
-typedef struct cl_thread_settings_type cl_thread_settings_t;      ///< Forward declaration, see `cl_thread.h`
-typedef struct cl_thread_condition_type cl_thread_condition_t;    ///< Forward declaration, see `cl_thread.h`
+struct cl_thread_settings_t;      ///< Forward declaration, see `cl_thread.h`
+struct cl_thread_condition_t;    ///< Forward declaration, see `cl_thread.h`
 
 /* THREAD_LIST: ocs::comm::ThreadList since CS-3262 step 8i, see ocs_ThreadList.h */
 
@@ -72,14 +72,14 @@ typedef enum cl_log_type {
  * and the application drains the list. `cl_already_logged` is what keeps a
  * connection that fails once a second from filling the log.
  */
-typedef struct cl_application_error_list_elem_t {
+struct cl_application_error_list_elem_t {
    int cl_error{0};                   ///< The commlib code, resolve with #cl_get_error_text
    std::string cl_info;               ///< Additional error information
    struct timeval cl_log_time{};      ///< When the message was added
    /// Set when this error was already logged within the last `CL_DEFINE_MESSAGE_DUP_LOG_TIMEOUT` seconds
    bool cl_already_logged{false};
    cl_log_t cl_err_type{CL_LOG_OFF};  ///< The level to report it at
-} cl_application_error_list_elem_t;
+};
 
 
 /** @name The hooks an application hands to the commlib

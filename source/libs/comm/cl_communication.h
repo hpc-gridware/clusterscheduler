@@ -41,7 +41,7 @@
  * its cache, and the accept loop of a service.
  *
  * Nothing here is framework specific - a `cl_com_*` call in this file
- * dispatches on #cl_com_connection_type::framework_type into
+ * dispatches on #cl_com_connection_t::framework_type into
  * `cl_tcp_framework.cc`.
  *
  * @see @ref cl_commlib.h for the interface an application uses
@@ -192,7 +192,7 @@ int cl_com_free_ssl_setup(cl_ssl_setup_t **del_setup);
 
 /** @name Turning a connection's enum fields into names
  *
- * One per enum in #cl_com_connection_type. Their only caller is the
+ * One per enum in #cl_com_connection_t. Their only caller is the
  * diagnostic output - `qping -info` and the debug client - which is why they
  * all return a static string rather than filling a buffer.
  * @{

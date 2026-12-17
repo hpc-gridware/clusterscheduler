@@ -77,12 +77,12 @@
 
 /** @brief What the TCP framework hangs off a connection
  *
- * Reached through #cl_com_connection_type::com_private. The `ssl_connection`
+ * Reached through #cl_com_connection_t::com_private. The `ssl_connection`
  * member is why this file also serves #CL_CT_SSL_TLS: the newer TLS framework
  * is this one plus an OpenSSL connection on top, rather than a separate
  * transport.
  */
-typedef struct cl_com_tcp_private_type {
+struct cl_com_tcp_private_t {
    int server_port{0};       ///< Port a service listens on
    int connect_port{0};      ///< Port a client connects to
    int connect_in_port{0};   ///< Remote port the client came from, for the reserved port check
@@ -93,7 +93,7 @@ typedef struct cl_com_tcp_private_type {
    /** @brief The TLS layer, when the framework is #CL_CT_SSL_TLS. Released before the socket is closed (CS-1858) */
    std::unique_ptr<ocs::uti::OpenSSL::OpenSSLConnection> ssl_connection;
 #endif
-} cl_com_tcp_private_t;
+};
 
 static cl_com_tcp_private_t *cl_com_tcp_get_private(cl_com_connection_t *connection);
 

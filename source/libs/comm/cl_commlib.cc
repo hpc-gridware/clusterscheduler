@@ -276,20 +276,20 @@ static cl_ssl_setup_t *cl_com_ssl_setup_config = nullptr;
  * @todo All global settings should be merged into this structure; most still
  *       live in file scope variables beside it.
  */
-typedef struct cl_com_global_settings_def {
+struct cl_com_global_settings_t {
    bool delayed_listen;   ///< Do not accept connections until the application says it is ready
    bool trust_client_hostname; ///< Accept the host name a client announces, without checking it against its address
 
    /** Format the address of a client is derived from, instead of resolving its host
        name; empty while names are resolved as usual */
    std::string address_from_hostname;
-} cl_com_global_settings_t;
+};
 
 /** @brief What the read and write threads are handed at startup */
-typedef struct cl_com_thread_data_def {
+struct cl_com_thread_data_t {
    cl_com_handle_t *handle{};    ///< The handle the thread works for, not owned
    cl_com_poll_t poll_handle{};  ///< The `poll()` arrays of the thread
-} cl_com_thread_data_t;
+};
 
 static pthread_mutex_t cl_com_global_settings_mutex = PTHREAD_MUTEX_INITIALIZER;
 static cl_com_global_settings_t cl_com_global_settings = {false, false, {}};

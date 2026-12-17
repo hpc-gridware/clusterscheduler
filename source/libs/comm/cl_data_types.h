@@ -174,7 +174,7 @@ typedef enum cl_select_method_def {
 
 /** @brief What a service does when it has as many connections as it allows
  *
- * See #cl_com_handle::max_open_connections. The problem this solves is that a
+ * See #cl_com_handle_t::max_open_connections. The problem this solves is that a
  * qmaster which simply stops accepting looks dead to every new client, so the
  * first option makes room instead by dropping clients that said they may be
  * closed.
@@ -205,7 +205,7 @@ typedef enum cl_thread_mode_def {
 
 typedef unsigned char cl_byte_t;   ///< One byte of message payload
 
-/** @brief Which directions a connection carries, see #cl_com_connection_type::connection_type */
+/** @brief Which directions a connection carries, see #cl_com_connection_t::connection_type */
 typedef enum cl_connection_type {
    CL_COM_RECEIVE = 1,    ///< Incoming messages only
    CL_COM_SEND,           ///< Outgoing messages only
@@ -213,7 +213,7 @@ typedef enum cl_connection_type {
    CL_COM_UNDEFINED       ///< Unset
 } cl_connection_t;
 
-/** @brief Whether there is data to move, see #cl_com_connection_type::data_read_flag */
+/** @brief Whether there is data to move, see #cl_com_connection_t::data_read_flag */
 typedef enum cl_data_ready_flag_type {
    CL_COM_DATA_READY = 1,   ///< There is data waiting
    CL_COM_DATA_NOT_READY    ///< There is not
@@ -389,14 +389,14 @@ typedef enum cl_debug_client_def {
 /** @brief What an attached `qping -dump` client is being fed
  *
  * Created with `cl_com_create_debug_client_setup()`. A handle owns its setup through
- * cl_com_handle::debug_client_setup; a stand-alone one is released with `cl_com_free_debug_client_setup()`.
+ * cl_com_handle_t::debug_client_setup; a stand-alone one is released with `cl_com_free_debug_client_setup()`.
  */
-typedef struct cl_debug_client_setup_type {
+struct cl_debug_client_setup_t {
    cl_debug_client_t dc_mode{CL_DEBUG_CLIENT_OFF};   ///< How much to send
    bool dc_dump_flag{false};       ///< Include the message payload, not just the headers
    int dc_app_log_level{0};        ///< Application log level to forward
    ocs::comm::StringList dc_debug_list;   ///< Queue of lines waiting to go to the debug client
-} cl_debug_client_setup_t;
+};
 /** @brief The certificates and keys a secure handle uses
  *
  * Created with `cl_com_create_ssl_setup()`, copied with
@@ -411,7 +411,7 @@ typedef struct cl_debug_client_setup_type {
  * @todo `cl_com_create_ssl_setup()` does not fail when required parameters
  *       are missing, and does not check them.
  */
-typedef struct cl_ssl_setup_type {
+struct cl_ssl_setup_t {
    cl_ssl_cert_mode_t ssl_cert_mode;   ///< Whether the members below are file names or PEM data
    cl_ssl_method_t ssl_method;         ///< Passed to `SSL_CTX_new()`
 #if defined(OCS_WITH_OPENSSL)
@@ -425,7 +425,7 @@ typedef struct cl_ssl_setup_type {
    /** @} */
    bool needs_client_cert;       ///< Fail handle creation when the client certificate cannot be read. Default true; the qmaster may set it false, because `act_qmaster` can name a host for which no certificate exists
 #endif
-} cl_ssl_setup_t;
+};
 
 
 /** @brief What a handle reports about itself
@@ -437,7 +437,7 @@ typedef struct cl_ssl_setup_type {
  *       the plain ones count message payload, the `real_` ones count what
  *       actually went over the socket, protocol headers included.
  */
-typedef struct cl_com_handle_statistic_type {
+struct cl_com_handle_statistic_t {
    struct timeval last_update;             ///< When the counters below were last reset
    unsigned long new_connections;          ///< Connections opened since then
    unsigned long access_denied;            ///< Connections refused since then
@@ -450,9 +450,9 @@ typedef struct cl_com_handle_statistic_type {
    unsigned long unread_message_count;     ///< Messages received and waiting for the application to take them
    unsigned long application_status;       ///< Whatever the application's #cl_app_status_func_t returned
    std::string application_info;           ///< The text that came with it, empty for none
-} cl_com_handle_statistic_t;
+};
 
-typedef struct cl_com_connection_type cl_com_connection_t;   ///< One connection, see #cl_com_connection_type
+struct cl_com_connection_t;   ///< One connection, defined below
 
 /** @brief One participant in the cluster's communication
  *
@@ -464,7 +464,7 @@ typedef struct cl_com_connection_type cl_com_connection_t;   ///< One connection
  * `connect_port` and `service_port` are the giveaway for which kind it is -
  * exactly one of them is non-zero.
  */
-typedef struct cl_com_handle {
+struct cl_com_handle_t {
 #if defined(OCS_WITH_OPENSSL)
    /** @brief SSL context for incoming connections, where we are the server; released through
     *         OpenSSLContext::mark_context_for_deletion() */
@@ -564,7 +564,7 @@ typedef struct cl_com_handle {
    struct timeval last_message_queue_cleanup_time;   ///< Service thread: when the received queue was last swept
    struct timeval last_trigger_work_time;      ///< CL_NO_THREAD: when the once-a-second work ran
    /** @} */
-} cl_com_handle_t;
+};
 
 /** @brief The `poll()` arrays, kept allocated between calls
  *
@@ -573,11 +573,11 @@ typedef struct cl_com_handle {
  * without a search. They are reallocated only when the needed size changes, which is what `poll_fd_count`
  * remembers; the contents are not kept.
  */
-typedef struct cl_com_poll {
+struct cl_com_poll_t {
    std::unique_ptr<struct pollfd[]> poll_array;        ///< The descriptors handed to `poll()`
    std::unique_ptr<cl_com_connection_t *[]> poll_con;  ///< The connection each entry belongs to
    unsigned long poll_fd_count{};                      ///< How many entries are allocated in both arrays
-} cl_com_poll_t;
+};
 
 /** @brief The part of a resolver result the commlib uses
  *
@@ -586,11 +586,11 @@ typedef struct cl_com_poll {
  * addresses in network byte order, as `h_addr_list` holds them. A result made
  * from a successful lookup has at least one address.
  */
-typedef struct cl_com_hostent {
+struct cl_com_hostent_t {
    std::string name;                      ///< The official name of the host
    std::vector<std::string> aliases;      ///< The alias names, in the order the resolver returned them
    std::vector<struct in_addr> addresses; ///< The addresses, in the order the resolver returned them
-} cl_com_hostent_t;
+};
 
 /** @brief One entry of the host name cache
  *
@@ -601,7 +601,7 @@ typedef struct cl_com_hostent {
  * Made with `new` and released with cl_com_free_hostspec(). The entry holds
  * the address and the resolver result by value; an entry copies like a value.
  */
-typedef struct cl_com_host_spec_type {
+struct cl_com_host_spec_t {
    /// The resolver result, set only if the lookup succeeded
    std::optional<cl_com_hostent_t> hostent;
    /// The address, set once it is known
@@ -612,7 +612,7 @@ typedef struct cl_com_host_spec_type {
    long last_resolve_time{0};            ///< When the lookup was last done, for expiry
    long creation_time{0};                ///< When this entry was created
 
-} cl_com_host_spec_t;
+};
 
 /** @brief Application hook for a descriptor the commlib does not own
  *
@@ -638,7 +638,7 @@ typedef struct cl_com_host_spec_type {
 typedef int   (*cl_fd_func_t)(int fd, bool read_ready, bool write_ready, void *user_data, int err_val);
 
 /** @brief One registered application descriptor */
-typedef struct cl_com_fd_data_type {
+struct cl_com_fd_data_t {
    int fd;                            ///< The descriptor
    cl_select_method_t select_mode;    ///< What it is watched for
    bool read_ready;                   ///< `poll()` says it is readable
@@ -646,7 +646,7 @@ typedef struct cl_com_fd_data_type {
    bool ready_for_writing;            ///< The application says it has something to write
    cl_fd_func_t callback;             ///< Called when it becomes ready
    void *user_data;                   ///< Passed back to the callback
-} cl_com_fd_data_t;
+};
 
 
 /** @brief One message, in flight or waiting
@@ -662,7 +662,7 @@ typedef struct cl_com_fd_data_type {
  * c_free(), because the payload has a destructor. Whoever wants to keep the
  * bytes beyond the message moves them out, e.g. into a pack buffer.
  */
-typedef struct cl_com_message_type {
+struct cl_com_message_t {
    cl_message_state_t message_state;      ///< How far it has got
    cl_xml_mih_data_format_t message_df;   ///< Data format from the MIH: binary, XML, or one of the protocol messages
    cl_xml_ack_type_t message_mat;         ///< Acknowledge type: none, on receipt, or after the application processed it
@@ -683,17 +683,17 @@ typedef struct cl_com_message_type {
    struct timeval message_send_time;      ///< When it went out
    struct timeval message_insert_time;    ///< When it was queued
    ocs::ByteBuffer payload;               ///< The payload, empty until it is allocated or handed over
-} cl_com_message_t;
+};
 
 
 /** @brief The same counters as #cl_com_handle_statistic_t, per connection */
-typedef struct cl_com_con_statistic_type {
+struct cl_com_con_statistic_t {
    struct timeval last_update;        ///< When the counters below were last reset
    unsigned long bytes_sent;          ///< Payload bytes sent since then
    unsigned long bytes_received;      ///< Payload bytes received since then
    unsigned long real_bytes_sent;     ///< Bytes on the wire, headers included
    unsigned long real_bytes_received; ///< Bytes off the wire, headers included
-} cl_com_con_statistic_t;
+};
 
 
 /** @brief One connection of a #cl_com_handle_t
@@ -703,7 +703,7 @@ typedef struct cl_com_con_statistic_type {
  * differ when a client reached us under a name we do not call ourselves,
  * which is what makes the mismatch diagnosable instead of just a refusal.
  */
-struct cl_com_connection_type {
+struct cl_com_connection_t {
 
    bool check_endpoint_flag;   ///< A SIM is out asking whether the peer is still there; set means one is already in flight, so a second is not sent
    unsigned long check_endpoint_mid;   ///< Message id of that SIM
@@ -768,7 +768,7 @@ struct cl_com_connection_type {
    unsigned long data_read_buffer_processed;    ///< How much of that has been parsed out
    /** @} */
 
-   struct timeval last_transfer_time;        ///< Last time anything moved, which is what #cl_com_handle::connection_timeout is measured against
+   struct timeval last_transfer_time;        ///< Last time anything moved, base of #cl_com_handle_t::connection_timeout
    struct timeval connection_close_time;     ///< When the CCRM arrived
    struct timeval connection_connect_time;   ///< When the CM/CRM handshake completed
    long shutdown_timeout;                    ///< How long this connection's shutdown may take
