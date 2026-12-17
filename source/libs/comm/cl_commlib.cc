@@ -1099,24 +1099,6 @@ int cl_commlib_set_connection_param(cl_com_handle_t *handle, int parameter, int 
    DRETURN(CL_RETVAL_OK);
 }
 
-/*TODO check this function  , check locking*/
-/** @brief Read one of a handle's timeouts by number
- * @param handle the handle
- * @param parameter which timeout
- * @param value receives it
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_commlib_get_connection_param(cl_com_handle_t *handle, int parameter, int *value) {
-   if (handle != nullptr) {
-      switch (parameter) {
-         case HEARD_FROM_TIMEOUT:
-            *value = handle->last_heard_from_timeout;
-            break;
-      }
-   }
-   return CL_RETVAL_OK;
-}
-
 /** @brief Set a process wide commlib switch
  * @param parameter which switch
  * @param value the value
@@ -2420,19 +2402,6 @@ int cl_com_set_max_connection_close_mode(cl_com_handle_t *handle, cl_max_count_t
    return CL_RETVAL_OK;
 }
 
-/** @brief Read that behaviour
- * @param handle the handle
- * @param mode receives it
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_get_max_connection_close_mode(cl_com_handle_t *handle, cl_max_count_t *mode) {
-   if (handle == nullptr || mode == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   *mode = handle->max_con_close_mode;
-   return CL_RETVAL_OK;
-}
-
 /** @brief How many connections this handle accepts at once
  *
  * The connection list is locked by a scoped guard while the limit is set.
@@ -2528,6 +2497,10 @@ cl_thread_mode_t cl_commlib_get_thread_state() {
 /** @brief Point the commlib at a host alias file
  * @param alias_file path to the file
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ *
+ * @note The alias file is read again on next use. The matching cache of CS-2680 remembers a host
+ *       admitted by a host group matcher under the name the alias file produced: whoever calls this
+ *       while host groups are in use **must** also invalidate the matching cache of every host group.
  */
 int cl_com_set_alias_file(const char *alias_file) {
    DENTER(COMMD_LAYER);
@@ -2617,28 +2590,6 @@ int cl_com_set_host_list_times(unsigned long entry_life_time, unsigned long entr
    }
 
    DRETURN(ret_val);
-}
-
-/** @brief Force the alias file to be read again on next use
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- *
- * @note No caller in the daemons today, and the matching cache of CS-2680
- *       relies on that: a host admitted by a host group matcher is remembered
- *       under the name the alias file produced. Whoever gives this function a
- *       caller **must** also invalidate the matching cache of every host group,
- *       or it keeps conferring on the basis of a name handling that no longer
- *       applies.
- */
-int cl_com_set_alias_file_dirty() {
-   int ret_val = CL_RETVAL_NO_FRAMEWORK_INIT;
-
-   if (const std::shared_ptr<ocs::comm::HostList> host_list = cl_com_get_host_list(); host_list != nullptr) {
-      host_list->set_alias_file_changed(true);
-      ret_val = CL_RETVAL_OK;
-   }
-
-   return ret_val;
-
 }
 
 /** @brief Add one host alias
@@ -3173,28 +3124,6 @@ int cl_com_add_allowed_host(cl_com_handle_t *handle, const char *hostname) {
    handle->allowed_host_list->append(hostname);
    DPRINTF_LAYER(COMMD_LAYER, "added host to allowed host list: %s", ocs::uti::or_null(hostname));
    DRETURN(CL_RETVAL_OK);
-}
-
-/** @brief Take a host off the whitelist
- * @param handle the handle
- * @param hostname the host
- * @return #CL_RETVAL_OK on success, #CL_RETVAL_UNKNOWN_HOST_ERROR if the host is not in the list,
- *         #CL_RETVAL_PARAMS for a missing argument or list
- */
-int cl_com_remove_allowed_host(cl_com_handle_t *handle, char *hostname) {
-   if (handle == nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "no handle specified");
-      return CL_RETVAL_PARAMS;
-   }
-   if (hostname == nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "no host specified");
-      return CL_RETVAL_PARAMS;
-   }
-   if (handle->allowed_host_list == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   // the result for a host that is not in the list is the one of the former commlib string list
-   return handle->allowed_host_list->remove(hostname) ? CL_RETVAL_OK : CL_RETVAL_UNKNOWN_HOST_ERROR;
 }
 
 /** @brief Let the commlib do its work
@@ -4729,17 +4658,6 @@ int cl_com_external_fd_set_write_ready(cl_com_handle_t *handle, int fd) {
       return CL_RETVAL_PARAMS;
    }
    cl_thread_trigger_event(handle->write_thread);
-   return CL_RETVAL_OK;
-}
-
-/** @brief Register the hook told when a debug client attaches or detaches
- * @param debug_client_callback_func the hook, or nullptr to unregister
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_set_application_debug_client_callback_func(cl_app_debug_client_func_t debug_client_callback_func) {
-   ocs::uti::ScopedMutex callback_func_lock("cl_com_debug_client_callback_func_mutex",
-                                            &cl_com_debug_client_callback_func_mutex);
-   cl_com_debug_client_callback_func = *debug_client_callback_func;
    return CL_RETVAL_OK;
 }
 

@@ -48,7 +48,7 @@
 /** @brief Where the commlib code range starts
  *
  * The codes are offsets from here so that they never collide with `errno`
- * values, which #cl_is_commlib_error relies on.
+ * values.
  */
 #define CL_RETVAL_START_ID 1000
 #define CL_RETVAL_OK                          (CL_RETVAL_START_ID + 0)   ///< No error happened
@@ -190,7 +190,7 @@
  */
 #define CL_RETVAL_SSL_CANT_GET_LIB_PATH            (CL_RETVAL_START_ID + 126)
 
-/** @brief One past the highest code; the end of the range #cl_is_commlib_error tests
+/** @brief One past the highest code; the end of the commlib code range
  *
  * @warning Must stay the last number + 1.
  */
@@ -198,7 +198,5 @@
 
 /** @brief What #cl_get_error_text returns for a code it has no case for */
 #define CL_RETVAL_UNDEFINED_STR "undefined commlib error code"
-
-int cl_is_commlib_error(int error_id);
 
 const char *cl_get_error_text(int error_id);

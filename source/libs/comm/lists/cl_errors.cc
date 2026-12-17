@@ -45,20 +45,6 @@
 #include "comm/lists/cl_errors.h"
 #include "comm/lists/msg_commlistslib.h"
 
-/** @brief Is this a commlib code rather than an `errno` value?
- *
- * @param error_id the code to test
- *
- * @return 1 if the code is in the commlib range, else 0
- */
-int cl_is_commlib_error(int error_id) {
-   if (error_id >= CL_RETVAL_OK && error_id < CL_RETVAL_LAST_ID) {
-      return 1;
-   } else {
-      return 0;
-   }
-}
-
 /** @brief The message text belonging to a commlib code
  *
  * @param error_id the code

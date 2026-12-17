@@ -162,11 +162,7 @@ int cl_com_get_connect_port(cl_com_handle_t *handle, int *port);
 
 int cl_com_add_allowed_host(cl_com_handle_t *handle, const char *hostname);
 
-int cl_com_remove_allowed_host(cl_com_handle_t *handle, char *hostname);
-
 int cl_com_set_alias_file(const char *alias_file);
-
-int cl_com_set_alias_file_dirty();
 
 int cl_com_set_host_list_times(unsigned long entry_life_time, unsigned long entry_update_time,
                                unsigned long entry_reresolve_time);
@@ -213,8 +209,6 @@ int cl_com_get_auto_close_mode(cl_com_handle_t *handle, cl_xml_connection_autocl
 
 int cl_com_set_max_connection_close_mode(cl_com_handle_t *handle, cl_max_count_t mode);
 
-int cl_com_get_max_connection_close_mode(cl_com_handle_t *handle, cl_max_count_t *mode);
-
 int cl_com_get_actual_statistic_data(cl_com_handle_t *handle, cl_com_handle_statistic_t **statistics);
 
 /* commlib external file descriptor functions */
@@ -237,8 +231,6 @@ int cl_com_setup_callback_functions(cl_com_connection_t *connection);
 
 /* allow application to send messages to connected debug clients */
 int cl_com_application_debug(cl_com_handle_t *handle, const char *message);
-
-int cl_com_set_application_debug_client_callback_func(cl_app_debug_client_func_t);
 
 
 const std::string &cl_com_get_resolvable_hosts();
@@ -344,8 +336,6 @@ int cl_commlib_get_connect_time(cl_com_handle_t *handle, const char *un_resolved
 
 int cl_commlib_set_connection_param(cl_com_handle_t *handle, int parameter, int value);
 
-int cl_commlib_get_connection_param(cl_com_handle_t *handle, int parameter, int *value);
-
 bool cl_commlib_get_global_param(cl_global_settings_params_t parameter);
 
 int cl_commlib_set_global_param(cl_global_settings_params_t parameter, bool value);
@@ -371,14 +361,3 @@ cl_commlib_get_last_message_time(cl_com_handle_t *handle, const char *un_resolve
 /** @} */
 
 int getuniquehostname(const char *hostin, char *hostout, int refresh_aliases);
-
-/** @brief The commlib's own threads
- *
- * @return the thread list
- *
- * @warning Declared here and **defined nowhere** in either repository. Its
- *          only caller, `get_active_thread_list()` in
- *          `daemons/qmaster/sge_thread_utility.cc`, sits inside an `#if 0`
- *          block - which is the only reason this has never been a link error.
- */
-ocs::comm::ThreadList *cl_com_get_thread_list();
