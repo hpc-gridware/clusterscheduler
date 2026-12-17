@@ -1371,9 +1371,7 @@ int main(int argc, const char **argv) {
    job = ocs::tom::ElementPtr<ocs::tom::JB>::create();
 
    if (job == nullptr) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_MEM_MEMORYALLOCFAILED_S, __func__);
-      answer_list_add(&answer, SGE_EVENT,
-                      STATUS_EMALLOC, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(&answer, STATUS_EMALLOC, ANSWER_QUALITY_ERROR, MSG_MEM_MEMORYALLOCFAILED_S, __func__);
       do_exit = parse_result_list(alp, &alp_error);
       answer.reset();
 

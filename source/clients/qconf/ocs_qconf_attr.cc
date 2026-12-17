@@ -265,8 +265,9 @@ qconf_modify_attribute(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const qconf_op &op
       if (answer_list_has_error(alpp)) {
          for (const auto aep : **alpp) {
             if (answer_has_quality(aep, ANSWER_QUALITY_ERROR) && (answer_get_status(aep) == STATUS_ESYNTAX)) {
-               snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_QCONF_BAD_ATTR_ARGS_SS, name, value);
-               aep.set<AN_text>(SGE_EVENT);
+               std::string text;
+               ocs::uti::sprintf_assign(text, MSG_QCONF_BAD_ATTR_ARGS_SS, name, value);
+               aep.set<AN_text>(text.c_str());
             }
          }
          DRETURN(1);

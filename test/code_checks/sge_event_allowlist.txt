@@ -4,6 +4,4 @@
 # check (build the answer with answer_list_add_sprintf() instead), and so does a file with fewer uses than its
 # entry: lower or remove the entry, so that the list shrinks with every conversion.
 
-source/clients/qconf/ocs_qconf_attr.cc                       3
-source/clients/qsh/ocs_qsh.cc                                3
 source/libs/uti/sge_log.h                                    7   # the log macros that fill the buffer
