@@ -201,14 +201,6 @@ void te_wait_empty() {
 void te_wait_next(te_event_t te, uint64_t now) {
    DENTER(EVENT_LAYER);
 
-#if 0
-   INFO("==> te_wait_next()");
-   INFO("   -> now:  %s", ocs_ctime64(now).c_str());
-   INFO("   -> next: %s", ocs_ctime64(Event_Control.next).c_str());
-   INFO("   -> when: %s", ocs_ctime64(te->when).c_str());
-   INFO("   -> diff: %f", sge_gmt64_to_gmt32_double(diff));
-#endif
-
    while (Event_Control.next == te->when && te->when > now) {
       uint64_t diff = te->when - now;
       int res = ocs::uti::condition_timedwait(&Event_Control.cond_var, &Event_Control.mutex, diff / 1000000, diff % 1000000);
@@ -230,10 +222,6 @@ void te_wait_next(te_event_t te, uint64_t now) {
          now = sge_get_gmt64();
       }
    }
-
-#if 0
-   INFO("==> te_wait_next() done");
-#endif
 
    DRETURN_VOID;
 }

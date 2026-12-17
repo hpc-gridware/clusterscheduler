@@ -103,10 +103,6 @@
  * @note Some tests will fail when compiled with extensive tracing, e.g.,
  * the qrsh_terminate and qrsh_suspend check_functions of the qrsh test.
  */
-#undef EXTENSIVE_TRACING
-#if 0
-#define EXTENSIVE_TRACING
-#endif
 
 static ijs_fds_t     *g_p_ijs_fds         = nullptr;
 static COMM_HANDLE   *g_comm_handle       = nullptr; ///< connection to the qrsh client, see #g_comm_mutex
@@ -2333,14 +2329,6 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
    // Rollback workaround for CS-982
    cl_com_ignore_timeouts(false);
 
-
-#if 0
-{
-struct timeb ts;
-ftime(&ts);
-shepherd_trace("+++++ timestamp: %d.%03d ++++", (int)ts.time, (int)ts.millitm);
-}
-#endif
 
    /* From here on, only the main thread is running */
    shepherd_trace("parent: thread_cleanup_lib()");

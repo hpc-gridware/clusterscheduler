@@ -334,16 +334,6 @@ sge_reader_main(void *arg) {
             pybind11::gil_scoped_acquire acquire;
             // Beginning from here it is safe to utilize the python code
 
-#if 0
-            pybind11::exec(R"(
-                kwargs = dict(name="World", number=42)
-                message = "Hello, {name}! The answer is {number}".format(**kwargs)
-                print(message)
-                version = gcs_bridge.GcsVersion.get_string()
-                print("GCS version: " + version)
-            )");
-#endif
-
 #endif
 
             // handle the request (GDI/Report/Ack ...

@@ -106,12 +106,6 @@ scheduler_control_t Scheduler_Control = {
         false /* new_global_config */
 };
 
-#if 0
-static void rest_busy(sge_evc_class_t *evc);
-
-static void wait_for_events();
-#endif
-
 static int
 dispatch_jobs(sge_evc_class_t *evc, scheduler_all_data_t *lists, order_t *orders,
               ocs::tom::ListPtr<ocs::tom::JB> *splitted_job_lists[]);

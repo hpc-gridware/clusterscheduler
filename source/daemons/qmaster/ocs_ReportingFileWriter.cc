@@ -716,7 +716,7 @@ namespace ocs {
     * in a time window starting at midnight. The length of the time window is
     * defined in INTERMEDIATE_ACCT_WINDOW.
     *
-    * @note For debugging this feature set the define TEST_INTERMEDIATE_HOURLY - see below.
+    * @note For debugging this feature define TEST_INTERMEDIATE_HOURLY at compile time.
     *       This will write intermediate accounting records not only daily,
     *       but every hour.
     *
@@ -725,9 +725,6 @@ namespace ocs {
     * @param pe_task the PE task (`PET`), or an empty handle for the array task itself
     * @return true, if writing of an intermediate accounting record is required, else false
     */
-#if 0
-#define TEST_INTERMEDIATE_HOURLY
-#endif
    bool ReportingFileWriter::is_intermediate_acct_required(const ocs::tom::ConstElement<ocs::tom::JB> job,
                                                            const ocs::tom::ConstElement<ocs::tom::JAT> ja_task,
                                                            const ocs::tom::ConstElement<ocs::tom::PET> pe_task) {

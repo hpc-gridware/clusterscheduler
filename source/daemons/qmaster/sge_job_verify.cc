@@ -761,13 +761,6 @@ sge_job_verify_adjust(const ocs::tom::Element<ocs::tom::JB> jep, ocs::tom::ListP
       jep.set<JB_context_change>(nullptr);
    }
 
-#if 0
-   // if verification failed so far, we don't need to continue
-   if (ret != STATUS_OK) {
-      //DRETURN(ret);
-   }
-#endif
-
    /*
     * Following block should only be executed once, when the job has no job id.
     *

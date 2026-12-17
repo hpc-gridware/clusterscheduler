@@ -107,21 +107,13 @@ sge_listener_terminate() {
     * trigger pthread_cancel for each thread so that further
     * shutdown process will be faster
     */
-#if 0
-   cl_com_handle_t *handle = cl_com_get_handle(component_get_component_name(), 0);
-#endif
    for (cl_thread_settings_t *pool_thread : Main_Control.listener_thread_pool->threads()) {
       cl_thread_shutdown(pool_thread);
    }
 
-#if 0
-         // signal (broadcast) the commlib handle app_condition variable
-         // this will make it leave waiting for new messages in sge_qmaster_process_message->sge_gdi_get_any_request()
-         // @todo CS-982 that's the theory, but it doesn't work
-         //       => should work now with the fix of CS-1735
-         // as it is now shutting down the listener threads takes some time (> 1 second)
-         cl_thread_trigger_thread_condition(handle->app_condition, 1);
-#endif
+   // @todo CS-982: broadcasting the app_condition of the commlib handle (cl_thread_trigger_thread_condition())
+   //       should let the listener threads leave sge_gdi_get_any_request() at once (untried since the fix of
+   //       CS-1735); shutting them down takes more than a second now.
 
    /*
     * delete all threads and wait for termination

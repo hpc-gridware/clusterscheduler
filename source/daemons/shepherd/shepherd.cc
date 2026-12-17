@@ -729,9 +729,6 @@ static void signal_handler(int signal) {
    /* may not log in signal handler
       as long as Async-Signal-Safe functions such as fopen() are used in
       shepherd logging code */
-#if 0
-   shepherd_trace("received signal %s", sge_sys_sig2str(signal));
-#endif
 
    received_signal = signal;
 }
@@ -3045,14 +3042,8 @@ static void set_ckpt_params(int ckpt_type, std::string &ckpt_command, std::strin
       }
    }
 
-   /* Don't perform regular checkpoint for userdefined checkpointing */
    if (ckpt_type) {
-#if 0
-      if (ocs::uti::has_all(ckpt_type, CKPT_USER))
-         *ckpt_interval = 0;
-      else
-#endif
-         *ckpt_interval = get_conf_number<int>("ckpt_interval");
+      *ckpt_interval = get_conf_number<int>("ckpt_interval");
    } else {
       *ckpt_interval = 0;
    }
@@ -3532,7 +3523,4 @@ static void shepherd_signal_handler(int dummy) {
    /* may not log in signal handler
       as long as Async-Signal-Safe functions such as fopen() are used in
       shepherd logging code */
-#if 0
-   shepherd_trace("SIGPIPE received");
-#endif
 }

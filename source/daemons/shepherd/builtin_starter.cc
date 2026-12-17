@@ -98,9 +98,6 @@ static void setup_environment ();
 static bool inherit_env();
 static void start_qlogin_job(const char *shell_path);
 static void start_qrsh_job();
-#if 0 /* Not currently used, but looks kinda useful... */
-static void set_inherit_env (bool inherit);
-#endif
 extern int  shepherd_state;
 extern char shepherd_job_dir[];   ///< The job's active_jobs directory
 extern char **environ;            ///< The process environment the shepherd inherited
@@ -647,29 +644,6 @@ void son(const char *childname, char *script_file, int truncate_stderr_out, bool
    set_conf_val("fs_stdin_tmp_path", fs_stdin_tmp_path);
    set_conf_val("fs_stdout_tmp_path", fs_stdout_tmp_path);
    set_conf_val("fs_stderr_tmp_path", fs_stderr_tmp_path);
-
-#if 0
-   /* <DEBUGGING> */
-   shepherd_trace("## stdin_path=%s", get_conf_val("stdin_path"));
-   shepherd_trace("## stdout_path=%s", get_conf_val("stdout_path"));
-   if (!merge_stderr) {
-      shepherd_trace("## stderr_path=%s", get_conf_val("stderr_path"));
-   }
-   shepherd_trace("## fs_stdin_path=%s", get_conf_val("fs_stdin_path"));
-   shepherd_trace("## fs_stdout_path=%s", get_conf_val("fs_stdout_path"));
-   shepherd_trace("## fs_stderr_path=%s", get_conf_val("fs_stderr_path"));
-   shepherd_trace("## fs_stdin_host=%s", get_conf_val("fs_stdin_host"));
-   shepherd_trace("## fs_stdout_host=%s", get_conf_val("fs_stdout_host"));
-   shepherd_trace("## fs_stderr_host=%s", get_conf_val("fs_stderr_host"));
-   shepherd_trace("## fs_stdin_tmp_path=%s", get_conf_val("fs_stdin_tmp_path"));
-   shepherd_trace("## fs_stdout_tmp_path=%s", get_conf_val("fs_stdout_tmp_path"));
-   shepherd_trace("## fs_stderr_tmp_path=%s", get_conf_val("fs_stderr_tmp_path"));
-   shepherd_trace("## merge_stderr=%s", get_conf_val("merge_stderr"));
-   shepherd_trace("## fs_stdin_file_staging=%s", get_conf_val("fs_stdin_file_staging"));
-   shepherd_trace("## fs_stdout_file_staging=%s", get_conf_val("fs_stdout_file_staging"));
-   shepherd_trace("## fs_stderr_file_staging=%s", get_conf_val("fs_stderr_file_staging"));
-   /* </DEBUGGING> */
-#endif
 
    /* Now we have to generate the command line for prolog, pe_start, epilog
     * or pe_stop from the config values
@@ -1337,19 +1311,6 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
 
    pre_args_ptr = &pre_args[0];
 
-#if 0
-   shepherd_trace("childname = %s", childname? childname : "nullptr");
-   shepherd_trace("shell_path = %s", shell_path ? shell_path : "nullptr");
-   shepherd_trace("script_file = %s", script_file ? script_file : "nullptr");
-   shepherd_trace("argv0 = %s", argv0 ? argv0 : "nullptr");
-   shepherd_trace("shell_start_mode = %s", shell_start_mode ? shell_start_mode : "nullptr");
-   shepherd_trace("is_interactive = %d", is_interactive);
-   shepherd_trace("is_qlogin = %d", is_qlogin);
-   shepherd_trace("is_rsh = %d", is_rsh);
-   shepherd_trace("is_rlogin = %d", is_rlogin);
-   shepherd_trace("str_title = %s", str_title ? str_title : "nullptr");
-#endif
-
    /*
    ** prepare job arguments
    */
@@ -1361,10 +1322,6 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
       int n_job_args;
       int i;
       char *cp;
-
-#if 0
-      shepherd_trace("Case 1: handle_as_binary, shell, no rsh, no qlogin, starter_method=none");
-#endif
 
       pre_args_ptr[arg_id++] = argv0;
       n_job_args = get_conf_number<int>("njob_args");
@@ -1394,10 +1351,6 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
    /* No need to test for binary since this option excludes binary */
    } else if (!strcasecmp("script_from_stdin", shell_start_mode)) {
 
-#if 0
-      shepherd_trace("Case 2: script_from_stdin");
-#endif
-
       /*
       ** -s makes it possible to make the shell read from stdin
       ** and yet have job arguments
@@ -1412,20 +1365,12 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
    } else if ( (!strcasecmp("posix_compliant", shell_start_mode) &&
               get_conf_number<int>("handle_as_binary") == 0) || (use_starter_method == 1)) {
 
-#if 0
-      shepherd_trace("Case 3: posix_compliant, no binary or starter_method!=none" );
-#endif
-
       pre_args_ptr[0] = argv0;
       pre_args_ptr[1] = script_file;
       pre_args_ptr[2] = nullptr;
       args = read_job_args(pre_args, 0);
    /* No need to test for binary since this option excludes binary */
    } else if (!strcasecmp("start_as_command", shell_start_mode)) {
-
-#if 0
-      shepherd_trace("Case 4: start_as_command" );
-#endif
 
       pre_args_ptr[0] = argv0;
       shepherd_trace("start_as_command: pre_args_ptr[0] = argv0; \"%s\""
@@ -1437,10 +1382,6 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
    /* No need to test for binary since this option excludes binary */
    } else if (is_interactive) {
       int njob_args;
-
-#if 0
-      shepherd_trace("Case 5: interactive");
-#endif
 
       pre_args_ptr[0] = script_file;
       pre_args_ptr[1] = (char *)"-display";
@@ -1456,9 +1397,6 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
    /* No need to test for binary since qlogin handles that itself */
    } else if (is_qlogin) {
       const char *conf_name = nullptr;
-#if 0
-     shepherd_trace("Case 6: qlogin");
-#endif
       pre_args_ptr[0] = script_file;
       if (is_rsh) {
          conf_name = "rsh_daemon";
@@ -1483,17 +1421,11 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
    /* Here we finally deal with binary, noshell jobs */
    } else {
 
-#if 0
-     shepherd_trace("Case 7: unix_behaviour/raw_exec" );
-#endif
       /*
       ** unix_behaviour/raw_exec
       */
       if (is_the_job) {
          int arg_id = 0;
-#if 0
-         shepherd_trace("Case 7.1: job" );
-#endif
          if( use_starter_method ) {
            pre_args_ptr[arg_id++] = shell_path;
          }
@@ -1502,9 +1434,6 @@ void start_command(const char *childname, char *shell_path, char *script_file, c
 
          args = read_job_args(pre_args, 0);
       } else {
-#if 0
-         shepherd_trace("Case 7.2: no job" );
-#endif
 
          /* the script file also contains procedure arguments
             need to disassemble the string and put into args vector */
@@ -1844,32 +1773,6 @@ static bool inherit_env() {
 
    return (inherit_environ == 1) ? true : false;
 }
-
-#if 0 /* Not currently used, but looks kinda useful... */
-/****** Shepherd/set_inherit_env() *********************************************
-*  NAME
-*     set_inherit_env() -- Set whether the evironment should be inherited from
-*                           the parent process or not
-*
-*  SYNOPSIS
-*     static void set_inherit_env (bool inherit)
-*
-*  FUNCTION
-*     Internally sets whether the job should inherit the
-*     environment of the execd that spawned this shepherd.  Overrides the
-*     INHERIT_ENV execd param in inherit_env()
-*
-*  INPUT
-*     bool inherit - whether the environment should be inherited
-*
-*  NOTES
-*      MT-NOTE: set_inherit_env() is not MT safe
-*******************************************************************************/
-static void set_inherit_env (bool inherit)
-{
-   inherit_environ = inherit ? 1 : 0;
-}
-#endif
 
 /****** builtin_starter/start_qlogin_job() *************************************
 *  NAME

@@ -441,17 +441,6 @@ int sge_execd_process_messages() {
                /* set new last_alive_check time */
                last_alive_check = now;
 
-#if 0
-               DPRINTF("Do we have to to alive check of qmaster?\n");
-
-
-               DPRINTF("*************************************** alive check *****************************************************\n");
-               DPRINTF("last_heard=" sge_u64 "\n", last_heard);
-               DPRINTF("now=%ld\n", now);
-               DPRINTF("now - last_heard = " sge_u64 "\n", now - last_heard);
-               DPRINTF("alive_check_interval= " sge_u64 "\n", alive_check_interval);
-#endif
-
                /*
                 * last message was sent before alive_check_interval seconds
                 */

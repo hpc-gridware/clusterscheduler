@@ -102,10 +102,8 @@ int verydummyprocfs;
 #include "pdc.h"
 #include "msg_execd.h"
 
-#if !defined(CRAY)
 #include "procfs.h"
 #include "ocs_procfs_smaps.h"
-#endif
 
 #if defined(LINUX) || defined(SOLARIS)
 /** @brief Where the per-process information is mounted */

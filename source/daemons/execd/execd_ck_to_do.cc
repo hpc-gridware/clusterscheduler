@@ -1209,10 +1209,6 @@ int register_at_ptf(const ocs::tom::ConstElement<ocs::tom::JB> job, const ocs::t
 #endif
 
    DRETURN(0);
-#if 0
-   FCLOSE_ERROR:
-      DRETURN(1);
-#endif
 }
 
 #endif

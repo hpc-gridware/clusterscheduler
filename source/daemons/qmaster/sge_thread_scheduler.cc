@@ -922,17 +922,6 @@ sge_scheduler_main(void *arg) {
                  master_sharetree_list.count_leaves<STN_children>()
                  );
 
-#if 0
-         /* rebuild all job categories
-          * - when the scheduler config changed
-          * - when the projects were added/modified/deleted
-          * - when jobs were added/modified/deleted
-          * - when usersets were added/modified/deleted
-          * */
-         sge_rebuild_job_category(master_job_list, master_userset_list,
-                                  master_project_list, master_rqs_list);
-#endif
-
          PROF_STOP_MEASUREMENT(SGE_PROF_CUSTOM7);
          double prof_init = prof_get_measurement_wallclock(SGE_PROF_CUSTOM7, true);
          PROF_START_MEASUREMENT(SGE_PROF_CUSTOM7);
@@ -950,16 +939,6 @@ sge_scheduler_main(void *arg) {
             // reset the flag
             st_set_flag_new_global_conf(false);
          }
-
-         /*
-          * job categories are reset here, we need
-          *  - an update of the rejected field for every new run
-          *  - the resource request dependent urgency contribution is cached
-          *    per job category
-          */
-#if 0
-         sge_reset_job_category();
-#endif
 
          // prepare data for the scheduler itself
          copy.host_list = master_exechost_list.clone();

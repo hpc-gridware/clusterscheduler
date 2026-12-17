@@ -165,14 +165,6 @@ struct lnk_link_t {
 #define LNK_DATA(link, entry_type, link_field)  \
     ((entry_type *)((char *)(link) - offsetof(entry_type, link_field)))
 
-#if 0
-#define LNK_INIT(link)                          \
-(                                               \
-    (link)->next = (link),                      \
-    (link)->prev = (link),                      \
-    (link)                                      \
-)
-#endif
 /** @brief Make a link the head of an empty list, pointing at itself
  * @param link the head
  */

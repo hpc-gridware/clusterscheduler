@@ -963,11 +963,6 @@ ptf_calc_job_proportion_pass3(const ocs::tom::Element<ocs::tom::JL> job, const d
    *min_share = std::min(*min_share, job_adjusted_current_proportion);
    *max_ticket_share = std::max(*max_ticket_share, job.get<JL_ticket_share>());
 
-#if 0
-    DPRINTF(("XXXXXXX  minshare: %f, max_share: %f XXXXXXX\n", *min_share, 
-             *max_share)); 
-#endif
-
    DRETURN_VOID;
 }
 

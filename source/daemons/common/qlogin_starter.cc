@@ -527,17 +527,6 @@ int qlogin_starter(const char *cwd, char *daemon, char **env) {
       args.push_back(word.data());
    }
    args.push_back(nullptr);
-   [[maybe_unused]] const int argc = static_cast<int>(args.size());
-#if 0
-   {
-      int i = 0;
-      shepherd_trace("daemon commandline split to %d arguments", argc);
-      while (args[i] != nullptr) {
-         shepherd_trace("daemon argv[%d] = |%s|", i, args[i]);
-         i++;
-      }
-   }
-#endif
 
    /* that it. */
    execve(args[0], args.data(), env);

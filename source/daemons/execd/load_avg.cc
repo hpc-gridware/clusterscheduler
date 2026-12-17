@@ -772,13 +772,6 @@ static int sge_get_loadavg(const char *qualified_hostname, ocs::tom::ListPtr<ocs
    sge_add_double2load_report(lpp, LOAD_ATTR_VIRTUAL_USED,    (mem_info.mem_total + mem_info.swap_total)- 
                                           (mem_info.mem_free  + mem_info.swap_free), qualified_hostname, "M");
 
-#if 0
-   /* identical to "virtual_free" */
-   if (!getenv("SGE_MAP_LOADVALUE")) {
-      sge_add_double2load_report(lpp, "s_vmem",          mem_info.mem_total + mem_info.swap_total, qualified_hostname, "M");
-      sge_add_double2load_report(lpp, "h_vmem",          mem_info.mem_total + mem_info.swap_total, qualified_hostname, "M");
-   }
-#endif
 #endif /* SGE_LOADMEM */
 
 #ifdef SGE_LOADCPU
