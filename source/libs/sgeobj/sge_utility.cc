@@ -110,7 +110,7 @@ verify_str_key(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *str, size_t st
    static const char *begin_strings[2][3];
    static const char *mid_strings[2][20];
 
-   static char begin_chars[2][3] =
+   static const char begin_chars[2][3] =
       { { '.', '#', 0 },
         { 0, 0, 0 } };
 

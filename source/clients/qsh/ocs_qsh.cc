@@ -1859,10 +1859,10 @@ int main(int argc, const char **argv) {
                         job->get<JB_env_list>(),
                         job->get<JB_path_aliases>(), job->get<JB_cred>());
       if (tid == nullptr) {
-         const char *qexec_lasterror = qexec_last_err();
+         const std::string qexec_lasterror = qexec_last_err();
 
          ERROR(MSG_QSH_EXECUTINGTASKOFJOBFAILED_IS, existing_job,
-               qexec_lasterror != nullptr ? qexec_lasterror : "unknown");
+               qexec_lasterror.empty() ? "unknown" : qexec_lasterror.c_str());
          sge_exit(EXIT_FAILURE);
       }
 

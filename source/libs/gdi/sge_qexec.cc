@@ -41,6 +41,7 @@
 #include <cstdlib>
 #include <sys/wait.h>
 #include <cerrno>
+#include <string>
 
 #include "comm/commlib.h"
 
@@ -56,6 +57,7 @@
 #include "uti/sge_uidgid.h"
 #include "uti/ocs_Alloc.h"
 #include "uti/ocs_strerror.h"
+#include "uti/ocs_string_format.h"
 
 #include "gdi/sge_qexec.h"
 #include "gdi/msg_gdilib.h"
@@ -72,7 +74,8 @@
 
 /// The remote tasks started by sge_qexecve() (RT); a process-lifetime list held raw, read through checked handles
 static ocs::tom::ListData *remote_task_list = nullptr;
-static char lasterror[4096];
+/// The reason the last sge_qexecve()/sge_qwaittid() call failed, returned by qexec_last_err()
+static std::string lasterror;
 
 /**
  * @brief The remote task list, through a checked non-owning handle
@@ -90,13 +93,12 @@ static int rcv_from_execd(int options, ocs::gdi::ClientServerBase::ClientServerB
 
 /**
  * @brief The reason the last qexec call failed
- * @return the message; static storage, do not free
+ * @return a copy of the message, empty if no call has failed yet
+ *
+ * @note MT-NOTE: qexec_last_err() is not MT safe
  */
-/**
- * @brief The reason the last qexec call failed
- * @return the message; static storage, do not free
- */
-const char *qexec_last_err() {
+std::string
+qexec_last_err() {
    return lasterror;
 }
 
@@ -139,24 +141,24 @@ sge_qexecve(const char *hostname, const char *queuename, const char *cwd,
    const char *env_var_name = "SGE_TASK_ID";
 
    if (hostname == nullptr) {
-      snprintf(lasterror, sizeof(lasterror), MSG_GDI_INVALIDPARAMETER_SS, "sge_qexecve", "hostname");
+      ocs::uti::sprintf_assign(lasterror, MSG_GDI_INVALIDPARAMETER_SS, "sge_qexecve", "hostname");
       DRETURN(nullptr);
    }
 
    /* resolve user */
    uid_t uid = getuid();
    if (sge_uid2user(uid, myname, sizeof(myname), MAX_NIS_RETRIES)) {
-      snprintf(lasterror, sizeof(lasterror), MSG_GDI_RESOLVINGUIDTOUSERNAMEFAILED_IS, uid, ocs_strerror(errno));
+      ocs::uti::sprintf_assign(lasterror, MSG_GDI_RESOLVINGUIDTOUSERNAMEFAILED_IS, uid, ocs_strerror(errno));
       DRETURN(nullptr);
    }
 
    if ((s = getenv("JOB_ID")) == nullptr) {
-      snprintf(lasterror, sizeof(lasterror), MSG_GDI_MISSINGINENVIRONMENT_S, "JOB_ID");
+      ocs::uti::sprintf_assign(lasterror, MSG_GDI_MISSINGINENVIRONMENT_S, "JOB_ID");
       DRETURN(nullptr);
    }
 
    if (!ocs::uti::parse_number(s, jobid)) {
-      snprintf(lasterror, sizeof(lasterror), MSG_GDI_STRINGISINVALID_SS, s, "JOB_ID");
+      ocs::uti::sprintf_assign(lasterror, MSG_GDI_STRINGISINVALID_SS, s, "JOB_ID");
       DRETURN(nullptr);
    }
 
@@ -165,12 +167,12 @@ sge_qexecve(const char *hostname, const char *queuename, const char *cwd,
          jataskid = 1;
       } else {
          if (!ocs::uti::parse_number(s, jataskid)) {
-            snprintf(lasterror, sizeof(lasterror), MSG_GDI_STRINGISINVALID_SS, s, env_var_name);
+            ocs::uti::sprintf_assign(lasterror, MSG_GDI_STRINGISINVALID_SS, s, env_var_name);
             DRETURN(nullptr);
          }
       }
    } else {
-      snprintf(lasterror, sizeof(lasterror), MSG_GDI_MISSINGINENVIRONMENT_S, env_var_name);
+      ocs::uti::sprintf_assign(lasterror, MSG_GDI_MISSINGINENVIRONMENT_S, env_var_name);
       DRETURN(nullptr);
    }
 
@@ -221,7 +223,7 @@ sge_qexecve(const char *hostname, const char *queuename, const char *cwd,
       for (int attempt = 0; attempt < task_send_max_attempts; attempt++) {
          if (ocs::tom::try_init_buffer(&pb, 1024) != PACK_SUCCESS) {
             petrep.reset();
-            snprintf(lasterror, sizeof(lasterror), SFN, MSG_GDI_OUTOFMEMORY);
+            ocs::uti::sprintf_assign(lasterror, SFN, MSG_GDI_OUTOFMEMORY);
             DRETURN(nullptr);
          }
 
@@ -233,8 +235,8 @@ sge_qexecve(const char *hostname, const char *queuename, const char *cwd,
          } catch (const ocs::tom::PackException &e) {
             ocs::tom::clear_buffer(&pb);
             petrep.reset();
-            snprintf(lasterror, sizeof(lasterror), MSG_GDI_SENDTASKTOEXECDFAILED_SS, hostname,
-                     ocs::tom::pack_error_text(e.code()));
+            ocs::uti::sprintf_assign(lasterror, MSG_GDI_SENDTASKTOEXECDFAILED_SS, hostname,
+                                     ocs::tom::pack_error_text(e.code()));
             DRETURN(nullptr);
          }
 
@@ -261,7 +263,7 @@ sge_qexecve(const char *hostname, const char *queuename, const char *cwd,
       petrep.reset();
 
       if (ret != CL_RETVAL_OK) {
-         snprintf(lasterror, sizeof(lasterror), MSG_GDI_SENDTASKTOEXECDFAILED_SS, hostname, cl_get_error_text(ret));
+         ocs::uti::sprintf_assign(lasterror, MSG_GDI_SENDTASKTOEXECDFAILED_SS, hostname, cl_get_error_text(ret));
          DRETURN(nullptr);
       }
    }
@@ -281,7 +283,7 @@ sge_qexecve(const char *hostname, const char *queuename, const char *cwd,
 
    if (strcmp(tid, OCS_PE_TASK_ID_NONE) == 0) {
       tid = nullptr;
-      snprintf(lasterror, sizeof(lasterror), MSG_GDI_EXECDONHOSTDIDNTACCEPTTASK_S, hostname);
+      ocs::uti::sprintf_assign(lasterror, MSG_GDI_EXECDONHOSTDIDNTACCEPTTASK_S, hostname);
    }
 
    /* now close message to execd */
@@ -290,19 +292,16 @@ sge_qexecve(const char *hostname, const char *queuename, const char *cwd,
    DRETURN(tid);
 }
 
-/*
- *
- *  NOTES
- *     MT-NOTE: sge_qwaittid() is not MT safe
- *
- */
 /**
  * @brief Wait for a remote task started with #sge_qexecve
  *
  * @param tid the task to wait for, or nullptr for any
- * @param[out] status receives the task's exit status
+ * @param[out] status receives the task's exit status, may be nullptr
  * @param options 0 to block, or `WNOHANG` to return immediately
- * @return the id of the task that ended, or nullptr when none had
+ * @return 0 when a task was reaped or, with `WNOHANG`, no message was pending; -1 on an error
+ *         (qexec_last_err() returns the reason)
+ *
+ * @note MT-NOTE: sge_qwaittid() is not MT safe
  */
 int sge_qwaittid(sge_tid_t tid, int *status, int options) {
    DENTER(TOP_LAYER);
@@ -314,7 +313,7 @@ int sge_qwaittid(sge_tid_t tid, int *status, int options) {
       rcv_opt = ocs::uti::set_bits(rcv_opt, OPT_SYNCHRON);
 
    if (tid != nullptr && !(rt = remote_tasks().find_first<RT_tid>(tid))) {
-      snprintf(lasterror, sizeof(lasterror), MSG_GDI_TASKNOTEXIST_S, tid);
+      ocs::uti::sprintf_assign(lasterror, MSG_GDI_TASKNOTEXIST_S, tid);
       DRETURN(-1);
    }
 
@@ -348,7 +347,7 @@ int sge_qwaittid(sge_tid_t tid, int *status, int options) {
  * @param options OPT_SYNCHRON to wait for a message
  * @param tag the tag of the message to receive
  * @return 0 if a task was reaped cleanly, 1 if there was no message (asynchronous mode), -1 on an error
- *         (lasterror holds the reason)
+ *         (qexec_last_err() returns the reason)
  */
 static int rcv_from_execd(int options, ocs::gdi::ClientServerBase::ClientServerBaseTag tag) {
    DENTER(TOP_LAYER);
@@ -373,7 +372,7 @@ static int rcv_from_execd(int options, ocs::gdi::ClientServerBase::ClientServerB
                                                         &tag, &msg, ocs::uti::has_all(options, OPT_SYNCHRON) ? 1 : 0);
 
       if (ret != CL_RETVAL_OK && ret != CL_RETVAL_SYNC_RECEIVE_TIMEOUT) {
-         snprintf(lasterror, sizeof(lasterror), MSG_GDI_MESSAGERECEIVEFAILED_SI, cl_get_error_text(ret), ret);
+         ocs::uti::sprintf_assign(lasterror, MSG_GDI_MESSAGERECEIVEFAILED_SI, cl_get_error_text(ret), ret);
          DRETURN(-1);
       }
    } while (ocs::uti::has_all(options, OPT_SYNCHRON) && ret == CL_RETVAL_SYNC_RECEIVE_TIMEOUT);
@@ -384,8 +383,8 @@ static int rcv_from_execd(int options, ocs::gdi::ClientServerBase::ClientServerB
 
    ret = ocs::tom::try_init_buffer_from(&pb, std::move(msg));
    if (ret != PACK_SUCCESS) {
-      snprintf(lasterror, sizeof(lasterror), MSG_GDI_ERRORUNPACKINGGDIREQUEST_SSUS, host, to_cstr(EXECD), from_id,
-               ocs::tom::pack_error_text(ret));
+      ocs::uti::sprintf_assign(lasterror, MSG_GDI_ERRORUNPACKINGGDIREQUEST_SSUS, host, to_cstr(EXECD), from_id,
+                               ocs::tom::pack_error_text(ret));
       DRETURN(-1);
    }
 
@@ -409,7 +408,7 @@ static int rcv_from_execd(int options, ocs::gdi::ClientServerBase::ClientServerB
       case ocs::gdi::ClientServerBase::TAG_TASK_EXIT:
          /* change state in exited task */
          if (!(rt_rcv = remote_tasks().find_first<RT_tid>(tid.get()))) {
-            snprintf(lasterror, sizeof(lasterror), MSG_GDI_TASKNOTFOUND_S, tid.get());
+            ocs::uti::sprintf_assign(lasterror, MSG_GDI_TASKNOTFOUND_S, tid.get());
             DRETURN(-1);
          }
 
@@ -420,7 +419,7 @@ static int rcv_from_execd(int options, ocs::gdi::ClientServerBase::ClientServerB
       case ocs::gdi::ClientServerBase::TAG_JOB_EXECUTION:
          /* search task without taskid */
          if (!(rt_rcv = remote_tasks().find_first<RT_tid>(OCS_PE_TASK_ID_NONE))) {
-            snprintf(lasterror, sizeof(lasterror), MSG_GDI_TASKNOTFOUNDNOIDGIVEN_S, tid.get());
+            ocs::uti::sprintf_assign(lasterror, MSG_GDI_TASKNOTFOUNDNOIDGIVEN_S, tid.get());
             DRETURN(-1);
          }
          rt_rcv.set<RT_tid>(tid.get());

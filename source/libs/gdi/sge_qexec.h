@@ -37,6 +37,8 @@
  * @brief Starting and controlling remote tasks of a parallel job
  */
 
+#include <string>
+
 #include "sgeobj/tom/ocs_tom_RT.h"
 #include "sgeobj/tom/ocs_tom_PA.h"
 #include "sgeobj/tom/ocs_tom_VA.h"
@@ -75,4 +77,8 @@ sge_tid_t sge_qexecve(const char *hostname, const char *queuename, const char *c
 
 int sge_qwaittid(sge_tid_t tid, int *status, int options);
 
-const char *qexec_last_err();
+/**
+ * @brief The reason the last qexec call failed
+ * @return a copy of the message, empty if no call has failed yet
+ */
+std::string qexec_last_err();
