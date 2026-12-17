@@ -131,8 +131,15 @@ function(build_third_party 3rdparty_build_path)
 
     if (NOT WITH_OS_3RDPARTY)
         include(cmake/CPM.cmake)
-        # a commit of master, see PROJECT_3RDPARTY_RAPIDJSON_COMMIT above
-        cpmaddpackage("gh:Tencent/rapidjson#${PROJECT_3RDPARTY_RAPIDJSON_COMMIT}")
+        # A commit of master, see PROJECT_3RDPARTY_RAPIDJSON_COMMIT above. Only the headers are
+        # needed, so CPM downloads rapidjson without adding it as a subproject: its CMakeLists
+        # looks for ccache and, when it finds one, sets the GLOBAL RULE_LAUNCH_COMPILE and
+        # RULE_LAUNCH_LINK properties, which put ccache in front of every compile and link of
+        # the whole project (an LTO link then broke with an internal compiler error).
+        cpmaddpackage(NAME rapidjson
+                      GITHUB_REPOSITORY Tencent/rapidjson
+                      GIT_TAG ${PROJECT_3RDPARTY_RAPIDJSON_COMMIT}
+                      DOWNLOAD_ONLY YES)
     endif ()
 
     set(3rdparty_list "")
