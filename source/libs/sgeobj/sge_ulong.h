@@ -71,6 +71,9 @@ ocs_double_append(std::string &out, double value);
 std::string &
 ocs_double_append(std::string &out, double value, ocs::CEntry::Type type);
 
+/** @brief ulong_parse_date_time_from_string(): an input of this many bytes or more is rejected as too long */
+constexpr size_t OCS_DATE_TIME_MAX_LENGTH = 2048;
+
 bool
 ulong_parse_date_time_from_string(uint32_t *this_ulong,
                                   ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *date_str);

@@ -100,9 +100,7 @@
  */
 #define SGE_PATH_MAX    static_cast<uint32_t>(1024)
 
-#define MAX_STRING_SIZE 2048   ///< size of a #stringT buffer
-/** @brief A fixed-size string buffer, used where a growing string is not needed */
-typedef char stringT[MAX_STRING_SIZE];
+#define MAX_STRING_SIZE 2048   ///< size of a fixed string buffer where a growing string cannot be used
 
 #define MAX_VERIFY_STRING 512   ///< longest string accepted when verifying a job request
 

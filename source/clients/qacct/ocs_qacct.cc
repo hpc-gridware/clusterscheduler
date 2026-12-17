@@ -47,6 +47,7 @@
 #include <fstream>
 #include <optional>
 #include <string>
+#include <utility>
 #include <string_view>
 #include <vector>
 
@@ -281,14 +282,16 @@ int main(int argc, char **argv) {
                options.groupflag = 1;
             } else {
                uint32_t gid;
-               stringT buffer;
 
                if (ocs::uti::parse_number(argv[++ii], gid)) {
-                  if (sge_gid2group((gid_t)gid, buffer,
-                                   MAX_STRING_SIZE, MAX_NIS_RETRIES) != 0) {
+                  // a numeric group is shown by its name when it has one (CS-3559: no fixed buffer)
+                  gid_t last_gid = static_cast<gid_t>(gid);
+                  std::optional<std::string> name;
+                  if (sge_gid2group(static_cast<gid_t>(gid), &last_gid, name, MAX_NIS_RETRIES) != 0 ||
+                      !name.has_value()) {
                      options.group = argv[ii];
                   } else {
-                     options.group = buffer;
+                     options.group = std::move(*name);
                   }
                } else {
                   options.group = argv[ii];

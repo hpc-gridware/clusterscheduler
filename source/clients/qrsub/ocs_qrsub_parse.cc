@@ -39,6 +39,8 @@
 #include <pwd.h>
 #include <cstdarg>
 #include <cstdlib>
+#include <optional>
+#include <string>
 #include <vector>
 
 #include "uti/ocs_Bits.h"
@@ -259,7 +261,6 @@ bool sge_parse_qrsub(const ocs::tom::List<ocs::tom::SPA> pcmdline, ocs::tom::Lis
 
       if (!ocs::is_hgroup_name(name)) {
          struct passwd pw_struct;
-         stringT group;
 
          const int size = get_pw_buffer_size();
          std::vector<char> buffer(size);
@@ -269,8 +270,13 @@ bool sge_parse_qrsub(const ocs::tom::List<ocs::tom::SPA> pcmdline, ocs::tom::Lis
            answer_list_add_sprintf(alpp, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_USER_XISNOKNOWNUSER_S, name);
            DRETURN(false);
          }
-         sge_gid2group(pw->pw_gid, group, MAX_STRING_SIZE, MAX_NIS_RETRIES);
-         acl.set<ARA_group>(group);
+         // no fixed buffer (CS-3559); a group that does not resolve used to leave the buffer uninitialized,
+         // now the entry gets no group
+         gid_t last_gid = pw->pw_gid;
+         std::optional<std::string> group;
+         if (sge_gid2group(pw->pw_gid, &last_gid, group, MAX_NIS_RETRIES) == 0 && group.has_value()) {
+            acl.set<ARA_group>(group->c_str());
+         }
       }
 
       if (is_xacl) {

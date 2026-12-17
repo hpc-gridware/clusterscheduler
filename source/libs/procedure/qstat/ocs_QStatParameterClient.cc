@@ -150,7 +150,6 @@ ocs::QStatParameterClient::switch_list_qstat_parse_from_cmdline(ocs::tom::ListPt
    DENTER(TOP_LAYER);
    bool ret = true;
    char **sp;
-   stringT str;
    bool qselect_mode = output_mode_ == OutputMode::QSELECT;
 
 
@@ -247,9 +246,8 @@ ocs::QStatParameterClient::switch_list_qstat_parse_from_cmdline(ocs::tom::ListPt
          continue;
 
       /* oops */
-      snprintf(str, sizeof(str), MSG_ANSWER_INVALIDOPTIONARGX_S, *sp);
       qstat_usage(stderr, nullptr);
-      answer_list_add(answer_list, str, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR, MSG_ANSWER_INVALIDOPTIONARGX_S, *sp);
       DRETURN(ret);
    }
    DRETURN(ret);
@@ -267,7 +265,6 @@ ocs::QStatParameterClient::switch_list_qstat_parse_from_cmdline(ocs::tom::ListPt
 ocs::tom::ListPtr<ocs::tom::AN>
 ocs::QStatParameterClient::sge_parse_qstat(const ocs::tom::List<ocs::tom::SPA> ppcmdline) {
    DENTER(TOP_LAYER);
-   stringT str;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    uint32_t helpflag;
    int usageshowed = 0;
@@ -476,11 +473,10 @@ ocs::QStatParameterClient::sge_parse_qstat(const ocs::tom::List<ocs::tom::SPA> p
    }
 
    if (!ppcmdline.empty()) {
-     snprintf(str, sizeof(str), "%s\n", MSG_PARSE_TOOMANYOPTIONS);
      if (!usageshowed) {
         qstat_usage(stderr, nullptr);
      }
-     answer_list_add(&alp, str, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+     answer_list_add_sprintf(&alp, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR, "%s\n", MSG_PARSE_TOOMANYOPTIONS);
      DRETURN(alp);
    }
 

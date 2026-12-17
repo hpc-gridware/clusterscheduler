@@ -279,10 +279,9 @@ date_parse_error(uint32_t *this_ulong, ocs::tom::ListPtr<ocs::tom::AN> *answer_l
  *
  * Parses a string of the form [[CC]YY]MMDDhhmm[.SS] (as accepted by the
  * qsub/qalter "-a" option, qacct "-b"/"-e" and DRMAA start time). The input is
- * attacker-controlled and is copied into a fixed-size stack buffer of
- * sizeof(stringT) bytes, so its length must be strictly less than the buffer
- * capacity to leave room for the terminating NUL. Oversized, empty or malformed
- * input is rejected. MT-NOTE: this function is MT safe.
+ * attacker-controlled; an input of #OCS_DATE_TIME_MAX_LENGTH bytes or more is
+ * rejected as too long before it is parsed, as are empty and malformed input.
+ * MT-NOTE: this function is MT safe.
  *
  * @param[out] this_ulong  parsed time in seconds since the epoch, or -1 (cast to
  *                         uint32_t) on any error
@@ -299,7 +298,6 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
    int year_fieldlen=2;
    const char *seconds;
    const char *non_seconds;
-   stringT inp_date_str;
 
    time_t gmt_secs;
    struct tm res;
@@ -310,18 +308,15 @@ bool ulong_parse_date_time_from_string(uint32_t *this_ulong,
       DRETURN(false);
    }
 
-   // Reject before the strcpy below if the string does not fit together with
-   // its NUL terminator: a string of length sizeof(stringT) would need one
-   // extra byte for the terminator, so the bound is '>=', not '>' (CS-2349,
-   // CWE-193/CWE-787 off-by-one stack overflow).
-   if (strlen(string) >= sizeof(stringT)) {
+   // the documented limit of the input; it used to be the size of a stack buffer the input was copied into
+   // (CS-2349), the input is no longer copied (CS-3559)
+   if (strlen(string) >= OCS_DATE_TIME_MAX_LENGTH) {
       date_parse_error(this_ulong, answer_list, MSG_PARSE_STARTTIMETOOLONG);
       DRETURN(false);
    }
 
-   sge_strlcpy(inp_date_str, string, sizeof(inp_date_str));
    // both parts are needed as C strings: their length is checked and the date part is read field by field
-   ocs::uti::Tokenizer tok{inp_date_str, "."};
+   ocs::uti::Tokenizer tok{string, "."};
    const std::optional<std::string> non_seconds_token = tok.next_string();
    const std::optional<std::string> seconds_token = tok.next_string();
    non_seconds = non_seconds_token ? non_seconds_token->c_str() : nullptr;

@@ -42,6 +42,7 @@
 
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_string.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
@@ -137,16 +138,16 @@ bool sge_tmpdir_is_present(const char *dir, uint32_t jobid, uint32_t jataskid, c
       DRETURN(false);
    }
 
-   stringT tmpstr;
-   snprintf(tmpstr, sizeof(tmpstr), "%s/" sge_u32 "." sge_u32 ".%s", dir, jobid, jataskid, queue_name);
+   std::string tmpstr;
+   ocs::uti::sprintf_assign(tmpstr, "%s/" sge_u32 "." sge_u32 ".%s", dir, jobid, jataskid, queue_name);
 
    // as root, like sge_make_tmpdir(), the parent may not be searchable for the admin user
    SGE_STRUCT_STAT statbuf{};
    sge_switch2start_user();
-   const bool present = SGE_LSTAT(tmpstr, &statbuf) == 0;
+   const bool present = SGE_LSTAT(tmpstr.c_str(), &statbuf) == 0;
    sge_switch2admin_user();
 
-   DPRINTF("TMPDIR %s is %s\n", tmpstr, present ? "present" : "not present");
+   DPRINTF("TMPDIR %s is %s\n", tmpstr.c_str(), present ? "present" : "not present");
    DRETURN(present);
 }
 
@@ -185,17 +186,17 @@ int sge_remove_tmpdir(const char *dir, const char *job_owner, const uint32_t job
       DRETURN(0);
    }
 
-   stringT tmpstr;
-   snprintf(tmpstr, sizeof(tmpstr), "%s/" sge_u32 "." sge_u32 ".%s", dir, jobid, jataskid, queue_name);
+   std::string tmpstr;
+   ocs::uti::sprintf_assign(tmpstr, "%s/" sge_u32 "." sge_u32 ".%s", dir, jobid, jataskid, queue_name);
 
    int ret = 0;
    std::string err_str;
 
    sge_switch2start_user();
 
-   DPRINTF("recursively unlinking \"%s\"\n", tmpstr);
-   if (ocs_rmdir(tmpstr, err_str)) {
-      ERROR(MSG_FILE_RECURSIVERMDIR_SS, tmpstr, err_str.c_str());
+   DPRINTF("recursively unlinking \"%s\"\n", tmpstr.c_str());
+   if (ocs_rmdir(tmpstr.c_str(), err_str)) {
+      ERROR(MSG_FILE_RECURSIVERMDIR_SS, tmpstr.c_str(), err_str.c_str());
       ret = -1;
    }
 
@@ -211,12 +212,12 @@ int sge_remove_tmpdir(const char *dir, const char *job_owner, const uint32_t job
          ERROR(MSG_SYSTEM_USERDOESNOTEXIST_S, job_owner != nullptr ? job_owner : "");
       }
       ret = -1;
-   } else if (ocs_moved_aside_paths(tmpstr, owner_uid, aside, err_str) != 0) {
+   } else if (ocs_moved_aside_paths(tmpstr.c_str(), owner_uid, aside, err_str) != 0) {
       ERROR(SFNMAX, err_str.c_str());
       ret = -1;
    }
    for (const auto &path : aside) {
-      DPRINTF("recursively unlinking \"%s\", moved aside from \"%s\"\n", path.c_str(), tmpstr);
+      DPRINTF("recursively unlinking \"%s\", moved aside from \"%s\"\n", path.c_str(), tmpstr.c_str());
       err_str.clear();
       if (ocs_rmdir(path.c_str(), err_str)) {
          ERROR(MSG_FILE_RECURSIVERMDIR_SS, path.c_str(), err_str.c_str());

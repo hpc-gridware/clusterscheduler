@@ -23,6 +23,8 @@
  * @brief Controller of `qquota`: runs the request and drives the view
  */
 
+#include <string>
+
 #include "tom/ocs_Types.h"
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
@@ -57,7 +59,7 @@ namespace ocs {
    private:
       OutputBuffer &out_;   ///< Where the view writes
    private:
-      char *qquota_get_next_filter(stringT filter, const char *cp);
+      const char *qquota_get_next_filter(std::string &filter, const char *cp);
       void qquota_print_out_rule(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::RQS> rqs,
                                  ocs::tom::ConstElement<ocs::tom::RQR> rule, const char *limit_name,
                                  ocs::CEntry::Type type, uint64_t usage_value, uint64_t limit_value,

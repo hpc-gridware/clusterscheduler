@@ -249,9 +249,8 @@ char **parse_until_next_opt(char **sp, const char *shortopt, const char *longopt
        || (longopt && (longopt[strlen(longopt) - 1] == '*')
            && !strncmp(longopt, *sp, strlen(longopt) - 1))) {
       if (!*(++rp) || (**rp == '-') || (!**rp)) {
-         stringT str;
-         snprintf(str, sizeof(str), MSG_PARSE_XOPTIONMUSTHAVEARGUMENT_S, *sp);
-         answer_list_add(alpp, str, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(alpp, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR, MSG_PARSE_XOPTIONMUSTHAVEARGUMENT_S,
+                                 *sp);
          DRETURN(rp);
       }
       const auto ep = sge_add_arg(cmdline, 0, MT_LIST, shortopt, nullptr);

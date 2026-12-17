@@ -59,14 +59,15 @@ first_answer_text(const ocs::tom::ConstList<ocs::tom::AN> answer_list) {
  *
  * ulong_parse_date_time_from_string() parses an attacker-controlled
  * [[CC]YY]MMDDhhmm[.SS] date/time string (qsub/qalter -a, qacct -b/-e, DRMAA)
- * into seconds since the epoch. The string is copied into a fixed-size stack
- * buffer of sizeof(stringT) (= MAX_STRING_SIZE = 2048) bytes.
+ * into seconds since the epoch. An input of OCS_DATE_TIME_MAX_LENGTH (= 2048)
+ * bytes or more is rejected; up to CS-3559 the string was copied into a stack
+ * buffer of that size.
  *
  * SECURITY REGRESSION (CS-2349, MEDIUM-SGEOBJ-001, CWE-193/CWE-787): the length
- * guard used to be 'strlen(string) > sizeof(stringT)', which let a string of
+ * guard used to be 'strlen(string) > OCS_DATE_TIME_MAX_LENGTH', which let a string of
  * length exactly 2048 through, after which strcpy() wrote 2049 bytes (data + NUL)
  * into the 2048-byte buffer — a one-byte out-of-bounds stack write. The fix
- * rejects 'strlen(string) >= sizeof(stringT)'.
+ * rejects 'strlen(string) >= OCS_DATE_TIME_MAX_LENGTH'.
  *
  * The single-NUL overflow is not deterministically observable, but the boundary
  * fix has a clean behavioural discriminator: an input of exactly 2048 bytes is
@@ -79,7 +80,7 @@ first_answer_text(const ocs::tom::ConstList<ocs::tom::AN> answer_list) {
  */
 static void
 test_parse_date_time() {
-   const size_t cap = sizeof(stringT); // 2048
+   const size_t cap = OCS_DATE_TIME_MAX_LENGTH; // 2048
 
    // T01: a well-formed MMDDhhmm value parses successfully.
    {
@@ -90,7 +91,7 @@ test_parse_date_time() {
       al.reset();
    }
 
-   // T02: RED->GREEN. An input of exactly sizeof(stringT) bytes must be
+   // T02: RED->GREEN. An input of exactly OCS_DATE_TIME_MAX_LENGTH bytes must be
    //      rejected by the length guard, *before* the copy. With the off-by-one
    //      it slipped through into the strcpy.
    {
@@ -99,8 +100,8 @@ test_parse_date_time() {
       uint32_t t = 0;
       bool ok = ulong_parse_date_time_from_string(&t, &al, s.c_str());
       const char *msg = first_answer_text(al);
-      CHECK(2, "len==sizeof(stringT) rejected (no overflow)", !ok);
-      CHECK(3, "len==sizeof(stringT) rejected by length guard, not format check",
+      CHECK(2, "len==OCS_DATE_TIME_MAX_LENGTH rejected (no overflow)", !ok);
+      CHECK(3, "len==OCS_DATE_TIME_MAX_LENGTH rejected by length guard, not format check",
             strstr(msg, "exceeds maximum") != nullptr);
       al.reset();
    }
@@ -112,8 +113,8 @@ test_parse_date_time() {
       uint32_t t = 0;
       bool ok = ulong_parse_date_time_from_string(&t, &al, s.c_str());
       const char *msg = first_answer_text(al);
-      CHECK(4, "len>sizeof(stringT) rejected", !ok);
-      CHECK(5, "len>sizeof(stringT) rejected by length guard",
+      CHECK(4, "len>OCS_DATE_TIME_MAX_LENGTH rejected", !ok);
+      CHECK(5, "len>OCS_DATE_TIME_MAX_LENGTH rejected by length guard",
             strstr(msg, "exceeds maximum") != nullptr);
       al.reset();
    }
@@ -128,8 +129,8 @@ test_parse_date_time() {
       uint32_t t = 0;
       bool ok = ulong_parse_date_time_from_string(&t, &al, s.c_str());
       const char *msg = first_answer_text(al);
-      CHECK(6, "len==sizeof(stringT)-1 not rejected as too long", !ok);
-      CHECK(7, "len==sizeof(stringT)-1 reaches format check, not length guard",
+      CHECK(6, "len==OCS_DATE_TIME_MAX_LENGTH-1 not rejected as too long", !ok);
+      CHECK(7, "len==OCS_DATE_TIME_MAX_LENGTH-1 reaches format check, not length guard",
             strstr(msg, "exceeds maximum") == nullptr);
       al.reset();
    }
@@ -446,11 +447,11 @@ int main(int argc, char *argv[]) {
 
    return ocs::module_test::run(argc, argv, {
       {"ULONG-01", "date/time parsing at the buffer boundary (CS-2349)",
-       "ulong_parse_date_time_from_string() rejects an input of sizeof(stringT) bytes or more by its "
+       "ulong_parse_date_time_from_string() rejects an input of OCS_DATE_TIME_MAX_LENGTH bytes or more by its "
        "length guard, before the copy, and still parses a valid date",
        {"parse a valid MMDDhhmm date",
-        "parse an input of exactly sizeof(stringT) bytes and one of sizeof(stringT)+1 bytes",
-        "parse an input of sizeof(stringT)-1 bytes",
+        "parse an input of exactly OCS_DATE_TIME_MAX_LENGTH bytes and one of OCS_DATE_TIME_MAX_LENGTH+1 bytes",
+        "parse an input of OCS_DATE_TIME_MAX_LENGTH-1 bytes",
         "parse nullptr and an empty string"},
        "the valid date is accepted, both over-long inputs are rejected by the length guard, the "
        "input that fits reaches the format check, nullptr and the empty string are rejected",

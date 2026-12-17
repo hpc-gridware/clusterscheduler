@@ -453,7 +453,6 @@ static ocs::tom::ListPtr<ocs::tom::AN> parse_cmdline_qmaster(char **argv, ocs::t
 
    char **sp;
    char **rp;
-   stringT str;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
 
    rp = argv;
@@ -463,10 +462,9 @@ static ocs::tom::ListPtr<ocs::tom::AN> parse_cmdline_qmaster(char **argv, ocs::t
          continue;
 
       /* oops */
-      snprintf(str, sizeof(str), MSG_PARSE_INVALIDOPTIONARGUMENTX_S, *sp);
       printf("%s\n", *sp);
       sge_usage(QMASTER, stderr);
-      answer_list_add(&alp, str, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(&alp, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR, MSG_PARSE_INVALIDOPTIONARGUMENTX_S, *sp);
       DRETURN(alp);
    }
 

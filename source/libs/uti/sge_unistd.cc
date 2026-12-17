@@ -139,25 +139,24 @@ static int sge_domkdir(const char *path_, int fmode, bool exit_on_error, bool ma
 bool sge_unlink(const char *prefix, const char *suffix) {
    DENTER(TOP_LAYER);
 
-   int status;
-   stringT str;
-
    if (!suffix) {
       ERROR(SFNMAX, MSG_POINTER_SUFFIXISNULLINSGEUNLINK);
       DRETURN(false);
    }
 
+   // no fixed buffer: a long name used to be cut, and the cut name was unlinked (CS-3559)
+   std::string str;
    if (prefix) {
-      snprintf(str, sizeof(str), "%s/%s", prefix, suffix);
-   } else {
-      snprintf(str, sizeof(str), "%s", suffix);
+      str = prefix;
+      str += '/';
    }
+   str += suffix;
 
-   DPRINTF("file to unlink: \"%s\"\n", str);
-   status = unlink(str);
+   DPRINTF("file to unlink: \"%s\"\n", str.c_str());
+   const int status = unlink(str.c_str());
 
    if (status) {
-      ERROR(MSG_FILE_UNLINKFAILED_SS, str, ocs_strerror(errno));
+      ERROR(MSG_FILE_UNLINKFAILED_SS, str.c_str(), ocs_strerror(errno));
       DRETURN(false);
    } else {
       DRETURN(true);
@@ -272,9 +271,6 @@ void sge_exit(int i) {
 int sge_mkdir(const char *path, int fmode, bool exit_on_error, bool may_not_exist) {
    DENTER(TOP_LAYER);
 
-   int i = 0;
-   stringT path_;
-
    if (path == nullptr) {
       if (exit_on_error) {
          CRITICAL(SFNMAX, MSG_VAR_PATHISNULLINSGEMKDIR);
@@ -287,25 +283,23 @@ int sge_mkdir(const char *path, int fmode, bool exit_on_error, bool may_not_exis
 
    DPRINTF("Making dir \"%s\"\n", path);
 
-   memset(path_, 0, sizeof(path_));
-   while ((unsigned char) path[i]) {
-      path_[i] = path[i];
-      if ((path[i] == '/') && (i != 0)) {
-         path_[i] = (unsigned char) 0;
-         int res = sge_domkdir(path_, fmode, exit_on_error, false);
+   // every leading part of the path is created in turn; no fixed buffer, a path longer than 2047 bytes
+   // used to overrun it (CS-3559)
+   const std::string full{path};
+   for (size_t i = 1; i < full.size(); i++) {
+      if (full[i] == '/') {
+         const int res = sge_domkdir(full.substr(0, i).c_str(), fmode, exit_on_error, false);
          if (res) {
             DPRINTF("retval = %d\n", res);
             DRETURN(res);
          }
       }
-      path_[i] = path[i];
-      i++;
    }
 
-   i = sge_domkdir(path_, fmode, exit_on_error, may_not_exist);
+   const int ret = sge_domkdir(full.c_str(), fmode, exit_on_error, may_not_exist);
 
-   DPRINTF("retval = %d\n", i);
-   DRETURN(i);
+   DPRINTF("retval = %d\n", ret);
+   DRETURN(ret);
 }
 
 /** @brief Create a directory below an existing base directory

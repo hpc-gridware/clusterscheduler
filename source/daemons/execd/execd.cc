@@ -615,7 +615,6 @@ static ocs::tom::ListPtr<ocs::tom::AN> sge_parse_cmdline_execd(char **argv,
 
    char **sp;
    char **rp;
-   stringT str;
    // filled through an ocs::tom::ListData ** by the parsing functions
    ocs::tom::ListPtr<ocs::tom::AN> alp;
 
@@ -634,9 +633,8 @@ static ocs::tom::ListPtr<ocs::tom::AN> sge_parse_cmdline_execd(char **argv,
          continue;
 
       /* oops */
-      snprintf(str, sizeof(str), MSG_PARSE_INVALIDARG_S, *sp);
       sge_usage(EXECD, stderr);
-      answer_list_add(&alp, str, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(&alp, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR, MSG_PARSE_INVALIDARG_S, *sp);
       DRETURN(alp);
    }
    DRETURN(alp);

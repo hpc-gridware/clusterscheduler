@@ -310,17 +310,17 @@ sge_send_mail(const char *mailer, const int mailer_has_subj_line, const char *us
    int i;
    int pipefds[2];
    int status_fds[2];
-   stringT user_str;
 
    if (!user) {
       DRETURN_VOID;
    }
 
-   // everything the children need is prepared here, before fork()
+   // everything the children need is prepared here, before fork(): the children only read it, without
+   // allocating; no fixed buffer, a long recipient used to be cut (CS-3559)
+   std::string user_str{user};
    if (host) {
-      snprintf(user_str, sizeof(user_str), "%s@%s", user, host);
-   } else {
-      snprintf(user_str, sizeof(user_str), "%s", user);
+      user_str += '@';
+      user_str += host;
    }
    if (!ocs_pipe_cloexec(status_fds)) {
       ERROR(MSG_MAIL_NOPIPE_S, ocs_strerror(errno));
@@ -385,9 +385,9 @@ sge_send_mail(const char *mailer, const int mailer_has_subj_line, const char *us
       close(pipefds[1]);
 
       if (mailer_has_subj_line) {
-         execl(mailer, "mail", "-s", subj, user_str, nullptr);
+         execl(mailer, "mail", "-s", subj, user_str.c_str(), nullptr);
       } else {
-         execl(mailer, "mail", user_str, nullptr);
+         execl(mailer, "mail", user_str.c_str(), nullptr);
       }
       ocs_mail_child_fail(status_fds[1], OCS_MAIL_CHILD_NOEXEC, errno);
    }

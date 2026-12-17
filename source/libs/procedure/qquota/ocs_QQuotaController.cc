@@ -64,30 +64,40 @@ ocs::QQuotaController::~QQuotaController() {
    DRETURN_VOID;
 }
 
-char *
-ocs::QQuotaController::qquota_get_next_filter(stringT filter, const char *cp) {
+/**
+ * @brief Take the next part of the name of a resource utilization entry
+ *
+ * The name of an RUE entry is `<user>/<project>/<pe>/<queue>/<host>/`; each call takes the part up to the
+ * next '/'. A missing or empty part gives "-", which matches every filter. The part is no longer cut at
+ * 2047 bytes (CS-3559).
+ *
+ * @param[out] filter receives the part, its content is replaced
+ * @param cp where the part starts, may be nullptr
+ * @return where the next part starts, nullptr when @p cp was nullptr
+ */
+const char *
+ocs::QQuotaController::qquota_get_next_filter(std::string &filter, const char *cp) {
    // cp is part of a server-supplied RUE_name key; it may be NULL or lack the '/'
    // separators. Never form an invalid pointer from a failed strchr() (the old
    // `strchr(cp,'/')++` produced (char*)1 on a missing separator, which the next
    // call then dereferenced -> SIGSEGV) (CWE-469/CWE-476, CS-2348).
    if (cp == nullptr) {
-      snprintf(filter, MAX_STRING_SIZE, "-");
+      filter = "-";
       return nullptr;
    }
    const char *slash = strchr(cp, '/');
    if (slash == nullptr) {
       // no separator: emit "-" and return a pointer to the terminating NUL, so a
       // subsequent call re-scans an empty string instead of an invalid pointer
-      snprintf(filter, MAX_STRING_SIZE, "-");
-      return const_cast<char *>(cp + strlen(cp));
+      filter = "-";
+      return cp + strlen(cp);
    }
-   const ptrdiff_t len = slash - cp + 1;
-   if (len > 1 && len < MAX_STRING_SIZE) {
-      snprintf(filter, len, "%s", cp);
+   if (slash > cp) {
+      filter.assign(cp, slash - cp);
    } else {
-      snprintf(filter, MAX_STRING_SIZE, "-");
+      filter = "-";
    }
-   return const_cast<char *>(slash + 1);
+   return slash + 1;
 }
 
 /** @brief Report one filter of a rule
@@ -276,8 +286,8 @@ void ocs::QQuotaController::process_request(QQuotaParameter &parameter, QQuotaMo
                                  for (const auto rue_elem : rue_list) {
                                     uint32_t dominant = 0;
                                     const char *rue_name = rue_elem.get<RUE_name>();
-                                    char *cp = nullptr;
-                                    stringT user, project, pe, queue, host;
+                                    const char *cp = nullptr;
+                                    std::string user, project, pe, queue, host;
                                     // scratch for the texts of the values, which are not printed, only the numbers are
                                     std::string limit_str;
                                     std::string value_str;
@@ -290,18 +300,19 @@ void ocs::QQuotaController::process_request(QQuotaParameter &parameter, QQuotaMo
                                        if (const auto ugroup =
                                               model.get_user_set_list().find_first<US_name>(&qquota_filter.user[1]);
                                            ugroup != nullptr) {
-                                          if (sge_contained_in_access_list(user, nullptr, nullptr, ugroup) == 0) {
+                                          if (sge_contained_in_access_list(user.c_str(), nullptr, nullptr,
+                                                                           ugroup) == 0) {
                                              continue;
                                           }
                                        }
                                     } else {
-                                       if (strcmp(user, "-") != 0 && strcmp(qquota_filter.user, "*") != 0) {
+                                       if (user != "-" && strcmp(qquota_filter.user, "*") != 0) {
                                           if (is_pattern(qquota_filter.user)) {
-                                             if (fnmatch(qquota_filter.user, user, 0) != 0) {
+                                             if (fnmatch(qquota_filter.user, user.c_str(), 0) != 0) {
                                                 continue;
                                              }
                                           } else {
-                                             if (strcmp(qquota_filter.user, user) != 0) {
+                                             if (strcmp(qquota_filter.user, user.c_str()) != 0) {
                                                 continue;
                                              }
                                           }
@@ -310,20 +321,20 @@ void ocs::QQuotaController::process_request(QQuotaParameter &parameter, QQuotaMo
 
                                     /* check project */
                                     cp = qquota_get_next_filter(project, cp);
-                                    if ((strcmp(project, "-") != 0) && (strcmp(qquota_filter.project, "*") != 0)
-                                          && (fnmatch(qquota_filter.project, project, 0) != 0)) {
+                                    if ((project != "-") && (strcmp(qquota_filter.project, "*") != 0)
+                                          && (fnmatch(qquota_filter.project, project.c_str(), 0) != 0)) {
                                        continue;
                                     }
                                     /* check parallel environment */
                                     cp = qquota_get_next_filter(pe, cp);
-                                    if ((strcmp(pe, "-") != 0) && (strcmp(qquota_filter.pe, "*") != 0) &&
-                                        (fnmatch(qquota_filter.pe, pe, 0) != 0) ) {
+                                    if ((pe != "-") && (strcmp(qquota_filter.pe, "*") != 0) &&
+                                        (fnmatch(qquota_filter.pe, pe.c_str(), 0) != 0) ) {
                                        continue;
                                     }
                                     /* check cluster queue */
                                     cp = qquota_get_next_filter(queue, cp);
-                                    if ((strcmp(queue, "-") != 0) && (strcmp(qquota_filter.queue, "*") != 0) &&
-                                        (fnmatch(qquota_filter.queue, queue, 0) != 0)) {
+                                    if ((queue != "-") && (strcmp(qquota_filter.queue, "*") != 0) &&
+                                        (fnmatch(qquota_filter.queue, queue.c_str(), 0) != 0)) {
                                        continue;
                                     }
                                     /* check host name */
@@ -353,20 +364,20 @@ void ocs::QQuotaController::process_request(QQuotaParameter &parameter, QQuotaMo
                                            * A null list needs no case of its own; the lookup answers
                                            * "not a member" for it.
                                            */
-                                          if (!host_list->find_first<HR_name>(ocs::tom::Host(host))) {
+                                          if (!host_list->find_first<HR_name>(ocs::tom::Host(host.c_str()))) {
                                              continue;
                                           }
                                        }
                                     } else {
-                                       if ((strcmp(host, "-") != 0) && (strcmp(qquota_filter.host, "*") != 0) &&
-                                           (fnmatch(qquota_filter.host, host, 0) != 0) ) {
+                                       if ((host != "-") && (strcmp(qquota_filter.host, "*") != 0) &&
+                                           (fnmatch(qquota_filter.host, host.c_str(), 0) != 0) ) {
                                           continue;
                                        }
                                     }
                                     uint64_t limit_value;
                                     if (limit.get<RQRL_dynamic>()) {
                                        const auto exec_host = ocs::tom::ConstElement<ocs::tom::EH>::from_typed(
-                                          host_list_locate(model.get_exec_host_list(), host));
+                                          host_list_locate(model.get_exec_host_list(), host.c_str()));
                                        // CS-3494: a negative limit was cast to uint64_t undefined and the value was
                                        // printed with %d -> clamped by ocs_centry_value_to_uint64(), printed as the
                                        // 64 bit number it is
@@ -387,11 +398,11 @@ void ocs::QQuotaController::process_request(QQuotaParameter &parameter, QQuotaMo
                                     ocs_centry_dominant_value_append(value_str, raw_centry, dominant, nullptr,
                                                                      &value_value);
 
-                                    qf.user = user;
-                                    qf.project = project;
-                                    qf.pe = pe;
-                                    qf.queue = queue;
-                                    qf.host = host;
+                                    qf.user = user.c_str();
+                                    qf.project = project.c_str();
+                                    qf.pe = pe.c_str();
+                                    qf.queue = queue.c_str();
+                                    qf.host = host.c_str();
                                     qquota_print_out_rule(out_, rqs, rule, limit_name, centry_type, value_value,
                                                           limit_value, qf, *printed_rules, view);
                                  }
