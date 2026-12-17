@@ -452,9 +452,10 @@ ocs::comm::EndpointList *cl_com_get_endpoint_list() {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_set_status_func(cl_app_status_func_t status_func) {
+   DENTER(COMMD_LAYER);
    ocs::uti::ScopedMutex application_mutex_lock("cl_com_application_mutex", &cl_com_application_mutex);
    cl_com_application_status_func = *status_func;
-   return CL_RETVAL_OK;
+   DRETURN(CL_RETVAL_OK);
 }
 
 /** @brief Read one commlib parameter
@@ -464,20 +465,21 @@ int cl_com_set_status_func(cl_app_status_func_t status_func) {
  *         #CL_RETVAL_PARAMS for a bad argument or before cl_com_setup_commlib()
  */
 int cl_com_get_parameter_list_value(const char *parameter, std::string *value) {
+   DENTER(COMMD_LAYER);
    if (parameter == nullptr || value == nullptr) {
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    ocs::uti::ScopedMutex parameter_list_mutex_lock("cl_com_parameter_list_mutex", &cl_com_parameter_list_mutex);
    if (cl_com_parameter_list == nullptr) {
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
    std::optional<std::string> found = cl_com_parameter_list->get(parameter);
    if (!found) {
-      return CL_RETVAL_UNKNOWN_PARAMETER;
+      DRETURN(CL_RETVAL_UNKNOWN_PARAMETER);
    }
    *value = std::move(*found);
-   return CL_RETVAL_OK;
+   DRETURN(CL_RETVAL_OK);
 }
 
 /** @brief All parameters as one `name=value:name=value` string
@@ -549,6 +551,7 @@ int cl_com_remove_parameter_list_value(const char *parameter) {
  * @return #CL_RETVAL_OK
  */
 int cl_com_update_parameter_list(const char *parameter) {
+   DENTER(COMMD_LAYER);
    cl_com_set_parameter_list_value("gdi_timeout", "60");
    cl_com_set_parameter_list_value("gdi_retries", "0");
    cl_com_set_parameter_list_value("cl_ping", "false");
@@ -576,7 +579,7 @@ int cl_com_update_parameter_list(const char *parameter) {
          }
       }
    }
-   return CL_RETVAL_OK;
+   DRETURN(CL_RETVAL_OK);
 }
 
 
@@ -589,9 +592,10 @@ int cl_com_update_parameter_list(const char *parameter) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_set_error_func(cl_error_func_t error_func) {
+   DENTER(COMMD_LAYER);
    ocs::uti::ScopedMutex error_mutex_lock("cl_com_error_mutex", &cl_com_error_mutex);
    cl_com_error_status_func = error_func;
-   return CL_RETVAL_OK;
+   DRETURN(CL_RETVAL_OK);
 }
 
 /** @brief Register the hook naming message tags for debug clients
@@ -599,9 +603,10 @@ int cl_com_set_error_func(cl_error_func_t error_func) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_set_tag_name_func(cl_tag_name_func_t tag_name_func) {
+   DENTER(COMMD_LAYER);
    ocs::uti::ScopedMutex tag_name_mutex_lock("cl_com_tag_name_mutex", &cl_com_tag_name_mutex);
    cl_com_tag_name_func = *tag_name_func;
-   return CL_RETVAL_OK;
+   DRETURN(CL_RETVAL_OK);
 }
 
 /** @brief Copy the registered hooks onto a new connection
@@ -740,8 +745,9 @@ static int cl_commlib_check_callback_functions() {
  * @see #cl_com_setup_commlib
  */
 bool cl_com_setup_commlib_complete() {
+   DENTER(COMMD_LAYER);
    ocs::uti::ScopedMutex setup_mutex_lock("cl_com_setup_mutex", &cl_com_setup_mutex);
-   return cl_com_setup_done;
+   DRETURN(cl_com_setup_done);
 }
 
 /** @brief The host names that resolve to themselves without a lookup, from SGE_COMMLIB_DEBUG_RESOLVE
@@ -788,6 +794,7 @@ bool cl_com_is_valid_fd(int fd) {
  * @note MT-NOTE: ocs_comm_enable_debug_messages() is not MT safe, it is meant for the start of a program
  */
 void ocs_comm_enable_debug_messages() {
+   DENTER(COMMD_LAYER);
    rmon_enable_layer(COMMD_LAYER, INFOPRINT);
    rmon_enable_layer(COMMT_LAYER, INFOPRINT);
 }
@@ -802,6 +809,7 @@ void ocs_comm_enable_debug_messages() {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_setup_commlib(cl_thread_mode_t t_mode) {
+   DENTER(COMMD_LAYER);
    int ret_val = CL_RETVAL_OK;
    cl_thread_settings_t *thread_p = nullptr;
    bool duplicate_call = false;
@@ -883,7 +891,7 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode) {
       if (cl_com_host_list == nullptr) {
          host_list_mutex_lock.unlock();
          cl_com_cleanup_commlib();
-         return ret_val;
+         DRETURN(ret_val);
       }
    }
    host_list_mutex_lock.unlock();
@@ -928,7 +936,7 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode) {
                thread_list_mutex_lock.unlock();
                DPRINTF_LAYER(COMMD_LAYER, "could not start trigger_thread");
                cl_com_cleanup_commlib();
-               return ret_val;
+               DRETURN(ret_val);
             }
          }
          break;
@@ -940,16 +948,17 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode) {
    cl_commlib_check_callback_functions();
 
    if (different_thread_mode) {
-      return CL_RETVAL_COMMLIB_SETUP_ALREADY_CALLED;
+      DRETURN(CL_RETVAL_COMMLIB_SETUP_ALREADY_CALLED);
    }
 
-   return CL_RETVAL_OK;
+   DRETURN(CL_RETVAL_OK);
 }
 
 /** @brief Shut the commlib down, once per process
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_cleanup_commlib() {
+   DENTER(COMMD_LAYER);
    int ret_val = CL_RETVAL_OK;
    cl_thread_settings_t *thread_p = nullptr;
 
@@ -959,7 +968,7 @@ int cl_com_cleanup_commlib() {
    if (cl_com_handle_list == nullptr) {
       handle_list_mutex_lock.unlock();
       /* cleanup already called or cl_com_setup_commlib() was not called */
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    DPRINTF_LAYER(COMMD_LAYER, "cleanup commlib ...");
@@ -1060,7 +1069,7 @@ int cl_com_cleanup_commlib() {
    cl_commlib_env_address_from_hostname.clear();
    cl_com_setup_done = false;
 
-   return CL_RETVAL_OK;
+   DRETURN(CL_RETVAL_OK);
 }
 
 /*TODO check this function , check locking */
@@ -1071,6 +1080,7 @@ int cl_com_cleanup_commlib() {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_commlib_set_connection_param(cl_com_handle_t *handle, int parameter, int value) {
+   DENTER(COMMD_LAYER);
    if (handle != nullptr) {
       switch (parameter) {
          case HEARD_FROM_TIMEOUT:
@@ -1086,7 +1096,7 @@ int cl_commlib_set_connection_param(cl_com_handle_t *handle, int parameter, int 
             break;
       }
    }
-   return CL_RETVAL_OK;
+   DRETURN(CL_RETVAL_OK);
 }
 
 /*TODO check this function  , check locking*/
@@ -1113,6 +1123,7 @@ int cl_commlib_get_connection_param(cl_com_handle_t *handle, int parameter, int 
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_commlib_set_global_param(cl_global_settings_params_t parameter, bool value) {
+   DENTER(COMMD_LAYER);
    ocs::uti::ScopedMutex global_settings_lock("cl_com_global_settings_mutex", &cl_com_global_settings_mutex);
    switch (parameter) {
       case CL_COMMLIB_DELAYED_LISTEN: {
@@ -1124,7 +1135,7 @@ int cl_commlib_set_global_param(cl_global_settings_params_t parameter, bool valu
          break;
       }
    }
-   return CL_RETVAL_OK;
+   DRETURN(CL_RETVAL_OK);
 }
 
 /** @brief Read a process wide commlib switch
@@ -1160,13 +1171,14 @@ bool cl_commlib_get_global_param(cl_global_settings_params_t parameter) {
  * @return #CL_RETVAL_OK
  */
 int cl_commlib_set_address_from_hostname(const char *format) {
+   DENTER(COMMD_LAYER);
    ocs::uti::ScopedMutex global_settings_lock("cl_com_global_settings_mutex", &cl_com_global_settings_mutex);
    if (format != nullptr) {
       cl_com_global_settings.address_from_hostname = format;
    } else {
       cl_com_global_settings.address_from_hostname.clear();
    }
-   return CL_RETVAL_OK;
+   DRETURN(CL_RETVAL_OK);
 }
 
 /** @brief The format a client address is derived from
@@ -1193,6 +1205,7 @@ const char *cl_commlib_get_address_from_hostname() {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_specify_ssl_configuration(cl_ssl_setup_t *new_config) {
+   DENTER(COMMD_LAYER);
    int ret_val = CL_RETVAL_OK;
 
    ocs::uti::ScopedMutex ssl_setup_lock("cl_com_ssl_setup_mutex", &cl_com_ssl_setup_mutex);
@@ -1208,7 +1221,7 @@ int cl_com_specify_ssl_configuration(cl_ssl_setup_t *new_config) {
    }
    ssl_setup_lock.unlock();
 
-   return ret_val;
+   DRETURN(ret_val);
 }
 
 /**
@@ -1221,6 +1234,7 @@ int cl_com_specify_ssl_configuration(cl_ssl_setup_t *new_config) {
  * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS if no SSL configuration exists yet
  */
 int cl_com_update_ssl_configuration(cl_ssl_setup_t *new_config) {
+   DENTER(COMMD_LAYER);
    int ret_val = CL_RETVAL_OK;
 
    ocs::uti::ScopedMutex ssl_setup_lock("cl_com_ssl_setup_mutex", &cl_com_ssl_setup_mutex);
@@ -1239,7 +1253,7 @@ int cl_com_update_ssl_configuration(cl_ssl_setup_t *new_config) {
    }
    ssl_setup_lock.unlock();
 
-   return ret_val;
+   DRETURN(ret_val);
 }
 
 /**
@@ -1308,6 +1322,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
                                       cl_tcp_connect_t tcp_connect_mode,
                                       const char *component_name, unsigned long component_id,
                                       int select_sec_timeout, int select_usec_timeout) {
+   DENTER(COMMD_LAYER);
    int thread_start_error = 0;
    cl_com_handle_t *new_handle = nullptr;
    int return_value = CL_RETVAL_OK;
@@ -1327,7 +1342,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       if (commlib_error) {
          *commlib_error = CL_RETVAL_NO_FRAMEWORK_INIT;
       }
-      return nullptr;
+      DRETURN(nullptr);
    }
 
    if (component_name == nullptr) {
@@ -1336,7 +1351,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       if (commlib_error) {
          *commlib_error = CL_RETVAL_PARAMS;
       }
-      return nullptr;
+      DRETURN(nullptr);
    }
 
    if (service_provider && component_id == 0) {
@@ -1345,7 +1360,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       if (commlib_error) {
          *commlib_error = CL_RETVAL_PARAMS;
       }
-      return nullptr;
+      DRETURN(nullptr);
    }
 
    /* first lock handle list */
@@ -1365,7 +1380,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
             if (commlib_error) {
                *commlib_error = CL_RETVAL_LOCAL_ENDPOINT_NOT_UNIQUE;
             }
-            return nullptr;
+            DRETURN(nullptr);
          }
       }
    }
@@ -1378,7 +1393,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       if (commlib_error) {
          *commlib_error = return_value;
       }
-      return nullptr;
+      DRETURN(nullptr);
    }
    DPRINTF_LAYER(COMMD_LAYER, "local host name is %s", local_hostname.c_str());
 
@@ -1403,7 +1418,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
             }
             ssl_setup_lock.unlock();
             cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_FRAMEWORK_INIT, nullptr);
-            return nullptr;
+            DRETURN(nullptr);
          }
 #if defined(OCS_WITH_OPENSSL)
          std::string error;
@@ -1432,7 +1447,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
                }
                ssl_setup_lock.unlock();
                cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_FRAMEWORK_INIT, error.c_str());
-               return nullptr;
+               DRETURN(nullptr);
             }
          }
          if (!client_cert_path.empty()) {
@@ -1446,7 +1461,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
                }
                ssl_setup_lock.unlock();
                cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_FRAMEWORK_INIT, error.c_str());
-               return nullptr;
+               DRETURN(nullptr);
             }
          }
          ssl_setup_lock.unlock();
@@ -1474,7 +1489,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          *commlib_error = CL_RETVAL_NO_FRAMEWORK_INIT;
       }
       cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_FRAMEWORK_INIT, nullptr);
-      return nullptr;
+      DRETURN(nullptr);
    }
    new_handle->debug_client_setup.reset(debug_client_setup);
 
@@ -1544,7 +1559,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          *commlib_error = CL_RETVAL_TO_LESS_FILEDESCRIPTORS;
       }
       cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_TO_LESS_FILEDESCRIPTORS, nullptr);
-      return nullptr;
+      DRETURN(nullptr);
    }
    DPRINTF_LAYER(COMMD_LAYER, "max file descriptors on this system    : %d", (int) new_handle->max_open_connections);
 
@@ -1578,7 +1593,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          *commlib_error = CL_RETVAL_MUTEX_ERROR;
       }
       cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_MUTEX_ERROR, nullptr);
-      return nullptr;
+      DRETURN(nullptr);
    }
 
    if (pthread_mutex_init(&new_handle->connection_list_mutex, nullptr) != 0) {
@@ -1589,7 +1604,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          *commlib_error = CL_RETVAL_MUTEX_ERROR;
       }
       cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_MUTEX_ERROR, nullptr);
-      return nullptr;
+      DRETURN(nullptr);
    }
 
    new_handle->local.reset(cl_com_create_endpoint(local_hostname.c_str(), component_name, component_id, &local_addr));
@@ -1603,7 +1618,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          *commlib_error = CL_RETVAL_PARAMS;
       }
       cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_PARAMS, nullptr);
-      return nullptr;
+      DRETURN(nullptr);
    }
 
    new_handle->send_message_queue.reset(ocs::uti::create<ocs::comm::SendMessageQueue>());
@@ -1628,7 +1643,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
             *commlib_error = return_value;
          }
          cl_commlib_push_application_error(CL_LOG_ERROR, return_value, nullptr);
-         return nullptr;
+         DRETURN(nullptr);
       }
 
       /* autoclose is not used for service connection */
@@ -1649,7 +1664,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
             *commlib_error = return_value;
          }
          cl_commlib_push_application_error(CL_LOG_ERROR, return_value, nullptr);
-         return nullptr;
+         DRETURN(nullptr);
       }
 
       new_handle->service_handler = new_con;
@@ -1789,7 +1804,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          *commlib_error = return_value;
       }
       cl_commlib_push_application_error(CL_LOG_ERROR, return_value, nullptr);
-      return nullptr;
+      DRETURN(nullptr);
    }
    cl_com_handle_list->append(handle_list_lock, new_handle);
    handle_list_lock.unlock();
@@ -1797,7 +1812,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
    if (commlib_error) {
       *commlib_error = CL_RETVAL_OK;
    }
-   return new_handle;
+   DRETURN(new_handle);
 }
 
 #if defined(OCS_WITH_OPENSSL)
@@ -1806,13 +1821,14 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
  * @return true when it was renewed
  */
 bool cl_commlib_handle_ssl_client_context_refreshed(cl_com_handle_t *handle) {
+   DENTER(COMMD_LAYER);
    bool ret = false;
 
    if (handle->ssl_client_context != nullptr) {
       ret = handle->ssl_client_context->is_cert_file_updated();
    }
 
-   return ret;
+   DRETURN(ret);
 }
 
 /** @brief Rebuild this handle's SSL client context from the current configuration
@@ -1820,6 +1836,7 @@ bool cl_commlib_handle_ssl_client_context_refreshed(cl_com_handle_t *handle) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_commlib_handle_update_ssl_client_context(cl_com_handle_t *handle) {
+   DENTER(COMMD_LAYER);
    int return_value = CL_RETVAL_OK;
 
    std::string error;
@@ -1841,7 +1858,7 @@ int cl_commlib_handle_update_ssl_client_context(cl_com_handle_t *handle) {
       }
    }
 
-   return return_value;
+   DRETURN(return_value);
 }
 #endif
 
@@ -1992,6 +2009,7 @@ static bool debug_commlib_shutdown = getenv("SGE_DEBUG_COMMLIB_SHUTDOWN") != nul
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages) {
+   DENTER(COMMD_LAYER);
    struct timeval now;
    bool connection_list_empty = false;
    bool trigger_write = false;
@@ -2000,12 +2018,12 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
    cl_commlib_check_callback_functions();
 
    if (handle == nullptr) {
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    if (cl_com_handle_list == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "cl_com_setup_commlib() not called");
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    ocs::comm::HandleList::Lock handle_list_lock = cl_com_handle_list->lock();
@@ -2079,7 +2097,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
                   if (return_for_messages) {
                      handle_list_lock.unlock();
                      DPRINTF_LAYER(COMMD_LAYER, "delivering MESSAGES");
-                     return CL_RETVAL_MESSAGE_IN_BUFFER;
+                     DRETURN(CL_RETVAL_MESSAGE_IN_BUFFER);
                   } else {
                      /* delete messages */
                      cl_com_message_t *message = nullptr;
@@ -2118,7 +2136,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
                      /* return for messages */
                      handle_list_lock.unlock();
                      DPRINTF_LAYER(COMMD_LAYER, "delivering MESSAGES");
-                     return CL_RETVAL_MESSAGE_IN_BUFFER;
+                     DRETURN(CL_RETVAL_MESSAGE_IN_BUFFER);
                   } else {
                      /* delete messages */
                      cl_com_message_t *message = nullptr;
@@ -2315,10 +2333,10 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
 
       ocs::uti::destroy(handle);
 
-      return CL_RETVAL_OK;
+      DRETURN(CL_RETVAL_OK);
    }
 
-   return ret_val;
+   DRETURN(ret_val);
 }
 
 /** @brief Create a connection object for this handle's framework
@@ -2457,15 +2475,16 @@ int cl_com_get_max_connections(cl_com_handle_t *handle, unsigned long *value) {
  * @return the handle, or nullptr
  */
 cl_com_handle_t *cl_com_get_handle(const char *component_name, unsigned long component_id) {
+   DENTER(COMMD_LAYER);
    cl_com_handle_t *ret_handle = nullptr;
 
    if (cl_com_handle_list == nullptr) {
-      return nullptr;
+      DRETURN(nullptr);
    }
 
    if (component_name == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "cl_com_get_handle() - parameter error");
-      return nullptr;
+      DRETURN(nullptr);
    }
 
    /* lock list */
@@ -2496,7 +2515,7 @@ cl_com_handle_t *cl_com_get_handle(const char *component_name, unsigned long com
    if (ret_handle == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "cl_com_get_handle() - handle not found");
    }
-   return ret_handle;
+   DRETURN(ret_handle);
 }
 
 /** @brief Which thread mode the commlib was set up in
@@ -2511,10 +2530,11 @@ cl_thread_mode_t cl_commlib_get_thread_state() {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_set_alias_file(const char *alias_file) {
+   DENTER(COMMD_LAYER);
    int ret_val = CL_RETVAL_NO_FRAMEWORK_INIT;
 
    if (alias_file == nullptr) {
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    if (const std::shared_ptr<ocs::comm::HostList> host_list = cl_com_get_host_list(); host_list != nullptr) {
@@ -2525,7 +2545,7 @@ int cl_com_set_alias_file(const char *alias_file) {
       ret_val = CL_RETVAL_OK;
    }
 
-   return ret_val;
+   DRETURN(ret_val);
 }
 
 /** @brief Pick the value of one cache time for cl_com_set_host_list_times()
@@ -2567,6 +2587,7 @@ static unsigned long ocs_host_list_pick_time(const char *env_name, const unsigne
  */
 int cl_com_set_host_list_times(unsigned long entry_life_time, unsigned long entry_update_time,
                                unsigned long entry_reresolve_time) {
+   DENTER(COMMD_LAYER);
    int ret_val = CL_RETVAL_NO_FRAMEWORK_INIT;
 
    if (const std::shared_ptr<ocs::comm::HostList> host_list = cl_com_get_host_list(); host_list != nullptr) {
@@ -2583,7 +2604,7 @@ int cl_com_set_host_list_times(unsigned long entry_life_time, unsigned long entr
           life_time <= update_time || update_time <= reresolve_time) {
          host_list_lock.unlock();
          DPRINTF_LAYER(COMMD_LAYER, "host list times do not fit together, keeping the current ones");
-         return CL_RETVAL_PARAMS;
+         DRETURN(CL_RETVAL_PARAMS);
       }
       config.entry_life_time = life_time;
       config.entry_update_time = update_time;
@@ -2595,7 +2616,7 @@ int cl_com_set_host_list_times(unsigned long entry_life_time, unsigned long entr
       ret_val = CL_RETVAL_OK;
    }
 
-   return ret_val;
+   DRETURN(ret_val);
 }
 
 /** @brief Force the alias file to be read again on next use
@@ -2821,15 +2842,16 @@ cl_com_append_known_endpoint_from_name(const char *unresolved_comp_host,
                                        const int comp_port,
                                        const cl_xml_connection_autoclose_t autoclose,
                                        const bool is_static) {
+   DENTER(COMMD_LAYER);
    ocs::comm::EndpointKeyBuffer buffer;
    std::string resolved_host;
    ocs::comm::EndpointKey key;
    const int retval =
       ocs_commlib_resolve_endpoint_key(buffer, unresolved_comp_host, comp_name, comp_id, resolved_host, key);
    if (retval != CL_RETVAL_OK) {
-      return retval;
+      DRETURN(retval);
    }
-   return ocs_commlib_define_known_endpoint(key, comp_port, autoclose, is_static);
+   DRETURN(ocs_commlib_define_known_endpoint(key, comp_port, autoclose, is_static));
 }
 
 /** @brief Record where a component can be reached
@@ -2892,15 +2914,16 @@ int cl_com_get_known_endpoint_port(cl_com_endpoint_t *endpoint, int *service_por
  */
 int cl_com_remove_known_endpoint_from_name(const char *unresolved_comp_host, const char *comp_name,
                                            const unsigned long comp_id) {
+   DENTER(COMMD_LAYER);
    ocs::comm::EndpointKeyBuffer buffer;
    std::string resolved_host;
    ocs::comm::EndpointKey key;
    const int retval =
       ocs_commlib_resolve_endpoint_key(buffer, unresolved_comp_host, comp_name, comp_id, resolved_host, key);
    if (retval != CL_RETVAL_OK) {
-      return retval;
+      DRETURN(retval);
    }
-   return ocs_commlib_undefine_known_endpoint(key);
+   DRETURN(ocs_commlib_undefine_known_endpoint(key));
 }
 
 /** @brief The recorded autoclose mode of a component, naming it by parts
@@ -2955,12 +2978,13 @@ int cl_com_get_known_endpoint_port_from_name(const char *unresolved_comp_host, c
  *         code
  */
 int cl_com_set_handle_fds(cl_com_handle_t *handle, std::vector<int> *fds) {
+   DENTER(COMMD_LAYER);
    int fd = -1;
    int handle_fd = -1;
    int ret_val = CL_RETVAL_UNKNOWN;
 
    if (handle == nullptr || fds == nullptr) {
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    fds->clear();
@@ -2971,7 +2995,7 @@ int cl_com_set_handle_fds(cl_com_handle_t *handle, std::vector<int> *fds) {
    if (cl_com_handle_list == nullptr) {
       handle_list_mutex_lock.unlock();
       DPRINTF_LAYER(COMMD_LAYER, "cl_com_setup_commlib() not called");
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    /* first lock handle list */
@@ -3011,7 +3035,7 @@ int cl_com_set_handle_fds(cl_com_handle_t *handle, std::vector<int> *fds) {
       ret_val = CL_RETVAL_UNKNOWN;
    }
 
-   return ret_val;
+   DRETURN(ret_val);
 }
 
 /** @brief The port this handle listens on
@@ -3125,29 +3149,30 @@ int cl_com_get_connect_port(cl_com_handle_t *handle, int *port) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_add_allowed_host(cl_com_handle_t *handle, const char *hostname) {
+   DENTER(COMMD_LAYER);
    int retval = CL_RETVAL_OK;
    std::string resolved_name;
 
    if (handle == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "no handle specified");
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
    if (hostname == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "no host specified");
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
    retval = cl_com_cached_gethostbyname(hostname, &resolved_name, nullptr, nullptr, nullptr);
    if (retval != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "could not resolve host %s", ocs::uti::or_null(hostname));
-      return retval;
+      DRETURN(retval);
    }
    if (handle->allowed_host_list == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "could not add host to allowed host list: %s", ocs::uti::or_null(hostname));
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
    handle->allowed_host_list->append(hostname);
    DPRINTF_LAYER(COMMD_LAYER, "added host to allowed host list: %s", ocs::uti::or_null(hostname));
-   return CL_RETVAL_OK;
+   DRETURN(CL_RETVAL_OK);
 }
 
 /** @brief Take a host off the whitelist
@@ -3184,13 +3209,14 @@ int cl_com_remove_allowed_host(cl_com_handle_t *handle, char *hostname) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_commlib_trigger(cl_com_handle_t *handle, int synchron) {
+   DENTER(COMMD_LAYER);
 
    cl_commlib_check_callback_functions();
 
    if (handle != nullptr) {
       switch (cl_com_create_threads) {
          case CL_NO_THREAD:
-            return cl_com_trigger(handle, synchron);
+            DRETURN(cl_com_trigger(handle, synchron));
          case CL_RW_THREAD: {
             int ret_val = CL_RETVAL_OK;
             /* application has nothing to do, wait for next message */
@@ -3205,13 +3231,13 @@ int cl_commlib_trigger(cl_com_handle_t *handle, int synchron) {
                messages_ready_lock.unlock();
             }
             if (ret_val != CL_RETVAL_OK) {
-               return ret_val;
+               DRETURN(ret_val);
             }
-            return CL_RETVAL_THREADS_ENABLED;
+            DRETURN(CL_RETVAL_THREADS_ENABLED);
          }
       }
    }
-   return CL_RETVAL_PARAMS;
+   DRETURN(CL_RETVAL_PARAMS);
 }
 
 /**
@@ -4642,24 +4668,25 @@ int cl_com_external_fd_register(cl_com_handle_t *handle,
                                 cl_fd_func_t callback,
                                 cl_select_method_t mode,
                                 void *user_data) {
+   DENTER(COMMD_LAYER);
    int con_fd = -1;
 
    if (handle == nullptr || !cl_com_is_valid_fd(fd) || callback == nullptr) {
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    /* check if the fd is already registered in the connection list */
 
    cl_com_connection_get_fd(handle->service_handler, &con_fd);
    if (fd == con_fd) {
-      return CL_RETVAL_DUP_SOCKET_FD_ERROR;
+      DRETURN(CL_RETVAL_DUP_SOCKET_FD_ERROR);
    }
 
    ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
    for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
       cl_com_connection_get_fd(connection, &con_fd);
       if (fd == con_fd) {
-         return CL_RETVAL_DUP_SOCKET_FD_ERROR;
+         DRETURN(CL_RETVAL_DUP_SOCKET_FD_ERROR);
       }
    }
    connection_list_lock.unlock();
@@ -4674,7 +4701,7 @@ int cl_com_external_fd_register(cl_com_handle_t *handle,
    if (handle->file_descriptor_list->register_fd(new_fd)) {
       DPRINTF_LAYER(COMMD_LAYER, "fd was already registered, will be overwritten with the new one");
    }
-   return CL_RETVAL_OK;
+   DRETURN(CL_RETVAL_OK);
 }
 
 /** @brief Take an application descriptor back out
@@ -4817,7 +4844,7 @@ int cl_com_application_debug(cl_com_handle_t *handle, const char *message) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_commlib_check_refresh_server_context(cl_com_handle_t *handle, bool &was_renewed, std::string &error) {
-   DENTER(TOP_LAYER);
+   DENTER(COMMD_LAYER);
    int ret_val = CL_RETVAL_OK;
    was_renewed = false;
 
@@ -5580,6 +5607,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                                unsigned long response_mid,
                                cl_com_message_t **message,
                                cl_com_endpoint_t **sender) {
+   DENTER(COMMD_LAYER);
    cl_com_connection_t *connection = nullptr;
 
 
@@ -5592,7 +5620,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
    cl_commlib_check_callback_functions();
 
    if (handle == nullptr || message == nullptr || *message != nullptr) {
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    if (synchron) {
@@ -5654,7 +5682,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                            the response id is not the same. -> We have to wait for the correct message */
                         if (response_mid > connection->last_send_message_id || connection->last_send_message_id == 0) {
                            DPRINTF_LAYER(COMMD_LAYER, "protocol error: can't wait for unsent message!!!");
-                           return CL_RETVAL_PROTOCOL_ERROR;
+                           DRETURN(CL_RETVAL_PROTOCOL_ERROR);
                         }
 
                         if (response_mid > candidate->message_response_id) {
@@ -5721,7 +5749,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                               break;
                         }
                      }
-                     return CL_RETVAL_OK;
+                     DRETURN(CL_RETVAL_OK);
                   }
                }
             }
@@ -5778,7 +5806,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
       if (response_impossible) {
          DPRINTF_LAYER(COMMD_LAYER, "peer sends no more messages, giving up waiting for response to message id %d",
                        (int) response_mid);
-         return CL_RETVAL_CONNECTION_GOING_DOWN;
+         DRETURN(CL_RETVAL_CONNECTION_GOING_DOWN);
       }
 
       if (synchron) {
@@ -5820,11 +5848,11 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
              *  we are no service provider AND we have no connection !
              *  we can't wait for a (possible) new connection, so we return immediately
              */
-            return leave_reason;
+            DRETURN(leave_reason);
          }
          gettimeofday(&now, nullptr);
          if (now.tv_sec > my_timeout) {
-            return CL_RETVAL_SYNC_RECEIVE_TIMEOUT;
+            DRETURN(CL_RETVAL_SYNC_RECEIVE_TIMEOUT);
          }
       }
    } while (synchron && !cl_com_get_ignore_timeouts_flag() && !done_on_app_condition_triggered);
@@ -5835,10 +5863,10 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
     */
 
    if (leave_reason == CL_RETVAL_OK) {
-      return CL_RETVAL_NO_MESSAGE;
+      DRETURN(CL_RETVAL_NO_MESSAGE);
    }
 
-   return leave_reason;
+   DRETURN(leave_reason);
 }
 
 /** @brief Find endpoints matching a pattern
@@ -5861,11 +5889,12 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
                                const char *un_resolved_hostname, const char *component_name, unsigned long component_id,
                                bool only_connected,
                                std::vector<ocs::comm::EndpointEntry> &matches) {
+   DENTER(COMMD_LAYER);
    std::string resolved_hostname;
 
    matches.clear();
    if (handle == nullptr) {
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    if (un_resolved_hostname != nullptr) {
@@ -5873,7 +5902,7 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
                                                      nullptr);
       if (retval != CL_RETVAL_OK) {
          DPRINTF_LAYER(COMMD_LAYER, "could not resolve host %s", ocs::uti::or_null(un_resolved_hostname));
-         return retval;
+         DRETURN(retval);
       }
    }
 
@@ -5915,7 +5944,7 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
       }
    }
    matches = found.entries();
-   return CL_RETVAL_OK;
+   DRETURN(CL_RETVAL_OK);
 }
 
 /**
@@ -6261,6 +6290,7 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, const char *un_resolved_ho
  */
 int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_hostname, const char *component_name,
                                unsigned long component_id) {
+   DENTER(COMMD_LAYER);
 
    int ret_val = CL_RETVAL_UNKNOWN;
    std::string unique_hostname;
@@ -6276,7 +6306,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
    /* check endpoint parameters: un_resolved_hostname , component_name and component_id */
    if (un_resolved_hostname == nullptr || component_name == nullptr || component_id == 0) {
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_UNKNOWN_ENDPOINT));
-      return CL_RETVAL_UNKNOWN_ENDPOINT;
+      DRETURN(CL_RETVAL_UNKNOWN_ENDPOINT);
    }
 
    DPRINTF_LAYER(COMMD_LAYER, "open host           : %s", ocs::uti::or_null(un_resolved_hostname));
@@ -6285,7 +6315,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
 
    if (handle == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_HANDLE_NOT_FOUND));
-      return CL_RETVAL_HANDLE_NOT_FOUND;
+      DRETURN(CL_RETVAL_HANDLE_NOT_FOUND);
    }
 
    /* resolve hostname */
@@ -6293,7 +6323,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
                                          &in_addr, nullptr, nullptr);
    if (ret_val != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(ret_val));
-      return ret_val;
+      DRETURN(ret_val);
    }
 
    /* the key of the endpoint, a view of the names */
@@ -6409,7 +6439,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
       }
 
       connection_list_lock.unlock();
-      return ret_val;
+      DRETURN(ret_val);
    }
    connection_list_lock.unlock();
 
@@ -6423,7 +6453,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
    if (ret_val != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "could not setup connection");
       cl_com_close_connection(&new_con);
-      return ret_val;
+      DRETURN(ret_val);
    }
 
    /* now open connection to the endpoint */
@@ -6442,7 +6472,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
       DPRINTF_LAYER(COMMD_LAYER, "could not open connection");
       cl_com_close_connection(&new_con);
 
-      return ret_val;
+      DRETURN(ret_val);
    }
    new_con->handler = handle;
 
@@ -6462,7 +6492,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
          DPRINTF_LAYER(COMMD_LAYER, "can't add opened connection into connection list: %s", cl_get_error_text(ret_val));
          cl_com_close_connection(&new_con);
 
-         return ret_val;
+         DRETURN(ret_val);
       }
    } else {
       if (found->connection_state != CL_CLOSING) {
@@ -6471,13 +6501,13 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
          connection_list_lock.unlock();
          cl_com_close_connection(&new_con);
 
-         return CL_RETVAL_OK;
+         DRETURN(CL_RETVAL_OK);
       } else {
          DPRINTF_LAYER(COMMD_LAYER, "client not unique error, can't add opened connection into connection list");
          connection_list_lock.unlock();
          cl_com_close_connection(&new_con);
 
-         return CL_RETVAL_ENDPOINT_NOT_UNIQUE;
+         DRETURN(CL_RETVAL_ENDPOINT_NOT_UNIQUE);
       }
    }
 
@@ -6497,7 +6527,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
          cl_thread_trigger_event(handle->read_thread);
          break;
    }
-   return ret_val;
+   DRETURN(ret_val);
 }
 
 /** @brief Close the connection to a peer
@@ -6516,6 +6546,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
  */
 int cl_commlib_close_connection(cl_com_handle_t *handle, const char *un_resolved_hostname, const char *component_name,
                                 unsigned long component_id, bool return_for_messages) {
+   DENTER(COMMD_LAYER);
    int closed = 0;
    int return_value = CL_RETVAL_OK;
    bool trigger_write = false;
@@ -6528,18 +6559,18 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, const char *un_resolved
 
    if (handle == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_HANDLE_NOT_FOUND));
-      return CL_RETVAL_HANDLE_NOT_FOUND;
+      DRETURN(CL_RETVAL_HANDLE_NOT_FOUND);
    }
    /* check endpoint parameters: un_resolved_hostname , componenet_name and componenet_id */
    if (un_resolved_hostname == nullptr || component_name == nullptr || component_id == 0) {
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_UNKNOWN_ENDPOINT));
-      return CL_RETVAL_UNKNOWN_ENDPOINT;
+      DRETURN(CL_RETVAL_UNKNOWN_ENDPOINT);
    }
    /* resolve hostname */
    return_value = cl_com_cached_gethostbyname(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
    if (return_value != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(return_value));
-      return return_value;
+      DRETURN(return_value);
    }
    /* the key of the endpoint, a view of the names */
    ocs::comm::EndpointKeyBuffer key_buffer;
@@ -6660,12 +6691,12 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, const char *un_resolved
             }
          }
          if (do_return_after_trigger) {
-            return CL_RETVAL_MESSAGE_IN_BUFFER;
+            DRETURN(CL_RETVAL_MESSAGE_IN_BUFFER);
          }
       }
-      return CL_RETVAL_OK;
+      DRETURN(CL_RETVAL_OK);
    }
-   return CL_RETVAL_CONNECTION_NOT_FOUND;
+   DRETURN(CL_RETVAL_CONNECTION_NOT_FOUND);
 }
 
 /** @brief Ask a peer how it is doing
@@ -6683,6 +6714,7 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, const char *un_resolved
 int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_hostname,
                                    const char *component_name, unsigned long component_id,
                                    std::unique_ptr<cl_com_SIRM_t> &status) {
+   DENTER(COMMD_LAYER);
    cl_com_connection_t *connection = nullptr;
    cl_com_connection_t *found = nullptr;
    int new_message_added = 0;
@@ -6699,18 +6731,18 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
 
    if (handle == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_HANDLE_NOT_FOUND));
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    /* check endpoint parameters: un_resolved_hostname , componenet_name and componenet_id */
    if (un_resolved_hostname == nullptr || component_name == nullptr || component_id == 0) {
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_UNKNOWN_ENDPOINT));
-      return CL_RETVAL_UNKNOWN_ENDPOINT;
+      DRETURN(CL_RETVAL_UNKNOWN_ENDPOINT);
    }
 
    if (status != nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "expected empty status pointer address");
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    DPRINTF_LAYER(COMMD_LAYER, "ping \"%s/%s/%d\"", ocs::uti::or_null(un_resolved_hostname),
@@ -6720,7 +6752,7 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
    return_value = cl_com_cached_gethostbyname(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
    if (return_value != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(return_value));
-      return return_value;
+      DRETURN(return_value);
    }
 
    /* the key of the endpoint, a view of the names */
@@ -6734,7 +6766,7 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
                                                           0, 0, &my_mid, false);
    /* we return as fast as possible with error */
    if (return_value != CL_RETVAL_OK) {
-      return return_value;
+      DRETURN(return_value);
    }
 
    switch (cl_com_create_threads) {
@@ -6793,7 +6825,7 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
                            break;
                      }
                   }
-                  return CL_RETVAL_OK;
+                  DRETURN(CL_RETVAL_OK);
                } else {
                   DPRINTF_LAYER(COMMD_LAYER, "still no SRIM for SIM with id %d", (int) my_mid);
                   /*
@@ -6819,17 +6851,17 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
       } else {
          DPRINTF_LAYER(COMMD_LAYER, "no connection FOUND");
          connection_list_lock.unlock();
-         return CL_RETVAL_CONNECTION_NOT_FOUND;
+         DRETURN(CL_RETVAL_CONNECTION_NOT_FOUND);
       }
       connection_list_lock.unlock();
 
       if (found_message == 0) {
          DPRINTF_LAYER(COMMD_LAYER, "SIM not found or removed because of SIRM ack timeout - msg_id was %d",
                        (int) my_mid);
-         return CL_RETVAL_MESSAGE_ACK_ERROR; /* message not found or removed because of ack timeout */
+         DRETURN(CL_RETVAL_MESSAGE_ACK_ERROR); /* message not found or removed because of ack timeout */
       } else if (found_message == 2) {
          DPRINTF_LAYER(COMMD_LAYER, "cannot send SIM - ack timeout reached - msg_id was %d", (int) my_mid);
-         return CL_RETVAL_SEND_TIMEOUT;
+         DRETURN(CL_RETVAL_SEND_TIMEOUT);
       }
 
       switch (cl_com_create_threads) {
@@ -6844,7 +6876,7 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
             break;
       }
    } /* while(1) */
-   return CL_RETVAL_UNKNOWN;
+   DRETURN(CL_RETVAL_UNKNOWN);
 }
 
 /**
@@ -7132,6 +7164,7 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
                             const unsigned long response_mid,
                             const unsigned long tag,
                             const bool wait_for_ack) {
+   DENTER(COMMD_LAYER);
    int return_value = CL_RETVAL_OK;
    std::string unique_hostname;
    struct in_addr in_addr;
@@ -7145,18 +7178,18 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
    /* check acknowledge method */
    if (ack_type == CL_MIH_MAT_UNDEFINED || payload.empty()) {
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    if (handle == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_HANDLE_NOT_FOUND));
-      return CL_RETVAL_HANDLE_NOT_FOUND;
+      DRETURN(CL_RETVAL_HANDLE_NOT_FOUND);
    }
 
    /* check endpoint parameters: un_resolved_hostname , componenet_name and componenet_id */
    if (un_resolved_hostname == nullptr || component_name == nullptr || component_id == 0) {
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_UNKNOWN_ENDPOINT));
-      return CL_RETVAL_UNKNOWN_ENDPOINT;
+      DRETURN(CL_RETVAL_UNKNOWN_ENDPOINT);
    }
 
    // from here on the payload is ours, also on an error: it is freed when help_data goes out of scope
@@ -7166,7 +7199,7 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
    return_value = cl_com_cached_gethostbyname(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
    if (return_value != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(return_value));
-      return return_value;
+      DRETURN(return_value);
    }
 
    /*
@@ -7189,7 +7222,7 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
       destination_endpoint = cl_com_create_endpoint(unique_hostname.c_str(), component_name, component_id, &in_addr);
       if (destination_endpoint == nullptr) {
          // the component name is too long, cl_com_create_endpoint() logged it
-         return CL_RETVAL_PARAMS;
+         DRETURN(CL_RETVAL_PARAMS);
       }
       // the entry owns the endpoint and the payload from here on
       ocs::comm::SendQueueEntry entry(destination_endpoint, ack_type, std::move(help_data), response_mid, tag);
@@ -7210,7 +7243,7 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
                                                              wait_for_ack && ack_type != CL_MIH_MAT_NAK);
       /* We return as fast as possible */
       if (return_value != CL_RETVAL_OK) {
-         return return_value;
+         DRETURN(return_value);
       }
 
       switch (cl_com_create_threads) {
@@ -7230,11 +7263,11 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
       }
 
       if (ack_type == CL_MIH_MAT_NAK) {
-         return CL_RETVAL_OK;
+         DRETURN(CL_RETVAL_OK);
       }
 
       if (!wait_for_ack) {
-         return CL_RETVAL_OK;
+         DRETURN(CL_RETVAL_OK);
       }
 
       DPRINTF_LAYER(COMMD_LAYER, "message acknowledge expected, waiting for ack %d", (int) my_mid);
@@ -7242,7 +7275,7 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
          cl_commlib_check_for_ack(handle, unique_hostname.c_str(), component_name, component_id, my_mid, true);
 
    }
-   return return_value;
+   DRETURN(return_value);
 }
 
 /** @brief When anything last arrived from a peer
@@ -7257,6 +7290,7 @@ int cl_commlib_get_last_message_time(cl_com_handle_t *handle,
                                      const char *un_resolved_hostname, const char *component_name,
                                      unsigned long component_id,
                                      unsigned long *message_time) {
+   DENTER(COMMD_LAYER);
 
    std::string unique_hostname;
    struct in_addr in_addr;
@@ -7269,18 +7303,18 @@ int cl_commlib_get_last_message_time(cl_com_handle_t *handle,
    }
 
    if (handle == nullptr || un_resolved_hostname == nullptr || component_name == nullptr) {
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    if (component_id == 0) {
       DPRINTF_LAYER(COMMD_LAYER, "component id 0 is not allowed");
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    /* resolve hostname */
    return_value = cl_com_cached_gethostbyname(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
    if (return_value != CL_RETVAL_OK) {
-      return return_value;
+      DRETURN(return_value);
    }
 
    /* the key of the endpoint, a view of the names */
@@ -7305,7 +7339,7 @@ int cl_commlib_get_last_message_time(cl_com_handle_t *handle,
       DPRINTF_LAYER(COMMD_LAYER, "last transfer time: %d", (int) *message_time);
    }
 
-   return return_value;
+   DRETURN(return_value);
 }
 
 /** @brief When the connection to a peer was established
@@ -7323,6 +7357,7 @@ int cl_commlib_get_connect_time(cl_com_handle_t *handle,
                                 const char *un_resolved_hostname, const char *component_name,
                                 unsigned long component_id,
                                 unsigned long *connect_time) {
+   DENTER(COMMD_LAYER);
 
    std::string unique_hostname;
    struct in_addr in_addr;
@@ -7331,7 +7366,7 @@ int cl_commlib_get_connect_time(cl_com_handle_t *handle,
    cl_com_connection_t *found = nullptr;
 
    if (handle == nullptr || un_resolved_hostname == nullptr || component_name == nullptr || connect_time == nullptr) {
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    /* set time to 0 if endpoint not found */
@@ -7339,13 +7374,13 @@ int cl_commlib_get_connect_time(cl_com_handle_t *handle,
 
    if (component_id == 0) {
       DPRINTF_LAYER(COMMD_LAYER, "component id 0 is not allowed");
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    /* resolve hostname */
    return_value = cl_com_cached_gethostbyname(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
    if (return_value != CL_RETVAL_OK) {
-      return return_value;
+      DRETURN(return_value);
    }
 
    /* the key of the endpoint, a view of the names */
@@ -7368,7 +7403,7 @@ int cl_commlib_get_connect_time(cl_com_handle_t *handle,
    connection_list_lock.unlock();
    connection_list_mutex_lock.unlock();
 
-   return return_value;
+   DRETURN(return_value);
 }
 
 /** @brief Main function of the commlib trigger thread, which does the periodic work such as the host list refresh
@@ -8250,6 +8285,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int getuniquehostname(const char *hostin, char *hostout, int refresh_aliases) {
+   DENTER(COMMD_LAYER);
    std::string resolved_host;
    int ret_val;
 
@@ -8264,11 +8300,11 @@ int getuniquehostname(const char *hostin, char *hostout, int refresh_aliases) {
          ocs::uti::sprintf_assign(error_text, MSG_CL_COMMLIB_HOSTNAME_EXEEDS_MAX_HOSTNAME_LENGTH_SU,
                                   resolved_host.c_str(), static_cast<uint32_t>(CL_MAXHOSTNAMELEN - 1));
          cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_HOSTNAME_LENGTH_ERROR, error_text.c_str());
-         return CL_RETVAL_HOSTNAME_LENGTH_ERROR;
+         DRETURN(CL_RETVAL_HOSTNAME_LENGTH_ERROR);
       }
       snprintf(hostout, CL_MAXHOSTNAMELEN, "%s", resolved_host.c_str());
    }
-   return ret_val;
+   DRETURN(ret_val);
 }
 
 /**
@@ -8362,6 +8398,7 @@ static void cl_commlib_app_message_queue_cleanup(cl_com_handle_t *handle) {
  *       What if we have multiple connections?
  */
 unsigned long cl_com_messages_in_send_queue(cl_com_handle_t *handle) {
+   DENTER(COMMD_LAYER);
    unsigned long elems = 0;
 
    if (handle != nullptr) {
@@ -8374,6 +8411,6 @@ unsigned long cl_com_messages_in_send_queue(cl_com_handle_t *handle) {
          }
       }
    }
-   return elems;
+   DRETURN(elems);
 }
 

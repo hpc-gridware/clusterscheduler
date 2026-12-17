@@ -148,8 +148,9 @@ void cl_com_dump_endpoint(cl_com_endpoint_t* endpoint, const char* text) {
  * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS if there is no message
  */
 int cl_com_free_message(cl_com_message_t **message) {   /* CR check */
+   DENTER(COMMD_LAYER);
    if (message == nullptr || *message == nullptr) {
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    if ((*message)->message_sirm != nullptr) {
@@ -157,7 +158,7 @@ int cl_com_free_message(cl_com_message_t **message) {   /* CR check */
       DPRINTF_LAYER(COMMD_LAYER, "freeing sirm in message struct");
    }
    ocs::uti::destroy(*message);
-   return CL_RETVAL_OK;
+   DRETURN(CL_RETVAL_OK);
 }
 
 /** @def CL_DEBUG_MESSAGE_FORMAT_STRING
@@ -410,15 +411,16 @@ int cl_com_create_ssl_setup(cl_ssl_setup_t **new_setup,
                             const char *ssl_server_cert_file,
                             const char *ssl_server_key_file,
                             bool allow_incomplete, bool needs_client_cert) {
+   DENTER(COMMD_LAYER);
    cl_ssl_setup_t *tmp_setup = nullptr;
 
    if (new_setup == nullptr) {
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    if (*new_setup != nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "setup configuration pointer is not nullptr");
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    switch (ssl_method) {
@@ -426,7 +428,7 @@ int cl_com_create_ssl_setup(cl_ssl_setup_t **new_setup,
          break;
       default:
          DPRINTF_LAYER(COMMD_LAYER, "unsupported ssl method");
-         return CL_RETVAL_PARAMS;
+         DRETURN(CL_RETVAL_PARAMS);
    }
 
 
@@ -440,7 +442,7 @@ int cl_com_create_ssl_setup(cl_ssl_setup_t **new_setup,
    } else {
       DPRINTF_LAYER(COMMD_LAYER, "client certificate file not set");
       cl_com_free_ssl_setup(&tmp_setup);
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    if (ssl_server_cert_file != nullptr) {
@@ -448,7 +450,7 @@ int cl_com_create_ssl_setup(cl_ssl_setup_t **new_setup,
    } else if (!allow_incomplete) {
       DPRINTF_LAYER(COMMD_LAYER, "server certificate file not set");
       cl_com_free_ssl_setup(&tmp_setup);
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    if (ssl_server_key_file != nullptr) {
@@ -456,13 +458,13 @@ int cl_com_create_ssl_setup(cl_ssl_setup_t **new_setup,
    } else if (!allow_incomplete) {
       DPRINTF_LAYER(COMMD_LAYER, "server key file not set");
       cl_com_free_ssl_setup(&tmp_setup);
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    tmp_setup->needs_client_cert = needs_client_cert;
    *new_setup = tmp_setup;
 
-   return CL_RETVAL_OK;
+   DRETURN(CL_RETVAL_OK);
 }
 #endif
 
@@ -499,18 +501,19 @@ int cl_com_dup_ssl_setup(cl_ssl_setup_t **new_setup, cl_ssl_setup_t *source) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_free_ssl_setup(cl_ssl_setup_t **del_setup) {
+   DENTER(COMMD_LAYER);
    if (del_setup == nullptr) {
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    if (*del_setup == nullptr) {
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
 
    ocs::uti::destroy(*del_setup);
 
-   return CL_RETVAL_OK;
+   DRETURN(CL_RETVAL_OK);
 }
 
 /** @brief Give a buffer a size that a peer chose, reporting out of memory instead of terminating
@@ -1087,6 +1090,9 @@ const char *cl_com_get_data_flow_type(cl_com_connection_t *connection) {  /* CR 
  * being shut down stops waiting on peers that will never answer.
  *
  * @param flag true to abort, false to resume normal timeout handling
+ *
+ * @note Has no DENTER on purpose: it is called from signal handlers, and the trace output is not
+ *       async-signal-safe (CS-3586).
  */
 void cl_com_ignore_timeouts(bool flag) {
    /*
@@ -1096,9 +1102,6 @@ void cl_com_ignore_timeouts(bool flag) {
    cl_ingore_timeout = flag;
 }
 
-/** @brief Is the abort flag set?
- * @return what #cl_com_ignore_timeouts was last given
- */
 /** @brief Is the abort flag set?
  * @return what #cl_com_ignore_timeouts was last given
  */
@@ -1813,6 +1816,7 @@ const char *cl_com_get_h_error_string(const int h_error) {
  */
 int cl_com_gethostname(std::string *unique_hostname, struct in_addr *copy_addr, struct hostent **he_copy,
                        int *system_error_value) {  /* CR check */
+   DENTER(COMMD_LAYER);
 
    // target of gethostname(), a fixed system buffer
    char localhostname[CL_MAXHOSTNAMELEN + 1];
@@ -1826,12 +1830,12 @@ int cl_com_gethostname(std::string *unique_hostname, struct in_addr *copy_addr, 
          *system_error_value = errno;
       }
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_LOCAL_HOSTNAME_ERROR));
-      return CL_RETVAL_LOCAL_HOSTNAME_ERROR;
+      DRETURN(CL_RETVAL_LOCAL_HOSTNAME_ERROR);
    }
    // POSIX leaves a cut name unterminated
    localhostname[CL_MAXHOSTNAMELEN] = '\0';
    DPRINTF_LAYER(COMMD_LAYER, "local gethostname() returned: %s", ocs::uti::or_null(localhostname));
-   return cl_com_cached_gethostbyname(localhostname, unique_hostname, copy_addr, he_copy, system_error_value);
+   DRETURN(cl_com_cached_gethostbyname(localhostname, unique_hostname, copy_addr, he_copy, system_error_value));
 }
 
 /** @brief Resolve a host name without the cache
@@ -2029,17 +2033,18 @@ static bool cl_com_host_list_name_matches(const std::string &name, const OcsHost
  * @return CL_RETVAL_OK, CL_RETVAL_PARAMS, or CL_RETVAL_UNKNOWN for an unknown resolve method
  */
 int cl_com_host_list_forget_host(const char *hostname, int *removed) {
+   DENTER(COMMD_LAYER);
    if (removed != nullptr) {
       *removed = 0;
    }
    if (hostname == nullptr) {
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    const std::shared_ptr<ocs::comm::HostList> host_list = cl_com_get_host_list();
    if (host_list == nullptr) {
       // no cache, nothing to forget
-      return CL_RETVAL_OK;
+      DRETURN(CL_RETVAL_OK);
    }
 
    ocs::comm::HostList::Lock host_list_lock = host_list->lock();
@@ -2048,7 +2053,7 @@ int cl_com_host_list_forget_host(const char *hostname, int *removed) {
    OcsHostCompareForm wanted;
    if (const int ret_val = ocs_host_compare_form(hostname, config.resolve_method, config.local_domain_name, wanted);
        ret_val != CL_RETVAL_OK) {
-      return ret_val;
+      DRETURN(ret_val);
    }
    const auto matches = [&config, &wanted](const cl_com_host_spec_t &spec) {
       return cl_com_host_list_name_matches(spec.unresolved_name, wanted, config.resolve_method,
@@ -2086,7 +2091,7 @@ int cl_com_host_list_forget_host(const char *hostname, int *removed) {
    if (removed != nullptr) {
       *removed = static_cast<int>(count);
    }
-   return CL_RETVAL_OK;
+   DRETURN(CL_RETVAL_OK);
 }
 
 /**
@@ -2099,13 +2104,14 @@ int cl_com_host_list_forget_host(const char *hostname, int *removed) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int cl_com_set_resolve_method(cl_host_resolve_method_t method, char *local_domain_name) {
+   DENTER(COMMD_LAYER);
    if (local_domain_name == nullptr && method == CL_LONG) {
       DPRINTF_LAYER(COMMD_LAYER, "can't compare short host names without default domain when method is CL_LONG");
    }
    const std::shared_ptr<ocs::comm::HostList> host_list = cl_com_get_host_list();
    if (host_list == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "communication library setup error");
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
    ocs::comm::HostList::Lock host_list_lock = host_list->lock();
    ocs::comm::HostListConfig &config = host_list->config(host_list_lock);
@@ -2130,7 +2136,7 @@ int cl_com_set_resolve_method(cl_host_resolve_method_t method, char *local_domai
          break;
    }
    host_list_lock.unlock();
-   return CL_RETVAL_OK;
+   DRETURN(CL_RETVAL_OK);
 }
 
 /** @brief Are these the same host? Names given as views
@@ -2405,6 +2411,7 @@ static bool ocs_debug_host_list_contains(const std::string &host_list, const cha
  */
 int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique_hostname, struct in_addr *copy_addr,
                                 struct hostent **he_copy, int *system_error_value) {
+   DENTER(COMMD_LAYER);
    cl_com_host_spec_t *elem_host = nullptr;
    std::shared_ptr<ocs::comm::HostList> hostlist;
    std::string alias_name;
@@ -2415,17 +2422,17 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique
    }
    if (unresolved_host == nullptr || unique_hostname == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    if (he_copy != nullptr && *he_copy != nullptr) {
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
 
    /* If the host name is set in SGE_COMMLIB_DEBUG_NO_RESOLVE, fail. */
    if (ocs_debug_host_list_contains(cl_com_get_unresolvable_hosts(), unresolved_host)) {
       DPRINTF_LAYER(COMMD_LAYER, "host is in not resolvable host list: %s", ocs::uti::or_null(unresolved_host));
-      return CL_RETVAL_GETHOSTNAME_ERROR;
+      DRETURN(CL_RETVAL_GETHOSTNAME_ERROR);
    }
 
    /* If the host name is set in SGE_COMMLIB_DEBUG_RESOLVE, use the hostname as
@@ -2442,7 +2449,7 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique
        *
        * Reason: Can't assume any IP addr or alias names
        */
-      return CL_RETVAL_OK;
+      DRETURN(CL_RETVAL_OK);
    }
 
    /* A client whose name carries its address does not need to be looked up, which is
@@ -2465,11 +2472,11 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique
             *he_copy = cl_com_make_hostent(unresolved_host, &derived_addr);
             if (*he_copy == nullptr) {
                unique_hostname->clear();
-               return CL_RETVAL_MALLOC;
+               DRETURN(CL_RETVAL_MALLOC);
             }
          }
 
-         return CL_RETVAL_OK;
+         DRETURN(CL_RETVAL_OK);
       }
    }
 
@@ -2480,7 +2487,7 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique
       DPRINTF_LAYER(COMMD_LAYER, "no global hostlist, resolving without cache");
       if (const int retval = cl_com_gethostbyname(unresolved_host, myhostent, system_error_value);
           retval != CL_RETVAL_OK) {
-         return retval;
+         DRETURN(retval);
       }
       *unique_hostname = myhostent->name;
       if (copy_addr != nullptr) {
@@ -2489,7 +2496,7 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique
       if (he_copy != nullptr) {
          *he_copy = ocs_commlib_hostent_copy(*myhostent);
       }
-      return CL_RETVAL_OK;
+      DRETURN(CL_RETVAL_OK);
    }
 
    /* An empty name is resolved without the cache: there an empty name marks an entry looked up by address. The
@@ -2497,7 +2504,7 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique
    if (unresolved_host[0] == '\0') {
       std::optional<cl_com_hostent_t> empty_hostent;
       cl_com_gethostbyname(unresolved_host, empty_hostent, system_error_value);
-      return CL_RETVAL_GETHOSTNAME_ERROR;
+      DRETURN(CL_RETVAL_GETHOSTNAME_ERROR);
    }
 
    if (cl_commlib_get_thread_state() == CL_NO_THREAD || hostlist->alias_file_changed()) {
@@ -2533,7 +2540,7 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique
       DPRINTF_LAYER(COMMD_LAYER, "found host in cache, unresolved name: %s", ocs::uti::or_null(unresolved_host));
 #endif
       if (elem_host->resolved_name.empty()) {
-         return CL_RETVAL_GETHOSTNAME_ERROR;
+         DRETURN(CL_RETVAL_GETHOSTNAME_ERROR);
       }
 
       if (copy_addr != nullptr && elem_host->hostent) {
@@ -2586,7 +2593,7 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique
       }
 
       if (hostspec->resolved_name.empty()) {
-         return CL_RETVAL_GETHOSTNAME_ERROR;
+         DRETURN(CL_RETVAL_GETHOSTNAME_ERROR);
       }
 
       if (copy_addr != nullptr && hostspec->hostent) {
@@ -2610,7 +2617,7 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique
       *unique_hostname = std::move(*alias);
    }
 
-   return CL_RETVAL_OK;
+   DRETURN(CL_RETVAL_OK);
 }
 
 /** @brief Read the host alias file into a host list
@@ -3045,22 +3052,23 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, std::string
  */
 int cl_com_cached_gethostbyaddr(struct in_addr *addr, std::string *unique_hostname, struct hostent **he_copy,
                                 int *system_error_val) {
+   DENTER(COMMD_LAYER);
    // the caller's hostent is not ours to free: refuse it before the fallback below could (CS-3468)
    if (he_copy != nullptr && *he_copy != nullptr) {
       if (unique_hostname != nullptr) {
          unique_hostname->clear();
       }
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
-      return CL_RETVAL_PARAMS;
+      DRETURN(CL_RETVAL_PARAMS);
    }
    const int ret = cl_com_cached_gethostbyaddr_resolve(addr, unique_hostname, he_copy, system_error_val);
    if (ret == CL_RETVAL_OK || addr == nullptr || unique_hostname == nullptr) {
-      return ret;
+      DRETURN(ret);
    }
 
    const char *format = cl_commlib_get_address_from_hostname();
    if (format == nullptr) {
-      return ret;
+      DRETURN(ret);
    }
 
    // the step above reports a failure and left the name empty; a resolver result it made itself goes first
@@ -3070,7 +3078,7 @@ int cl_com_cached_gethostbyaddr(struct in_addr *addr, std::string *unique_hostna
 
    std::string built_name = cl_com_hostname_from_address(addr, format);
    if (built_name.empty()) {
-      return ret;
+      DRETURN(ret);
    }
 
    DPRINTF_LAYER(COMMD_LAYER, "address does not resolve, name built from it: %s", built_name.c_str());
@@ -3078,12 +3086,12 @@ int cl_com_cached_gethostbyaddr(struct in_addr *addr, std::string *unique_hostna
    if (he_copy != nullptr) {
       *he_copy = cl_com_make_hostent(built_name.c_str(), addr);
       if (*he_copy == nullptr) {
-         return CL_RETVAL_MALLOC;
+         DRETURN(CL_RETVAL_MALLOC);
       }
    }
    *unique_hostname = std::move(built_name);
 
-   return CL_RETVAL_OK;
+   DRETURN(CL_RETVAL_OK);
 }
 
 
