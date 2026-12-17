@@ -132,7 +132,7 @@ bool spool_berkeleydb_check_version(ocs::tom::ListPtr<ocs::tom::AN> *answer_list
 
    version = db_version(&major, &minor, nullptr);
 
-   answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
+   answer_list_add_sprintf(answer_list, STATUS_OK, 
                            ANSWER_QUALITY_INFO, 
                            MSG_BERKELEY_USINGBDBVERSION_S,
                            version);
@@ -469,7 +469,7 @@ bool spool_berkeleydb_close_database(ocs::tom::ListPtr<ocs::tom::AN> *answer_lis
                                  dbname.c_str(), dbret, db_strerror(dbret));
          ret = false;
       } else {
-        answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
+        answer_list_add_sprintf(answer_list, STATUS_OK, 
                                 ANSWER_QUALITY_INFO, 
                                 MSG_BERKELEY_CLOSEDDB_S,
                                 dbname.c_str());

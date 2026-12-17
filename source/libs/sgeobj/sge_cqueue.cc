@@ -708,8 +708,7 @@ ocs_cqueue_verify_hrefs(const ocs::tom::List<A> list, ocs::tom::ListPtr<ocs::tom
              * missing one is still not something to write.
              */
             if (hgroup_is_queue_group(hostname)) {
-               ERROR(MSG_HGRP_QUEUEGROUP_NOREF_S, hostname);
-               answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_HGRP_QUEUEGROUP_NOREF_S, hostname);
                ret = false;
                break;
             }
@@ -717,8 +716,7 @@ ocs_cqueue_verify_hrefs(const ocs::tom::List<A> list, ocs::tom::ListPtr<ocs::tom
                const auto hgroup = master_hgroup_list.find_first<HGRP_name>(ocs::tom::Host(hostname));
 
                if (!hgroup) {
-                  ERROR(MSG_CQUEUE_INVALIDDOMSETTING_SS, attr_name, hostname);
-                  answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+                  ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_CQUEUE_INVALIDDOMSETTING_SS, attr_name, hostname);
                   ret = false;
                   break;
                }

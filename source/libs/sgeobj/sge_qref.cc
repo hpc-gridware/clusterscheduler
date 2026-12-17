@@ -732,14 +732,13 @@ bool qref_list_is_valid(const ocs::tom::ConstList<ocs::tom::QR> this_list, ocs::
                }
             }
             if (!found_matching_qinstance) {
-               ERROR(MSG_QREF_QUNKNOWN_S, qref_pattern == nullptr ? "" : qref_pattern);
-               answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_QREF_QUNKNOWN_S,
+                            qref_pattern == nullptr ? "" : qref_pattern);
                ret = false;
             }
          }
       } else {
-         ERROR(SFNMAX, MSG_QREF_QNOTREQUESTABLE);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, SFNMAX, MSG_QREF_QNOTREQUESTABLE);
          ret = false;
       }
    }

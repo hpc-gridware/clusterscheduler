@@ -2562,8 +2562,7 @@ ocs_object_verify_name_value(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
 
    if (object_name != nullptr) {
       if (isdigit(object_name[0])) {
-         ERROR(MSG_OBJECT_INVALID_NAME_S, object_name);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_OBJECT_INVALID_NAME_S, object_name);
          ret = STATUS_EUNKNOWN;
       } else {
          if (verify_str_key(answer_list, object_name, MAX_VERIFY_STRING, attribute_name, QSUB_TABLE) != STATUS_OK) {
@@ -2605,8 +2604,7 @@ object_verify_pe_range(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *pe_nam
       const unsigned long pe_range_max = range_elem.get<RN_max>();
       DPRINTF("pe max = %ld, pe min = %ld\n", pe_range_max, pe_range_min);
       if (pe_range_max == 0 || pe_range_min == 0) {
-         ERROR(MSG_OBJECT_PERANGEMUSTBEGRZERO_S, object_descr);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_OBJECT_PERANGEMUSTBEGRZERO_S, object_descr);
          DRETURN(STATUS_EUNKNOWN);
       }
    }
@@ -2622,8 +2620,7 @@ object_verify_pe_range(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *pe_nam
       for (const auto pe : master_pe_list) {
          if (pe_is_matching(pe, pe_name) &&
              nslots != pe_urgency_slots(pe, pe.get<PE_urgency_slots>(), pe_range)) {
-            ERROR(MSG_OBJECT_WILD_RANGE_AMBIGUOUS_S, object_descr);
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_OBJECT_WILD_RANGE_AMBIGUOUS_S, object_descr);
             DRETURN(STATUS_EUNKNOWN);
          }
       }
@@ -2657,8 +2654,7 @@ int compress_ressources(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::L
 
       /* ensure 'slots' is not requested explicitly */
       if (!strcmp(attr_name, "slots")) {
-         ERROR(MSG_OBJECT_NODIRECTSLOTS_S, object_descr);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_OBJECT_NODIRECTSLOTS_S, object_descr);
          DRETURN(-1);
       }
 

@@ -193,8 +193,7 @@ int ckpt_validate(const ocs::tom::ConstElement<ocs::tom::CK> this_elem, ocs::tom
    const char *s, *interface;
 
    if (!this_elem) {
-      CRITICAL(MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      CRITICAL_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(STATUS_EUNKNOWN);
    }
 
@@ -225,9 +224,7 @@ int ckpt_validate(const ocs::tom::ConstElement<ocs::tom::CK> this_elem, ocs::tom
    }
 
    if (!found) {
-      ERROR(MSG_SGETEXT_NO_INTERFACE_S, interface);
-      answer_list_add(alpp, SGE_EVENT, 
-                      STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_ESEMANTIC, MSG_SGETEXT_NO_INTERFACE_S, interface);
       DRETURN(STATUS_EEXIST);
    }
 
@@ -243,8 +240,7 @@ int ckpt_validate(const ocs::tom::ConstElement<ocs::tom::CK> this_elem, ocs::tom
    };
    for (const auto &command : ckpt_commands) {
       if (replace_params(command.value, nullptr, ckpt_variables)) {
-         ERROR(MSG_OBJ_CKPTENV_SSS, command.text, this_elem.get<CK_name>(), err_msg);
-         answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_OBJ_CKPTENV_SSS, command.text, this_elem.get<CK_name>(), err_msg);
          DRETURN(STATUS_EEXIST);
       }
    }
@@ -253,8 +249,7 @@ int ckpt_validate(const ocs::tom::ConstElement<ocs::tom::CK> this_elem, ocs::tom
    if ((s=this_elem.get<CK_signal>()) &&
          strcasecmp(s, NONE_STR) &&
          sge_sys_str2signal(s)==SIGUNKNOWN) {
-      ERROR(MSG_CKPT_XISNOTASIGNALSTRING_S , s);
-      answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CKPT_XISNOTASIGNALSTRING_S, s);
       DRETURN(STATUS_EEXIST);
    }
 

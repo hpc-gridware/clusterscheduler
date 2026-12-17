@@ -217,14 +217,14 @@ spool_dynamic_create_context(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
 
       if (spooling_name == nullptr) {
          answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
-                                 ANSWER_QUALITY_INFO, 
+                                 ANSWER_QUALITY_ERROR, 
                                  MSG_SPOOL_SHLIBGETMETHODRETURNSNULL_S, 
                                  shlib_fullname);
          ok = false;
       } else {
          if (strcmp(spooling_name, method) != 0) {
             answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
-                                    ANSWER_QUALITY_INFO, 
+                                    ANSWER_QUALITY_ERROR, 
                                     MSG_SPOOL_SHLIBCONTAINSXWENEEDY_SSS, 
                                     shlib_fullname, spooling_name, method);
             ok = false;
@@ -236,7 +236,7 @@ spool_dynamic_create_context(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const
    if (ok) {
       spooling_create_context_func create_context;
 
-      answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
+      answer_list_add_sprintf(answer_list, STATUS_OK, 
                               ANSWER_QUALITY_INFO, 
                               MSG_SPOOL_LOADINGSPOOLINGMETHOD_SS, 
                               spooling_name, shlib_fullname);

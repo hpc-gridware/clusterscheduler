@@ -726,21 +726,18 @@ int sge_add_event_client(const ocs::gdi::Packet *packet, ocs::tom::ElementData *
 
    /* check event client object structure */
    if (ocs::tom::layout_difference(client.descr(), ocs::tom::EV::descriptor.e) != 0) {
-      ERROR(SFNMAX, MSG_EVE_INCOMPLETEEVENTCLIENT);
-      answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_ESEMANTIC, SFNMAX, MSG_EVE_INCOMPLETEEVENTCLIENT);
       DRETURN(STATUS_DENIED);
    }
 
    /* EV_ID_ANY is 0, therefore the compare is always true (Irix complained) */
    if (id >= EV_ID_FIRST_DYNAMIC) { /* invalid request */
-      ERROR(MSG_EVE_ILLEGALIDREGISTERED_U, id);
-      answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_ESEMANTIC, MSG_EVE_ILLEGALIDREGISTERED_U, id);
       DRETURN(STATUS_ESEMANTIC);
    }
 
    if (client.get<EV_changed>() && !client.get<EV_subscribed>()) {
-      ERROR(SFNMAX, MSG_EVE_INVALIDSUBSCRIPTION);
-      answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_ESEMANTIC, SFNMAX, MSG_EVE_INVALIDSUBSCRIPTION);
       DRETURN(STATUS_ESEMANTIC);
    }
 
@@ -755,8 +752,7 @@ int sge_add_event_client(const ocs::gdi::Packet *packet, ocs::tom::ElementData *
    if (Event_Master_Control.is_prepare_shutdown) {
       ev_lock.unlock();
       global_ds.leave();
-      ERROR(SFNMAX, MSG_EVE_QMASTERISGOINGDOWN);
-      answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(alpp, STATUS_ESEMANTIC, SFNMAX, MSG_EVE_QMASTERISGOINGDOWN);
       DRETURN(STATUS_ESEMANTIC);
    }
 
@@ -800,8 +796,7 @@ int sge_add_event_client(const ocs::gdi::Packet *packet, ocs::tom::ElementData *
       if (update_func == nullptr && !manop_is_manager(packet)) {
          ev_lock.unlock();
          global_ds.leave();
-         ERROR(SFNMAX, MSG_WRONG_USER_FORFIXEDID);
-         answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_ESEMANTIC, SFNMAX, MSG_WRONG_USER_FORFIXEDID);
          DRETURN(STATUS_ESEMANTIC);
       }
 
@@ -861,8 +856,7 @@ int sge_add_event_client(const ocs::gdi::Packet *packet, ocs::tom::ElementData *
    ev_lock.unlock();
    global_ds.leave();
 
-   INFO(MSG_SGETEXT_ADDEDTOLIST_SSSS, packet->user, packet->host, name, MSG_EVE_EVENTCLIENT);
-   answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
+   INFO_ANSWER(alpp, STATUS_OK, MSG_SGETEXT_ADDEDTOLIST_SSSS, packet->user, packet->host, name, MSG_EVE_EVENTCLIENT);
 
    DRETURN(STATUS_OK);
 } /* sge_event_master_process_add_event_client() */
@@ -3645,8 +3639,7 @@ allocate_new_dynamic_id(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    ocs::tom::ListPtr<ocs::tom::RN> client_ids(Event_Master_Control.client_ids);
    Event_Master_Control.client_ids = nullptr;
    if (range_list_is_empty(client_ids)) {
-      ERROR(MSG_TO_MANY_DYNAMIC_EC_U, Event_Master_Control.max_event_clients);
-      answer_list_add(answer_list, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+      ERROR_ANSWER(answer_list, STATUS_ESEMANTIC, MSG_TO_MANY_DYNAMIC_EC_U, Event_Master_Control.max_event_clients);
    } else {
       id = range_list_get_first_id(client_ids, answer_list);
       if (id != 0) {

@@ -183,8 +183,7 @@ bool ar_validate(const ocs::tom::Element<ocs::tom::AR> ar, ocs::tom::ListPtr<ocs
          if (ckpt_name != nullptr) {
             const auto ckpt_ep = master_ckpt_list.find_first<CK_name>(ckpt_name);
             if (!ckpt_ep) {
-               ERROR(MSG_JOB_CKPTUNKNOWN_S, ckpt_name);
-               answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_CKPTUNKNOWN_S, ckpt_name);
                goto ERROR;
             }
           }
@@ -228,8 +227,7 @@ bool ar_validate(const ocs::tom::Element<ocs::tom::AR> ar, ocs::tom::ListPtr<ocs
          if (pe_name) {
             const auto pep = pe_list_find_matching(master_pe_list, pe_name);
             if (!pep) {
-               ERROR(MSG_JOB_PEUNKNOWN_S, pe_name);
-               answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_JOB_PEUNKNOWN_S, pe_name);
                goto ERROR;
             }
             /* check pe_range */

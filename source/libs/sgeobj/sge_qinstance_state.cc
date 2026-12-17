@@ -377,8 +377,7 @@ qinstance_state_from_string(const char* sstate,
       }
 
       if ((!found) || ((ustate & ~filter) != 0)){
-         ERROR(MSG_QSTATE_UNKNOWNCHAR_CS, sstate[i], sstate);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_ENOMGR, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(answer_list, STATUS_ENOMGR, MSG_QSTATE_UNKNOWNCHAR_CS, sstate[i], sstate);
          DRETURN(std::numeric_limits<uint32_t>::max());
       }
    }

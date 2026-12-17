@@ -703,7 +703,7 @@ ocs::tom::ListPtr<ocs::tom::AN> ocs_parse_qsh_parameter(const uint32_t prog_numb
     * only needed for qsh 
     */
    if(prog_number == QSH) {
-      job_check_qsh_display(job, &answer, false);
+      job_check_qsh_display(job, &answer);
    }
 
    DRETURN(answer);

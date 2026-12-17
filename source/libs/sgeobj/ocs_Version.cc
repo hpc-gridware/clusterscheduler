@@ -261,10 +261,8 @@ ocs::Version::do_versions_match(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const uin
       // would be true but useless, both sides show the same release to their user.
       if (ocs::uti::clear_bits(version, OCS_VERSION_EDITION_MASK) ==
           ocs::uti::clear_bits(get_version(), OCS_VERSION_EDITION_MASK)) {
-         WARNING(MSG_GDI_WRONG_EDITION_SSISSS, host, commproc, id,
-                 edition_name(version).c_str(), edition_name(get_version()).c_str(),
-                 get_version_string().c_str());
-         answer_list_add(alpp, SGE_EVENT, STATUS_EVERSION, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EVERSION, MSG_GDI_WRONG_EDITION_SSISSS, host, commproc, id,
+                      edition_name(version).c_str(), edition_name(get_version()).c_str(), get_version_string().c_str());
          DRETURN(false);
       }
 
@@ -278,14 +276,15 @@ ocs::Version::do_versions_match(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const uin
          }
       }
 
-      // If we know the version string we can print it a specific warning message
+      // If we know the version string we can print a specific message
       // otherwise we just print the version ID
       if (found) {
-         WARNING(MSG_GDI_WRONG_GDI_SSISS, host, commproc, id, client_version.c_str(), get_version_string().c_str());
+         ERROR_ANSWER(alpp, STATUS_EVERSION, MSG_GDI_WRONG_GDI_SSISS, host, commproc, id, client_version.c_str(),
+                      get_version_string().c_str());
       } else {
-         WARNING(MSG_GDI_WRONG_GDI_SSIUS, host, commproc, id, version, get_version_string().c_str());
+         ERROR_ANSWER(alpp, STATUS_EVERSION, MSG_GDI_WRONG_GDI_SSIUS, host, commproc, id, version,
+                      get_version_string().c_str());
       }
-      answer_list_add(alpp, SGE_EVENT, STATUS_EVERSION, ANSWER_QUALITY_ERROR);
       DRETURN(false);
    }
    DRETURN(true);

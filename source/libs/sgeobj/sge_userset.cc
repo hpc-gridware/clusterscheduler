@@ -123,8 +123,7 @@ int userset_list_validate_acl_list(const ocs::tom::ConstList<ocs::tom::US> acl_l
    for (const auto usp : acl_list) {
       const char *name = usp.get<US_name>();
       if (!master_userset_list.find_first<US_name>(name)) {
-         ERROR(MSG_CQUEUE_UNKNOWNUSERSET_S, name ? name : "<nullptr>");
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_CQUEUE_UNKNOWNUSERSET_S, name ? name : "<nullptr>");
          DRETURN(STATUS_EUNKNOWN);
       }
    }
@@ -158,8 +157,7 @@ int userset_list_validate_access(const ocs::tom::ConstList<ocs::tom::ARA> acl_li
       if (ocs::is_hgroup_name(user)){
          user++;  /* jump ower the @ sign */
          if (!master_userset_list.find_first<US_name>(user)) {
-            ERROR(MSG_CQUEUE_UNKNOWNUSERSET_S, user ? user : "<nullptr>");
-            answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_CQUEUE_UNKNOWNUSERSET_S, user ? user : "<nullptr>");
             DRETURN(STATUS_EUNKNOWN);
          }
       }
@@ -185,8 +183,7 @@ int userset_validate_entries(const ocs::tom::ConstElement<ocs::tom::US> userset,
 
    for (const auto ep : userset.get<US_entries>()) {
       if (!ep.get<UE_name>()) {
-         ERROR(SFNMAX, MSG_US_INVALIDUSERNAME);
-         answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_ESEMANTIC, SFNMAX, MSG_US_INVALIDUSERNAME);
          DRETURN(STATUS_ESEMANTIC);
       }
    }

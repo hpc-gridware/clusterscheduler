@@ -477,15 +477,11 @@ bool cqueue_verify_subordinate_list(const ocs::tom::ConstElement<ocs::tom::CQ> c
                 */
                ;
             } else {
-               ERROR(MSG_CQUEUE_UNKNOWNSUB_SS, so_name, cqueue_name);
-               answer_list_add(answer_list, SGE_EVENT,
-                               STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_CQUEUE_UNKNOWNSUB_SS, so_name, cqueue_name);
                ret = false;
             }
          } else {
-            ERROR(MSG_CQUEUE_SUBITSELF_S, cqueue_name);
-            answer_list_add(answer_list, SGE_EVENT,
-                            STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_CQUEUE_SUBITSELF_S, cqueue_name);
             ret = false;
          }
       }

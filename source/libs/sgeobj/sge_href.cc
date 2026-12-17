@@ -830,9 +830,7 @@ bool href_list_resolve_hostnames(const ocs::tom::List<ocs::tom::HR> this_list,
                   href.set<HR_name>(ocs::tom::Host(resolved_name));
                } else {
                   if (!ignore_errors) {
-                     INFO(MSG_HGRP_UNKNOWNHOST, name);
-                     answer_list_add(answer_list, SGE_EVENT,
-                                     STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+                     ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_HGRP_UNKNOWNHOST, name);
                      ret = false;
                   }
                }

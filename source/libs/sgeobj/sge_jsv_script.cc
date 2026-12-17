@@ -2387,9 +2387,8 @@ bool jsv_do_communication(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::
     */
    std::string input;
    while (jsv_read_line<JSV_err_pending>(jsv, static_cast<FILE *>(jsv.get<JSV_err>()), input)) {
-      ERROR(MSG_JSV_LOGMSG_S, input.c_str());
-      // SGE_EVENT holds a line from the JSV script, never a format
-      answer_list_add(answer_list, SGE_EVENT, STATUS_DENIED, ANSWER_QUALITY_ERROR);
+      // the line from the JSV script is an argument, never the format
+      ERROR_ANSWER(answer_list, STATUS_DENIED, MSG_JSV_LOGMSG_S, input.c_str());
       ret = false;
    }
    // STARTED of this job has arrived
@@ -2599,9 +2598,8 @@ bool jsv_do_communication(const ocs::tom::Element<ocs::tom::JSV> jsv, ocs::tom::
              * The last message in the stderr stream will be sent as answer to the calling function.
              */
             while (jsv_read_line<JSV_err_pending>(jsv, err_stream, input)) {
-               ERROR(MSG_JSV_LOGMSG_S, input.c_str());
-               // SGE_EVENT holds a line from the JSV script, never a format
-               answer_list_add(answer_list, SGE_EVENT, STATUS_DENIED, ANSWER_QUALITY_ERROR);
+               // the line from the JSV script is an argument, never the format
+               ERROR_ANSWER(answer_list, STATUS_DENIED, MSG_JSV_LOGMSG_S, input.c_str());
                ret = false;
             }
             if (!ret && !jsv.get<JSV_done>()) {
@@ -2844,14 +2842,12 @@ jsv_is_modify_rejected(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::
                      switches.append(name);
                   }
                }
-               ERROR(MSG_JSV_SWITCH_S, switches.c_str());
-               answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_JSV_SWITCH_S, switches.c_str());
                ret = true;
             }
          } else {
             // JSV is active but no modification allowed
-            ERROR(SFNMAX, MSG_JSV_ALLOWED);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, SFNMAX, MSG_JSV_ALLOWED);
             ret = true;
          }
       }

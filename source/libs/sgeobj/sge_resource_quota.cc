@@ -115,8 +115,7 @@ ocs::tom::ElementPtr<ocs::tom::RQRF> rqs_parse_filter_from_string(const char *bu
       /* We have a expanded list */
       filter->set<RQRF_expand>(true);
       if (buffer[strlen(buffer) - 1] != '}') {
-         ERROR(SFNMAX, MSG_RESOURCEQUOTA_NOVALIDEXPANDEDLIST);
-         answer_list_add(alp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alp, STATUS_ESYNTAX, SFNMAX, MSG_RESOURCEQUOTA_NOVALIDEXPANDEDLIST);
          DRETURN(nullptr);
       }
    } else {

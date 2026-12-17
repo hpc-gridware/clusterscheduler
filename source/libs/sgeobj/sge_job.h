@@ -467,8 +467,7 @@ void job_get_state_string(char *str, uint32_t op);
 
 void job_add_parent_id_to_context(ocs::tom::Element<ocs::tom::JB> job);
 
-int job_check_qsh_display(ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
-                          bool output_warning);
+int job_check_qsh_display(ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
 
 int job_check_owner(const ocs::gdi::Packet *packet, uint32_t job_id, ocs::tom::ConstList<ocs::tom::JB> master_job_list);
 

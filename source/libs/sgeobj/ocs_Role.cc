@@ -92,8 +92,7 @@ ocs::Role::check_integrity(const ocs::tom::ConstList<ocs::tom::RL> role_list,
       for (ocs::tom::ConstElement<ocs::tom::US> user_ep : role.get<RL_user_list>()) {
          const char *userset_name = user_ep.get<US_name>();
          if (!userset_list.find_first<US_name>(userset_name)) {
-            WARNING(MSG_ROLE_INTEGRITY_USERSET_SS, role_name, userset_name);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_WARNING);
+            WARNING_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_ROLE_INTEGRITY_USERSET_SS, role_name, userset_name);
          }
       }
 
@@ -101,8 +100,7 @@ ocs::Role::check_integrity(const ocs::tom::ConstList<ocs::tom::RL> role_list,
       for (ocs::tom::ConstElement<ocs::tom::ST> parent_ep : role.get<RL_parent_role_list>()) {
          const char *parent_name = parent_ep.get<ST_name>();
          if (!role_list.find_first<RL_name>(parent_name)) {
-            WARNING(MSG_ROLE_INTEGRITY_PARENT_SS, role_name, parent_name);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_WARNING);
+            WARNING_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_ROLE_INTEGRITY_PARENT_SS, role_name, parent_name);
          }
       }
    }
@@ -155,8 +153,7 @@ ocs::Role::parse_perm_list(const char *perm_list_str, PermRuleList &rules,
          for (const char c : rule_str) if (c == ':') ++n_colons;
 
          if (n_colons < 5) {
-            ERROR(MSG_ROLE_PERMLIST_NFIELDS_SI, rule_str.c_str(), n_colons + 1);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_ROLE_PERMLIST_NFIELDS_SI, rule_str.c_str(), n_colons + 1);
             DRETURN(false);
          }
 
@@ -177,8 +174,7 @@ ocs::Role::parse_perm_list(const char *perm_list_str, PermRuleList &rules,
          // validate that no field is empty
          for (int i = 0; i < 6; ++i) {
             if (field_ptrs[i]->empty()) {
-               ERROR(MSG_ROLE_PERMLIST_EMPTYFIELD_SI, rule_str.c_str(), i + 1);
-               answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_ROLE_PERMLIST_EMPTYFIELD_SI, rule_str.c_str(), i + 1);
                DRETURN(false);
             }
          }

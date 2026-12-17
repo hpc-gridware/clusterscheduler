@@ -1549,9 +1549,7 @@ range_list_parse_from_string(ocs::tom::ListPtr<ocs::tom::RN> &this_list, ocs::to
    for (const std::string_view token_view : ocs::uti::Tokens(string, RANGE_SEPARATOR_CHARS)) {
       if (!first && undefined) {
          /* first was undefined - no more ranges allowed */
-         ERROR(SFNMAX, MSG_GDI_UNEXPECTEDRANGEFOLLOWINGUNDEFINED);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX,
-                         ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(answer_list, STATUS_ESYNTAX, SFNMAX, MSG_GDI_UNEXPECTEDRANGEFOLLOWINGUNDEFINED);
          this_list.reset();
          DRETURN(false);
       }
@@ -1564,9 +1562,7 @@ range_list_parse_from_string(ocs::tom::ListPtr<ocs::tom::RN> &this_list, ocs::to
             undefined = true;
          } else {
             /* second range may not be undefined ! */
-            ERROR(SFNMAX, MSG_GDI_UNEXPECTEDUNDEFINEDFOLLOWINGRANGE);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX,
-                            ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(answer_list, STATUS_ESYNTAX, SFNMAX, MSG_GDI_UNEXPECTEDUNDEFINEDFOLLOWINGRANGE);
             this_list.reset();
             DRETURN(false);
          }

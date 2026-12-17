@@ -1957,7 +1957,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
          // raw out parameter of job_check_qsh_display()
          ocs::tom::ListPtr<ocs::tom::AN> answer_list;
 
-         if (job_check_qsh_display(jep, &answer_list, false) == STATUS_OK) {
+         if (job_check_qsh_display(jep, &answer_list) == STATUS_OK) {
             env = jep.get<JB_env_list>().find_first<VA_variable>("DISPLAY");
             fprintf(fp, "display=%s\n", env.get<VA_value>());
          } else {

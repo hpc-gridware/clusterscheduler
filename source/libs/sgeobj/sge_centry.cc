@@ -1596,8 +1596,7 @@ int ensure_attrib_available(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::to
       const auto centry = centry_list_locate(master_centry_list, name);
 
       if (!centry) {
-         ERROR(MSG_GDI_NO_ATTRIBUTE_S, name != nullptr ? name : "<noname>");
-         answer_list_add(alpp, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_GDI_NO_ATTRIBUTE_S, name != nullptr ? name : "<noname>");
          ret = STATUS_EUNKNOWN;
          break;
       } else {

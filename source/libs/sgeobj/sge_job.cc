@@ -1400,8 +1400,7 @@ void job_check_correct_id_sublists(const ocs::tom::Element<ocs::tom::JB> job,
             if (!is_structure)
                range_correct_end(range);
             if (range_is_id_within(range, 0)) {
-               ERROR(SFNMAX, MSG_JOB_NULLNOTALLOWEDT);
-               answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, SFNMAX, MSG_JOB_NULLNOTALLOWEDT);
                DRETURN_VOID;
             }
          }
@@ -1431,9 +1430,7 @@ void job_check_correct_id_sublists(const ocs::tom::Element<ocs::tom::JB> job,
       }
       has_structure = !range_list_is_empty(job.get<JB_ja_structure>());
       if (!has_structure) {
-         ERROR(SFNMAX, MSG_JOB_NOIDNOTALLOWED);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN,
-                         ANSWER_QUALITY_ERROR);
+         ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, SFNMAX, MSG_JOB_NOIDNOTALLOWED);
          DRETURN_VOID;
       } else if (!has_x_ids) {
          job_initialize_id_lists(job, answer_list);
@@ -1660,13 +1657,11 @@ void job_add_parent_id_to_context(const ocs::tom::Element<ocs::tom::JB> job) {
  * - existence
  * - empty string
  * - local variable
- * In each error cases, an appropriate error message is generated.
- * If output_warning is set to true, an error message is output.
- * In each case, an error message is written into answer_list.
+ * In each error case an error message is written into answer_list; the caller passes it on (qsh prints it, the
+ * qmaster answers the client with it, the execd reports it as the job's error).
  *
  * @param job the job to check
  * @param answer_list answer list to take error messages, if nullptr, no answer is passed back.
- * @param output_warning output error messages to stderr?
  *
  * @return STATUS_OK, if function call succeeds, else STATUS_EUNKNOWN.
  *
@@ -1674,8 +1669,8 @@ void job_add_parent_id_to_context(const ocs::tom::Element<ocs::tom::JB> job) {
  *       functions job_set_qsh_display and job_get_qsh_display would
  *       be usefull.
  */
-int job_check_qsh_display(const ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
-                          const bool output_warning) {
+int job_check_qsh_display(const ocs::tom::ConstElement<ocs::tom::JB> job,
+                          ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    DENTER(TOP_LAYER);
 
    const std::string id_string = ocs_job_id_string(job.get<JB_job_number>(), 0, nullptr);
@@ -1684,35 +1679,21 @@ int job_check_qsh_display(const ocs::tom::ConstElement<ocs::tom::JB> job, ocs::t
 
    /* check for existence of DISPLAY */
    if (const auto display_ep = job.get<JB_env_list>().find_first<VA_variable>("DISPLAY"); !display_ep) {
-      if (output_warning) {
-         WARNING(MSG_JOB_NODISPLAY_S, id_str);
-      } else {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_JOB_NODISPLAY_S, id_str);
-      }
-      answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_JOB_NODISPLAY_S, id_str);
       ret = STATUS_EUNKNOWN;
    } else {
       /* check value of display variable, if it is an empty string,
        * it is useless in a grid environment.
        */
       if (const char *display = display_ep.get<VA_value>(); display == nullptr || strlen(display) == 0) {
-         if (output_warning) {
-            WARNING(MSG_JOB_EMPTYDISPLAY_S, id_str);
-         } else {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_JOB_EMPTYDISPLAY_S, id_str);
-         }
-         answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_JOB_EMPTYDISPLAY_S, id_str);
          ret = STATUS_EUNKNOWN;
       } else if (*display == ':') {
          /* check value of display variable, if it has the form :<id> (local display)
           * it is useless in a grid environment.
           */
-         if (output_warning) {
-            WARNING(MSG_JOB_LOCALDISPLAY_SS, display, id_str);
-         } else {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_JOB_LOCALDISPLAY_SS, display, id_str);
-         }
-         answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_JOB_LOCALDISPLAY_SS,
+                                 display, id_str);
          ret = STATUS_EUNKNOWN;
       }
    }
@@ -2060,12 +2041,10 @@ int job_resolve_host_for_path_list(const ocs::tom::List<ocs::tom::PN> path_list,
       if (res != CL_RETVAL_OK) {
          const char *hostname = ep.get<PN_host>();
          if (hostname != nullptr) {
-            ERROR(MSG_SGETEXT_CANTRESOLVEHOST_S, hostname);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, MSG_SGETEXT_CANTRESOLVEHOST_S, hostname);
             ret_error=true;
          } else if (res != CL_RETVAL_PARAMS) {
-            ERROR(SFNMAX, MSG_PARSE_NULLPOINTERRECEIVED);
-            answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+            ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, SFNMAX, MSG_PARSE_NULLPOINTERRECEIVED);
             ret_error=true;
          }
       }
@@ -2080,14 +2059,12 @@ int job_resolve_host_for_path_list(const ocs::tom::List<ocs::tom::PN> path_list,
 
             if(hostname == nullptr){
                if(temp_hostname == nullptr){
-                  ERROR(SFNMAX, MSG_PARSE_DUPLICATEHOSTINFILESPEC);
-                  answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+                  ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, SFNMAX, MSG_PARSE_DUPLICATEHOSTINFILESPEC);
                   ret_error=true;
                }
             }
             else if( temp_hostname && strcmp(hostname, temp_hostname)==0){
-               ERROR(SFNMAX, MSG_PARSE_DUPLICATEHOSTINFILESPEC);
-               answer_list_add(answer_list, SGE_EVENT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
+               ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, SFNMAX, MSG_PARSE_DUPLICATEHOSTINFILESPEC);
                ret_error=true;
             }
             if(ret_error)

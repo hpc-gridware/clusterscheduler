@@ -144,6 +144,85 @@ bool answer_list_add(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *t
 
 bool answer_list_add_elem(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, ocs::tom::ElementPtr<ocs::tom::AN> &&answer);
 
+/*
+ * Paired log and answer macros (CS-609): one format serves the log line and the answer, and the answer quality
+ * follows from the log level, so that the two cannot disagree unnoticed. The text is the one the log macro wrote,
+ * with the same gettext message id handling (ERROR, WARNING and CRITICAL format inside
+ * sge_set_message_id_output(1)/(0), INFO does not).
+ *
+ * There is deliberately no DEBUG_ANSWER and no NOTICE_ANSWER: those log macros fill the log buffer only at their
+ * log level, an answer built from it would carry an older message. A deliberate difference between log level
+ * and answer quality is written with ANSWER_DIFFERING(), so that it is visible at the call site.
+ *
+ * The log macros come from uti/sge_log.h, which a file using these macros includes itself.
+ */
+
+/**
+ * @brief Logs a critical message and adds it to an answer list with ANSWER_QUALITY_ERROR
+ *
+ * @param answer_list the answer list (ocs::tom::ListPtr<ocs::tom::AN> *), may be nullptr
+ * @param status      the status of the answer (STATUS_*)
+ * @param ...         printf style format string followed by its arguments
+ */
+#define CRITICAL_ANSWER(answer_list, status, ...) { \
+   CRITICAL(__VA_ARGS__); \
+   answer_list_add((answer_list), component_get_log_buffer(), (status), ANSWER_QUALITY_ERROR); \
+} void()
+
+/**
+ * @brief Logs an error message and adds it to an answer list with ANSWER_QUALITY_ERROR
+ *
+ * @param answer_list the answer list (ocs::tom::ListPtr<ocs::tom::AN> *), may be nullptr
+ * @param status      the status of the answer (STATUS_*)
+ * @param ...         printf style format string followed by its arguments
+ */
+#define ERROR_ANSWER(answer_list, status, ...) { \
+   ERROR(__VA_ARGS__); \
+   answer_list_add((answer_list), component_get_log_buffer(), (status), ANSWER_QUALITY_ERROR); \
+} void()
+
+/**
+ * @brief Logs a warning and adds it to an answer list with ANSWER_QUALITY_WARNING
+ *
+ * @param answer_list the answer list (ocs::tom::ListPtr<ocs::tom::AN> *), may be nullptr
+ * @param status      the status of the answer (STATUS_*)
+ * @param ...         printf style format string followed by its arguments
+ */
+#define WARNING_ANSWER(answer_list, status, ...) { \
+   WARNING(__VA_ARGS__); \
+   answer_list_add((answer_list), component_get_log_buffer(), (status), ANSWER_QUALITY_WARNING); \
+} void()
+
+/**
+ * @brief Logs an info message and adds it to an answer list with ANSWER_QUALITY_INFO
+ *
+ * @param answer_list the answer list (ocs::tom::ListPtr<ocs::tom::AN> *), may be nullptr
+ * @param status      the status of the answer (STATUS_*)
+ * @param ...         printf style format string followed by its arguments
+ */
+#define INFO_ANSWER(answer_list, status, ...) { \
+   INFO(__VA_ARGS__); \
+   answer_list_add((answer_list), component_get_log_buffer(), (status), ANSWER_QUALITY_INFO); \
+} void()
+
+/**
+ * @brief Logs a message at one level and adds it to an answer list with a quality that deliberately differs
+ *
+ * For a message whose severity differs between the log and the requester, e.g. a condition that is normal
+ * operation when it arises without a client but a failed request for the client that asked. Use it only with a
+ * comment that says why.
+ *
+ * @param log_macro   the log macro: CRITICAL, ERROR, WARNING or INFO
+ * @param answer_list the answer list (ocs::tom::ListPtr<ocs::tom::AN> *), may be nullptr
+ * @param status      the status of the answer (STATUS_*)
+ * @param quality     the quality of the answer (ANSWER_QUALITY_*)
+ * @param ...         printf style format string followed by its arguments
+ */
+#define ANSWER_DIFFERING(log_macro, answer_list, status, quality, ...) { \
+   log_macro(__VA_ARGS__); \
+   answer_list_add((answer_list), component_get_log_buffer(), (status), (quality)); \
+} void()
+
 void answer_list_replace(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, ocs::tom::ListPtr<ocs::tom::AN> *new_list);
 
 void answer_list_append_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, ocs::tom::ListPtr<ocs::tom::AN> *new_list);
