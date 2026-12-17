@@ -63,8 +63,8 @@ void ocs::QStatJobViewBase::show_jobs_and_reasons(OutputBuffer &out, QStatParame
    /* print scheduler job information and global scheduler info */
    const ocs::tom::ConstList<ocs::tom::SME> ilp = *model.ilp;
    for (const ocs::tom::ConstElement<ocs::tom::JB> job : *model.jlp) {
-      // @todo check whether the jobs must be filtered with job_is_visible() as in the default view (disabled
-      //       since CS-1991)
+      // the jobs are not filtered with job_is_visible() as in the default view: qstat -j shows every requested
+      // job, the same as the legacy Grid Engine (CS-1991)
 
       if (first_job) {
          report_jobs_started(out, parameter);
