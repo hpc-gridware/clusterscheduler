@@ -272,13 +272,7 @@ static const char *drmaa_supported_nonvector[] = {
    DRMAA_NATIVE_SPECIFICATION,  /* mandatory */
    DRMAA_BLOCK_EMAIL,           /* mandatory */
    DRMAA_START_TIME,            /* mandatory */
-#if 0
-   DRMAA_DEADLINE_TIME,         /* optional */
-   DRMAA_WCT_HLIMIT,            /* optional */
-   DRMAA_WCT_SLIMIT,            /* optional */
-   DRMAA_DURATION_HLIMIT,       /* optional */
-   DRMAA_DURATION_SLIMIT,       /* optional */
-#endif
+   /* the optional attributes (deadline time, wallclock and duration limits) are not supported */
    nullptr
 };
 
@@ -613,12 +607,6 @@ static int drmaa_parse_contact_string(const char *contact, std::optional<std::st
                   strncasecmp(token->data(), "session", sizeof("session") - 1) == 0) {
             session = std::string(*str);
          }
-#if 0 /* For future use... */
-         else if (strcasecmp(token, "sge_root") == 0) {
-         }
-         else if (strcasecmp(token, "sge_cell") == 0) {
-         }
-#endif
          else {
             /* Invalid name. */
             drmaa_errno = DRMAA_ERRNO_INVALID_ARGUMENT;

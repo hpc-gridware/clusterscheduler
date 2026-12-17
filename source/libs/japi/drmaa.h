@@ -319,10 +319,6 @@ void drmaa_release_job_ids(drmaa_job_ids_t* values);
  * strings will be parsed and interpreted.  The current list of accepted names
  * is:
  *    session -- the id of the session to which to reconnect
-#if 0
- *    sge_root -- the SGE_ROOT to use
- *    sge_cell -- the SGE_CELL to use
-#endif
  *
  * drmaa_init() SHALL return DRMAA_ERRNO_SUCCESS on success, otherwise:
  *    DRMAA_ERRNO_INVALID_CONTACT_STRING,

@@ -750,10 +750,6 @@ ocs::gdi::Packet::unpack(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, sge_pack_
       append_task(task.release());
    } while (has_next);
 
-#if 0
-   debug_print();
-#endif
-
    DRETURN(ret);
 error_with_mapping:
    ret = sge_gdi_map_pack_errors(pack_ret, answer_list);
@@ -800,10 +796,6 @@ bool
 ocs::gdi::Packet::pack(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, sge_pack_buffer *pb) {
    DENTER(TOP_LAYER);
    bool ret = true;
-
-#if 0
-   debug_print();
-#endif
 
    ret = pack_header(answer_list, pb);
    if (!ret) {

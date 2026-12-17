@@ -1200,35 +1200,6 @@ ec2_register(sge_evc_class_t *thiz, bool exit_on_qmaster_down, ocs::tom::ListPtr
       registration->push_back(sge_evc->ec->clone());
 
 
-#if 0
-   cl_com_handle_t* com_handle = nullptr;
-   const char* progname = nullptr;
-   const char* mastername = nullptr;
-
-      progname = ocs::gdi::Client::sge_gdi_ctx->get_progname(sge_gdi_ctx);
-      mastername = ocs::gdi::Client::sge_gdi_ctx->get_master(sge_gdi_ctx);
-
-      /* TODO: is this code section really necessary */
-      /* closing actual connection to qmaster and reopen new connection. This will delete all
-         buffered messages  - CR */
-      com_handle = ocs::gdi::Client::sge_gdi_ctx->get_com_handle(sge_gdi_ctx);
-      if (com_handle != nullptr) {
-         int ngc_error;
-         ngc_error = cl_commlib_close_connection(com_handle, mastername, to_cstr(QMASTER), 1, false);
-         if (ngc_error == CL_RETVAL_OK) {
-            DPRINTF("closed old connection to qmaster\n");
-         } else {
-            INFO("error closing old connection to qmaster: " SFN4, cl_get_error_text(ngc_error));
-         }
-         ngc_error = cl_commlib_open_connection(com_handle, mastername, to_cstr(QMASTER), 1);
-         if (ngc_error == CL_RETVAL_OK) {
-            DPRINTF("opened new connection to qmaster\n");
-         } else {
-            ERROR("error opening new connection to qmaster: " SFN4, cl_get_error_text(ngc_error));
-         }
-      }
-#endif
-
       /*
        *  to add may also means to modify
        *  - if this event client is already enrolled at qmaster
@@ -2349,14 +2320,6 @@ ec2_get(sge_evc_class_t *thiz, ocs::tom::ListData **event_list, bool exit_on_qma
       int sync = 1;
 
       uint64_t now = sge_get_gmt64();
-
-      /* initialize last_fetch_ok_time */
-      // this doesn't make sense, last_fetch_ok_time is a timestamp (big number), ed_time is just a few seconds
-#if 0
-      if (last_fetch_ok_time == 0) {
-         last_fetch_ok_time = thiz->ec_get_edtime(thiz);
-      }
-#endif
 
       /* initialize the maximum number of fetches
        * - based on ed_time which is the event delivery interval in seconds (??)

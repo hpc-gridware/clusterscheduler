@@ -1018,7 +1018,7 @@ ocs::gdi::ClientBase::gdi_get_act_master_host(bool reread) {
 /**
  * @brief Is qmaster reachable?
  *
- * @param[out] answer_list receives the reason when it is not
+ * @param[out] answer_list not used, the reason is not reported
  * @return CL_RETVAL_OK when qmaster answered
  */
 int
@@ -1027,10 +1027,6 @@ ocs::gdi::ClientBase::gdi_is_alive(ocs::tom::ListPtr<ocs::tom::AN> *answer_list)
 
    cl_com_handle_t *handle = cl_com_get_handle(component_get_component_name(), 0);
    if (handle == nullptr) {
-#if 0
-      answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                              "handle not found %s:0", component_get_component_name());
-#endif
       DRETURN(CL_RETVAL_PARAMS);
    }
 
@@ -1048,12 +1044,7 @@ ocs::gdi::ClientBase::gdi_is_alive(ocs::tom::ListPtr<ocs::tom::AN> *answer_list)
    DPRINTF("to->comp_host, to->comp_name, to->comp_id: %s/%s/%d\n", comp_host ? comp_host : "", comp_name ? comp_name : "", comp_id);
    std::unique_ptr<cl_com_SIRM_t> status;
    const int cl_ret = cl_commlib_get_endpoint_status(handle, (char *) comp_host, (char *) comp_name, comp_id, status);
-   if (cl_ret != CL_RETVAL_OK) {
-#if 0
-      answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                              "cl_commlib_get_endpoint_status failed: " SFN4, cl_get_error_text(cl_ret));
-#endif
-   } else {
+   if (cl_ret == CL_RETVAL_OK) {
       DEBUG(SFNMAX, MSG_GDI_QMASTER_STILL_RUNNING);
    }
 
