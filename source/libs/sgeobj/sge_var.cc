@@ -689,29 +689,19 @@ int var_list_add_as_set(lList *lp0, lList *lp1)
    DRETURN(0);
 }
 
-/****** sge_var/var_list_verify() **********************************************
-*  NAME
-*     var_list_verify() -- verify contents of a variable list
-*
-*  SYNOPSIS
-*     bool 
-*     var_list_verify(const lList *lp, lList **answer_list) 
-*
-*  FUNCTION
-*     Verifies the contents of a variable list.
-*     Variable names may not be nullptr or empty strings.
-*
-*  INPUTS
-*     const lList *lp     - the list to verify
-*     lList **answer_list - answer list to pass back error messages
-*
-*  RESULT
-*     bool - true on success, 
-*            false in case of errors, error message in answer_list
-*
-*  NOTES
-*     MT-NOTE: var_list_verify() is MT safe 
-*******************************************************************************/
+/**
+ * @brief Verify contents of a variable list
+ *
+ * Verifies the contents of a variable list.
+ * Variable names may not be nullptr or empty strings, and must not contain a line break or "=": the
+ * environment file of a job holds one "name=value" line per variable (CS-3489).
+ *
+ * @param lp the list to verify (VA_Type), may be nullptr
+ * @param answer_list answer list to pass back error messages
+ * @return true on success, false in case of errors, with the error message in @p answer_list
+ *
+ * @note MT-NOTE: var_list_verify() is MT safe
+ */
 bool 
 var_list_verify(const lList *lp, lList **answer_list)
 {
@@ -723,6 +713,13 @@ var_list_verify(const lList *lp, lList **answer_list)
       if (variable == nullptr || variable[0] == '\0') {
          answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, 
                                  MSG_OBJECT_VARIABLENAME_NOT_EMPTY);
+         ret = false;
+         break;
+      }
+      if (strpbrk(variable, "\n\r=") != nullptr) {
+         // the line break is shown as "\n", a client prints the first line of a message only
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_VAR_NAME_INVALID_S,
+                                 ocs_env_file_encode_value(variable).c_str());
          ret = false;
          break;
       }

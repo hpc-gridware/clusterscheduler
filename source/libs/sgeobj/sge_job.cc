@@ -45,6 +45,7 @@
 #include "uti/sge_parse_num_par.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
+#include "uti/sge_string.h"
 #include "uti/sge_time.h"
 
 #include "cull/cull_list.h"
@@ -3166,41 +3167,87 @@ bool sge_unparse_binding_dstring(dstring *category_str, const lListElem *job, co
    DRETURN(true);
 }
 
-/****** sge_job/job_verify() ***************************************************
-*  NAME
-*     job_verify() -- verify a job object
-*
-*  SYNOPSIS
-*     bool
-*     job_verify(const lListElem *job, lList **answer_list)
-*
-*  FUNCTION
-*     Verifies structure and contents of a job object.
-*     As a job object may look quite different depending on its state,
-*     additional functions are provided, calling this function doing
-*     general tests and doing additional verification themselves.
-*
-*  INPUTS
-*     const lListElem *job - the job object to verify
-*     lList **answer_list  - answer list to pass back error messages
-*     bool do_cull_verify  - do cull verification against the JB_Type descriptor.
-*
-*  RESULT
-*     bool - true on success,
-*            false on error with error message in answer_list
-*
-*  NOTES
-*     MT-NOTE: job_verify() is MT safe
-*
-*  BUGS
-*     The function is far from being complete.
-*     Currently, only the CULL structure is verified, not the contents.
-*
-*  SEE ALSO
-*     sge_object/object_verify_cull()
-*     sge_job/job_verify_submitted_job()
-*     sge_job/job_verify_execd_job()
-*******************************************************************************/
+/**
+ * @brief Verify the arguments of a job
+ *
+ * sge_execd writes every argument as a line of its own into the config file of sge_shepherd, an argument
+ * with a line break would add entries of its own there, e.g. a job_owner (CS-3489). Such an argument is
+ * rejected.
+ *
+ * @param args the job arguments (ST_Type, JB_job_args), may be nullptr
+ * @param answer_list answer list to pass back the error message
+ * @return true if every argument is free of line breaks, false with the error in @p answer_list otherwise
+ *
+ * @note MT-NOTE: ocs_job_verify_args() is MT safe
+ */
+bool
+ocs_job_verify_args(const lList *args, lList **answer_list) {
+   int number = 1;
+   const lListElem *arg;
+   for_each_ep(arg, args) {
+      const char *text = lGetString(arg, ST_name);
+      if (text != nullptr && strpbrk(text, "\n\r") != nullptr) {
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_JOB_ARG_LINEBREAK_I, number);
+         return false;
+      }
+      number++;
+   }
+   return true;
+}
+
+/**
+ * @brief Verify the mail recipients of a job
+ *
+ * sge_execd writes the mail list as one line into the config file of sge_shepherd, a recipient with a line
+ * break would add entries of its own there, e.g. a job_owner (CS-3489). Such a recipient is rejected.
+ *
+ * @param mail_list the mail recipients (MR_Type, JB_mail_list), may be nullptr
+ * @param answer_list answer list to pass back the error message
+ * @return true if no recipient contains a line break, false with the error in @p answer_list otherwise
+ *
+ * @note MT-NOTE: ocs_job_verify_mail_list() is MT safe
+ */
+bool
+ocs_job_verify_mail_list(const lList *mail_list, lList **answer_list) {
+   const lListElem *mail;
+   for_each_ep(mail, mail_list) {
+      const char *user = lGetString(mail, MR_user);
+      const char *host = lGetHost(mail, MR_host);
+      if ((user != nullptr && strpbrk(user, "\n\r") != nullptr) ||
+          (host != nullptr && strpbrk(host, "\n\r") != nullptr)) {
+         std::string recipient = user != nullptr ? user : "";
+         if (host != nullptr) {
+            recipient.append("@").append(host);
+         }
+         // the line break is shown as "\n", a client prints the first line of a message only
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_JOB_MAIL_LINEBREAK_S,
+                                 ocs_env_file_encode_value(recipient.c_str()).c_str());
+         return false;
+      }
+   }
+   return true;
+}
+
+/**
+ * @brief Verify a job object
+ *
+ * Verifies structure and contents of a job object.
+ * As a job object may look quite different depending on its state,
+ * additional functions are provided, calling this function doing
+ * general tests and doing additional verification themselves.
+ *
+ * @param job the job object to verify
+ * @param answer_list answer list to pass back error messages
+ * @param do_cull_verify do cull verification against the JB_Type descriptor
+ * @return true on success, false on error with error message in answer_list
+ *
+ * @note MT-NOTE: job_verify() is MT safe
+ *
+ * @bug The function is far from being complete.
+ *      Currently, only the CULL structure is verified, not the contents.
+ *
+ * @see object_verify_cull(), job_verify_submitted_job(), job_verify_execd_job()
+ */
 bool
 job_verify(const lListElem *job, lList **answer_list, bool do_cull_verify)
 {
@@ -3300,6 +3347,16 @@ job_verify(const lListElem *job, lList **answer_list, bool do_cull_verify)
 
    if (ret) {
       ret = path_list_verify(lGetList(job, JB_stdin_path_list), answer_list, "stdin path");
+   }
+
+   // a line break in any of these would reach the config file of sge_shepherd (CS-3489)
+   if (ret) {
+      ret = path_list_verify(lGetList(job, JB_shell_list), answer_list, "shell");
+   }
+
+   if (ret) {
+      ret = ocs_job_verify_args(lGetList(job, JB_job_args), answer_list) &&
+            ocs_job_verify_mail_list(lGetList(job, JB_mail_list), answer_list);
    }
 
    DRETURN(ret);

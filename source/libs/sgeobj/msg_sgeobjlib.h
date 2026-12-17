@@ -419,4 +419,10 @@
 // CS-3415: output of a JSV that does not belong to the job being verified is discarded
 #define MSG_JSV_STALEOUTPUT_SS                 _MESSAGE(64605, _("discarding output of JSV " SFQ " that does not belong to the job being verified: " SFQ))
 
+// CS-3489: a line break in a value sge_execd writes into the config file of sge_shepherd would add entries of its own
+#define MSG_PATH_LINEBREAK_S                   _MESSAGE(64606, _("the path given for " SFQ " contains a line break, which is not allowed in a path"))
+#define MSG_JOB_ARG_LINEBREAK_I                _MESSAGE(64607, _("job argument %d contains a line break, which is not allowed in a job argument"))
+#define MSG_JOB_MAIL_LINEBREAK_S               _MESSAGE(64608, _("the mail recipient " SFQ " contains a line break, which is not allowed in a mail address"))
+#define MSG_VAR_NAME_INVALID_S                 _MESSAGE(64609, _("the variable name " SFQ " contains a line break or \"=\", which is not allowed in a variable name"))
+
 // clang-format on

@@ -453,6 +453,13 @@ bool sge_unparse_acl_dstring(dstring *category_str, const char *owner, const cha
                              const lList *acl_list, const char *option);
 
 bool job_verify(const lListElem *job, lList **answer_list, bool do_cull_verify);
+
+bool
+ocs_job_verify_args(const lList *args, lList **answer_list);
+
+bool
+ocs_job_verify_mail_list(const lList *mail_list, lList **answer_list);
+
 bool job_verify_submitted_job(lListElem *job, lList **answer_list);
 
 bool job_get_wallclock_limit(u_long64 *limit, const lListElem *jep);
