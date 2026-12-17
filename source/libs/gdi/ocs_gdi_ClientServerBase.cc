@@ -495,9 +495,9 @@ ocs::gdi::ClientServerBase::sge_gdi_send_any_request(int synchron, uint32_t *mid
    }
 
    if (i != CL_RETVAL_OK) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_GDI_SENDMESSAGETOCOMMPROCFAILED_SSISS, (synchron ? "" : "a"),
-               commproc, id, rhost, cl_get_error_text(i));
-      answer_list_add(alpp, SGE_EVENT, STATUS_NOCOMMD, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(alpp, STATUS_NOCOMMD, ANSWER_QUALITY_ERROR,
+                              MSG_GDI_SENDMESSAGETOCOMMPROCFAILED_SSISS, (synchron ? "" : "a"), commproc, id, rhost,
+                              cl_get_error_text(i));
    }
 
    DRETURN(i);

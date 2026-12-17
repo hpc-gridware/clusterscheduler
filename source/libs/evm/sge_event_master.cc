@@ -1481,8 +1481,8 @@ sge_shutdown_event_client(const ocs::gdi::Packet *packet, uint32_t event_client_
    int ret = 0;
 
    if (event_client_id <= EV_ID_ANY) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_EVE_UNKNOWNEVCLIENT_US, event_client_id, "shutdown");
-      answer_list_add(alpp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                              MSG_EVE_UNKNOWNEVCLIENT_US, event_client_id, "shutdown");
       DRETURN(EINVAL);
    }
 
@@ -1499,10 +1499,9 @@ sge_shutdown_event_client(const ocs::gdi::Packet *packet, uint32_t event_client_
 
       if (client.get<EV_state>() == EV_closing) {
          // the shutdown event was queued before, a second one would be dropped by add_list_event_direct()
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_EVE_ALREADYSHUTTINGDOWN_SUS, client.get<EV_name>(),
-                  client.get<EV_id>(), client.get<EV_host>().c_str());
+         answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_EVE_ALREADYSHUTTINGDOWN_SUS,
+                                 client.get<EV_name>(), client.get<EV_id>(), client.get<EV_host>().c_str());
          ev_lock.unlock();
-         answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
          DRETURN(0);
       }
 
@@ -1510,15 +1509,14 @@ sge_shutdown_event_client(const ocs::gdi::Packet *packet, uint32_t event_client_
                                 packet->gdi_session);
       /* Print out a message about the event. */
       if (event_client_id == EV_ID_SCHEDD) {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_COM_KILLED_SCHEDULER);
+         answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, SFNMAX, MSG_COM_KILLED_SCHEDULER);
       } else {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_COM_SHUTDOWNNOTIFICATION_SUS, client.get<EV_name>(),
-                  client.get<EV_id>(), client.get<EV_host>().c_str());
+         answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_COM_SHUTDOWNNOTIFICATION_SUS,
+                                 client.get<EV_name>(), client.get<EV_id>(), client.get<EV_host>().c_str());
       }
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
    } else {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_EVE_UNKNOWNEVCLIENT_US, event_client_id, "shutdown");
-      answer_list_add(alpp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                              MSG_EVE_UNKNOWNEVCLIENT_US, event_client_id, "shutdown");
       ret = EINVAL;
    }
 
@@ -1570,15 +1568,14 @@ int sge_shutdown_dynamic_event_clients(const ocs::gdi::Packet *packet, ocs::tom:
 
       if (client.get<EV_state>() == EV_closing) {
          // the shutdown event was queued before, a second one would be dropped by add_list_event_direct()
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_EVE_ALREADYSHUTTINGDOWN_SUS, client.get<EV_name>(),
-                  id, client.get<EV_host>().c_str());
+         answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_EVE_ALREADYSHUTTINGDOWN_SUS,
+                                 client.get<EV_name>(), id, client.get<EV_host>().c_str());
       } else {
          sge_add_event_for_client(id, 0, sgeE_SHUTDOWN, 0, 0, nullptr, nullptr, nullptr, nullptr, packet->gdi_session);
 
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_COM_SHUTDOWNNOTIFICATION_SUS, client.get<EV_name>(),
-                  id, client.get<EV_host>().c_str());
+         answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_COM_SHUTDOWNNOTIFICATION_SUS,
+                                 client.get<EV_name>(), id, client.get<EV_host>().c_str());
       }
-      answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
    } /* for_each */
 
    ev_lock.unlock();

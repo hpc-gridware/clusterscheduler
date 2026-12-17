@@ -400,8 +400,8 @@ bool ocs::gdi::Packet::execute_external(ocs::tom::ListPtr<ocs::tom::AN> *answer_
       if (size_t size = get_pb_size(); size > 0) {
          int pack_ret = ocs::tom::try_init_buffer(&pb, size);
          if (pack_ret != PACK_SUCCESS) {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, "unable to prepare packbuffer for sending request");
-            answer_list_add(answer_list, SGE_EVENT, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR,
+                                    "unable to prepare packbuffer for sending request");
             ret = false;
          } else {
             pb_initialized = true;
@@ -434,17 +434,19 @@ bool ocs::gdi::Packet::execute_external(ocs::tom::ListPtr<ocs::tom::AN> *answer_
             if (commlib_error == CL_RETVAL_CONNECT_ERROR ||
                 commlib_error == CL_RETVAL_CONNECTION_NOT_FOUND ) {
                /* For the default case, just print a simple message */
-               snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_GDI_UNABLE_TO_CONNECT_SUS, to_cstr(QMASTER),
-                        sge_qmaster_port, mastername?mastername:"<nullptr>");
+               answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR,
+                                       MSG_GDI_UNABLE_TO_CONNECT_SUS, to_cstr(QMASTER), sge_qmaster_port,
+                                       mastername?mastername:"<nullptr>");
             } else {
                /* For unusual errors, give more detail */
-               snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_GDI_CANT_SEND_MSG_TO_PORT_ON_HOST_SUSS, to_cstr(QMASTER),
-                        sge_qmaster_port, mastername?mastername:"<nullptr>", cl_get_error_text(commlib_error));
+               answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR,
+                                       MSG_GDI_CANT_SEND_MSG_TO_PORT_ON_HOST_SUSS, to_cstr(QMASTER), sge_qmaster_port,
+                                       mastername?mastername:"<nullptr>", cl_get_error_text(commlib_error));
             }
          } else {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_GDI_SENDINGGDIREQUESTFAILED);
+            answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR, SFNMAX,
+                                    MSG_GDI_SENDINGGDIREQUESTFAILED);
          }
-         answer_list_add(answer_list, SGE_EVENT, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR);
          ret = false;
       }
    }
@@ -540,17 +542,19 @@ bool ocs::gdi::Packet::execute_external(ocs::tom::ListPtr<ocs::tom::AN> *answer_
             if (commlib_error == CL_RETVAL_CONNECT_ERROR ||
                 commlib_error == CL_RETVAL_CONNECTION_NOT_FOUND ) {
                /* For the default case, just print a simple message */
-               snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_GDI_UNABLE_TO_CONNECT_SUS, to_cstr(QMASTER),
-                        sge_qmaster_port, mastername?mastername:"<nullptr>");
+               answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR,
+                                       MSG_GDI_UNABLE_TO_CONNECT_SUS, to_cstr(QMASTER), sge_qmaster_port,
+                                       mastername?mastername:"<nullptr>");
             } else {
                /* For unusual errors, give more detail */
-               snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_GDI_CANT_SEND_MSG_TO_PORT_ON_HOST_SUSS, to_cstr(QMASTER),
-                        sge_qmaster_port, mastername?mastername:"<nullptr>", cl_get_error_text(commlib_error));
+               answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR,
+                                       MSG_GDI_CANT_SEND_MSG_TO_PORT_ON_HOST_SUSS, to_cstr(QMASTER), sge_qmaster_port,
+                                       mastername?mastername:"<nullptr>", cl_get_error_text(commlib_error));
             }
          } else {
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_GDI_RECEIVEGDIREQUESTFAILED_US, message_id, cl_get_error_text(gdi_error));
+            answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR,
+                                    MSG_GDI_RECEIVEGDIREQUESTFAILED_US, message_id, cl_get_error_text(gdi_error));
          }
-         answer_list_add(answer_list, SGE_EVENT, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR);
       }
    }
 
@@ -593,8 +597,8 @@ bool ocs::gdi::Packet::execute_external(ocs::tom::ListPtr<ocs::tom::AN> *answer_
       }
       if (gdi_mismatch) {
          /* For unusual errors, give more detail */
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, SFNMAX, MSG_GDI_MISMATCH_SEND_RECEIVE);
-         answer_list_add(answer_list, SGE_EVENT, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR,
+                                 SFNMAX, MSG_GDI_MISMATCH_SEND_RECEIVE);
          ret = false;
       }
    }

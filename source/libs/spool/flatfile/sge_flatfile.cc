@@ -2920,9 +2920,9 @@ int spool_get_unprocessed_field(spooling_field in[], int out[], ocs::tom::ListPt
       }
       
       if (out[counter] == NoName) {
-         snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_FLATFILE_ATTRIBISMISSING_S,
-                  (in[count].name == nullptr) ? ocs::tom::field_name(in[count].nm) : in[count].name);
-         answer_list_add(alpp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+         answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                 MSG_FLATFILE_ATTRIBISMISSING_S,
+                                 (in[count].name == nullptr) ? ocs::tom::field_name(in[count].nm) : in[count].name);
          return in[count].nm;
       }
       

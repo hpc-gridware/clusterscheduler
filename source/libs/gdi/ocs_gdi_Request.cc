@@ -199,16 +199,15 @@ ocs::gdi::Request::get_response(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const Com
 
    // still no response available? should not happen unless wait() was not called.
    if (multi_answer_list == nullptr || id < 0) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
-      answer_list_add(alpp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_SGETEXT_NULLPTRPASSED_S, __func__);
       DRETURN(false);
    }
 
    // get the response for the given id
    ocs::tom::Element<ocs::tom::MA> map = multi_answer_list.get().find_first<MA_id>(id);
    if (!map) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_GDI_SGEGDIFAILED_S, to_string(target).c_str());
-      answer_list_add(alpp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                              MSG_GDI_SGEGDIFAILED_S, to_string(target).c_str());
       DRETURN(false);
    }
 

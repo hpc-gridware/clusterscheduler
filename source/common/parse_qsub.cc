@@ -2483,8 +2483,8 @@ static int set_yn_option(ocs::tom::ListPtr<ocs::tom::SPA> &opts, const uint32_t 
       ep_opt.set<SPA_argval_lUlongT>(false);
     }
    else {
-       snprintf(SGE_EVENT, SGE_EVENT_SIZE,  MSG_PARSE_INVALIDOPTIONARGUMENT_SS, arg, value);
-       answer_list_add(alpp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+       answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                               MSG_PARSE_INVALIDOPTIONARGUMENT_SS, arg, value);
        
        return STATUS_ERROR1;
    }
@@ -2539,8 +2539,8 @@ ocs_parse_sync_switch(ocs::tom::ListPtr<ocs::tom::SPA> &opts, const uint32_t opt
             sync_bits = ocs::uti::set_bits(sync_bits, SYNC_NO);
             break;
          default:
-            snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_PARSE_INVALIDOPTIONARGUMENT_SS, arg, value);
-            answer_list_add(alpp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+            answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                    MSG_PARSE_INVALIDOPTIONARGUMENT_SS, arg, value);
             DRETURN(STATUS_ERROR1);
          }
       }
@@ -2548,8 +2548,8 @@ ocs_parse_sync_switch(ocs::tom::ListPtr<ocs::tom::SPA> &opts, const uint32_t opt
 
    // check if SYNC_NO was combined with other bits which might make no sense
    if (ocs::uti::has_all(sync_bits, SYNC_NO) && sync_bits != SYNC_NO) {
-      snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_PARSE_INVALIDOPTIONARGUMENT_SS, arg, value);
-      answer_list_add(alpp, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+      answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                              MSG_PARSE_INVALIDOPTIONARGUMENT_SS, arg, value);
       DRETURN(STATUS_ERROR1);
    }
 
