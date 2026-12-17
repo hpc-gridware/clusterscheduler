@@ -137,19 +137,16 @@
  * command - whether they are added, removed or set. The low four bits carry
  * the target, the bits from #MINUS_H_CMD_SUB upwards the command.
  *
- * `qalter -h {u|s|o|n}` maps onto it like this:
+ * sge_parse_hold_list() maps the hold list of `-h` onto it like this; the
+ * letters of one kind combine, e.g. `uo` is `ADD\|USER\|OPERATOR`:
  *
  * | Written | Means |
  * |---|---|
- * | `u` | `SET\|USER` |
- * | `o` | `SET\|OPERATOR` |
- * | `s` | `SET\|SYSTEM` |
- * | `n` | `SUB\|USER\|SYSTEM\|OPERATOR` |
- * | `+u` `+o` `+s` | `ADD\|`the matching target |
- * | `-u` `-o` `-s` | `SUB\|`the matching target |
+ * | `u` `o` `s` | `ADD\|`the matching target; `SUB\|`it with qrls |
+ * | `U` `O` `S` | `SUB\|`the matching target (not with qhold and qrls) |
+ * | `n` | `SUB\|USER\|OPERATOR\|SYSTEM` (not with qhold and qrls) |
  *
- * The first four are the POSIX spelling and overwrite; the `+`/`-` forms are
- * the Grid Engine extension and add or remove.
+ * No hold list gives #MINUS_H_CMD_SET; the qmaster applies it as given.
  */
 enum {
    MINUS_H_TGT_USER     = 1, ///< the user hold; removing it needs at least the job owner

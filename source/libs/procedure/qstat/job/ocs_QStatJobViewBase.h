@@ -427,6 +427,16 @@ namespace ocs {
        * @param job the job (`JB`)
        */
       virtual void report_binding(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) = 0;
+      /** @brief Report the context change (`-ac`, `-dc`, `-sc`) of a qalter request
+       *
+       * Called for a qalter request (FLG_QALTER) only. `qalter -verify` renders its request with the plain view
+       * and has no XML or JSON output, so the default reports nothing and only the plain view overrides it.
+       *
+       * @param out buffer to write to
+       * @param job the qalter request (`JB`), a reduced job
+       */
+      virtual void report_context_change([[maybe_unused]] OutputBuffer &out,
+                                         [[maybe_unused]] ocs::tom::ConstElement<ocs::tom::JB> job) {}
       /** @brief Report why the job has not been scheduled yet
        * @param out buffer to write to
        * @param ilp the scheduler job info list, holding the reasons a job is not running

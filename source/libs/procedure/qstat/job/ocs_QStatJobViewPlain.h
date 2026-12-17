@@ -47,6 +47,7 @@ namespace ocs {
 
       static void show_ce_type_list(OutputBuffer &out, ocs::tom::ConstList<ocs::tom::CE> cel, const char *indent,
                                     const char *separator);
+      void report_hold_change(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job);
    public:
       /** @brief Build the plain text view
        * @param parameter the call's parameters
@@ -58,6 +59,7 @@ namespace ocs {
 
       static void show_job_details(OutputBuffer &out, ocs::tom::ConstList<ocs::tom::SME> ilp,
                                    ocs::tom::ConstElement<ocs::tom::JB> job, int flags);
+      static void show_hold_change(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> request);
       void show_reasons(OutputBuffer &out, QStatParameter &parameter, QStatModelBase &model) override;
 
       void report_started(OutputBuffer &out, QStatParameter &parameter) override;
@@ -125,6 +127,7 @@ namespace ocs {
       void report_pending_tasks(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
       void report_ja_task_concurrency(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
       void report_ctx_list(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
+      void report_context_change(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
       void report_binding(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job) override;
       void report_schedd_job_info(OutputBuffer &out, ocs::tom::ConstList<ocs::tom::SME> ilp,
                                   ocs::tom::ConstElement<ocs::tom::JB> job) override;

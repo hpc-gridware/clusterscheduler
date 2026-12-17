@@ -24,7 +24,10 @@
 
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <format>
+#include <utility>
+#include <vector>
 
 #include "uti/ocs_Bits.h"
 #include "uti/ocs_Tokenizer.h"
@@ -32,6 +35,7 @@
 #include "uti/sge_stdlib.h"
 #include "uti/sge_time.h"
 #include "uti/ocs_FormatText.h"
+#include "uti/ocs_string_format.h"
 
 #include "tom/ocs_Types.h"
 
@@ -65,6 +69,7 @@
 #include "tom/ocs_Element.h"
 #include "sgeobj/tom/ocs_tom_BN.h"
 #include "sgeobj/tom/ocs_tom_CE.h"
+#include "sgeobj/tom/ocs_tom_CX.h"
 #include "sgeobj/tom/ocs_tom_GRU.h"
 #include "sgeobj/tom/ocs_tom_ID.h"
 #include "sgeobj/tom/ocs_tom_JG.h"
@@ -129,6 +134,26 @@ void ocs::QStatJobViewPlain::show_job_details(OutputBuffer &out, const ocs::tom:
    QStatJobViewPlain view(parameter);
 
    view.show_job(out, ilp, job, flags);
+   DRETURN_VOID;
+}
+
+/** @brief Report the hold change of one qalter request in plain text, without a view object
+ *
+ * The requests of `qalter -verify` hold the same fields, except for the tasks the hold change applies to, which
+ * come from each job id. qalter shows the first request with show_job_details() and then the hold change of every
+ * request with this function, one row each.
+ *
+ * @param out buffer to write to
+ * @param request the qalter request (`JB`), a reduced job; one without tasks reports nothing
+ * @return none
+ */
+void ocs::QStatJobViewPlain::show_hold_change(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> request) {
+   DENTER(TOP_LAYER);
+   // create dummy params and view so that we can call the member in this static function
+   const ProcedureParameter parameter("", nullptr);
+   QStatJobViewPlain view(parameter);
+
+   view.report_hold_change(out, request);
    DRETURN_VOID;
 }
 
@@ -1417,6 +1442,163 @@ void ocs::QStatJobViewPlain::report_ctx_list(OutputBuffer &out, const ocs::tom::
          out.append('\n');
       }
    }
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Report the context change of a qalter request, as plain text
+ *
+ * The request holds the instructions of `-ac`, `-dc` and `-sc` in the order given, each switch a marker (`+`,
+ * `-`, `=`) followed by its variables (CS-3058). The row names one group per marker, as the change applies them:
+ *
+ *     context_change:        add a=1,b=2; delete c; set x=1
+ *
+ * A `set` without variables clears the context and is shown as `set NONE`; an `add` or `delete` without
+ * variables changes nothing and is left out.
+ *
+ * @param out buffer to write to
+ * @param job the qalter request
+ * @return none
+ */
+void ocs::QStatJobViewPlain::report_context_change(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+   DENTER(TOP_LAYER);
+   if (!job.has<JB_context_change>()) {
+      DRETURN_VOID;
+   }
+   const ocs::tom::ConstList<ocs::tom::CX> change = job.get<JB_context_change>();
+   if (!change) {
+      DRETURN_VOID;
+   }
+
+   // the groups as "<operation> <variables>"; a request without a leading marker replaces the context (set_context())
+   std::vector<std::pair<char, std::string>> groups;
+   for (const auto change_ep : change) {
+      const char *name = change_ep.get<CX_variable>();
+      if (name == nullptr) {
+         continue;
+      }
+      if (*name == '+' || *name == '-' || *name == '=') {
+         groups.emplace_back(*name, std::string{});
+         continue;
+      }
+      if (groups.empty()) {
+         groups.emplace_back('=', std::string{});
+      }
+      std::string &variables = groups.back().second;
+      if (!variables.empty()) {
+         variables += ',';
+      }
+      variables += name;
+      // a deleted variable has no value; a variable added without one is shown by its name alone
+      if (const char *value = change_ep.get<CX_value>(); value != nullptr && groups.back().first != '-') {
+         variables += '=';
+         variables += value;
+      }
+   }
+
+   std::string text;
+   for (const auto &[mode, variables] : groups) {
+      if (variables.empty() && mode != '=') {
+         continue;
+      }
+      if (!text.empty()) {
+         text += "; ";
+      }
+      text += mode == '+' ? "add " : mode == '-' ? "delete " : "set ";
+      text += variables.empty() ? "NONE" : variables;
+   }
+   if (!text.empty()) {
+      out.format("{:<{}} {}\n", ocs::ascii_width("context_change:"), left_width, text);
+   }
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Report the hold change of a qalter request, as plain text
+ *
+ * The tasks of the request carry the `-h` value in `JAT_hold`, the same for every task: a command (add, remove or
+ * set) and the hold types it addresses. The row names both, the job and the tasks the change applies to - the
+ * task ranges given with the job id, or none for the whole job:
+ *
+ *     hold_change:           add user hold on job 12 tasks 1-10:2
+ *     hold_change:           remove user,operator,system hold on job 13
+ *
+ * A job given by name or pattern is named as given, also the `*` of a request for the jobs of users (`-u`).
+ *
+ * @param out buffer to write to
+ * @param job the qalter request
+ * @return none
+ */
+void ocs::QStatJobViewPlain::report_hold_change(OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom::JB> job) {
+   DENTER(TOP_LAYER);
+   if (!job.has<JB_ja_tasks>()) {
+      DRETURN_VOID;
+   }
+   const ocs::tom::ConstList<ocs::tom::JAT> tasks = job.get<JB_ja_tasks>();
+   if (!tasks || tasks.empty()) {
+      DRETURN_VOID;
+   }
+
+   const uint32_t hold = tasks.front().get<JAT_hold>();
+   const uint32_t target = hold & MINUS_H_TGT_ALL;
+   const uint32_t command = ocs::uti::clear_bits(hold, MINUS_H_TGT_ALL);
+
+   std::string text;
+   if (command == MINUS_H_CMD_SUB) {
+      text = "remove ";
+   } else if (command == MINUS_H_CMD_SET) {
+      text = "set hold to ";
+   } else {
+      text = "add ";
+   }
+
+   static constexpr std::pair<uint32_t, const char *> target_names[] = {
+      {MINUS_H_TGT_USER, "user"},
+      {MINUS_H_TGT_OPERATOR, "operator"},
+      {MINUS_H_TGT_SYSTEM, "system"},
+      {MINUS_H_TGT_JA_AD, "array_dependency"}
+   };
+   bool first = true;
+   for (const auto &[bit, name] : target_names) {
+      if (ocs::uti::has_all(target, bit)) {
+         if (!first) {
+            text += ',';
+         }
+         text += name;
+         first = false;
+      }
+   }
+   if (first) {
+      text += "NONE";
+   }
+   if (command != MINUS_H_CMD_SET) {
+      text += " hold";
+   }
+
+   // the job: its number, or the name or pattern of a request by name (":<given>:<new name>", see qalter)
+   if (const uint32_t job_number = job.get<JB_job_number>(); job_number > 0) {
+      text += " on job ";
+      ocs::uti::append_number(text, job_number);
+   } else if (const char *name = job.get<JB_job_name>(); name != nullptr && *name == ':') {
+      const std::string_view given{name + 1};
+      text += " on job ";
+      text += given.substr(0, given.find(':'));
+   } else {
+      text += " on all jobs";
+   }
+
+   // the task ranges given with the job id, or none for the whole job
+   ocs::tom::ConstList<ocs::tom::RN> ranges;
+   if (job.has<JB_ja_structure>()) {
+      ranges = job.get<JB_ja_structure>();
+   }
+   if (ranges && !ranges.empty()) {
+      // ocs_range_list_append() puts a comma before a range when the text is not empty
+      text += " tasks ";
+      text += ocs_range_list_text(ranges, false, false, false);
+   }
+
+   out.format("{:<{}} {}\n", ocs::ascii_width("hold_change:"), left_width, text);
    DRETURN_VOID;
 }
 

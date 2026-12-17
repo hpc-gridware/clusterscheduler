@@ -91,7 +91,7 @@ void ocs::QStatJobViewBase::show_jobs_and_reasons(OutputBuffer &out, QStatParame
  * @param ilp the scheduler job info list, holding the reasons a job is not running
  * @param job the job (`JB`)
  * @param flags which parts of the listing were requested; with FLG_QALTER the job is a qalter request, which
- *              shows neither the job number nor the task rows
+ *              shows neither the job number nor the task rows, but its context change
  * @return none
  */
 void ocs::QStatJobViewBase::show_job(OutputBuffer &out, const ocs::tom::ConstList<ocs::tom::SME> ilp,
@@ -156,6 +156,11 @@ void ocs::QStatJobViewBase::show_job(OutputBuffer &out, const ocs::tom::ConstLis
    report_pending_tasks(out, job);
    report_ja_task_concurrency(out, job);
    report_ctx_list(out, job);
+   if (ocs::uti::has_all(flags, FLG_QALTER)) {
+      // a qalter request carries the context change instructions, not the job's context (CS-3351); its hold
+      // change differs per job id and is shown by qalter for every request (QStatJobViewPlain::show_hold_change())
+      report_context_change(out, job);
+   }
    report_binding(out, job);
 
    // start task specific output

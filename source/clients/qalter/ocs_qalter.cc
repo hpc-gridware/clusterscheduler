@@ -214,14 +214,18 @@ int main(int argc, const char **argv) {
    // @todo This does not work for all switches, e.g. -w p -verify prints job_name without a job name
    if (request_list && verify) {
       // all requests of the list hold the same fields, so the first one shows what every job would get; it holds
-      // the fields the job view reads (see qalter_parse_job_parameter()). A view that still reads a field the
-      // reduced request does not hold throws: that is reported and ends qalter with 1, and nothing of the
+      // the fields the job view reads (see qalter_parse_job_parameter()). Only the hold change differs per job id,
+      // in the tasks it applies to, so it is shown for every request (CS-3351). A view that still reads a field
+      // the reduced request does not hold throws: that is reported and ends qalter with 1, and nothing of the
       // partial output is printed
       ocs::OutputBuffer details;
       ocs::tom::ListPtr<ocs::tom::AN> verify_alp;
       if (!ocs_procedure_client_net(&verify_alp, "qalter", [&] {
          ocs::QStatJobViewPlain::show_job_details(details, ocs::tom::ConstList<ocs::tom::SME>(), request_list->front(),
                                                   FLG_QALTER);
+         for (const auto request : *request_list) {
+            ocs::QStatJobViewPlain::show_hold_change(details, request);
+         }
       })) {
          answer_list_output(&verify_alp);
          sge_exit(1);
