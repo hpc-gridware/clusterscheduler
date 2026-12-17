@@ -123,23 +123,13 @@ static const char* cl_names[] = {
 
 
 static void sighandler_ping(int sig);
-#if 0
-static int pipe_signal = 0;
-static int hup_signal = 0;
-#endif
 static volatile sig_atomic_t do_shutdown = 0;  // set by sighandler_ping()
 
 static void sighandler_ping(int sig) {
    if (sig == SIGPIPE) {
-#if 0
-      pipe_signal = 1;
-#endif
       return;
    }
    if (sig == SIGHUP) {
-#if 0
-      hup_signal = 1;
-#endif
       return;
    }
    cl_com_ignore_timeouts(true);
@@ -846,24 +836,8 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
    
             
             
-   #if 0
-         CR: 
-   
-         qping TODO:
-    
-         a) Add a option do ignore hosts/components
-   
-         b) Following Tags are not unpacked
-         case TAG_SLAVE_ALLOW
-         case TAG_CHANGE_TICKET
-         case TAG_SIGJOB
-         case TAG_SIGQUEUE
-         case TAG_KILL_EXECD
-         case TAG_GET_NEW_CONF
-         case TAG_FULL_LOAD_REPORT
-         ...
-         are missing !!!
-   #endif
+         // @todo qping does not unpack all message tags yet, e.g. TAG_CHANGE_TICKET, TAG_KILL_EXECD,
+         //       TAG_GET_NEW_CONF and TAG_FULL_LOAD_REPORT; an option to ignore hosts/components is missing.
    
             printf("%s", bin_end);
             for(i=strlen(bin_end);i<full_width;i++) {
@@ -925,10 +899,6 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
       qping_convert_time(cl_values[0], time, sizeof(time), true);
       
       if (nonewline != 0) {
-#if 0
-         char* app_start = "--- APPLICATION debug block start ";
-         char* app_end   = "--- APPLICATION debug block end ";
-#endif
          
          printf("--- APP: %s: %s\n", time, cl_values[1]);
       }
@@ -1398,17 +1368,8 @@ int main(int argc, char *argv[]) {
 
       while (do_shutdown == 0 ) {
          int                retval  = 0;
-#if 0
-         static int stop_running = 15;
-#endif
          cl_com_message_t*  message = nullptr;
          cl_com_endpoint_t* sender  = nullptr;
-
-#if 0
-         if (stop_running-- == 0) {
-            do_shutdown = 1;
-         }
-#endif
 
          cl_commlib_trigger(handle, 1);
          retval = cl_commlib_receive_message(handle, nullptr, nullptr, 0,      /* handle, comp_host, comp_name , comp_id, */

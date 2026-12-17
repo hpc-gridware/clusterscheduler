@@ -334,23 +334,6 @@ static void  sge_infotext_format_output(const std::string &dash_buf, sge_infotex
       
 
       if (line.size() > max_column || line.find('\n') != std::string::npos) {
-#if 0
-/*      
-         uncomment this code if a word break should be done
-         ==================================================
-*/
-         std::string line2;
-         for(size_t z=0;z < line.size();z++) {
-            line2.push_back(line[z]);
-            if (line2.size() >= max_column ) {
-               sge_infotext_print_line(options,line2);
-               line2 = dash;
-            } 
-         }
-         if (!line2.empty()) {
-            sge_infotext_print_line(options,line2);
-         }
-#endif
 
 #if 1
          /*  this will do no word break */ 

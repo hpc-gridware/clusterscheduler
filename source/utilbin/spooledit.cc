@@ -126,23 +126,6 @@ init_framework() {
    DRETURN(ret);
 }
 
-#if 0
-static bdb_database
-get_database_from_key(const char *key)
-{
-   bdb_database database = BDB_CONFIG_DB;
-
-   if (key != nullptr) {
-      if (strncmp(key, "J", 1) == 0 ||
-          strncmp(key, "PET", 3) == 0) {
-         database = BDB_JOB_DB;
-      }
-   }
-   
-   return database;
-}
-#endif
-
 /**
  * @brief The field descriptor of the object type a database key names
  *
@@ -486,13 +469,6 @@ int main(int argc, char *argv[]) {
    }
 
    if (spool_get_default_context() != nullptr) {
-#if 0
-      uint64_t next_trigger = 0;
-      if (!spool_trigger_context(&answer_list, spool_get_default_context(), 
-                                 0, &next_trigger)) {
-         ret = EXIT_FAILURE;
-      }
-#endif
       if (!spool_shutdown_context(&answer_list, spool_get_default_context())) {
          ret = EXIT_FAILURE;
       }
