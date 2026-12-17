@@ -470,7 +470,8 @@ ocs_path_alias(const ocs::tom::ConstList<ocs::tom::PA> path_aliases, const char 
 /**
  * @brief Verify a path string
  *
- * Verifies if a path string has valid contents.
+ * Verifies if a path string has valid contents: it must not be empty, not be longer than SGE_PATH_MAX and
+ * must not contain a line break (CS-3489).
  *
  * @param path the string to verify
  * @param answer_list answer list to pass back error messages
@@ -498,8 +499,15 @@ bool path_verify(const char *path, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
       }
    }
 
+   // a line break would end the line in a file written line by line, e.g. the cwd in the config file of
+   // sge_shepherd, and add lines of its own there (CS-3489)
+   if (ret && strpbrk(path, "\n\r") != nullptr) {
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_PATH_LINEBREAK_S, name);
+      ret = false;
+   }
+
    /* check for absolute path */
-   if (absolute) {
+   if (ret && absolute) {
       if (path[0] != '/') {
          answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, 
                                  MSG_CONF_THEPATHGIVENFORXMUSTSTARTWITHANY_S, name);

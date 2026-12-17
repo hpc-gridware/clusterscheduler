@@ -533,7 +533,8 @@ int var_list_add_as_set(const ocs::tom::List<ocs::tom::VA> lp0, ocs::tom::ListPt
  * @brief Verify contents of a variable list
  *
  * Verifies the contents of a variable list.
- * Variable names may not be nullptr or empty strings.
+ * Variable names may not be nullptr or empty strings, and must not contain a line break or "=": the
+ * environment file of a job holds one "name=value" line per variable (CS-3489).
  *
  * @param lp the list to verify (VA), may be an empty handle
  * @param answer_list answer list to pass back error messages
@@ -549,6 +550,13 @@ bool var_list_verify(const ocs::tom::ConstList<ocs::tom::VA> lp, ocs::tom::ListP
       if (variable == nullptr || variable[0] == '\0') {
          answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, 
                                  MSG_OBJECT_VARIABLENAME_NOT_EMPTY);
+         ret = false;
+         break;
+      }
+      if (strpbrk(variable, "\n\r=") != nullptr) {
+         // the line break is shown as "\n", a client prints the first line of a message only
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_VAR_NAME_INVALID_S,
+                                 ocs_env_file_encode_value(variable).c_str());
          ret = false;
          break;
       }

@@ -461,4 +461,10 @@
 // CS-3535: a server JSV that cannot be updated to the configured URL rejects the job instead of letting it pass
 #define MSG_JSV_UPDATE_S                       _MESSAGE(64613, _("job is rejected: JSV " SFQ " cannot be updated to the configured JSV URL"))
 
+// CS-3489: a line break in a value sge_execd writes into the config file of sge_shepherd would add entries of its own
+#define MSG_PATH_LINEBREAK_S                   _MESSAGE(64614, _("the path given for " SFQ " contains a line break, which is not allowed in a path"))
+#define MSG_JOB_ARG_LINEBREAK_I                _MESSAGE(64615, _("job argument %d contains a line break, which is not allowed in a job argument"))
+#define MSG_JOB_MAIL_LINEBREAK_S               _MESSAGE(64616, _("the mail recipient " SFQ " contains a line break, which is not allowed in a mail address"))
+#define MSG_VAR_NAME_INVALID_S                 _MESSAGE(64617, _("the variable name " SFQ " contains a line break or \"=\", which is not allowed in a variable name"))
+
 // clang-format on

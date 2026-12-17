@@ -2418,6 +2418,10 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       int status;
       DPRINTF("got new JB_stderr_path_list\n");
 
+      // the same check as job_verify() does at submission, e.g. for a line break (CS-3489)
+      if (!path_list_verify(jep.get<JB_stderr_path_list>(), alpp, "stderr path")) {
+         DRETURN(STATUS_ESYNTAX);
+      }
       if ((status = job_resolve_host_for_path_list(jep.get<JB_stderr_path_list>(), alpp)) != STATUS_OK) {
          DRETURN(status);
       }
@@ -2432,6 +2436,10 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       int status;
       DPRINTF("got new JB_stdin_path_list\n");
 
+      // the same check as job_verify() does at submission, e.g. for a line break (CS-3489)
+      if (!path_list_verify(jep.get<JB_stdin_path_list>(), alpp, "stdin path")) {
+         DRETURN(STATUS_ESYNTAX);
+      }
       if ((status = job_resolve_host_for_path_list(jep.get<JB_stdin_path_list>(), alpp)) != STATUS_OK) {
          DRETURN(status);
       }
@@ -2629,6 +2637,10 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
    /* ---- JB_mail_list */
    if (jep.has<JB_mail_list>()) {
       DPRINTF("got new JB_mail_list\n");
+      // the same check as job_verify() does at submission (CS-3489)
+      if (!ocs_job_verify_mail_list(jep.get<JB_mail_list>(), alpp)) {
+         DRETURN(STATUS_ESYNTAX);
+      }
       new_job.set<JB_mail_list>(jep.get<JB_mail_list>().clone(""));
       answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_MAILLIST, jobid);
    }
@@ -2822,6 +2834,10 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       int status;
       DPRINTF("got new JB_stdout_path_list?\n");
 
+      // the same check as job_verify() does at submission, e.g. for a line break (CS-3489)
+      if (!path_list_verify(jep.get<JB_stdout_path_list>(), alpp, "stdout path")) {
+         DRETURN(STATUS_ESYNTAX);
+      }
       if ((status = job_resolve_host_for_path_list(jep.get<JB_stdout_path_list>(), alpp)) != STATUS_OK) {
          DRETURN(status);
       }
@@ -3020,6 +3036,10 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       int status;
       DPRINTF("got new JB_shell_list\n");
 
+      // the same check as job_verify() does at submission, e.g. for a line break (CS-3489)
+      if (!path_list_verify(jep.get<JB_shell_list>(), alpp, "shell")) {
+         DRETURN(STATUS_ESYNTAX);
+      }
       if ((status = job_resolve_host_for_path_list(jep.get<JB_shell_list>(), alpp)) != STATUS_OK) {
          DRETURN(status);
       }
@@ -3033,6 +3053,10 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
       ocs::tom::ListPtr<ocs::tom::VA> prefix_vars;
 
       DPRINTF("got new JB_env_list\n");
+      // the same check as job_verify() does at submission (CS-3489)
+      if (!var_list_verify(jep.get<JB_env_list>(), alpp)) {
+         DRETURN(STATUS_ESYNTAX);
+      }
 
       /* check for qsh without DISPLAY set */
       if (JOB_TYPE_IS_QSH(new_job.get<JB_type>())) {
@@ -3063,6 +3087,10 @@ mod_job_attributes(const ocs::gdi::Packet *packet, const ocs::tom::Element<ocs::
    /* ---- JB_job_args */
    if (jep.has<JB_job_args>()) {
       DPRINTF("got new JB_job_args\n");
+      // the same check as job_verify() does at submission (CS-3489)
+      if (!ocs_job_verify_args(jep.get<JB_job_args>(), alpp)) {
+         DRETURN(STATUS_ESYNTAX);
+      }
       new_job.set<JB_job_args>(jep.get<JB_job_args>().clone(""));
       *trigger |= MOD_EVENT;
       answer_list_add_sprintf(alpp, STATUS_OK, ANSWER_QUALITY_INFO, MSG_SGETEXT_MOD_JOBS_SU, MSG_JOB_SCRIPTARGS, jobid);

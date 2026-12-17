@@ -37,6 +37,7 @@
  */
 
 #include <cfloat>
+#include <cstdarg>
 #include <cstring>
 #include <pwd.h>
 #include <sys/types.h>
@@ -648,19 +649,55 @@ exec_job_errno_name(int err) {
    DRETURN(ret);
 }
 
-/** @def WRITE_COMPLEX_AND_CONSUMABLE_ATTR
- * @brief Write one resource limit to the shepherd config, and whether it is a job consumable
+/**
+ * @brief The config file of sge_shepherd while sge_exec_job() writes it
+ */
+struct ExecJobConfigFile {
+   FILE *fp{nullptr};           ///< the open config file
+   std::string broken_entry{};  ///< the name of the first entry left out because its value contains a line break
+};
+
+/**
+ * @brief Write one entry to the config file of sge_shepherd, unless a value would break it into several lines
  *
- * Defined inside sge_exec_job() and used only there; relies on the local `fp`,
- * `master_q`, `jatep`, `petep` and `qualified_hostname`.
+ * The config file holds one `name=value` entry per line, and sge_shepherd keeps the last value of a name it
+ * reads twice. A value with a line break, e.g. a working directory or a job argument of the user, would
+ * therefore add entries of its own and override those written before it, e.g. the job_owner (CS-3489). Such
+ * an entry is not written; the name of the first one is kept in @p cfg, sge_exec_job() then refuses to
+ * start the job.
+ *
+ * @param cfg the config file
+ * @param fmt the printf() format of one entry, which ends with the only line break
+ * @param ... the arguments of @p fmt
+ */
+static void
+ocs_config_printf(ExecJobConfigFile &cfg, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+
+static void
+ocs_config_printf(ExecJobConfigFile &cfg, const char *fmt, ...) {
+   std::string text;
+   va_list args;
+   va_start(args, fmt);
+   ocs::uti::vsprintf_assign(text, fmt, args);
+   va_end(args);
+
+   const auto line_break = text.find_first_of("\n\r");
+   if (line_break != std::string::npos && (line_break != text.size() - 1 || text[line_break] != '\n')) {
+      if (cfg.broken_entry.empty()) {
+         cfg.broken_entry = text.substr(0, text.find('='));
+      }
+      return;
+   }
+   fputs(text.c_str(), cfg.fp);
+}
+
+/** @def WRITE_LIMIT
+ * @brief Write one resource limit of the task to the shepherd config
+ *
+ * Defined inside sge_exec_job() and used only there; writes through ocs_config_printf() and relies on the
+ * locals `cfg`, `limit_text`, `master_q`, `jep`, `jatep`, `petep` and `qualified_hostname`.
  *
  * @param A the attribute's name, used both as text and as a `QU_` field suffix
- * @param T the attribute's type
- */
-
-/** @def WRITE_COMPLEX_ATTR
- * @brief #WRITE_COMPLEX_AND_CONSUMABLE_ATTR without the consumable flag
- * @param A the attribute's name
  * @param T the attribute's type
  */
 
@@ -709,6 +746,8 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    std::string exec_path;
    std::string ps_name;
    bool exec_bg;
+   // the config file of the shepherd while it is written, see ocs_config_printf()
+   ExecJobConfigFile cfg;
 #if defined (OCS_WITH_SYSTEMD)
    uint64_t systemd_timeout;
    // Written and read in the child after the fork, see execd_move_shepherd_to_scope(). Its capacity is reserved
@@ -1388,11 +1427,12 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       err_str = ocs_sprintf(MSG_FILE_NOOPEN_SS, fname.c_str(), ocs_strerror(errno));
       DRETURN(-2);
    }
+   cfg.fp = fp;
 
    // add sge_root and sge_cell to the config file
    // they can be used as special variables in prolog/epilog/pe/ckpt configuration
-   fprintf(fp, "sge_root=%s\n", sge_root);
-   fprintf(fp, "sge_cell=%s\n", default_cell);
+   ocs_config_printf(cfg, "sge_root=%s\n", sge_root);
+   ocs_config_printf(cfg, "sge_cell=%s\n", default_cell);
 
 #ifdef COMPILE_DC
 
@@ -1410,7 +1450,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    // The usage_collection mode.
    {
       usage_collection_t usage_collection = mconf_get_usage_collection();
-      fprintf(fp, "usage_collection=" sge_u32 "\n", usage_collection);
+      ocs_config_printf(cfg, "usage_collection=" sge_u32 "\n", usage_collection);
       if (petep == nullptr) {
          jatep.set<JAT_usage_collection>(usage_collection);
       } else {
@@ -1459,7 +1499,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    }
 
    // write add_grp_id to config file and to the job-structure
-   fprintf(fp, "add_grp_id=" gid_t_fmt "\n", last_addgrpid);
+   ocs_config_printf(cfg, "add_grp_id=" gid_t_fmt "\n", last_addgrpid);
    {
       std::string str_id;
       ocs::uti::sprintf_assign(str_id, gid_t_fmt, last_addgrpid);
@@ -1471,7 +1511,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    }
 
    if (mconf_get_ignore_ngroups_max_limit()) {
-      fprintf(fp, "skip_ngroups_max_silently=yes\n");
+      ocs_config_printf(cfg, "skip_ngroups_max_silently=yes\n");
    }
 
 #endif
@@ -1526,27 +1566,27 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    DPRINTF("fs_stderr_tmp_path=%s/%s\n", tmpdir, fs_stderr_file ? fs_stderr_file : "");
    DPRINTF("fs_stderr_file_staging=%d\n", bErrorFileStaging);
 
-   fprintf(fp, "fs_stdin_host=%s\n", fs_stdin_host);
-   fprintf(fp, "fs_stdin_path=%s\n", fs_stdin_path);
-   fprintf(fp, "fs_stdin_tmp_path=%s/%s\n", tmpdir, fs_stdin_file ? fs_stdin_file : "");
-   fprintf(fp, "fs_stdin_file_staging=%d\n", bInputFileStaging);
+   ocs_config_printf(cfg, "fs_stdin_host=%s\n", fs_stdin_host);
+   ocs_config_printf(cfg, "fs_stdin_path=%s\n", fs_stdin_path);
+   ocs_config_printf(cfg, "fs_stdin_tmp_path=%s/%s\n", tmpdir, fs_stdin_file ? fs_stdin_file : "");
+   ocs_config_printf(cfg, "fs_stdin_file_staging=%d\n", bInputFileStaging);
 
-   fprintf(fp, "fs_stdout_host=%s\n", fs_stdout_host);
-   fprintf(fp, "fs_stdout_path=%s\n", fs_stdout_path);
-   fprintf(fp, "fs_stdout_tmp_path=%s/%s\n", tmpdir, fs_stdout_file ? fs_stdout_file : "");
-   fprintf(fp, "fs_stdout_file_staging=%d\n", bOutputFileStaging);
+   ocs_config_printf(cfg, "fs_stdout_host=%s\n", fs_stdout_host);
+   ocs_config_printf(cfg, "fs_stdout_path=%s\n", fs_stdout_path);
+   ocs_config_printf(cfg, "fs_stdout_tmp_path=%s/%s\n", tmpdir, fs_stdout_file ? fs_stdout_file : "");
+   ocs_config_printf(cfg, "fs_stdout_file_staging=%d\n", bOutputFileStaging);
 
-   fprintf(fp, "fs_stderr_host=%s\n", fs_stderr_host);
-   fprintf(fp, "fs_stderr_path=%s\n", fs_stderr_path);
-   fprintf(fp, "fs_stderr_tmp_path=%s/%s\n", tmpdir, fs_stderr_file ? fs_stderr_file : "");
-   fprintf(fp, "fs_stderr_file_staging=%d\n", bErrorFileStaging);
+   ocs_config_printf(cfg, "fs_stderr_host=%s\n", fs_stderr_host);
+   ocs_config_printf(cfg, "fs_stderr_path=%s\n", fs_stderr_path);
+   ocs_config_printf(cfg, "fs_stderr_tmp_path=%s/%s\n", tmpdir, fs_stderr_file ? fs_stderr_file : "");
+   ocs_config_printf(cfg, "fs_stderr_file_staging=%d\n", bErrorFileStaging);
 
-   fprintf(fp, "stdout_path=%s\n", stdout_path.c_str());
-   fprintf(fp, "stderr_path=%s\n", stderr_path.c_str());
-   fprintf(fp, "stdin_path=%s\n", stdin_path.c_str());
-   fprintf(fp, "merge_stderr=%d\n", (int) jep.get<JB_merge_stderr>());
+   ocs_config_printf(cfg, "stdout_path=%s\n", stdout_path.c_str());
+   ocs_config_printf(cfg, "stderr_path=%s\n", stderr_path.c_str());
+   ocs_config_printf(cfg, "stdin_path=%s\n", stdin_path.c_str());
+   ocs_config_printf(cfg, "merge_stderr=%d\n", (int) jep.get<JB_merge_stderr>());
 
-   fprintf(fp, "tmpdir=%s\n", tmpdir);
+   ocs_config_printf(cfg, "tmpdir=%s\n", tmpdir);
 
    DPRINTF("stdout_path=%s\n", stdout_path.c_str());
    DPRINTF("stderr_path=%s\n", stderr_path.c_str());
@@ -1558,23 +1598,23 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       int handle_as_binary = (JOB_TYPE_IS_BINARY(jb_now) ? 1 : 0);
       int no_shell = (JOB_TYPE_IS_NO_SHELL(jb_now) ? 1 : 0);
 
-      fprintf(fp, "handle_as_binary=%d\n", handle_as_binary);
-      fprintf(fp, "no_shell=%d\n", no_shell);
+      ocs_config_printf(cfg, "handle_as_binary=%d\n", handle_as_binary);
+      ocs_config_printf(cfg, "no_shell=%d\n", no_shell);
    }
 
    if (jep.get<JB_checkpoint_attr>() &&
        (ep = jep.get<JB_checkpoint_object>())) {
-      fprintf(fp, "ckpt_job=1\n");
-      fprintf(fp, "ckpt_restarted=%d\n", petep != nullptr ? 0 : (int) jatep.get<JAT_job_restarted>());
-      fprintf(fp, "ckpt_pid=%d\n", (int) jatep.get<JAT_pvm_ckpt_pid>());
-      fprintf(fp, "ckpt_osjobid=%s\n", jatep.get<JAT_osjobid>() ? jatep.get<JAT_osjobid>() : "0");
-      fprintf(fp, "ckpt_interface=%s\n", ep.get<CK_interface>());
-      fprintf(fp, "ckpt_command=%s\n", ep.get<CK_ckpt_command>());
-      fprintf(fp, "ckpt_migr_command=%s\n", ep.get<CK_migr_command>());
-      fprintf(fp, "ckpt_rest_command=%s\n", ep.get<CK_rest_command>());
-      fprintf(fp, "ckpt_clean_command=%s\n", ep.get<CK_clean_command>());
-      fprintf(fp, "ckpt_dir=%s\n", ep.get<CK_ckpt_dir>());
-      fprintf(fp, "ckpt_signal=%s\n", ep.get<CK_signal>());
+      ocs_config_printf(cfg, "ckpt_job=1\n");
+      ocs_config_printf(cfg, "ckpt_restarted=%d\n", petep != nullptr ? 0 : (int) jatep.get<JAT_job_restarted>());
+      ocs_config_printf(cfg, "ckpt_pid=%d\n", (int) jatep.get<JAT_pvm_ckpt_pid>());
+      ocs_config_printf(cfg, "ckpt_osjobid=%s\n", jatep.get<JAT_osjobid>() ? jatep.get<JAT_osjobid>() : "0");
+      ocs_config_printf(cfg, "ckpt_interface=%s\n", ep.get<CK_interface>());
+      ocs_config_printf(cfg, "ckpt_command=%s\n", ep.get<CK_ckpt_command>());
+      ocs_config_printf(cfg, "ckpt_migr_command=%s\n", ep.get<CK_migr_command>());
+      ocs_config_printf(cfg, "ckpt_rest_command=%s\n", ep.get<CK_rest_command>());
+      ocs_config_printf(cfg, "ckpt_clean_command=%s\n", ep.get<CK_clean_command>());
+      ocs_config_printf(cfg, "ckpt_dir=%s\n", ep.get<CK_ckpt_dir>());
+      ocs_config_printf(cfg, "ckpt_signal=%s\n", ep.get<CK_signal>());
 
       if (!ocs::uti::has_all(jep.get<JB_checkpoint_attr>(), CHECKPOINT_AT_MINIMUM_INTERVAL)) {
          interval = 0;
@@ -1582,9 +1622,9 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
          parse_ulong_val(nullptr, &interval, ocs::CEntry::Type::TIME, master_q.get<QU_min_cpu_interval>());
          interval = MAX(interval, jep.get<JB_checkpoint_interval>());
       }
-      fprintf(fp, "ckpt_interval=%d\n", (int) interval);
+      ocs_config_printf(cfg, "ckpt_interval=%d\n", (int) interval);
    } else {
-      fprintf(fp, "ckpt_job=0\n");
+      ocs_config_printf(cfg, "ckpt_job=0\n");
    }
 
    /*
@@ -1592,8 +1632,8 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
     * several slots it is already the sum, sge_shepherd applies it as it is.
     */
 #define WRITE_LIMIT(A, T) \
-   fprintf(fp, #A"=%s\n", sge_exec_job_get_limit<QU_##A>(limit_text, #A, T, master_q, jep, jatep, petep, \
-                                                         qualified_hostname))
+   ocs_config_printf(cfg, #A"=%s\n", sge_exec_job_get_limit<QU_##A>(limit_text, #A, T, master_q, jep, jatep, petep, \
+                                                                  qualified_hostname))
    {
       // a summed up limit, the text of a number, never came near the 512 bytes of the former buffer
       std::string limit_text;
@@ -1624,34 +1664,34 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    {
       const auto swap_max = jep.get<JB_env_list>().find_first<VA_variable>("SGE_DEBUG_MEMORY_SWAP_MAX");
       if (swap_max && swap_max.get<VA_value>() != nullptr) {
-         fprintf(fp, "memory_swap_max=%s\n", swap_max.get<VA_value>());
+         ocs_config_printf(cfg, "memory_swap_max=%s\n", swap_max.get<VA_value>());
       }
    }
 
    {
-      fprintf(fp, "s_descriptors=%s\n", mconf_get_s_descriptors().c_str());
+      ocs_config_printf(cfg, "s_descriptors=%s\n", mconf_get_s_descriptors().c_str());
 
-      fprintf(fp, "h_descriptors=%s\n", mconf_get_h_descriptors().c_str());
+      ocs_config_printf(cfg, "h_descriptors=%s\n", mconf_get_h_descriptors().c_str());
 
-      fprintf(fp, "s_maxproc=%s\n", mconf_get_s_maxproc().c_str());
+      ocs_config_printf(cfg, "s_maxproc=%s\n", mconf_get_s_maxproc().c_str());
 
-      fprintf(fp, "h_maxproc=%s\n", mconf_get_h_maxproc().c_str());
+      ocs_config_printf(cfg, "h_maxproc=%s\n", mconf_get_h_maxproc().c_str());
 
-      fprintf(fp, "s_memorylocked=%s\n", mconf_get_s_memorylocked().c_str());
+      ocs_config_printf(cfg, "s_memorylocked=%s\n", mconf_get_s_memorylocked().c_str());
 
-      fprintf(fp, "h_memorylocked=%s\n", mconf_get_h_memorylocked().c_str());
+      ocs_config_printf(cfg, "h_memorylocked=%s\n", mconf_get_h_memorylocked().c_str());
 
-      fprintf(fp, "s_locks=%s\n", mconf_get_s_locks().c_str());
+      ocs_config_printf(cfg, "s_locks=%s\n", mconf_get_s_locks().c_str());
 
-      fprintf(fp, "h_locks=%s\n", mconf_get_h_locks().c_str());
+      ocs_config_printf(cfg, "h_locks=%s\n", mconf_get_h_locks().c_str());
    }
 
-   fprintf(fp, "priority=%s\n", master_q.get<QU_priority>());
-   fprintf(fp, "shell_path=%s\n", shell_path.c_str());
-   fprintf(fp, "script_file=%s\n", script_file.c_str());
-   fprintf(fp, "job_owner=%s\n", jep.get<JB_owner>());
-   fprintf(fp, "min_gid=" sge_u32 "\n", mconf_get_min_gid());
-   fprintf(fp, "min_uid=" sge_u32 "\n", mconf_get_min_uid());
+   ocs_config_printf(cfg, "priority=%s\n", master_q.get<QU_priority>());
+   ocs_config_printf(cfg, "shell_path=%s\n", shell_path.c_str());
+   ocs_config_printf(cfg, "script_file=%s\n", script_file.c_str());
+   ocs_config_printf(cfg, "job_owner=%s\n", jep.get<JB_owner>());
+   ocs_config_printf(cfg, "min_gid=" sge_u32 "\n", mconf_get_min_gid());
+   ocs_config_printf(cfg, "min_uid=" sge_u32 "\n", mconf_get_min_uid());
 
    /* do path substitutions also for cwd */
    {
@@ -1664,7 +1704,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
          cwd_out = std::move(expanded_cwd);
          cwd = cwd_out.c_str();
       }
-      fprintf(fp, "cwd=%s\n", cwd);
+      ocs_config_printf(cfg, "cwd=%s\n", cwd);
    }
 
    /* do not start prolog/epilog in case of pe tasks */
@@ -1672,27 +1712,27 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       const std::optional<std::string> prolog = mconf_get_prolog();
       const std::optional<std::string> epilog = mconf_get_epilog();
 
-      fprintf(fp, "prolog=%s\n",
-              ((cp = master_q.get<QU_prolog>()) && strcasecmp(cp, NONE_STR)) ?
-              cp : ocs_conf_c_str(prolog));
-      fprintf(fp, "epilog=%s\n",
-              ((cp = master_q.get<QU_epilog>()) && strcasecmp(cp, NONE_STR)) ?
-              cp : ocs_conf_c_str(epilog));
+      ocs_config_printf(cfg, "prolog=%s\n",
+                        ((cp = master_q.get<QU_prolog>()) && strcasecmp(cp, NONE_STR)) ?
+                        cp : ocs_conf_c_str(prolog));
+      ocs_config_printf(cfg, "epilog=%s\n",
+                        ((cp = master_q.get<QU_epilog>()) && strcasecmp(cp, NONE_STR)) ?
+                        cp : ocs_conf_c_str(epilog));
    } else {
-      fprintf(fp, "prolog=%s\n", "none");
-      fprintf(fp, "epilog=%s\n", "none");
+      ocs_config_printf(cfg, "prolog=%s\n", "none");
+      ocs_config_printf(cfg, "epilog=%s\n", "none");
    }
 
-   fprintf(fp, "starter_method=%s\n", (cp = master_q.get<QU_starter_method>()) ? cp : "none");
-   fprintf(fp, "suspend_method=%s\n", (cp = master_q.get<QU_suspend_method>()) ? cp : "none");
-   fprintf(fp, "resume_method=%s\n", (cp = master_q.get<QU_resume_method>()) ? cp : "none");
-   fprintf(fp, "terminate_method=%s\n", (cp = master_q.get<QU_terminate_method>()) ? cp : "none");
+   ocs_config_printf(cfg, "starter_method=%s\n", (cp = master_q.get<QU_starter_method>()) ? cp : "none");
+   ocs_config_printf(cfg, "suspend_method=%s\n", (cp = master_q.get<QU_suspend_method>()) ? cp : "none");
+   ocs_config_printf(cfg, "resume_method=%s\n", (cp = master_q.get<QU_resume_method>()) ? cp : "none");
+   ocs_config_printf(cfg, "terminate_method=%s\n", (cp = master_q.get<QU_terminate_method>()) ? cp : "none");
 
-   fprintf(fp, "script_timeout=" sge_u32 "\n", mconf_get_script_timeout());
+   ocs_config_printf(cfg, "script_timeout=" sge_u32 "\n", mconf_get_script_timeout());
 
-   fprintf(fp, "pe=%s\n", jatep.get<JAT_granted_pe>() ? jatep.get<JAT_granted_pe>() : "none");
-   fprintf(fp, "pe_slots=%d\n", pe_slots);
-   fprintf(fp, "host_slots=%d\n", host_slots);
+   ocs_config_printf(cfg, "pe=%s\n", jatep.get<JAT_granted_pe>() ? jatep.get<JAT_granted_pe>() : "none");
+   ocs_config_printf(cfg, "pe_slots=%d\n", pe_slots);
+   ocs_config_printf(cfg, "host_slots=%d\n", host_slots);
 
    /* write pe related data */
    if (jatep.get<JAT_granted_pe>()) {
@@ -1701,26 +1741,28 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       if (petep == nullptr) {
          pep = jatep.get<JAT_pe_object>();
       }
-      fprintf(fp, "pe_hostfile=%s/%s/%s\n", execd_spool_dir, active_dir_buffer, PE_HOSTFILE);
-      fprintf(fp, "pe_start=%s\n", pep != nullptr && pep.get<PE_start_proc_args>() ?
-                                   pep.get<PE_start_proc_args>() : "none");
-      fprintf(fp, "pe_stop=%s\n", pep != nullptr && pep.get<PE_stop_proc_args>() ?
-                                  pep.get<PE_stop_proc_args>() : "none");
+      ocs_config_printf(cfg, "pe_hostfile=%s/%s/%s\n", execd_spool_dir, active_dir_buffer, PE_HOSTFILE);
+      ocs_config_printf(cfg, "pe_start=%s\n", pep != nullptr && pep.get<PE_start_proc_args>() ?
+                                            pep.get<PE_start_proc_args>() : "none");
+      ocs_config_printf(cfg, "pe_stop=%s\n", pep != nullptr && pep.get<PE_stop_proc_args>() ?
+                                           pep.get<PE_stop_proc_args>() : "none");
 
       /* build path for stdout of pe scripts */
-      fprintf(fp, "pe_stdout_path=%s\n",
-              sge_get_path(qualified_hostname, jep.get<JB_stdout_path_list>(), cwd, jep.get<JB_owner>(),
-                           jep.get<JB_job_name>(), job_id, job_is_array(jep) ? ja_task_id : 0, SGE_PAR_STDOUT).c_str());
+      ocs_config_printf(cfg, "pe_stdout_path=%s\n",
+                        sge_get_path(qualified_hostname, jep.get<JB_stdout_path_list>(), cwd, jep.get<JB_owner>(),
+                                     jep.get<JB_job_name>(), job_id, job_is_array(jep) ? ja_task_id : 0,
+                                     SGE_PAR_STDOUT).c_str());
 
       /* build path for stderr of pe scripts */
-      fprintf(fp, "pe_stderr_path=%s\n",
-              sge_get_path(qualified_hostname, jep.get<JB_stderr_path_list>(), cwd, jep.get<JB_owner>(),
-                           jep.get<JB_job_name>(), job_id, job_is_array(jep) ? ja_task_id : 0, SGE_PAR_STDERR).c_str());
+      ocs_config_printf(cfg, "pe_stderr_path=%s\n",
+                        sge_get_path(qualified_hostname, jep.get<JB_stderr_path_list>(), cwd, jep.get<JB_owner>(),
+                                     jep.get<JB_job_name>(), job_id, job_is_array(jep) ? ja_task_id : 0,
+                                     SGE_PAR_STDERR).c_str());
    }
 
    shell_start_mode = mconf_get_shell_start_mode();
-   fprintf(fp, "shell_start_mode=%s\n",
-           job_get_shell_start_mode(master_q, ocs_conf_c_str(shell_start_mode)));
+   ocs_config_printf(cfg, "shell_start_mode=%s\n",
+                     job_get_shell_start_mode(master_q, ocs_conf_c_str(shell_start_mode)));
    shell_start_mode.reset();
 
    /* we need the basename for loginshell test */
@@ -1730,7 +1772,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    } else {
       shell++;
    }
-   fprintf(fp, "use_login_shell=%d\n", ck_login_sh(shell) ? 1 : 0);
+   ocs_config_printf(cfg, "use_login_shell=%d\n", ck_login_sh(shell) ? 1 : 0);
 
    // systemd specific options:
    //    - enable_systemd
@@ -1739,9 +1781,9 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 #ifdef OCS_WITH_SYSTEMD
    {
       bool enable_systemd = ocs::execd::execd_use_systemd();
-      fprintf(fp, "enable_systemd=%d\n", enable_systemd ? 1 : 0);
+      ocs_config_printf(cfg, "enable_systemd=%d\n", enable_systemd ? 1 : 0);
       // factor for MemoryMax / MemoryHigh of the job scope, see execd_params MEMORY_MAX_FACTOR
-      fprintf(fp, "memory_max_factor=%f\n", mconf_get_memory_max_factor());
+      ocs_config_printf(cfg, "memory_max_factor=%f\n", mconf_get_memory_max_factor());
 
       if (enable_systemd) {
          // slice and scope
@@ -1749,8 +1791,8 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
          std::string systemd_scope;
          std::string error_text;
          if (ocs::Job::job_get_systemd_slice_and_scope(jep, jatep, petep, systemd_slice, systemd_scope, error_text)) {
-            fprintf(fp, "systemd_slice=%s\n", systemd_slice.c_str());
-            fprintf(fp, "systemd_scope=%s\n", systemd_scope.c_str());
+            ocs_config_printf(cfg, "systemd_slice=%s\n", systemd_slice.c_str());
+            ocs_config_printf(cfg, "systemd_scope=%s\n", systemd_scope.c_str());
 
             if (petep == nullptr) {
                jatep.set<JAT_systemd_scope>(systemd_scope.c_str());
@@ -1793,8 +1835,8 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
             gru_list_add_devices(device_modes, *host_grants, accept);
 
             // the merged line, sorted by path - deterministic for testing
-            fprintf(fp, "devices_allow=%s\n",
-                    gru_devices_to_string(device_modes, ';', false).c_str());
+            ocs_config_printf(cfg, "devices_allow=%s\n",
+                              gru_devices_to_string(device_modes, ';', false).c_str());
          }
 
          // in case of tightly integrated parallel jobs, we need to store the systemd slice.
@@ -1810,28 +1852,28 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    /* the following values are needed by the reaper */
    {
       std::string mail_str;
-      fprintf(fp, "mail_list=%s\n", ocs_mailrec_append(mail_str, jep.get<JB_mail_list>()).c_str());
+      ocs_config_printf(cfg, "mail_list=%s\n", ocs_mailrec_append(mail_str, jep.get<JB_mail_list>()).c_str());
    }
-   fprintf(fp, "mail_options=" sge_u32 "\n", jep.get<JB_mail_options>());
-   fprintf(fp, "forbid_reschedule=%d\n", mconf_get_forbid_reschedule() ? 1 : 0);
-   fprintf(fp, "forbid_apperror=%d\n", mconf_get_forbid_apperror() ? 1 : 0);
-   fprintf(fp, "queue=%s\n", master_q.get<QU_qname>());
-   fprintf(fp, "host=%s\n", master_q.get<QU_qhostname>().c_str());
+   ocs_config_printf(cfg, "mail_options=" sge_u32 "\n", jep.get<JB_mail_options>());
+   ocs_config_printf(cfg, "forbid_reschedule=%d\n", mconf_get_forbid_reschedule() ? 1 : 0);
+   ocs_config_printf(cfg, "forbid_apperror=%d\n", mconf_get_forbid_apperror() ? 1 : 0);
+   ocs_config_printf(cfg, "queue=%s\n", master_q.get<QU_qname>());
+   ocs_config_printf(cfg, "host=%s\n", master_q.get<QU_qhostname>().c_str());
 
    // Write processor set
    {
-      fprintf(fp, "processors=%s\n", ocs_range_list_text(*processor_set, true, false, false).c_str());
+      ocs_config_printf(cfg, "processors=%s\n", ocs_range_list_text(*processor_set, true, false, false).c_str());
    }
 
    // Write binding info
    if (binding_to_use_is_initialized) {
 #if defined (OCS_HWLOC)
-      fprintf(fp, "binding_instance=%s\n", ocs::BindingInstance::to_string(binding_instance).c_str());
-      fprintf(fp, "binding_to_use=%s\n", binding_to_use.to_product_topology_string().c_str());
+      ocs_config_printf(cfg, "binding_instance=%s\n", ocs::BindingInstance::to_string(binding_instance).c_str());
+      ocs_config_printf(cfg, "binding_to_use=%s\n", binding_to_use.to_product_topology_string().c_str());
 #endif
    } else {
-      fprintf(fp, "binding_instance=%s\n", NONE_STR);
-      fprintf(fp, "binding_to_use=%s\n", NONE_STR);
+      ocs_config_printf(cfg, "binding_instance=%s\n", NONE_STR);
+      ocs_config_printf(cfg, "binding_to_use=%s\n", NONE_STR);
    }
 
    // Write cpuset if available
@@ -1841,28 +1883,28 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       hwloc_bitmap_asprintf(&cpuset_string, cpuset);
       // hwloc returns malloc() memory
       const ocs::uti::c_ptr<char> cpuset_string_owner{cpuset_string};
-      fprintf(fp, "binding_cpuset=%s\n", cpuset_string);
+      ocs_config_printf(cfg, "binding_cpuset=%s\n", cpuset_string);
       hwloc_bitmap_free(cpuset);
 #else
-      fprintf(fp, "binding_cpuset=%s\n", NONE_STR);
+      ocs_config_printf(cfg, "binding_cpuset=%s\n", NONE_STR);
 #endif
    }
 
    if (petep != nullptr) {
-      fprintf(fp, "job_name=%s\n", petep.get<PET_name>());
+      ocs_config_printf(cfg, "job_name=%s\n", petep.get<PET_name>());
    } else {
-      fprintf(fp, "job_name=%s\n", jep.get<JB_job_name>());
+      ocs_config_printf(cfg, "job_name=%s\n", jep.get<JB_job_name>());
    }
-   fprintf(fp, "job_id=" sge_u32 "\n", job_id);
-   fprintf(fp, "ja_task_id=" sge_u32 "\n", job_is_array(jep) ? ja_task_id : 0);
+   ocs_config_printf(cfg, "job_id=" sge_u32 "\n", job_id);
+   ocs_config_printf(cfg, "ja_task_id=" sge_u32 "\n", job_is_array(jep) ? ja_task_id : 0);
    if (petep != nullptr) {
-      fprintf(fp, "pe_task_id=%s\n", pe_task_id);
+      ocs_config_printf(cfg, "pe_task_id=%s\n", pe_task_id);
    }
-   fprintf(fp, "account=%s\n", (jep.get<JB_account>() ? jep.get<JB_account>() : DEFAULT_ACCOUNT));
+   ocs_config_printf(cfg, "account=%s\n", (jep.get<JB_account>() ? jep.get<JB_account>() : DEFAULT_ACCOUNT));
    if (petep != nullptr) {
-      fprintf(fp, "submission_time=" sge_u64 "\n", petep.get<PET_submission_time>());
+      ocs_config_printf(cfg, "submission_time=" sge_u64 "\n", petep.get<PET_submission_time>());
    } else {
-      fprintf(fp, "submission_time=" sge_u64 "\n", jep.get<JB_submission_time>());
+      ocs_config_printf(cfg, "submission_time=" sge_u64 "\n", jep.get<JB_submission_time>());
    }
 
    {
@@ -1870,7 +1912,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       if (jep.get<JB_notify>()) {
          parse_ulong_val(nullptr, &notify, ocs::CEntry::Type::TIME, master_q.get<QU_notify>());
       }
-      fprintf(fp, "notify=" sge_u32 "\n", notify);
+      ocs_config_printf(cfg, "notify=" sge_u32 "\n", notify);
    }
 
    /*
@@ -1894,7 +1936,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
          */
 
          if (xterm) {
-            fprintf(fp, "exec_file=%s\n", xterm->c_str());
+            ocs_config_printf(cfg, "exec_file=%s\n", xterm->c_str());
             DPRINTF("exec_file=%s\n", xterm->c_str());
          } else {
             err_str = MSG_EXECD_NOXTERM;
@@ -1909,9 +1951,9 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    }
 
    if ((cp = jep.get<JB_project>()) && *cp != '\0')
-      fprintf(fp, "acct_project=%s\n", cp);
+      ocs_config_printf(cfg, "acct_project=%s\n", cp);
    else
-      fprintf(fp, "acct_project=none\n");
+      ocs_config_printf(cfg, "acct_project=none\n");
 
 
    {
@@ -1928,19 +1970,19 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
          args = jep.get<JB_job_args>();
       }
 
-      fprintf(fp, "njob_args=" sge_u32 "\n", static_cast<uint32_t>(args.size()));
+      ocs_config_printf(cfg, "njob_args=" sge_u32 "\n", static_cast<uint32_t>(args.size()));
 
       for (const auto se : args) {
          const char *arg = se.get<ST_name>();
          if (arg != nullptr) {
-            fprintf(fp, "job_arg%d=%s\n", nargs++, arg);
+            ocs_config_printf(cfg, "job_arg%d=%s\n", nargs++, arg);
          } else {
-            fprintf(fp, "job_arg%d=\n", nargs++);
+            ocs_config_printf(cfg, "job_arg%d=\n", nargs++);
          }
       }
    }
 
-   fprintf(fp, "queue_tmpdir=%s\n", master_q.get<QU_tmpdir>());
+   ocs_config_printf(cfg, "queue_tmpdir=%s\n", master_q.get<QU_tmpdir>());
    /*
    ** interactive jobs need a display to send output back to (only qsh - JG)
    */
@@ -1959,7 +2001,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
 
          if (job_check_qsh_display(jep, &answer_list) == STATUS_OK) {
             env = jep.get<JB_env_list>().find_first<VA_variable>("DISPLAY");
-            fprintf(fp, "display=%s\n", env.get<VA_value>());
+            ocs_config_printf(cfg, "display=%s\n", env.get<VA_value>());
          } else {
             /* JG: TODO: the whole function should not use err_str to return
              *           error descriptions, but an answer list.
@@ -1976,21 +2018,21 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       }
    }
 
-   fprintf(fp, "admin_user=%s\n", admin_user);
+   ocs_config_printf(cfg, "admin_user=%s\n", admin_user);
 
    /* notify method */
-   fprintf(fp, "notify_kill_type=%d\n", mconf_get_notify_kill_type());
+   ocs_config_printf(cfg, "notify_kill_type=%d\n", mconf_get_notify_kill_type());
    notify_kill = mconf_get_notify_kill();
-   fprintf(fp, "notify_kill=%s\n", notify_kill ? notify_kill->c_str() : "default");
+   ocs_config_printf(cfg, "notify_kill=%s\n", notify_kill ? notify_kill->c_str() : "default");
    notify_kill.reset();
-   fprintf(fp, "notify_susp_type=%d\n", mconf_get_notify_susp_type());
+   ocs_config_printf(cfg, "notify_susp_type=%d\n", mconf_get_notify_susp_type());
    notify_susp = mconf_get_notify_susp();
-   fprintf(fp, "notify_susp=%s\n", notify_susp ? notify_susp->c_str() : "default");
+   ocs_config_printf(cfg, "notify_susp=%s\n", notify_susp ? notify_susp->c_str() : "default");
    notify_susp.reset();
    if (mconf_get_use_qsub_gid()) {
-      fprintf(fp, "qsub_gid=" sge_u32 "\n", jep.get<JB_gid>());
+      ocs_config_printf(cfg, "qsub_gid=" sge_u32 "\n", jep.get<JB_gid>());
    } else {
-      fprintf(fp, "qsub_gid=%s\n", "no");
+      ocs_config_printf(cfg, "qsub_gid=%s\n", "no");
    }
 
    /* config for interactive jobs */
@@ -2007,14 +2049,14 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
       if (pty_option < 0 || pty_option > 2) {
          pty_option = 2;   /* 2 = use default */
       }
-      fprintf(fp, "pty=%d\n", pty_option);
+      ocs_config_printf(cfg, "pty=%d\n", pty_option);
 
       // CS-2194: -suspend_remote is a job attribute, the shepherd obeys a SUSPEND_CTRL_MSG only if
       // the job allows it. A task of qrsh -inherit in a job without the option gets no entry, there
       // the option of the qrsh -inherit client decides as before.
       if (const ocs::Ternary suspend_remote = ocs_job_get_suspend_remote(jep);
           petep == nullptr || suspend_remote != ocs::Ternary::Unset) {
-         fprintf(fp, "suspend_remote=%d\n", suspend_remote == ocs::Ternary::Yes ? 1 : 0);
+         ocs_config_printf(cfg, "suspend_remote=%d\n", suspend_remote == ocs::Ternary::Yes ? 1 : 0);
       }
 
       if (JOB_TYPE_IS_QLOGIN(jb_now) || JOB_TYPE_IS_QRSH(jb_now)
@@ -2022,20 +2064,20 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
          ocs::tom::ConstElement<ocs::tom::VA> elem;
          std::string daemon;
 
-         fprintf(fp, "master_host=%s\n", masterhost);
-         fprintf(fp, "commd_port=-1\n");  /* commd_port not used for GE > 6.0 */
+         ocs_config_printf(cfg, "master_host=%s\n", masterhost);
+         ocs_config_printf(cfg, "commd_port=-1\n");  /* commd_port not used for GE > 6.0 */
 
          if ((elem = environmentList->find_first<VA_variable>("QRSH_PORT"))) {
-            fprintf(fp, "qrsh_control_port=%s\n", elem.get<VA_value>());
+            ocs_config_printf(cfg, "qrsh_control_port=%s\n", elem.get<VA_value>());
          }
 
-         fprintf(fp, "ijs_reconnect_timeout=%d\n", mconf_get_ijs_reconnect_timeout());
+         ocs_config_printf(cfg, "ijs_reconnect_timeout=%d\n", mconf_get_ijs_reconnect_timeout());
 
          ocs::uti::sprintf_assign(daemon, "%s/utilbin/%s/", sge_root, arch);
 
          if(JOB_TYPE_IS_QLOGIN(jb_now)) {
             const std::optional<std::string> qlogin_daemon = mconf_get_qlogin_daemon();
-            fprintf(fp, "qlogin_daemon=%s\n", ocs_conf_c_str(qlogin_daemon));
+            ocs_config_printf(cfg, "qlogin_daemon=%s\n", ocs_conf_c_str(qlogin_daemon));
          } else {
             // @todo CS-1262 we do no longer deliver a rshd or rlogind
             //       no longer need the write_osjob_id config value, remove it from here and from shepherd
@@ -2045,21 +2087,21 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
                daemon += "rshd";
                if (strcasecmp(rsh_daemon, NONE_STR) == 0) {
                   daemon += " -l";
-                  fprintf(fp, "rsh_daemon=%s\n", daemon.c_str());
+                  ocs_config_printf(cfg, "rsh_daemon=%s\n", daemon.c_str());
                   write_osjob_id = 0; /* will be done by our rshd */
                } else {
-                  fprintf(fp, "rsh_daemon=%s\n", rsh_daemon);
+                  ocs_config_printf(cfg, "rsh_daemon=%s\n", rsh_daemon);
                   if (strncmp(daemon.c_str(), rsh_daemon, daemon.size()) == 0) {
                      write_osjob_id = 0; /* will be done by our rshd */
                   }
                }
 
-               fprintf(fp, "qrsh_tmpdir=%s\n", tmpdir);
+               ocs_config_printf(cfg, "qrsh_tmpdir=%s\n", tmpdir);
 
                if (petep != nullptr) {
-                  fprintf(fp, "qrsh_pid_file=%s/pid.%s\n", tmpdir, pe_task_id);
+                  ocs_config_printf(cfg, "qrsh_pid_file=%s/pid.%s\n", tmpdir, pe_task_id);
                } else {
-                  fprintf(fp, "qrsh_pid_file=%s/pid\n", tmpdir);
+                  ocs_config_printf(cfg, "qrsh_pid_file=%s/pid\n", tmpdir);
                }
             } else {
                if (JOB_TYPE_IS_QRLOGIN(jb_now)) {
@@ -2068,10 +2110,10 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
                   daemon += "rlogind";
                   if (strcasecmp(rlogin_daemon, NONE_STR) == 0) {
                      daemon += " -l";
-                     fprintf(fp, "rlogin_daemon=%s\n", daemon.c_str());
+                     ocs_config_printf(cfg, "rlogin_daemon=%s\n", daemon.c_str());
                      write_osjob_id = 0; /* will be done by our rlogind */
                   } else {
-                     fprintf(fp, "rlogin_daemon=%s\n", rlogin_daemon);
+                     ocs_config_printf(cfg, "rlogin_daemon=%s\n", rlogin_daemon);
                      if (strncmp(daemon.c_str(), rlogin_daemon, daemon.size()) == 0) {
                         write_osjob_id = 0; /* will be done by our rlogind */
                      }
@@ -2083,25 +2125,31 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
    }
 
    /* shall shepherd write osjob_id, or is it done by (our) rshd */
-   fprintf(fp, "write_osjob_id=%d\n", write_osjob_id);
+   ocs_config_printf(cfg, "write_osjob_id=%d\n", write_osjob_id);
 
    /* should the job inherit the execd's environment? */
-   fprintf(fp, "inherit_env=%d\n", (int) mconf_get_inherit_env());
+   ocs_config_printf(cfg, "inherit_env=%d\n", (int) mconf_get_inherit_env());
 
    /* should the addgrp-id be used to kill processes? */
-   fprintf(fp, "enable_addgrp_kill=%d\n", (int) mconf_get_enable_addgrp_kill());
+   ocs_config_printf(cfg, "enable_addgrp_kill=%d\n", (int) mconf_get_enable_addgrp_kill());
 
    if (ocs::Bootstrap::has_security_mode(ocs::Bootstrap::BS_SEC_MODE_TLS)) {
       tls_mode = true;
    }
-   fprintf(fp, "tls=%d\n", (int) tls_mode);
+   ocs_config_printf(cfg, "tls=%d\n", (int) tls_mode);
 
    /* with new interactive job support, shepherd needs ignore_fqdn and default_domain */
-   fprintf(fp, "ignore_fqdn=%d\n", ocs::Bootstrap::get_ignore_fqdn());
-   fprintf(fp, "default_domain=%s\n", ocs::Bootstrap::get_default_domain());
+   ocs_config_printf(cfg, "ignore_fqdn=%d\n", ocs::Bootstrap::get_ignore_fqdn());
+   ocs_config_printf(cfg, "default_domain=%s\n", ocs::Bootstrap::get_default_domain());
 
    environmentList.reset();
    FCLOSE(fp);
+
+   // a value with a line break would have added entries of its own, e.g. a job_owner (CS-3489)
+   if (!cfg.broken_entry.empty()) {
+      err_str = ocs_sprintf(MSG_EXECD_CONFIGLINEBREAK_S, cfg.broken_entry.c_str());
+      DRETURN(-3);
+   }
 
    /********************** finished writing config ************************/
 

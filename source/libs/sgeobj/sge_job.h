@@ -57,6 +57,7 @@
 #include "sgeobj/tom/ocs_tom_JB.h"
 #include "sgeobj/tom/ocs_tom_JG.h"
 #include "sgeobj/tom/ocs_tom_JRS.h"
+#include "sgeobj/tom/ocs_tom_MR.h"
 #include "sgeobj/tom/ocs_tom_PA.h"
 #include "sgeobj/tom/ocs_tom_PE.h"
 #include "sgeobj/tom/ocs_tom_PN.h"
@@ -502,6 +503,12 @@ std::string &ocs_unparse_acl_append(std::string &out, const char *owner, const c
 
 bool job_verify(ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                 bool do_structure_verify);
+
+bool
+ocs_job_verify_args(ocs::tom::ConstList<ocs::tom::ST> args, ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
+
+bool
+ocs_job_verify_mail_list(ocs::tom::ConstList<ocs::tom::MR> mail_list, ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
 
 bool job_verify_submitted_job(ocs::tom::Element<ocs::tom::JB> job, ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
 

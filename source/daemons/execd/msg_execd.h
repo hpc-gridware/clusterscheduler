@@ -265,6 +265,8 @@
 #define MSG_EXECD_JOBSCOPENOTSTOPPED_SS                  _MESSAGE(29248, _("job scope " SFN " is still " SFN " after the job has ended - an OOM kill of the job might not be reported in the accounting record, and a failed job scope might stay loaded in systemd"))
 #define MSG_EXECD_INVALIDQUEUELIMIT_SSS                  _MESSAGE(29249, _("limit " SFN " of queue instance " SFQ " has the invalid value " SFQ ", it is treated as INFINITY"))
 #define MSG_EXECD_LOADVALUENONUMBER_SSS                  _MESSAGE(29250, _("load value " SFN " " SFQ " is no finite number, " SFN " is not reported"))
+// CS-3489: a value with a line break would add entries of its own to the config file of sge_shepherd
+#define MSG_EXECD_CONFIGLINEBREAK_S                      _MESSAGE(29251, _("the value of " SFQ " in the config file of the job contains a line break, the job is not started"))
 
 // clang-format on
 

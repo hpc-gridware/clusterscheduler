@@ -2486,6 +2486,66 @@ static ocs::tom::ConstList<ocs::tom::CX>
 job_get_context_change(ocs::tom::ConstElement<ocs::tom::JB> job);
 
 /**
+ * @brief Verify the arguments of a job
+ *
+ * sge_execd writes every argument as a line of its own into the config file of sge_shepherd, an argument
+ * with a line break would add entries of its own there, e.g. a job_owner (CS-3489). Such an argument is
+ * rejected.
+ *
+ * @param args the job arguments (ST, JB_job_args), may be an empty handle
+ * @param answer_list answer list to pass back the error message
+ * @return true if every argument is free of line breaks, false with the error in @p answer_list otherwise
+ *
+ * @note MT-NOTE: ocs_job_verify_args() is MT safe
+ */
+bool
+ocs_job_verify_args(const ocs::tom::ConstList<ocs::tom::ST> args, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+   int number = 1;
+   for (const auto arg : args) {
+      const char *text = arg.get<ST_name>();
+      if (text != nullptr && strpbrk(text, "\n\r") != nullptr) {
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_JOB_ARG_LINEBREAK_I, number);
+         return false;
+      }
+      number++;
+   }
+   return true;
+}
+
+/**
+ * @brief Verify the mail recipients of a job
+ *
+ * sge_execd writes the mail list as one line into the config file of sge_shepherd, a recipient with a line
+ * break would add entries of its own there, e.g. a job_owner (CS-3489). Such a recipient is rejected.
+ *
+ * @param mail_list the mail recipients (MR, JB_mail_list), may be an empty handle
+ * @param answer_list answer list to pass back the error message
+ * @return true if no recipient contains a line break, false with the error in @p answer_list otherwise
+ *
+ * @note MT-NOTE: ocs_job_verify_mail_list() is MT safe
+ */
+bool
+ocs_job_verify_mail_list(const ocs::tom::ConstList<ocs::tom::MR> mail_list,
+                         ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+   for (const auto mail : mail_list) {
+      const char *user = mail.get<MR_user>();
+      const char *host = mail.get<MR_host>();
+      if ((user != nullptr && strpbrk(user, "\n\r") != nullptr) ||
+          (host != nullptr && strpbrk(host, "\n\r") != nullptr)) {
+         std::string recipient = user != nullptr ? user : "";
+         if (host != nullptr) {
+            recipient.append("@").append(host);
+         }
+         // the line break is shown as "\n", a client prints the first line of a message only
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_JOB_MAIL_LINEBREAK_S,
+                                 ocs_env_file_encode_value(recipient.c_str()).c_str());
+         return false;
+      }
+   }
+   return true;
+}
+
+/**
  * @brief Verify a job object
  *
  * Verifies structure and contents of a job object.
@@ -2597,10 +2657,16 @@ job_verify(const ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::ListPtr<ocs
       }
    }
 
+   if (!ocs_job_verify_args(job.get<JB_job_args>(), answer_list) ||
+       !ocs_job_verify_mail_list(job.get<JB_mail_list>(), answer_list)) {
+      DRETURN(false);
+   }
+
    const struct { ocs::tom::ConstList<ocs::tom::PN> list; const char *name; } path_lists[] = {
       {job.get<JB_stdout_path_list>(), "stdout path"},
       {job.get<JB_stderr_path_list>(), "stderr path"},
       {job.get<JB_stdin_path_list>(),  "stdin path"},
+      {job.get<JB_shell_list>(),       "shell"},
    };
    for (const auto &[list, name] : path_lists) {
       ret = path_list_verify(list, answer_list, name);
