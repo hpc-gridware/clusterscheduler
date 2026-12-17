@@ -346,8 +346,7 @@ bool spool_berkeleydb_open_database(ocs::tom::ListPtr<ocs::tom::AN> *answer_list
             if (dbret != 0) {
                answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
                                        ANSWER_QUALITY_ERROR, 
-                                       MSG_BERKELEY_COULDNTCREATEDBHANDLE_IS,
-                                       dbret, db_strerror(dbret));
+                                       MSG_BERKELEY_COULDNTCREATEDBHANDLE_IS, db_strerror(dbret));
                ret = false;
                db = nullptr;
             }

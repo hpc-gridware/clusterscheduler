@@ -303,7 +303,7 @@ static int Error(s_token *token_p, int expected) {
    if (token_p->tt!=T_ERROR){
       answer_list_add_sprintf(token_p->answer_list, STATUS_ESYNTAX,
                               ANSWER_QUALITY_ERROR, MSG_EVAL_EXPRESSION_PARSE_ERROR,
-                              token_p->s - token_p->expr , token_p->expr);
+                              static_cast<int>(token_p->s - token_p->expr), token_p->expr);
       ERROR(MSG_EVAL_EXPRESSION_PARSE_ERROR, (int)(token_p->s - token_p->expr) , token_p->expr);
       token_p->et=expected;
       token_p->tt=T_ERROR;

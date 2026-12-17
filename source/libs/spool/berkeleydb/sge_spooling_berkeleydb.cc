@@ -798,8 +798,7 @@ bool spool_berkeleydb_default_write_func(ocs::tom::ListPtr<ocs::tom::AN> *answer
    if (key == nullptr) {
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN,
                               ANSWER_QUALITY_WARNING,
-                              MSG_BERKELEY_NULLVALUEASKEY,
-                              rule.get<SPR_url>());
+                              SFNMAX, MSG_BERKELEY_NULLVALUEASKEY);
       ret = false;
    }
 

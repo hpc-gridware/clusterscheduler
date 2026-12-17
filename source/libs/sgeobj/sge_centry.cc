@@ -330,7 +330,7 @@ int centry_fill_and_check(const ocs::tom::Element<ocs::tom::CE> this_elem, ocs::
 
       default:
          answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                                 MSG_SGETEXT_UNKNOWN_ATTR_TYPE_U, type);
+                                 MSG_SGETEXT_UNKNOWN_ATTR_TYPE_U, static_cast<uint32_t>(type));
          DRETURN(-1);
    }
 
@@ -1179,14 +1179,12 @@ bool centry_elem_validate(const ocs::tom::ConstElement<ocs::tom::CE> centry,
          }
          if (centry.get<CE_consumable>() && relop != CMPLXEXCL_OP) {
             answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                                    MSG_INVALID_CENTRY_EXCL_S, attrname,
-                                    map_type2str(type));
+                                    MSG_INVALID_CENTRY_EXCL_S, attrname);
             ret = false;
          }
          if (relop == CMPLXEXCL_OP && !centry.get<CE_consumable>()) {
             answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                                    MSG_EXCL_MUST_BE_CONSUMABLE_S, attrname,
-                                    map_type2str(type));
+                                    MSG_EXCL_MUST_BE_CONSUMABLE_S, attrname);
             ret = false;
          }
 
@@ -1194,7 +1192,7 @@ bool centry_elem_validate(const ocs::tom::ConstElement<ocs::tom::CE> centry,
 
       default: /* error unknown type */
          answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                                 MSG_SGETEXT_UNKNOWN_ATTR_TYPE_U, type);
+                                 MSG_SGETEXT_UNKNOWN_ATTR_TYPE_U, static_cast<uint32_t>(type));
          ret = false;
          break;
    }
@@ -1340,7 +1338,7 @@ bool centry_elem_validate(const ocs::tom::ConstElement<ocs::tom::CE> centry,
                break;
             default:
                answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                                       MSG_SGETEXT_UNKNOWN_ATTR_TYPE_U, type);
+                                       MSG_SGETEXT_UNKNOWN_ATTR_TYPE_U, static_cast<uint32_t>(type));
                ret = false;
          }
       }
@@ -1367,7 +1365,7 @@ bool centry_elem_validate(const ocs::tom::ConstElement<ocs::tom::CE> centry,
 
             default:
                answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                                       MSG_SGETEXT_UNKNOWN_ATTR_TYPE_U, type);
+                                       MSG_SGETEXT_UNKNOWN_ATTR_TYPE_U, static_cast<uint32_t>(type));
                ret = false;
          }
       }

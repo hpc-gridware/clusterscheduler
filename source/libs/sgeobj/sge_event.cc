@@ -622,7 +622,7 @@ bool event_client_verify(const ocs::tom::ConstElement<ocs::tom::EV> event_client
    if (ret) {
       if (d_time < 1 || d_time > CL_DEFINE_CLIENT_CONNECTION_LIFETIME-5) {
          answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, 
-                                 MSG_EVENT_INVALIDDTIME_II, d_time,
+                                 MSG_EVENT_INVALIDDTIME_II, static_cast<int>(d_time),
                                  CL_DEFINE_CLIENT_CONNECTION_LIFETIME-5);
          ret = false;
          DPRINTF("d_time false\n");

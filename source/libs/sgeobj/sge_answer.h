@@ -113,7 +113,7 @@ std::string &ocs_answer_text_append(std::string &out, ocs::tom::ConstElement<ocs
 std::string &ocs_answer_list_text_append(std::string &out, ocs::tom::ConstList<ocs::tom::AN> alp);
 
 bool answer_list_add_sprintf(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, uint32_t status,
-                             answer_quality_t quality, const char *fmt, ...);
+                             answer_quality_t quality, const char *fmt, ...) __attribute__((format(printf, 4, 5)));
 
 bool answer_list_has_quality(const ocs::tom::ListPtr<ocs::tom::AN> *answer_list, 
                              answer_quality_t quality);
