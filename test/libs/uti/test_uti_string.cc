@@ -723,6 +723,90 @@ static void test_parse_args() {
 }
 
 /**
+ * @brief Tests for parse_quoted_command_line() and convert_arg_list_to_vector()  [T111–T123]
+ *
+ * parse_quoted_command_line() splits at whitespace, a single or double quoted
+ * section is one argument without its quotes, a quote inside an unquoted word is
+ * kept, escapes are not interpreted. An unterminated quote returns 1 (") or 2 (')
+ * and keeps the arguments before it. convert_arg_list_to_vector() gives an argv
+ * terminated by nullptr that points into the strings.
+ */
+static void test_parse_quoted_command_line() {
+   printf("\n--- parse_quoted_command_line ---\n");
+
+   // T111/T112: quoted sections with the other quote inside, surrounding whitespace
+   {
+      std::vector<std::string> v;
+      const int ret = parse_quoted_command_line("  foo \"bar trala 'hey hu'\"\t'x y' ", v);
+      CHECK(111, "quoted: return 0", ret == 0);
+      CHECK(112, "quoted: 'foo', 'bar trala 'hey hu'', 'x y'",
+            v.size() == 3 && v[0] == "foo" && v[1] == "bar trala 'hey hu'" && v[2] == "x y");
+   }
+
+   // T113: a closing quote ends the argument, a quote inside an unquoted word is kept
+   {
+      std::vector<std::string> v;
+      const int ret = parse_quoted_command_line("foo \"bar trala '\"hey hu'", v);
+      CHECK(113, "adjacent quote: 'foo', 'bar trala '', 'hey', 'hu''",
+            ret == 0 && v.size() == 4 && v[0] == "foo" && v[1] == "bar trala '" && v[2] == "hey" && v[3] == "hu'");
+   }
+
+   // T114: escapes are not interpreted
+   {
+      std::vector<std::string> v;
+      const int ret = parse_quoted_command_line(R"("foo \"bar huhu\" trala" hey)", v);
+      CHECK(114, "escapes: 'foo \\', 'bar', 'huhu\\\"', 'trala\"', 'hey'",
+            ret == 0 && v.size() == 5 && v[0] == "foo \\" && v[1] == "bar" && v[2] == "huhu\\\"" &&
+            v[3] == "trala\"" && v[4] == "hey");
+   }
+
+   // T115/T116: empty quotes give an empty argument, empty input and whitespace only give none
+   {
+      std::vector<std::string> v;
+      const int ret = parse_quoted_command_line("a '' \"\"", v);
+      CHECK(115, "empty quotes: 'a', '', ''", ret == 0 && v.size() == 3 && v[1].empty() && v[2].empty());
+      std::vector<std::string> e;
+      CHECK(116, "empty, blank and nullptr input: no argument",
+            parse_quoted_command_line("", e) == 0 && parse_quoted_command_line(" \t\n", e) == 0 &&
+            parse_quoted_command_line(nullptr, e) == 0 && e.empty());
+   }
+
+   // T117/T118: an unterminated double quote returns 1, the arguments before it are kept
+   {
+      std::vector<std::string> v;
+      const int ret = parse_quoted_command_line("foo \"bar trala hey hu", v);
+      CHECK(117, "unterminated \": return 1", ret == 1);
+      CHECK(118, "unterminated \": only 'foo'", v.size() == 1 && v[0] == "foo");
+   }
+
+   // T119: an unterminated single quote returns 2
+   {
+      std::vector<std::string> v;
+      const int ret = parse_quoted_command_line("a b 'c", v);
+      CHECK(119, "unterminated ': return 2, 'a', 'b'", ret == 2 && v.size() == 2 && v[1] == "b");
+   }
+
+   // T120: the arguments are appended to what the vector already holds
+   {
+      std::vector<std::string> v{"x"};
+      parse_quoted_command_line("y", v);
+      CHECK(120, "appends", v.size() == 2 && v[0] == "x" && v[1] == "y");
+   }
+
+   // T121/T122: argv from the arguments, nullptr terminated, pointing into the strings
+   {
+      std::vector<std::string> v{"rsh", "-p", "4711"};
+      const std::vector<char *> argv = convert_arg_list_to_vector(v);
+      CHECK(121, "argv: size 4, last nullptr", argv.size() == 4 && argv[3] == nullptr);
+      CHECK(122, "argv: elements point into the strings",
+            argv[0] == v[0].data() && argv[2] == v[2].data() && strcmp(argv[1], "-p") == 0);
+      std::vector<std::string> none;
+      CHECK(123, "argv of no argument: just nullptr",
+            convert_arg_list_to_vector(none).size() == 1 && convert_arg_list_to_vector(none)[0] == nullptr);
+   }
+}
+
+/**
  * @brief Tests for stra_from_str()  [T96–T97]
  *
  * stra_from_str() splits a qstat profile into its words and skips lines that
@@ -841,6 +925,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_jobname();
    test_string_list();
    test_parse_args();
+   test_parse_quoted_command_line();
    test_stra_from_str();
    test_file2string();
    test_ocs_sprintf();

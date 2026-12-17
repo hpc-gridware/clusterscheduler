@@ -42,9 +42,7 @@
 
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_rmon_macros.h"
-#include "uti/sge_sl.h"
 #include "uti/sge_string.h"
-#include "uti/ocs_Alloc.h"
 #include "uti/sge_log.h"
 
 /** @brief Count the arguments a string would split into
@@ -123,48 +121,41 @@ std::vector<std::string> sge_parse_args(const char *args) {
    DRETURN(pargs);
 }
 
-/* command will be modifed in this function!
- * The elements of the sl_args list are pointers to parts of command,
- * i.e. if command is freed all datas of all elements are freed, too
- */
-/* Return values:
- * 0 - OK
- * 1 - unmatched quote "
- * 2 - unmatched quote '
- */
 /**
  * @brief Parses a command line with quoted arguments
  *
- * Parses a command line with quoted arguments and stores the single
- * arguments into a SGE simple list (sge_sl). The command line is modified
- * during the parse process. This function recognizes the quotes <tt>&quot;</tt>
+ * Parses a command line with quoted arguments and appends the single
+ * arguments to @p args. This function recognizes the quotes <tt>&quot;</tt>
  * and <tt>'</tt>. It cannot handle escaped quotes, see the last example.
+ * A closing quote ends an argument even if no whitespace follows it, an
+ * opening quote inside an unquoted argument is kept as an ordinary character.
  *
  * @code
  * command line: foo "bar trala 'hey hu'"
- * list:
+ * args:
  * + foo
  * + bar trala 'hey hu'
  *
  * command line: 'foo bar' trala "hey" hu
- * list:
+ * args:
  * + foo bar
  * + trala
  * + hey
  * + hu
  *
  * command line: foo "bar trala '"hey hu'
- * list:
+ * args:
  * + foo
  * + bar trala '
- * + hey hu'
+ * + hey
+ * + hu'
  *
  * command line: "foo \"bar huhu\" trala" hey
- * list:
+ * args:
  * + foo \
  * + bar
- * + huhu\
- * +  trala
+ * + huhu\"
+ * + trala"
  * + hey
  * @endcode
  *
@@ -172,130 +163,87 @@ std::vector<std::string> sge_parse_args(const char *args) {
  * <tt>foo &quot;bar trala hey hu</tt> yields the single argument
  * <tt>foo</tt> and the return value 1.
  *
- * @param command the command line to be parsed. @p command gets modified during the parse process, so provide a copy of the real command line if you need it afterwards.
- * @param sl_args pointer to the list where the single arguments get stored to. This must be a properly created list (using #sge_sl_create). In case of error, the list contains all arguments not including the last quoted one (with the missing closing quote)
+ * @param command the command line to be parsed, it is not modified; nullptr is treated like an empty command line
+ * @param args receives the arguments, appended at the end. In case of error, it contains all arguments up to, but
+ *             not including, the one with the missing closing quote
  *
  * @return 0 on success, 1 on an unterminated double quote, 2 on an
  *         unterminated single quote
  *
- * @note MT-NOTE: parse_quoted_command_line() is not MT safe
+ * @note MT-NOTE: parse_quoted_command_line() is MT safe
  */
-int parse_quoted_command_line(
-        char *command,
-        sge_sl_list_t *sl_args) {
-   const char quotes[] = "\"\'";
-   char last_quote = 0;
-   char *p_cur_arg = nullptr;
-   char *p_cur_char = command;
+int parse_quoted_command_line(const char *const command, std::vector<std::string> &args) {
+   if (command == nullptr) {
+      return 0;
+   }
 
+   const char *p_cur_char = command;
    while (*p_cur_char != '\0') {
-      /* skip leading whitespaces */
-      while (isspace(*p_cur_char)) {
+      // skip leading whitespace
+      while (isspace(static_cast<unsigned char>(*p_cur_char))) {
          p_cur_char++;
       }
 
-      /* quoted argument */
-      if (*p_cur_char == quotes[0] || *p_cur_char == quotes[1]) {
-         /* save this opening quote, so we know when this term ends */
-         last_quote = *p_cur_char;
-
-         /* skip quote */
-         p_cur_char++;
-
-         /* here the current argument begins */
-         p_cur_arg = p_cur_char;
-
-         /* search for closing quote */
-         while (*p_cur_char != '\0' && *p_cur_char != last_quote) {
+      if (*p_cur_char == '"' || *p_cur_char == '\'') {
+         // quoted argument: it ends at the matching closing quote
+         const char quote = *p_cur_char++;
+         const char *p_cur_arg = p_cur_char;
+         while (*p_cur_char != '\0' && *p_cur_char != quote) {
             p_cur_char++;
          }
          if (*p_cur_char == '\0') {
-            /* closing quote is missing! */
-            int ret = 1;
-            if (last_quote == '\'') {
-               ret = 2;
-            }
-            return ret;
-         } else {
-            /* replace closing quote with '\0' to terminate this argument */
-            *p_cur_char = '\0';
-            /* add current argument to argument list */
-            sge_sl_insert(sl_args, p_cur_arg, SGE_SL_BACKWARD);
-            /* move on to next argument in command line */
+            // the closing quote is missing
+            return quote == '\'' ? 2 : 1;
+         }
+         args.emplace_back(p_cur_arg, p_cur_char);
+         // skip the closing quote
+         p_cur_char++;
+      } else if (*p_cur_char != '\0') {
+         // unquoted argument: it ends at the next whitespace or at the end of the line
+         const char *p_cur_arg = p_cur_char;
+         while (*p_cur_char != '\0' && !isspace(static_cast<unsigned char>(*p_cur_char))) {
             p_cur_char++;
          }
-      } else if (*p_cur_char != '\0') {  /* unquoted argument */
-         /* here the current argument begins */
-         p_cur_arg = p_cur_char;
-
-         /* search trailing whitespace */
-         while (*p_cur_char != '\0' && !isspace(*p_cur_char)) {
-            p_cur_char++;
-         }
-
-         /*
-          * only if we are not at the end of the line, we have to terminate this
-          * argument and move on to the next argument.
-          */
+         args.emplace_back(p_cur_arg, p_cur_char);
+         // skip the terminating whitespace
          if (*p_cur_char != '\0') {
-            /* replace trailing whitspace with '\0' to terminate this argument */
-            *p_cur_char = '\0';
-            /* move on to next argument in command line */
             p_cur_char++;
          }
-         /* add current argument to argument list */
-         sge_sl_insert(sl_args, p_cur_arg, SGE_SL_BACKWARD);
       }
    }
    return 0;
 }
 
 /**
- * @brief Creates an argument vector from a list
+ * @brief Creates an argument vector from a list of arguments
  *
- * Takes the list of arguments (i.e. a list of strings) and creates an
- * argument vector out of it, like you get it in the main() function.
- * The strings in the argument vector are still the ones from the argument
- * list, i.e. the string buffers are not copied, the elements of the
- * argument vector just point to them.
+ * Creates an argument vector out of @p args, like you get it in the main()
+ * function. The strings are not copied, the elements of the argument vector
+ * point into the buffers of the strings in @p args, so @p args must neither be
+ * changed nor destroyed while the argument vector is in use. @p args is taken
+ * by non-const reference because <tt>execv()</tt> and its siblings want
+ * <tt>char *const argv[]</tt>: the elements are taken from
+ * <tt>std::string::data()</tt>, no cast is needed.
  *
  * @code
- * sge_sl_list_t *sl_args;
- * char          **args;
- * char          command_line[] = "foo bla \"trala\"";
- *
- * sge_sl_create(&sl_args);
- *
- * parse_quoted_command_line(command_line, sl_args);
- * convert_arg_list_to_vector(sl_args, &args);
- *
- * ... use args ...
- * ... done using args ...
- * sge_sl_destroy(&sl_args, nullptr);
+ * std::vector<std::string> args;
+ * parse_quoted_command_line("foo bla \"trala\"", args);
+ * auto argv = convert_arg_list_to_vector(args);
+ * execvp(argv[0], argv.data());
  * @endcode
  *
- * @param sl_args a list with single C strings as elements
- * @param pargs an argument vector like main() provides, filled with all arguments from the list. This argument vector is terminated by an element that points to nullptr.
+ * @param args the arguments; they have to outlive the returned vector
  *
- * @return The length of the argument vector including the terminal nullptr element.
+ * @return the argument vector, terminated by a nullptr element, so its size is the number of arguments plus one
  *
- * @note MT-NOTE: convert_arg_list_to_vector() is not MT safe
+ * @note MT-NOTE: convert_arg_list_to_vector() is MT safe
  */
-int convert_arg_list_to_vector(
-        sge_sl_list_t *sl_args,
-        char ***pargs) {
-   sge_sl_elem_t *pelem;
-   auto count = sge_sl_get_elem_count(sl_args);
-   *pargs = ocs::uti::c_alloc_uninit<char *>(count + 1);
-
-   int i = 0;
-   for_each_sl(pelem, sl_args) {
-      (*pargs)[i++] = (char *)pelem->data;
+std::vector<char *> convert_arg_list_to_vector(std::vector<std::string> &args) {
+   std::vector<char *> argv;
+   argv.reserve(args.size() + 1);
+   for (auto &arg : args) {
+      argv.push_back(arg.data());
    }
-   (*pargs)[i] = nullptr;
-
-   return count + 1;
+   argv.push_back(nullptr);
+   return argv;
 }
-
-
-

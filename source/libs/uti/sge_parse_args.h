@@ -39,12 +39,10 @@
 #include <string>
 #include <vector>
 
-#include "sge_sl.h"
-
 int sge_quick_count_num_args(const char *args);
 
 std::vector<std::string> sge_parse_args(const char *args);
 
-int parse_quoted_command_line(char *command, sge_sl_list_t *sl_args);
+int parse_quoted_command_line(const char *command, std::vector<std::string> &args);
 
-int convert_arg_list_to_vector(sge_sl_list_t *sl_args, char ***pargs);
+std::vector<char *> convert_arg_list_to_vector(std::vector<std::string> &args);

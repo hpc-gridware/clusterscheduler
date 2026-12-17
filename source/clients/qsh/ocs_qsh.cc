@@ -48,6 +48,7 @@
 #include <cstdlib>
 #include <optional>
 #include <string>
+#include <vector>
 #include <sge_io.h>
 #include <sys/types.h>
 #include <sys/socket.h>
@@ -64,7 +65,6 @@
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_string_format.h"
 #include "uti/sge_signal.h"
-#include "uti/sge_sl.h"
 #include "uti/sge_stdio.h"
 #include "uti/sge_string.h"
 #include "uti/sge_unistd.h"
@@ -138,7 +138,7 @@ static bool g_new_interactive_job_support = false;
 static int open_qrsh_socket(int *port, ocs::tom::ConstList<ocs::tom::RN> port_range);
 static int wait_for_qrsh_socket(int sock, int timeout);
 static int get_remote_exit_code(int sock);
-static const char *quote_argument(const char *arg);
+static std::string quote_argument(const char *arg);
 static int parse_result_list(ocs::tom::ConstList<ocs::tom::AN> alp, int *alp_error);
 static int start_client_program(const char *client_name,
                                 ocs::tom::ConstList<ocs::tom::SPA> opts_qrsh,
@@ -499,41 +499,24 @@ static int get_remote_exit_code(int sock) {
  * @brief Quote an argument
  *
  * Encloses the contents of string arg into quotes ('').
- * Memory for the new string is allocated with ocs::uti::c_alloc_uninit().
- * It is in the responsibility of the user to free this memory.
  *
  * @code
- * const char *quoted = quote_argument("test");
- * printf("%s\n", quoted);
- * ocs::uti::c_free(quoted);
+ * const std::string quoted = quote_argument("test");
+ * printf("%s\n", quoted.c_str());
  * @endcode
  *
- * @param arg the argument string to quote
+ * @param arg the argument string to quote, must not be nullptr; single quotes in it are not escaped
  *
  * @return the quoted string
  *
  * @note Function might be moved to some library, same code is used in other
  *       modules.
  */
-static const char *quote_argument(const char *arg) {
-   DENTER(TOP_LAYER);
-
-   char *new_arg = nullptr;
-
-   if (arg == nullptr) {
-      return arg;
-   }
-
-   size_t new_arg_size = strlen(arg) + 3;
-   new_arg = ocs::uti::c_alloc_uninit<char>(new_arg_size);
-
-   if (new_arg == nullptr) {
-      ERROR(SFNMAX, MSG_QSH_MALLOCFAILED);
-      DRETURN(nullptr);
-   }
-
-   snprintf(new_arg, new_arg_size, "'%s'", arg);
-   DRETURN(new_arg);
+static std::string quote_argument(const char *const arg) {
+   std::string quoted = "'";
+   quoted += arg;
+   quoted += '\'';
+   return quoted;
 }
 
 /**
@@ -602,7 +585,7 @@ static int parse_result_list(const ocs::tom::ConstList<ocs::tom::AN> alp, int *a
  * @param noshell shall command be executed without wrapping login shell
  * @param sock socket descriptor of connection to qlogin_starter
  *
- * @return returncode of the executed command or EXIT_FAILURE, if exec failed ***************************************************************************
+ * @return returncode of the executed command, 1 if fork() failed; the child exits with EXIT_FAILURE if exec failed
  */
 static int start_client_program(const char *client_name,
                                 ocs::tom::ConstList<ocs::tom::SPA> opts_qrsh,
@@ -671,71 +654,57 @@ static int start_client_program(const char *client_name,
          }
       }
    } else {
-      sge_sl_list_t *sl_args;
-      char          shellpath[SGE_PATH_MAX];
-      char          **args;
-      char          *command = strdup(client_name); /* needn't be freed, as we exec */
-      int           ret;
-
-      /* create an argument list */
-      if (!sge_sl_create(&sl_args)) {
-         ERROR(SFNMAX, MSG_SGETEXT_NOMEM);
-         exit(EXIT_FAILURE);
-      }
-
-      /* split command command line into single arguments in argument list */
-      ret = parse_quoted_command_line(command, sl_args);
+      /* split the command line into single arguments */
+      std::vector<std::string> args;
+      const int ret = parse_quoted_command_line(client_name, args);
       if (ret != 0) {
          ERROR(MSG_QSH_UNMATCHED_C, ret==1 ? '\"' : '\'');
          exit(EXIT_FAILURE);
       }
 
-      /* add additional arguments to argument list */
+      /* add additional arguments */
       if (is_rsh || is_rlogin) {
          sge_set_def_sig_mask(nullptr, nullptr);
          sge_unblock_all_signals();
 
          if (is_rsh && nostdin) {
-            sge_sl_insert(sl_args, (void *)"-n", SGE_SL_BACKWARD);
+            args.emplace_back("-n");
          }
 
-         sge_sl_insert(sl_args, (void *)"-p", SGE_SL_BACKWARD);
-         sge_sl_insert(sl_args, (void*)port, SGE_SL_BACKWARD);
-         sge_sl_insert(sl_args, (void*)host, SGE_SL_BACKWARD);
+         args.emplace_back("-p");
+         args.emplace_back(port);
+         args.emplace_back(host);
          if (is_rsh) {
-            snprintf(shellpath, sizeof(shellpath), "%s/qrsh_starter", utilbin_dir);
-            sge_sl_insert(sl_args, (void *)"exec", SGE_SL_BACKWARD);
-            sge_sl_insert(sl_args, (void*)quote_argument(shellpath), SGE_SL_BACKWARD);
-            sge_sl_insert(sl_args, (void*)quote_argument(job_dir), SGE_SL_BACKWARD);
+            std::string shellpath = utilbin_dir;
+            shellpath += "/qrsh_starter";
+            args.emplace_back("exec");
+            args.push_back(quote_argument(shellpath.c_str()));
+            args.push_back(quote_argument(job_dir));
             if (noshell) {
-               sge_sl_insert(sl_args, (void *)"noshell", SGE_SL_BACKWARD);
+               args.emplace_back("noshell");
             }
          }
       } else {
-         sge_sl_insert(sl_args, (void*)host, SGE_SL_BACKWARD);
-         sge_sl_insert(sl_args, (void*)port, SGE_SL_BACKWARD);
+         args.emplace_back(host);
+         args.emplace_back(port);
       }
 
-      /* convert argument list to argument vector */
-      convert_arg_list_to_vector(sl_args, &args);
-
-      /* destroy the argument list, keep the argument buffers */
-      sge_sl_destroy(&sl_args, nullptr);
+      /* the argument vector points into args, which lives until execvp() replaces the process */
+      const std::vector<char *> argv = convert_arg_list_to_vector(args);
 
 #if 0
       /* just for debugging purposes */
       {
-         int i;
          fflush(stdout); fflush(stderr);
-         for(i = 0; args[i] != nullptr; i++) {
-            printf("qsh: args[%d] = %s\n", i, args[i]);
+         for (std::size_t i = 0; argv[i] != nullptr; i++) {
+            printf("qsh: args[%zu] = %s\n", i, argv[i]);
          }
          fflush(stdout); fflush(stderr);
       }
 #endif
 
-      execvp(args[0], args);
-      ERROR(MSG_EXEC_CANTEXECXYZ_SS, args[0], ocs_strerror(errno));
+      execvp(argv[0], argv.data());
+      ERROR(MSG_EXEC_CANTEXECXYZ_SS, argv[0], ocs_strerror(errno));
       exit(EXIT_FAILURE);
    }
 
