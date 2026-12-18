@@ -37,8 +37,9 @@
  */
 
 
-#include <unistd.h>
+#include <atomic>
 #include <cstdio>
+#include <unistd.h>
 
 #include "test_uti_lock_main.h"
 
@@ -48,15 +49,24 @@
 #define THREAD_COUNT 8      ///< how many threads contend for the lock
 #define THREAD_RUN_TIME 15   ///< how long they keep at it, in seconds
 
-static int thread_count;
+static std::atomic<int> thread_count{0};   ///< hands out the thread ids of one round
 static uint32_t maxlocks;
 static uint32_t results[THREAD_COUNT];
 
 static void *thread_function(void *anArg);
 
-void set_thread_count(int count) {
+/** @brief Prepare a new round of threads
+ *
+ * Resets the thread id counter and the per-thread results, so that a slot no thread wrote in this round reads 0
+ * instead of the value of an earlier round.
+ *
+ * @param count number of threads of the round (unused)
+ */
+void set_thread_count([[maybe_unused]] const int count) {
    thread_count = 0;
-   return;
+   for (auto &result : results) {
+      result = 0;
+   }
 }
 
 
@@ -77,12 +87,20 @@ void *get_thread_func_arg() {
    return nullptr;
 }
 
-static void *thread_function(void *anArg) {
+/** @brief Thread function: take the global lock as often as possible for THREAD_RUN_TIME seconds
+ *
+ * The thread id is drawn atomically: the threads of a round start concurrently, and a plain `thread_count++` let two
+ * of them draw the same id, which left another id's result at 0.
+ *
+ * @param anArg unused
+ * @return always nullptr
+ */
+static void *thread_function([[maybe_unused]] void *anArg) {
    DENTER(TOP_LAYER);
 
-   uint64_t start = sge_get_gmt64();
+   const uint64_t start = sge_get_gmt64();
    uint32_t count = 0;
-   int thread_id = thread_count++;
+   const int thread_id = thread_count.fetch_add(1);
    bool read_thread = true;
    bool do_loop = true;
 
@@ -115,7 +133,16 @@ static void *thread_function(void *anArg) {
    DRETURN(nullptr);
 }
 
-static int is_in_tolerance(uint32_t value1, uint32_t value2, u_int accepted_tolerance) {
+/** @brief Check whether the larger of two values is at most accepted_tolerance times the smaller one
+ *
+ * A smaller value of 0 is always out of tolerance: a thread that never got the lock starved.
+ *
+ * @param value1 first value
+ * @param value2 second value
+ * @param accepted_tolerance maximum accepted ratio between the larger and the smaller value
+ * @return 0 if the values are within the tolerance, 1 otherwise
+ */
+static int is_in_tolerance(const uint32_t value1, const uint32_t value2, const u_int accepted_tolerance) {
    uint32_t first, second;
    int ret = 0;
 
@@ -126,18 +153,35 @@ static int is_in_tolerance(uint32_t value1, uint32_t value2, u_int accepted_tole
       first = value2;
       second = value1;
    }
-   if (first / second > accepted_tolerance) {
+   if (second == 0) {
+      printf("error: compared value is 0 (other value %u), expected was a max. tolerance of %u\n", first,
+             accepted_tolerance);
+      ret = 1;
+   } else if (first / second > accepted_tolerance) {
       printf("error: tolerance is %d, expected was a max. of %d\n", (int) (first / second), accepted_tolerance);
       ret = 1;
    }
    return ret;
 }
 
-int validate(int count) {
+/** @brief Validate the results of one round
+ *
+ * Every thread must have got the lock about as often as the mean of the round, and in a round with more than one
+ * thread every thread must have got at least about half as many locks as the single thread of the first round.
+ *
+ * @param count number of threads of the round
+ * @return 0 if the round is valid, 1 otherwise
+ */
+int validate(const int count) {
    uint32_t sum = 0;
    uint32_t mean;
    int i;
    int ret = 0;
+
+   if (count <= 0 || count > THREAD_COUNT) {
+      printf("error: invalid thread count %d\n", count);
+      return 1;
+   }
 
    /* compute mean value */
    for (i = 0; i < count; i++) {

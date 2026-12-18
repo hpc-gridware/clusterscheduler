@@ -22,6 +22,7 @@
  * @brief Unit tests for lock trylock in `libs/uti`
  */
 
+#include <atomic>
 #include <random>
 
 #include <unistd.h>
@@ -38,12 +39,15 @@
 #define THREAD_COUNT 8      ///< how many threads contend for the lock
 #define THREAD_RUN_TIME 60   ///< how long they keep at it, in seconds
 
-static int thread_count;
+static std::atomic<int> thread_count{0};   ///< hands out the thread ids of one round
 static uint32_t results[THREAD_COUNT];
 
 static void *thread_function(void *anArg);
 
-void set_thread_count(int count) {
+/** @brief Prepare a new round of threads
+ * @param count number of threads of the round (unused)
+ */
+void set_thread_count([[maybe_unused]] const int count) {
    thread_count = 0;
 }
 
@@ -95,12 +99,16 @@ int getRandomNumber(const int min = 20, const int max = 1000) {
     return dis(gen); // Generate and return the random number
 }
 
-static void *thread_function(void *anArg) {
+/** @brief Thread function: thread 0 takes the global lock for writing, all others for reading, for THREAD_RUN_TIME s
+ * @param anArg unused
+ * @return always nullptr
+ */
+static void *thread_function([[maybe_unused]] void *anArg) {
    DENTER(TOP_LAYER);
 
    const uint64_t start = sge_get_gmt64();
    uint32_t count = 0;
-   const int thread_id = thread_count++;
+   const int thread_id = thread_count.fetch_add(1);   // atomic: the threads of a round start concurrently
    bool read_thread = true;
    constexpr bool do_loop = true;
 
