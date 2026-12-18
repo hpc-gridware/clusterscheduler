@@ -33,6 +33,9 @@
  ************************************************************************/
 /*___INFO__MARK_END__*/
 
+#include <utility>
+#include <vector>
+
 #include "cull/cull.h"
 
 typedef int (*sge_node_func_t) (lListElem *node, void *ptr);
@@ -42,7 +45,8 @@ namespace ocs {
       static constexpr auto DEFAULT_NODE_NAME = "default";
 
       static void
-      add_auto_user(lListElem *node, const char *user_name, const char *proj_name);
+      add_auto_user(lListElem *node, const char *user_name, const char *proj_name,
+                    std::vector<std::pair<lListElem *, lListElem *>> &pending);
 
    public:
 

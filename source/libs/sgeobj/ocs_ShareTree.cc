@@ -359,37 +359,63 @@ ocs::ShareTree::set_node_project_flag(lListElem *node, const lList *project_list
    }
 }
 
-/** @brief Adds a tmp-user node for a user if a default node exists
+/** @brief Makes a tmp-user node for a user if the search for the user ends on a default node
+ *
+ * The temporary node is a copy of the default node without its children, named after the user. It is not
+ * appended yet but recorded together with the default node, see ocs_sharetree_append_pending(). The children
+ * of the default node are taken out while the copy is made, so the copy costs the same however many users
+ * the default node already stands for (CS-3504).
  *
  * @param node The root of the share tree to search.
  * @param user_name The name of the user to add.
- * @param proj_name The name of the project to check against.
+ * @param proj_name The name of the project to check against, nullptr outside of projects.
+ * @param pending Receives the default node and the temporary node to be appended to it.
  */
 void
-ocs::ShareTree::add_auto_user(lListElem *node, const char *user_name, const char *proj_name) {
+ocs::ShareTree::add_auto_user(lListElem *node, const char *user_name, const char *proj_name,
+                              std::vector<std::pair<lListElem *, lListElem *>> &pending) {
    if (lListElem *default_node = search_user_project_node(node, user_name, proj_name, nullptr, node);
        default_node != nullptr && !strcmp(DEFAULT_NODE_NAME, lGetString(default_node, STN_name))) {
 
-      // Create a new node for the user
+      // Create a new node for the user: a copy of the default node, made while its children are taken out
+      lList *children = nullptr;
+      lXchgList(default_node, STN_children, &children);
       lListElem *tmp_node = lCopyElem(default_node);
+      lXchgList(default_node, STN_children, &children);
       lSetString(tmp_node, STN_name, user_name);
-      lSetList(tmp_node, STN_children, nullptr);
       lSetUlong(tmp_node, STN_temp, 1);
 
-      // Add the new node as a child of the parent
-      lList *children = lGetListRW(default_node,STN_children);
+      pending.emplace_back(default_node, tmp_node);
+   }
+}
+
+/** @brief Appends the recorded tmp-user nodes to their default nodes, in the order they were made
+ *
+ * @param pending The default nodes and the temporary nodes, emptied here.
+ */
+static void
+ocs_sharetree_append_pending(std::vector<std::pair<lListElem *, lListElem *>> &pending) {
+   for (auto [default_node, tmp_node] : pending) {
+      lList *children = lGetListRW(default_node, STN_children);
       if (children == nullptr) {
          children = lCreateList("display", STN_Type);
          lSetList(default_node, STN_children, children);
       }
       lAppendElem(children, tmp_node);
    }
+   pending.clear();
 }
 
 /** @brief Adds a tmp-user node for each user in the user list
  *
  * This function iterates over the user list and adds a temporary node
  * for each user if a default node exists in the share tree.
+ *
+ * The temporary nodes of one project (and of the pass outside of projects) are appended after all users of
+ * that pass are searched. A temporary node of the pass changes the result of no other search of the same
+ * pass as long as the user names in user_list are unique, which the master list guarantees; appended at once
+ * it would make every later search walk all temporary nodes added before, which made the function quadratic in
+ * the number of users (CS-3504).
  *
  * @param node The root of the share tree to search.
  * @param user_list The list of users to add.
@@ -400,6 +426,7 @@ void
 ocs::ShareTree::add_all_auto_users(lListElem *node, const lList *user_list, const lList *project_list, const lList *acl_list) {
    set_node_project_flag(node, project_list);
 
+   std::vector<std::pair<lListElem *, lListElem *>> pending;
    const lListElem *user, *project;
    for_each_ep(project, project_list) {
       // check projects acl/xacl if the users are allowed
@@ -412,9 +439,10 @@ ocs::ShareTree::add_all_auto_users(lListElem *node, const lList *user_list, cons
             if (const char *user_name = lGetString(user, UU_name);
                 sge_has_access_(user_name, nullptr, nullptr, acl, xacl, acl_list)) {
 
-               add_auto_user(node, user_name, proj_name);
+               add_auto_user(node, user_name, proj_name, pending);
             }
          }
+         ocs_sharetree_append_pending(pending);
       }
    }
 
@@ -422,8 +450,9 @@ ocs::ShareTree::add_all_auto_users(lListElem *node, const lList *user_list, cons
       for_each_ep(user, user_list) {
          const char *user_name = lGetString(user, UU_name);
 
-         add_auto_user(node, user_name, nullptr);
+         add_auto_user(node, user_name, nullptr, pending);
       }
+      ocs_sharetree_append_pending(pending);
    }
 
 }
