@@ -38,14 +38,15 @@
  * The ocs::qconf_action_provider of the action USAGE_CLEAR. The usage is
  * cleared in memory; the objects are written to the spool afterwards by the
  * share tree spool handler, so a qmaster that dies before it ran brings the
- * old usage back, as it does with booked usage.
+ * old usage back, as it does with booked usage. A dry run (CS-3612) reports
+ * the users and projects whose usage would be cleared and changes nothing.
  *
  * @param packet the client request, for the session the events belong to
  * @param task the GDI task being answered
  * @param monitor for monitoring qmaster threads
- * @param parameter the action; it takes no arguments
- * @param answer_list receives the reason of a failure
- * @return true when the usage of every user and project was cleared
+ * @param parameter the action; its only argument is the dry-run flag ocs::QConfActionParameter::ARG_DRY
+ * @param answer_list receives the reason of a failure, or the report of a dry run
+ * @return true when the usage of every user and project was cleared, or reported in a dry run
  */
 bool
 qconf_usage_clear_from_procedure(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monitor,

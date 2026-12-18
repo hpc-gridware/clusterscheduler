@@ -217,11 +217,12 @@ Please note that this command-line switch will be removed from xxQS_NAMExx with 
 ## -dry
 Modifier for the file and directory based add and modify operations (`-A`*obj* and `-M`*obj*, including `-Arqs`,
 `-Mrqs`, `-Mc`, `-Aconf` and `-Mconf`) and for every delete operation (`-d`*obj* and `-D`*obj*, including `-de`,
-`-dconf`, `-Dconf`, `-Drqs` and `-dstree`). The requested actions are validated and reported (for example
-`[dry-run] would add "name"`) but nothing is changed. Useful for checking a directory of definitions before applying
-it. A delete under `-dry` reports each object it would delete and refuses a name that does not exist; whether
-xxqs_name_sxx_qmaster(8) would refuse a delete for another reason, for example because the object is still
-referenced, is only found out by deleting.
+`-dconf`, `-Dconf`, `-Drqs` and `-dstree`), and for `-clearusage`. The requested actions are validated and reported (for
+example `[dry-run] would add "name"`) but nothing is changed. Useful for checking a directory of definitions before
+applying it. A delete under `-dry` reports each object it would delete and refuses a name that does not exist; whether
+xxqs_name_sxx_qmaster(8) would refuse a delete for another reason, for example because the object is still referenced,
+is only found out by deleting. `-clearusage` under `-dry` reports each user and project whose usage it would clear and
+how many of them there are, and clears nothing.
 
 Every other option that changes something has no dry mode, including the export options (`-S`*obj*), which write
 files. A command line that combines `-dry` with such an option is refused as a whole before any of it is carried out,
@@ -275,6 +276,10 @@ with the next share tree tick (`STREE_TICK_INTERVAL` in xxqs_name_sxx_conf(5)). 
 written to the spooling database afterwards, together with the booked usage, at the interval set by `STREE_SPOOL_INTERVAL` in
 xxqs_name_sxx_conf(5). If xxqs_name_sxx_qmaster(8) terminates abnormally before that, the usage of the objects
 not yet written is restored when it starts again. A regular shutdown writes all of them.
+
+With `-dry` nothing is cleared: each user and project that has usage is reported (for example
+`[dry-run] would clear the usage of user "name"`), followed by the number of users and projects. Requires
+root/manager privileges, with and without `-dry`.
 
 ## -cq *wc_queue_list*
 Cleans queue from jobs which haven't been reaped. Primarily a development tool. Requires root/manager/operator

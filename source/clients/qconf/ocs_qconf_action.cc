@@ -191,6 +191,7 @@ struct qconf_action_entry {
    /// a message of its own for a short command line, or nullptr
    bool (*missing)(const qconf_op &op, ocs::tom::ListPtr<ocs::tom::AN> *alpp);
    bool (*failed)(const qconf_op &op);                              ///< whether the usage follows a failure, or nullptr
+   bool dry = false;                                                ///< whether qmaster answers it under -dry (CS-3612)
 };
 
 /** @brief The switches that run a qconf action (CS-2962, CS-2967)
@@ -198,7 +199,8 @@ struct qconf_action_entry {
  * "-purge" (CS-2948), the access list membership (CS-2959), "-clearusage"
  * (CS-2963) and the share tree nodes (CS-2966). Each row names the action and
  * the object list it is addressed to, which is the list qmaster's permission
- * check asks about, and the hooks that keep what each switch did on its own.
+ * check asks about, the hooks that keep what each switch did on its own, and
+ * whether the switch has a dry mode.
  */
 static constexpr qconf_action_entry qconf_action_table[] = {
    {"-purge", ocs::QConfActionParameter::QUEUE_PURGE, ocs::gdi::Target::CQ_LIST,
@@ -248,7 +250,9 @@ static constexpr qconf_action_entry qconf_action_table[] = {
        return qconf_action_stnode_args(op, a, ocs::QConfActionParameter::OP_DELETE);
     },
     nullptr, nullptr},
-   {"-clearusage", ocs::QConfActionParameter::USAGE_CLEAR, ocs::gdi::Target::UU_LIST, nullptr, nullptr, nullptr},
+   /* CS-3612: the only action with a dry mode, qmaster reports the users and projects it would clear */
+   {"-clearusage", ocs::QConfActionParameter::USAGE_CLEAR, ocs::gdi::Target::UU_LIST, nullptr, nullptr, nullptr,
+    true},
 };
 
 /** @brief One switch that changes the members of a reserved host group (CS-2985) */
@@ -361,6 +365,16 @@ qconf_run_reserved_hgroup(std::ostream &os, const ocs::QConfParameterClient &par
    DRETURN(ok ? QConfOpResult::OK : QConfOpResult::FAILED);
 }
 
+bool
+ocs_qconf_action_honours_dry(const qconf_op &op) {
+   for (const qconf_action_entry &e : qconf_action_table) {
+      if (op.token == e.switch_name) {
+         return e.dry;
+      }
+   }
+   return false;
+}
+
 QConfOpResult
 qconf_run_action(std::ostream &os, const ocs::QConfParameterClient &param, const qconf_op &op,
                  ocs::tom::ListPtr<ocs::tom::AN> *alpp) {
@@ -394,6 +408,9 @@ qconf_run_action(std::ostream &os, const ocs::QConfParameterClient &param, const
    ocs::QConfActionParameter action(entry->action);
    if (entry->args != nullptr && !entry->args(op, action, alpp)) {
       DRETURN(QConfOpResult::FAILED);
+   }
+   if (entry->dry && qconf_opt_dry_run) {
+      action.set_arg(ocs::QConfActionParameter::ARG_DRY, ocs::QConfActionParameter::ARG_TRUE);
    }
 
    if (param.get_exec_context() != ocs::ProcedureParameter::ExecContext::SERVER) {

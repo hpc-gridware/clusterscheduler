@@ -33,6 +33,18 @@
 #include "sgeobj/sge_answer.h"
 
 /**
+ * @brief Whether an action switch previews under "-dry" (CS-3612)
+ *
+ * Only "-clearusage" has a dry mode: qmaster reports the users and projects
+ * whose usage it would clear and changes nothing.
+ *
+ * @param op the operation
+ * @return true when the switch is an action with a dry mode
+ */
+bool
+ocs_qconf_action_honours_dry(const qconf_op &op);
+
+/**
  * @brief Run one operation from qconf_action_table, if it is one
  *
  * In the order the blocks had: a short command line is reported, the

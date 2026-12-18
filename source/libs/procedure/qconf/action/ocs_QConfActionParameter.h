@@ -56,7 +56,7 @@ namespace ocs {
       // the actions
       static constexpr auto QUEUE_PURGE = "queue_purge";         ///< `-purge` (CS-2948)
       static constexpr auto USERSET_MEMBERS = "userset_members"; ///< `-au`/`-du`/`-am`/`-ao`/`-dm`/`-do` (CS-2959)
-      static constexpr auto USAGE_CLEAR = "usage_clear";         ///< `-clearusage` (CS-2963), takes no arguments
+      static constexpr auto USAGE_CLEAR = "usage_clear";         ///< `-clearusage` (CS-2963), ARG_DRY only (CS-3612)
       static constexpr auto SHARETREE_NODES = "sharetree_nodes"; ///< `-astnode`/`-mstnode`/`-dstnode` (CS-2966)
       static constexpr auto OBJECT_DELETE = "object_delete";     ///< `-d<obj>`/`-D<obj>`, `-de`, `-dconf`, `-dstree` (CS-2983)
       static constexpr auto HGROUP_MEMBERS = "hgroup_members";   ///< `-ah`/`-as`/`-dh`/`-ds` (CS-2985)
@@ -90,7 +90,8 @@ namespace ocs {
                                                             ///< line; empty for a name list
       static constexpr auto ARG_SKIP_MISSING = "skip_missing"; ///< ARG_TRUE: a name that does not exist is a
                                                                 ///< warning and is skipped, as for "-D<obj>"
-      static constexpr auto ARG_DRY = "dry";               ///< ARG_TRUE: report what would be deleted, delete nothing
+      static constexpr auto ARG_DRY = "dry";               ///< ARG_TRUE: report what would be deleted, delete nothing;
+                                                            ///< also USAGE_CLEAR's only argument (CS-3612)
       static constexpr char LINE_SEPARATOR = '\n';        ///< separates the names and the sources
 
       static constexpr auto ARG_TRUE = "1";                ///< the value of a set flag argument

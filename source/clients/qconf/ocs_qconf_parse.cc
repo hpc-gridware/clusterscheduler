@@ -263,7 +263,7 @@ int sge_parse_qconf(char *argv[]) {
       ? OCS_JSON_VALUES_NUMERIC : OCS_JSON_VALUES_COMPACT;
 
    /* CS-2984: "-dry" promises that nothing changes. Only the file and directory
-    * adds, modifies and deletes have a dry mode; every other switch would carry
+    * adds, modifies and deletes and "-clearusage" (CS-3612) have a dry mode; every other switch would carry
     * out its change regardless. So a command line that holds such a switch is
     * refused as a whole, before any of it runs - refusing only that switch
     * would leave the ones before it applied, which is just what the caller
@@ -273,7 +273,7 @@ int sge_parse_qconf(char *argv[]) {
       for (const qconf_op &op : param.get_operations()) {
          /* an unknown token has no row and is reported as such by the loop below */
          if (op.spec != nullptr && op.token != "-help" && !qconf_read_changes_nothing(op) &&
-             !qconf_write_honours_dry(op) && !qconf_delete_honours_dry(op)) {
+             !qconf_write_honours_dry(op) && !qconf_delete_honours_dry(op) && !ocs_qconf_action_honours_dry(op)) {
             qconf_answer(&dry_alp, ANSWER_QUALITY_ERROR, MSG_QCONF_DRYNOTSUPPORTED_S, op.token.c_str());
          }
       }

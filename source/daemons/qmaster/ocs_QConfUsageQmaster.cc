@@ -29,8 +29,11 @@
 #include "sgeobj/sge_object.h"
 #include "sgeobj/tom/ocs_tom_PR.h"
 #include "sgeobj/tom/ocs_tom_UU.h"
+#include "sgeobj/sge_answer.h"
 #include "tom/ocs_Element.h"
 #include "uti/sge_rmon_macros.h"
+
+#include "procedure/qconf/msg_qconf.h"
 
 #include "ocs_QConfUsageQmaster.h"
 #include "ocs_SharetreeUsage.h"
@@ -86,6 +89,39 @@ namespace {
 
       DRETURN(cleared);
    }
+
+   /** @brief Report the objects of one list whose usage a clear would empty, and change nothing
+    *
+    * The dry run of clear_usage_of() (CS-3612): it selects the same objects -
+    * those that carry usage in one of the two lists - and adds one INFO line per
+    * object to the answer list. Nothing is modified, no version is bumped, no
+    * object is marked event- or spool-dirty.
+    *
+    * @tparam V the master list, SGE_TYPE_USER or SGE_TYPE_PROJECT
+    * @tparam KeyF the field holding the object's name
+    * @tparam UsageF the usage list field
+    * @tparam ProjectF the per project usage field
+    * @param noun what an object of the list is called in the report, "user" or "project"
+    * @param answer_list receives one INFO line per object that has usage
+    * @return the number of objects whose usage would be cleared
+    */
+   template <sge_object_type V, auto KeyF, auto UsageF, auto ProjectF>
+   size_t
+   report_usage_of(const char *noun, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+      DENTER(TOP_LAYER);
+
+      size_t found = 0;
+      for (const auto ep : ocs::DataStore::master_list<V>()) {
+         if (ep.template get<UsageF>().empty() && ep.template get<ProjectF>().empty()) {
+            continue;
+         }
+         answer_list_add_sprintf(answer_list, STATUS_OK, ANSWER_QUALITY_INFO, MSG_QCONF_DRYRUNWOULDCLEARUSAGE_SS,
+                                 noun, ep.template get<KeyF>());
+         ++found;
+      }
+
+      DRETURN(found);
+   }
 }
 
 /** @brief Clear the share tree usage of every user and every project, see the header
@@ -103,19 +139,33 @@ namespace {
  * not run its publish step, so the events are sent here instead: they are cheap,
  * it is the spooling that is not.
  *
+ * A dry run (ocs::QConfActionParameter::ARG_DRY, `qconf -dry -clearusage`,
+ * CS-3612) only reports, through report_usage_of(), each user and project that
+ * has usage and how many of them there are; it changes nothing, marks nothing
+ * dirty and sends no event. Up to CS-3612 the flag was not looked at.
+ *
  * @param packet the client request, for the session the events belong to
  * @param task the GDI task being answered
  * @param monitor for monitoring qmaster threads
- * @param parameter the action; it takes no arguments
- * @param answer_list receives the reason of a failure; clearing in memory cannot fail
- * @return true, the usage of every user and project was cleared
+ * @param parameter the action; its only argument is the dry-run flag
+ * @param answer_list receives the report of a dry run; clearing in memory cannot fail
+ * @return true, the usage of every user and project was cleared, or reported in a dry run
  */
 bool
 qconf_usage_clear_from_procedure(ocs::gdi::Packet *packet, [[maybe_unused]] ocs::gdi::Task *task,
                                  [[maybe_unused]] monitoring_t *monitor,
-                                 [[maybe_unused]] const ocs::QConfActionParameter &parameter,
-                                 [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+                                 const ocs::QConfActionParameter &parameter,
+                                 ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    DENTER(TOP_LAYER);
+
+   if (parameter.get_arg(ocs::QConfActionParameter::ARG_DRY) == ocs::QConfActionParameter::ARG_TRUE) {
+      const size_t users = report_usage_of<SGE_TYPE_USER, UU_name, UU_usage, UU_project>("user", answer_list);
+      const size_t projects =
+         report_usage_of<SGE_TYPE_PROJECT, PR_name, PR_usage, PR_project>("project", answer_list);
+      answer_list_add_sprintf(answer_list, STATUS_OK, ANSWER_QUALITY_INFO, MSG_QCONF_DRYRUNWOULDCLEARUSAGE_UU,
+                              static_cast<uint32_t>(users), static_cast<uint32_t>(projects));
+      DRETURN(true);
+   }
 
    const size_t users = clear_usage_of<SGE_TYPE_USER, UU_name, UU_usage, UU_project, UU_version,
                                        ocs::SharetreeUsage::mark_user_event_dirty,

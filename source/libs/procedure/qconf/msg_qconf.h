@@ -204,5 +204,8 @@
 #define MSG_QCONF_HGROUPMEMBERNOTRESERVED_S        _MESSAGE(12071, _("the members of " SFQ " are not changed by this action: it serves the reserved host groups only"))
 /* CS-3117: the default entry of a queue attribute cannot be purged */
 #define MSG_QCONF_PURGEDEFAULTNOTSUPPORTED_S       _MESSAGE(12072, _("purging the default entry " SFQ " of a queue attribute is not supported"))
+/* CS-3612: the dry run of -clearusage, one line per object with usage and the count */
+#define MSG_QCONF_DRYRUNWOULDCLEARUSAGE_SS         _MESSAGE(12073, _("[dry-run] would clear the usage of " SFN " " SFQ))
+#define MSG_QCONF_DRYRUNWOULDCLEARUSAGE_UU         _MESSAGE(12074, _("[dry-run] would clear the usage of " sge_u32 " users and " sge_u32 " projects"))
 
 // clang-format on
