@@ -3026,7 +3026,7 @@ mod_job_attributes(const ocs::gdi::Packet *packet, lListElem *new_job, lListElem
 
       DPRINTF("got new JB_env_list\n");
       // the same check as job_verify() does at submission (CS-3489)
-      if (!var_list_verify(lGetList(jep, JB_env_list), alpp)) {
+      if (!var_list_verify(lGetList(jep, JB_env_list), alpp, true)) {
          DRETURN(STATUS_ESYNTAX);
       }
 

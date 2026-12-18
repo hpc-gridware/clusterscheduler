@@ -3309,7 +3309,7 @@ job_verify(const lListElem *job, lList **answer_list, bool do_cull_verify)
       const lList *env_list = lGetList(job, JB_env_list);
 
       if (env_list != nullptr) {
-         ret = var_list_verify(env_list, answer_list);
+         ret = var_list_verify(env_list, answer_list, true);
       }
    }
 
@@ -3317,7 +3317,8 @@ job_verify(const lListElem *job, lList **answer_list, bool do_cull_verify)
       const lList *context_list = lGetList(job, JB_context);
 
       if (context_list != nullptr) {
-         ret = var_list_verify(context_list, answer_list);
+         // the context holds the -ac/-dc/-sc markers "+", "-" and "=" as variable names
+         ret = var_list_verify(context_list, answer_list, false);
       }
       // CS-3319: a job context is shown, spooled and passed to a JSV line by line, a line break in
       // a name or a value would end the line and is rejected

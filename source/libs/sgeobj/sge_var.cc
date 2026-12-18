@@ -693,17 +693,21 @@ int var_list_add_as_set(lList *lp0, lList *lp1)
  * @brief Verify contents of a variable list
  *
  * Verifies the contents of a variable list.
- * Variable names may not be nullptr or empty strings, and must not contain a line break or "=": the
- * environment file of a job holds one "name=value" line per variable (CS-3489).
+ * Variable names may not be nullptr or empty strings and must not contain a line break. The name of an
+ * environment variable must not contain "=" either: the environment file of a job holds one "name=value"
+ * line per variable (CS-3489). A job context list is not checked for "=", the qsub/qalter switches
+ * -ac, -dc and -sc store their markers "+", "-" and "=" as variable names in it.
  *
  * @param lp the list to verify (VA_Type), may be nullptr
  * @param answer_list answer list to pass back error messages
+ * @param is_environment true if @p lp is an environment variable list (JB_env_list, PETR_environment),
+ *                       false for other variable lists like the job context
  * @return true on success, false in case of errors, with the error message in @p answer_list
  *
  * @note MT-NOTE: var_list_verify() is MT safe
  */
 bool 
-var_list_verify(const lList *lp, lList **answer_list)
+var_list_verify(const lList *lp, lList **answer_list, const bool is_environment)
 {
    bool ret = true;
    const lListElem *ep;
@@ -716,7 +720,7 @@ var_list_verify(const lList *lp, lList **answer_list)
          ret = false;
          break;
       }
-      if (strpbrk(variable, "\n\r=") != nullptr) {
+      if (strpbrk(variable, is_environment ? "\n\r=" : "\n\r") != nullptr) {
          // the line break is shown as "\n", a client prints the first line of a message only
          answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_VAR_NAME_INVALID_S,
                                  ocs_env_file_encode_value(variable).c_str());
