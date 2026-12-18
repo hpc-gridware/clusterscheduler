@@ -48,9 +48,6 @@
 #include "sgeobj/tom/ocs_tom_UU.h"
 #include "sgeobj/sge_answer.h"
 
-void
-sge_userprj_spool(uint64_t gdi_session);
-
 // the gdi_object_t table functions of users and projects, instantiated for ocs::tom::UU and ocs::tom::PR
 template <ocs::tom::ObjectType T>
 int

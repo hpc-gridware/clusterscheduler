@@ -824,45 +824,6 @@ do_add_auto_user(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
 }
 
 /**
- * @brief Updates the spooled user and projects
- *
- * The usage is only stored every 2 min. To have the acual usage stored when
- * the qmaster is going down, we have to through all user/projects and store
- * them again.
- *
- * @param gdi_session the session the spooling belongs to
- *
- * @note MT-NOTE: sge_userprj_spool() is not MT safe, because it is working on global
- *       master lists (only reading)
- */
-void sge_userprj_spool(uint64_t gdi_session) {
-   DENTER(TOP_LAYER);
-   ocs::tom::ListPtr<ocs::tom::AN> answer_list;
-   uint64_t now = sge_get_gmt64();
-
-   /* this function is used on qmaster shutdown, no need to monitor this lock */
-   ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_READ);
-
-   for (const auto elem : ocs::DataStore::master_list_rw<SGE_TYPE_USER>(true)) {
-      const char *name = elem.get<UU_name>();
-      sge_event_spool(&answer_list, now, sgeE_USER_MOD, 0, 0, name, nullptr, nullptr, elem, nullptr, nullptr, false,
-                      true, gdi_session);
-   }
-
-   for (const auto elem : ocs::DataStore::master_list_rw<SGE_TYPE_PROJECT>(true)) {
-      const char *name = elem.get<PR_name>();
-      sge_event_spool(&answer_list, now, sgeE_PROJECT_MOD, 0, 0, name, nullptr, nullptr, elem, nullptr, nullptr, false,
-                      true, gdi_session);
-   }
-
-   global_lock.unlock();
-
-   answer_list_output(&answer_list);
-
-   DRETURN_VOID;
-}
-
-/**
  * @brief True, if project still used
  *
  * Returns true, if project is still used as ACL with host_conf(5),

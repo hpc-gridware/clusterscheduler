@@ -67,7 +67,6 @@
 #include "setup_qmaster.h"
 #include "sge_persistence_qmaster.h"
 #include "sge_reporting_qmaster.h"
-#include "sge_userprj_qmaster.h"
 #include "sge_job_qmaster.h"
 #include "ocs_JobAddTiming.h"
 #include "ocs_JobScriptPrewrite.h"
@@ -121,7 +120,14 @@ sge_worker_initialize() {
    DRETURN_VOID;
 }
 
-/** @brief Stop the worker threads and wait for them
+/** @brief Stop the worker threads and wait for them, then do the final spooling
+ *
+ * After the worker threads have terminated, the JSV instances and the reporting module
+ * are shut down. Unless another qmaster instance has already taken over, the job and
+ * AR id counters are stored, and the users and projects with booked but not yet spooled
+ * usage are spooled (ocs::SharetreeUsage::spool_all()). Users and projects without such
+ * usage are not spooled again (CS-3521).
+ *
  * @return nothing
  */
 void
@@ -172,13 +178,20 @@ sge_worker_terminate() {
       sge_store_job_number(nullptr, nullptr);
       sge_store_ar_id(nullptr, nullptr);
       DPRINTF("job/ar counter were made persistent\n");
-      /* CS-1239: drain anything the periodic TET flush did not get to yet.
-       * sge_userprj_spool below then re-spools the full master lists; the
-       * overlap is intentional and harmless - this hook is the canonical
-       * dirty-FIFO drain that survives if sge_userprj_spool is later
-       * dropped (CS-1239 step 8 / follow-ups). */
+      /* CS-1239, CS-3521: spool the users and projects marked spool-dirty since the last
+       * periodic share tree spool; spool_all() writes each of them completely. All users
+       * and projects are no longer re-spooled here: every change of a spooled field reaches
+       * the spool by one of these paths (audit CS-3521):
+       *
+       *   GDI add/mod/del, usage clear, startup cleanups    spooled right away
+       *   booked usage of a finished job                    marked spool-dirty
+       *   moved delete_time of an auto user (submit, jobs)  marked spool-dirty
+       *   delete_time 0 after a failed auto user delete     not spooled, repeats after a restart
+       *   decay of usage, usage_seqno                       not spooled, the next qmaster decays
+       *                                                     from the spooled usage_time_stamp
+       *   version, job counters, consider_with_categories   not spooled fields, rebuilt at start
+       */
       ocs::SharetreeUsage::spool_all(ocs::SessionManager::GDI_SESSION_NONE);
-      sge_userprj_spool(ocs::SessionManager::GDI_SESSION_NONE); /* spool the latest usage */
       DPRINTF("final job and user/project spooling has been triggered\n");
    }
 
