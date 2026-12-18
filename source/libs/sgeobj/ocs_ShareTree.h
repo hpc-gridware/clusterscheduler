@@ -52,12 +52,14 @@
 typedef int (*sge_node_func_t) (ocs::tom::ElementData *node, void *ptr);
 
 namespace ocs {
+   class ShareTreeIndex;
+
    /// The share tree: the hierarchy of users and projects the fair share policy distributes tickets over
    class ShareTree {
       static constexpr auto DEFAULT_NODE_NAME = "default";
 
       static void
-      add_auto_user(ocs::tom::Element<ocs::tom::STN> node, const char *user_name, const char *proj_name);
+      add_auto_user(ocs::ShareTreeIndex &index, const char *user_name, const char *proj_name);
 
    public:
 

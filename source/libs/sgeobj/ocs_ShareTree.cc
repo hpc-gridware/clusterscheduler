@@ -57,6 +57,7 @@
 #include "uti/sge_time.h"
 
 #include "ocs_ShareTree.h"
+#include "ocs_ShareTreeIndex.h"
 #include "ocs_Usage.h"
 #include "ocs_UserProject.h"
 #include "sge_job.h"
@@ -382,28 +383,40 @@ ocs::ShareTree::set_node_project_flag(const ocs::tom::Element<ocs::tom::STN> nod
    DRETURN_VOID;
 }
 
-/** @brief Adds a tmp-user node for a user if a default node exists
+/** @brief Adds a tmp-user node for a user if the search for the user ends on a default node
  *
- * @param node The root of the share tree to search.
+ * The temporary node is a copy of the default node without its children, named after the user and appended
+ * as the last child of the default node. The children of the default node (temporary nodes added before and
+ * nodes configured below it) are taken out while the copy is made, so the copy costs the same however many
+ * users the default node already stands for (CS-3504).
+ *
+ * @param index The index of the share tree, which also learns the new node.
  * @param user_name The name of the user to add.
- * @param proj_name The name of the project to check against.
+ * @param proj_name The name of the project to search in, nullptr outside of projects.
  */
 void
-ocs::ShareTree::add_auto_user(const ocs::tom::Element<ocs::tom::STN> node, const char *user_name,
-                              const char *proj_name) {
+ocs::ShareTree::add_auto_user(ocs::ShareTreeIndex &index, const char *user_name, const char *proj_name) {
    DENTER(BASIS_LAYER);
 
-   if (const auto default_node = search_user_project_node(node, user_name, proj_name, node).first;
+   if (const auto default_node = index.search(user_name, proj_name).first;
        default_node && !strcmp(DEFAULT_NODE_NAME, default_node.get<STN_name>())) {
 
-      // Create a new node for the user
-      auto tmp_node = default_node.clone();
+      // Create a new node for the user: a copy of the default node, made while its children are taken out
+      auto children = default_node.exchange<STN_children>({});
+      ocs::tom::ElementPtr<ocs::tom::STN> tmp_node;
+      try {
+         tmp_node = default_node.clone();
+      } catch (...) {
+         static_cast<void>(default_node.exchange<STN_children>(std::move(children)));
+         throw;
+      }
+      static_cast<void>(default_node.exchange<STN_children>(std::move(children)));
       tmp_node->set<STN_name>(user_name);
-      tmp_node->set<STN_children>(nullptr);
       tmp_node->set<STN_temp>(1);
 
-      // Add the new node as a child of the parent
-      default_node.get_or_create<STN_children>("display").push_back(std::move(tmp_node));
+      // Add the new node as a child of the default node
+      const auto leaf = default_node.get_or_create<STN_children>("display").push_back(std::move(tmp_node));
+      index.add_leaf(default_node, leaf);
    }
 
    DRETURN_VOID;
@@ -413,6 +426,11 @@ ocs::ShareTree::add_auto_user(const ocs::tom::Element<ocs::tom::STN> node, const
  *
  * This function iterates over the user list and adds a temporary node
  * for each user if a default node exists in the share tree.
+ *
+ * The searches go through an ocs::ShareTreeIndex built once for the tree, which gives what
+ * search_user_project_node() gives for the root, also after the temporary nodes are appended. That keeps the
+ * work linear in the number of nodes plus users times projects instead of a walk over the whole tree per
+ * user and project (CS-3504).
  *
  * @param node The root of the share tree to search.
  * @param user_list The list of users to add (UU).
@@ -428,10 +446,12 @@ ocs::ShareTree::add_all_auto_users(const ocs::tom::Element<ocs::tom::STN> node,
 
    set_node_project_flag(node, project_list);
 
+   // the index needs the project flags
+   ocs::ShareTreeIndex index(node);
+
    for (const auto project : project_list) {
       // check projects acl/xacl if the users are allowed
-      if (const char *proj_name = project.get<PR_name>();
-          search_user_project_node(node, DEFAULT_NODE_NAME, proj_name, node).first) {
+      if (const char *proj_name = project.get<PR_name>(); index.search(DEFAULT_NODE_NAME, proj_name).first) {
          const auto xacl = project.get<PR_xacl>();
          const auto acl = project.get<PR_acl>();
 
@@ -439,17 +459,17 @@ ocs::ShareTree::add_all_auto_users(const ocs::tom::Element<ocs::tom::STN> node,
             if (const char *user_name = user.get<UU_name>();
                 sge_has_access_(user_name, nullptr, nullptr, acl, xacl, acl_list)) {
 
-               add_auto_user(node, user_name, proj_name);
+               add_auto_user(index, user_name, proj_name);
             }
          }
       }
    }
 
-   if (search_user_project_node(node, DEFAULT_NODE_NAME, nullptr, node).first) {
+   if (index.search(DEFAULT_NODE_NAME, nullptr).first) {
       for (const auto user : user_list) {
          const char *user_name = user.get<UU_name>();
 
-         add_auto_user(node, user_name, nullptr);
+         add_auto_user(index, user_name, nullptr);
       }
    }
 
