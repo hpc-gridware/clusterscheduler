@@ -703,10 +703,22 @@ locate_department(lList *dept_list, const char *name) {
 
 
 
-/*--------------------------------------------------------------------
- * sge_set_job_refs - set object references in the job entry
- *--------------------------------------------------------------------*/
-
+/**
+ * @brief Set the object references of a job entry
+ *
+ * Resets the entry, then locates the user, project, department and share tree
+ * node of the job and zeroes their job counts. A "default" share tree node
+ * found for the user is replaced by a temporary copy named after the user,
+ * without the children of the default node (CS-3613), which is appended to the
+ * children of the default node's parent.
+ *
+ * @param job the job
+ * @param ja_task the array task
+ * @param ref the entry to fill
+ * @param tref the task reference of a task that is not enrolled, nullptr for an enrolled task
+ * @param lists the scheduler's lists
+ * @param queued 1 if the job is pending, 0 if it is running
+ */
 static void
 sge_set_job_refs( lListElem *job,
                   lListElem *ja_task,
@@ -791,6 +803,7 @@ sge_set_job_refs( lListElem *job,
              strcmp(lGetString(ref->node, STN_name), "default") == 0) {
             ref->node = lCopyElem(ref->node);
             lSetString(ref->node, STN_name, lGetString(ref->user, UU_name));
+            lSetList(ref->node, STN_children, nullptr);
             lSetUlong(ref->node, STN_temp, 1);
             lAppendElem(lGetListRW(pnode, STN_children), ref->node);
          }
