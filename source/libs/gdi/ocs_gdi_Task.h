@@ -108,7 +108,9 @@ namespace ocs::gdi {
        * CS-2753. The reserved host group mirrors the execution host list, and
        * something in this task changed that list. Set by the writers
        * (`sge_del_host()`, `host_success()`), consumed once by
-       * `sge_c_gdi_process_in_worker()` after the request is done.
+       * `ocs_host_sync_exec_hostgroup_of_task()` when the owner of the task is
+       * done: `sge_c_gdi_process_in_worker()` after a request, the automatic
+       * removal of execution hosts after its run (CS-3606).
        *
        * A flag rather than a call at the end of each element loop, because the
        * execution host list is not only written through EH_LIST requests:

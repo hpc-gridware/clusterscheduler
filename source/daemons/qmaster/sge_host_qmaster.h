@@ -86,6 +86,9 @@ bool
 host_sync_exec_hostgroup(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monitor,
                          bool send_events);
 
+bool
+ocs_host_sync_exec_hostgroup_of_task(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monitor);
+
 void
 sge_mark_unheard(ocs::tom::Element<ocs::tom::EH> hep, uint64_t gdi_session);
 

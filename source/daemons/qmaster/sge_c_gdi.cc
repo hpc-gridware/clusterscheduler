@@ -726,9 +726,8 @@ sge_c_gdi_process_in_worker(ocs::gdi::Packet *packet, ocs::gdi::Task *task,
     * are committed with the rest of the request.
     */
    if (task->exec_hostgroup_out_of_sync) {
-      task->exec_hostgroup_out_of_sync = false;
       // under its own net: a task that threw after changing the execution host list is still followed
-      ocs_gdi_task_net(packet, task, [&] { host_sync_exec_hostgroup(packet, task, monitor, true); });
+      ocs_gdi_task_net(packet, task, [&] { ocs_host_sync_exec_hostgroup_of_task(packet, task, monitor); });
    }
 
    // send the response; for a procedure the packing is its last timed phase (CS-3331)

@@ -449,9 +449,10 @@ int sge_del_host(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
     *
     * CS-2753: noted, not done here. The rebuild is O(n) in the execution host
     * list and it used to run after every single removal, which made "qconf -de"
-    * with a thousand names quadratic. sge_c_gdi_process_in_worker() does it once
-    * when the request is through, by which time the list has lost every host the
-    * request deletes -- which is what the rebuild has to see. */
+    * with a thousand names quadratic. The owner of the task does it once, through
+    * ocs_host_sync_exec_hostgroup_of_task(), when all of its changes are through,
+    * by which time the list has lost every host the task deletes -- which is what
+    * the rebuild has to see. */
    if (target == ocs::gdi::Target::EH_LIST && task != nullptr) {
       task->exec_hostgroup_out_of_sync = true;
    }
@@ -955,6 +956,39 @@ host_sync_exec_hostgroup(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitor
    answer_list_output(&answer_list);
 
    DRETURN(true);
+}
+
+/**
+ * @brief Bring `@exec_hosts` back in line once a task has changed the execution host list
+ *
+ * CS-2753 made the writers of the execution host list only mark the task (see
+ * ocs::gdi::Task::exec_hostgroup_out_of_sync) and left the rebuild to whoever
+ * owns the task, once all of its changes are done. This is that step, shared by
+ * every owner: the GDI worker after a request and the automatic removal of
+ * execution hosts in the timer thread (CS-3606), which owns a task of its own
+ * and was missed when the rebuild moved out of sge_del_host().
+ *
+ * The flag is cleared before the rebuild, so a rebuild that throws is not
+ * repeated for the same task.
+ *
+ * @param packet the request the task belongs to, or a local packet without a GDI session
+ * @param task the task whose changes have to be followed; nothing is done for nullptr
+ * @param monitor for monitoring qmaster threads
+ *
+ * @return true if the membership of `@exec_hosts` changed
+ *
+ * @note MT-NOTE: call under the global write lock, like host_sync_exec_hostgroup()
+ */
+bool
+ocs_host_sync_exec_hostgroup_of_task(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monitor) {
+   DENTER(TOP_LAYER);
+
+   if (task == nullptr || !task->exec_hostgroup_out_of_sync) {
+      DRETURN(false);
+   }
+   task->exec_hostgroup_out_of_sync = false;
+
+   DRETURN(host_sync_exec_hostgroup(packet, task, monitor, true));
 }
 
 /** @brief Announce a host change once it is safely spooled
@@ -1801,6 +1835,18 @@ host_has_running_jobs(const char *hostname) {
  * restart of the master daemon needs: the memory starts out empty, so the time is measured from
  * the first run of this handler rather than from a last contact nobody recorded.
  *
+ * All hosts removed in one run share one local GDI task, as the hosts of one "qconf -de" request do.
+ * sge_del_host() only marks that task, and `@exec_hosts` - with the queue instances of every cluster
+ * queue that references it - is rebuilt once at the end, still under the global write lock
+ * (CS-3606). Without that step the removed host stayed in `@exec_hosts`, and a cluster queue on it
+ * kept a queue instance in state "au" for a host that no longer exists.
+ *
+ * Every run while the removal is switched on ends with one info line in the messages file, naming
+ * how many hosts which added themselves were checked and how many of them were removed. It shows
+ * that the check is alive even when it removes nothing, and it lets a test wait for the runs
+ * instead of guessing when they happen. A run with the removal switched off logs nothing: that is
+ * the default, and a line every minute in every cluster that does not use the feature is noise.
+ *
  * @param anEvent the timed event that fired
  * @param monitor for monitoring qmaster threads
  *
@@ -1824,8 +1870,17 @@ sge_automatic_host_cleanup_handler(te_event_t anEvent, monitoring_t *monitor) {
    uint64_t now = sge_get_gmt64();
    uint64_t limit = sge_gmt32_to_gmt64(remove_after);
 
+   // one local request for every host removed in this run, see the function description
+   ocs::gdi::Packet packet;
+   ocs::gdi::Task task;
+   packet.gdi_session = ocs::SessionManager::GDI_SESSION_NONE;
+
    ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_WRITE, monitor);
    const auto master_ehost_list = ocs::DataStore::master_list_rw<SGE_TYPE_EXECHOST>();
+
+   // for the line that closes the run
+   uint32_t checked = 0;
+   uint32_t removed_count = 0;
 
    // not a range-for: hosts are deleted from the list we walk
    ocs::tom::Element<ocs::tom::EH> next = master_ehost_list.front();
@@ -1842,6 +1897,7 @@ sge_automatic_host_cleanup_handler(te_event_t anEvent, monitoring_t *monitor) {
          unknown_since.erase(hostname);
          continue;
       }
+      ++checked;
 
       // a host we have heard from is alive, whenever that was
       if (hep.get<EH_lt_heard_from>() != 0) {
@@ -1864,10 +1920,6 @@ sge_automatic_host_cleanup_handler(te_event_t anEvent, monitoring_t *monitor) {
          continue;
       }
 
-      ocs::gdi::Packet packet;
-      ocs::gdi::Task task;
-      packet.gdi_session = ocs::SessionManager::GDI_SESSION_NONE;
-
       uint64_t unknown_for = now - it->second;
       ocs::tom::ListPtr<ocs::tom::AN> answer_list;
       bool removed = false;
@@ -1886,6 +1938,7 @@ sge_automatic_host_cleanup_handler(te_event_t anEvent, monitoring_t *monitor) {
          INFO(MSG_AUTOREMOVEHOSTS_REMOVED_SU, hostname,
               static_cast<uint32_t>(sge_gmt64_to_gmt32(unknown_for)));
          unknown_since.erase(hostname);
+         ++removed_count;
       } else {
          // do not try again on every tick, treat the host as one an administrator added
          ERROR(MSG_AUTOREMOVEHOSTS_FAILED_S, hostname);
@@ -1893,7 +1946,12 @@ sge_automatic_host_cleanup_handler(te_event_t anEvent, monitoring_t *monitor) {
          unknown_since.erase(hostname);
       }
    }
+
+   // the removed hosts leave @exec_hosts, and their queue instances go with them
+   ocs_host_sync_exec_hostgroup_of_task(&packet, &task, monitor);
    global_lock.unlock();
+
+   INFO(MSG_AUTOREMOVEHOSTS_RUN_UU, checked, removed_count);
 
    DRETURN_VOID;
 }

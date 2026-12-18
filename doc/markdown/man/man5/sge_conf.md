@@ -613,7 +613,9 @@ because a cluster queue may be configured on it.
 
 The time is counted from the moment the host becomes unknown, which the master daemon notices after *max_unheard*,
 and the hosts are checked once a minute. The whole span between the last contact and the removal of a host is
-therefore *max_unheard* plus this time plus up to a minute.
+therefore *max_unheard* plus this time plus up to a minute. While the automatic removal is switched on, every check
+writes one info message to the messages file of the master daemon, with the number of hosts which added themselves
+that were checked and the number of hosts that were removed.
 
 Example:
 

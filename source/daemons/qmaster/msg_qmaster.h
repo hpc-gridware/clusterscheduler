@@ -817,4 +817,7 @@
 #define MSG_QMASTER_STARTING_UP_REFUSED        _MESSAGE(34041, _("sge_qmaster is still starting up and reading its spooled data, try again later"))
 #define MSG_QMASTER_STARTING_UP_STATUS         _MESSAGE(34042, _("STARTING: sge_qmaster is reading its spooled data and does not accept requests yet"))
 
+// CS-3606: one line per run of the qmaster_params AUTO_REMOVE_HOSTS_AFTER check, only while it is switched on
+#define MSG_AUTOREMOVEHOSTS_RUN_UU             _MESSAGE(34043, _("AUTO_REMOVE_HOSTS_AFTER: checked " sge_u32 " exec host(s) which added themselves, removed " sge_u32))
+
 // clang-format on
