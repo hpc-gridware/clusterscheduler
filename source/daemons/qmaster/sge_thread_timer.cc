@@ -50,6 +50,7 @@
 
 #include "sgeobj/ocs_DataStore.h"
 #include "sgeobj/ocs_ShareTree.h"
+#include "sgeobj/ocs_ShareTreeIndex.h"
 #include "sgeobj/ocs_UserProject.h"
 #include "sgeobj/ocs_Usage.h"
 #include "sgeobj/sge_answer.h"
@@ -184,7 +185,8 @@ sge_sharetree_spool_handler(te_event_t /* anEvent */, monitoring_t *monitor) {
  *   4. Self-reschedule at +mconf_get_sharetree_tick_interval().
  *
  * Note on the leaf counting at step 3c: we walk the master job list and
- * count active ja_tasks per leaf via search_user_project_node, mirroring
+ * count active ja_tasks per leaf via an ocs::ShareTreeIndex built once per
+ * tick (CS-3453; same result as search_user_project_node), mirroring
  * what the scheduler does on its mirror copy but on master state. We
  * deliberately do NOT create temp "default" sibling nodes (a
  * scheduler-mirror-only construct), so default-mapped users see their
@@ -287,6 +289,9 @@ sge_sharetree_tick_handler(te_event_t /* anEvent */, monitoring_t *monitor) {
          sge_init_share_tree_nodes(root);
          ocs::ShareTree::set_node_project_flag(root, master_project_list);
 
+         /* CS-3453: one walk of the tree per tick instead of one search per active task */
+         ocs::ShareTreeIndex index(root);
+
          /* Active-ja_task predicate matches scheduler's job_is_active. */
          for (const auto job : master_job_list) {
             for (const auto ja_task : job.get<JB_ja_tasks>()) {
@@ -302,7 +307,7 @@ sge_sharetree_tick_handler(te_event_t /* anEvent */, monitoring_t *monitor) {
                if (owner == nullptr && project == nullptr) {
                   continue;
                }
-               const auto leaf = ocs::ShareTree::search_user_project_node(root, owner, project, root).first;
+               const auto leaf = index.search(owner, project).first;
                if (leaf) {
                   leaf.set<STN_job_ref_count>(leaf.get<STN_job_ref_count>() + 1);
                   leaf.set<STN_active_job_ref_count>(leaf.get<STN_active_job_ref_count>() + 1);
