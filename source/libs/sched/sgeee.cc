@@ -798,7 +798,8 @@ locate_department(const ocs::tom::List<ocs::tom::US> dept_list, const char *name
  * Resets the entry, then locates the user, project, department and share tree
  * node of the job and zeroes their job counts. A "default" share tree node
  * found for the user is replaced by a temporary copy named after the user,
- * which is appended to the children of the default node's parent.
+ * without the children of the default node (CS-3613), which is appended to the
+ * children of the default node's parent.
  *
  * @param job the job
  * @param ja_task the array task
@@ -889,6 +890,7 @@ sge_set_job_refs(const ocs::tom::Element<ocs::tom::JB> job,
              strcmp(ref->node.get<STN_name>(), "default") == 0) {
             auto temp_node = ref->node.clone();
             temp_node->set<STN_name>(ref->user.get<UU_name>());
+            temp_node->set<STN_children>(nullptr);
             temp_node->set<STN_temp>(1);
             ref->node = pnode.get<STN_children>().push_back(std::move(temp_node));
          }
