@@ -193,7 +193,12 @@ sge_worker_terminate() {
        *                                                     from the spooled usage_time_stamp
        *   version, job counters, consider_with_categories   not spooled fields, rebuilt at start
        */
-      ocs::SharetreeUsage::spool_all(ocs::SessionManager::GDI_SESSION_NONE);
+      {
+         // the timer thread still runs: its spool handler pops the same FIFOs under the read lock
+         // and its tick handler changes the users and projects, so only the write lock excludes both
+         ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_WRITE);
+         ocs::SharetreeUsage::spool_all(ocs::SessionManager::GDI_SESSION_NONE);
+      }
       DPRINTF("final job and user/project spooling has been triggered\n");
    }
 
