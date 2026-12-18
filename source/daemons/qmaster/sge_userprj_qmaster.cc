@@ -41,6 +41,7 @@
                                     $PROJECT_DIR
  */
 
+#include <algorithm>
 #include <cstdio>
 #include <cctype>
 #include <cstring>
@@ -629,12 +630,27 @@ verify_project_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Const
 /** @brief Remove automatically created users that have gone idle
  *
  * Handles automatically deleting automatic user objects which have expired.
- * A user that still has jobs gets its delete time pushed out and is marked
- * spool-dirty (ocs::SharetreeUsage), a user that cannot be deleted becomes a
- * non auto user in memory only.
+ * A user that still has jobs gets its delete time pushed out, a user that
+ * cannot be deleted becomes a non auto user (delete time 0). A changed user is
+ * marked spool-dirty (ocs::SharetreeUsage), so that the share tree spool
+ * handler, or ocs::SharetreeUsage::spool_all() on shutdown, writes it.
+ *
+ * The delete time of a user with jobs moves every minute, but it is only marked
+ * spool-dirty when it crosses a multiple of the bucket
+ * min(auto_user_delete_time / 2, 6 h) (CS-3521). Without a crash the behaviour is
+ * exact: the value in memory is always current, and a normal shutdown spools it.
+ * After a crash the spooled delete time is at most one bucket (6 h) old, so a
+ * user can be deleted at most 6 h too early, and never while it has jobs: a user
+ * with jobs gets its delete time pushed out again. 9.1 had a window of 240 s
+ * through the usage orders; a crash is rare and costs at most the usage of a user
+ * that is due for deletion anyway, while the spool load per active auto user
+ * drops from one write per share tree spool interval to one write per bucket.
+ * The reset to 0 and the push on a submit (sge_add_auto_user()) are rare and
+ * are marked every time.
  *
  * @param anEvent the timed event that fired
  * @param monitor for monitoring qmaster threads
+ * @return nothing
  */
 void
 sge_automatic_user_cleanup_handler(te_event_t anEvent, monitoring_t *monitor) {
@@ -648,6 +664,9 @@ sge_automatic_user_cleanup_handler(te_event_t anEvent, monitoring_t *monitor) {
    if (auto_user_delete_time > 0) {
       uint64_t now = sge_get_gmt64();
       uint64_t next_delete = now + auto_user_delete_time;
+      // CS-3521: spool a moved delete time only when it crosses a bucket boundary, see the brief
+      const uint64_t bucket = std::max(std::min(auto_user_delete_time / 2, sge_gmt32_to_gmt64(6 * 60 * 60)),
+                                       sge_gmt32_to_gmt64(1));
 
       ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_WRITE, monitor);
       const auto master_user_list = ocs::DataStore::master_list_rw<SGE_TYPE_USER>();
@@ -672,8 +691,9 @@ sge_automatic_user_cleanup_handler(te_event_t anEvent, monitoring_t *monitor) {
             /* if the user has jobs, we increment the delete time */
             if (suser_get_job_counter(suser_list_find(master_suser_list, name)) > 0) {
                user.set<UU_delete_time>(next_delete);
-               // CS-3521: spooled by the share tree spool handler, or by spool_all() on shutdown
-               ocs::SharetreeUsage::mark_user_spool_dirty(name);
+               if (delete_time / bucket != next_delete / bucket) {
+                  ocs::SharetreeUsage::mark_user_spool_dirty(name);
+               }
             } else {
                /* if the delete time has expired, delete user */
                if (delete_time <= now) {
@@ -684,13 +704,14 @@ sge_automatic_user_cleanup_handler(te_event_t anEvent, monitoring_t *monitor) {
                   packet.gdi_session = ocs::SessionManager::GDI_SESSION_NONE;
                   if (sge_del_userprj(&packet, &task, user, &answer_list, master_user_list, admin, qmaster_host) !=
                       STATUS_OK) {
-                     /* 
-                      * if deleting the user failes (due to user being referenced
-                      * in other objects, e.g. queue), regard him as non auto user
+                     /*
+                      * if deleting the user fails (because a share tree node still
+                      * references the user), regard him as non auto user
                       */
-                     // Not spooled: after a restart the delete time is the spooled one again,
-                     // deleting the user fails again, and it is reset to 0 again (CS-3521).
                      user.set<UU_delete_time>(0);
+                     // CS-3521: spooled, or after a restart the user would be an auto user with its old
+                     // delete time again, and deleted with its usage once the reference is gone
+                     ocs::SharetreeUsage::mark_user_spool_dirty(name);
                   }
                   /* output low level error messages */
                   answer_list_output(&answer_list);

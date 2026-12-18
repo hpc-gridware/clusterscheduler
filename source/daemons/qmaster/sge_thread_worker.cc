@@ -185,8 +185,9 @@ sge_worker_terminate() {
        *
        *   GDI add/mod/del, usage clear, startup cleanups    spooled right away
        *   booked usage of a finished job                    marked spool-dirty
-       *   moved delete_time of an auto user (submit, jobs)  marked spool-dirty
-       *   delete_time 0 after a failed auto user delete     not spooled, repeats after a restart
+       *   moved delete_time of an auto user (submit)        marked spool-dirty
+       *   moved delete_time of an auto user (jobs)          marked spool-dirty per bucket, at most 6 h
+       *   delete_time 0 after a failed auto user delete     marked spool-dirty
        *   decay of usage, usage_seqno                       not spooled, the next qmaster decays
        *                                                     from the spooled usage_time_stamp
        *   version, job counters, consider_with_categories   not spooled fields, rebuilt at start
