@@ -213,36 +213,24 @@ pe_task_sum_past_usage_list(lList *pe_task_list, const lListElem *pe_task)
    DRETURN(container);
 }
 
-/****** sge_pe_task/pe_task_verify_request() ***********************************
-*  NAME
-*     pe_task_verify_request() -- verify a pe task request object
-*
-*  SYNOPSIS
-*     bool 
-*     pe_task_verify_request(const lListElem *petr, lList **answer_list) 
-*
-*  FUNCTION
-*     Verifies structure and contents of a pe task request.
-*     A pe task request is sent to sge_execd by qrsh -inherit.
-*
-*  INPUTS
-*     const lListElem *petr - the object to verify
-*     lList **answer_list   - answer list to pass back error messages
-*
-*  RESULT
-*     bool - true on success,
-*            false on error with error message in answer_list
-*
-*  NOTES
-*     MT-NOTE: pe_task_verify_request() is MT safe 
-*
-*  BUGS
-*     The function is far from being complete.
-*     Currently, only the CULL structure is verified, not the contents.
-*
-*  SEE ALSO
-*     sge_object/object_verify_cull()
-*******************************************************************************/
+/**
+ * @brief Verify a pe task request object
+ *
+ * Verifies structure and contents of a pe task request.
+ * A pe task request is sent to sge_execd by qrsh -inherit.
+ * The names in its environment list must not contain a line break or "=" (CS-3489).
+ *
+ * @param petr the object to verify (PETR_Type)
+ * @param answer_list answer list to pass back error messages
+ * @return true on success, false on error with error message in @p answer_list
+ *
+ * @note MT-NOTE: pe_task_verify_request() is MT safe
+ *
+ * @bug The function is far from being complete.
+ *      Currently, only the CULL structure is verified, not the contents.
+ *
+ * @see object_verify_cull()
+ */
 bool 
 pe_task_verify_request(const lListElem *petr, lList **answer_list) {
    bool ret = true;
@@ -311,7 +299,7 @@ pe_task_verify_request(const lListElem *petr, lList **answer_list) {
       const lList *env_list = lGetList(petr, PETR_environment);
 
       if (env_list != nullptr) {
-         ret = var_list_verify(env_list, answer_list);
+         ret = var_list_verify(env_list, answer_list, true);
       }
    } 
 
