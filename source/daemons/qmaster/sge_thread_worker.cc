@@ -183,8 +183,9 @@ sge_worker_terminate() {
        * and projects are no longer re-spooled here: every change of a spooled field reaches
        * the spool by one of these paths (audit CS-3521):
        *
-       *   GDI add/mod/del, usage clear, startup cleanups    spooled right away
+       *   GDI add/mod/del, startup cleanups                 spooled right away
        *   booked usage of a finished job                    marked spool-dirty
+       *   usage clear (qconf -clearusage, CS-3502)          marked spool-dirty
        *   moved delete_time of an auto user (submit)        marked spool-dirty
        *   moved delete_time of an auto user (jobs)          marked spool-dirty per bucket, at most 6 h
        *   delete_time 0 after a failed auto user delete     marked spool-dirty

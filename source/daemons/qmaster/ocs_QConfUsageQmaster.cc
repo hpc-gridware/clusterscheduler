@@ -22,92 +22,69 @@
  * @brief The `qconf -clearusage` action, see the header
  */
 
-#include <string>
-#include <vector>
+#include <cstddef>
 
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/ocs_DataStore.h"
-#include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_object.h"
 #include "sgeobj/tom/ocs_tom_PR.h"
 #include "sgeobj/tom/ocs_tom_UU.h"
 #include "tom/ocs_Element.h"
 #include "uti/sge_rmon_macros.h"
 
-#include "msg_common.h"
 #include "ocs_QConfUsageQmaster.h"
-#include "sge_c_gdi.h"
+#include "ocs_SharetreeUsage.h"
 
 namespace {
-   /** @brief Clear the usage of every object of one list that has some
+   /** @brief Clear the usage of every object of one list that has some, in memory
     *
-    * One write per object that carries usage, as a reduced element - the name
-    * and the two emptied lists - so userprj_mod() changes nothing else of it.
-    * An object without usage is not written: clearing it would change nothing
+    * Empties the two usage lists of every object that carries usage, bumps its
+    * version once per list as a modify of both lists did, and leaves the rest
+    * to the deferred usage spooling of CS-1239: the object is marked event-
+    * and spool-dirty in ocs::SharetreeUsage, the next share tree tick (up to
+    * STREE_TICK_INTERVAL later) sends the MOD event and sge_sharetree_spool_handler() writes it to the spool in
+    * slices under a read lock. Spooling and announcing each object here, under
+    * the write lock, made the request take 38 s for 10,000 users and time out
+    * the client beyond that (CS-3502).
+    *
+    * An object without usage is not touched: clearing it would change nothing
     * but its version, its spool file and the event stream.
     *
-    * The names are collected before the first write, because a write replaces
-    * the element in the very list this walks.
+    * The clearing is as durable as booked usage: if qmaster dies before the
+    * spool handler wrote an object, the object comes back with its old usage
+    * from the spool. A regular shutdown writes all of them.
     *
-    * @tparam V the master list, SGE_TYPE_USER or SGE_TYPE_PROJECT; its object type is UU or PR
+    * @tparam V the master list, SGE_TYPE_USER or SGE_TYPE_PROJECT
     * @tparam KeyF the field holding the object's name
     * @tparam UsageF the usage list field
     * @tparam ProjectF the per project usage field
-    * @param packet the client request
-    * @param task the GDI task being answered
-    * @param monitor for monitoring qmaster threads
-    * @param target the object list, `UU_LIST` or `PR_LIST`, the one that goes with @p V
-    * @param answer_list receives the reason of every write that failed
-    * @return true when every write succeeded
+    * @tparam VersionF the version field, the change marker of the object
+    * @tparam MarkEvent ocs::SharetreeUsage::mark_user_event_dirty or the project one
+    * @tparam MarkSpool ocs::SharetreeUsage::mark_user_spool_dirty or the project one
+    * @return the number of objects whose usage was cleared
     */
-   template <sge_object_type V, auto KeyF, auto UsageF, auto ProjectF>
-   bool
-   clear_usage_of(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monitor,
-                  const ocs::gdi::Target target, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+   template <sge_object_type V, auto KeyF, auto UsageF, auto ProjectF, auto VersionF,
+             void (*MarkEvent)(const char *), void (*MarkSpool)(const char *)>
+   size_t
+   clear_usage_of() {
       DENTER(TOP_LAYER);
-      using T = ocs::DataStore::master_type_t<V>;
 
-      gdi_object_t *object = get_gdi_object(target);
-      if (object == nullptr) {
-         answer_list_add(answer_list, MSG_UNKNOWN_OBJECT, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR);
-         DRETURN(false);
-      }
-
-      std::vector<std::string> names;
-      for (const auto ep : ocs::DataStore::master_list<V>()) {
-         if (!ep.template get<UsageF>().empty() || !ep.template get<ProjectF>().empty()) {
-            names.emplace_back(ep.template get<KeyF>());
+      size_t cleared = 0;
+      for (const auto ep : ocs::DataStore::master_list_rw<V>()) {
+         if (ep.template get<UsageF>().empty() && ep.template get<ProjectF>().empty()) {
+            continue;
          }
+         ep.template set<UsageF>({});
+         ep.template set<ProjectF>({});
+         ep.template add<VersionF>(2);   // one for each list, as the modify of both lists counted
+
+         const char *name = ep.template get<KeyF>();
+         MarkEvent(name);
+         MarkSpool(name);
+         ++cleared;
       }
 
-      /* the name and the two lists, as lSelectElemPack() reduced the element before */
-      const auto reduced_layout = ocs::tom::layout<KeyF, UsageF, ProjectF>();
-      bool all_ok = true;
-      for (const std::string &name : names) {
-         /* A fresh element's list fields are empty, and empty is the payload. */
-         auto reduced = ocs::tom::ElementPtr<T>::create(reduced_layout);
-         reduced->template set<KeyF>(name.c_str());
-
-         ocs::tom::ListPtr<ocs::tom::AN> alp;
-         // the on_success hook of users and projects leaves nothing for after the request
-         const int ret = ocs_gdi_add_mod<T>(packet, task, &alp, reduced.get(), 0, object, packet->user,
-                                            packet->host, ocs::gdi::Command::MOD_PROCEDURE,
-                                            ocs::gdi::SubCommand::NONE, nullptr, monitor);
-         /* only what went wrong is passed on: a successful clear said nothing
-          * when the client did it, and one line per user would bury a failure */
-         if (ret != STATUS_OK) {
-            all_ok = false;
-            for (const auto aep : *alp) {
-               if (aep.get<AN_status>() != STATUS_OK) {
-                  answer_list_add(answer_list, aep.get<AN_text>(), aep.get<AN_status>(),
-                                  ANSWER_QUALITY_ERROR);
-               }
-            }
-         }
-         alp.reset();
-      }
-
-      DRETURN(all_ok);
+      DRETURN(cleared);
    }
 }
 
@@ -120,23 +97,40 @@ namespace {
  * kept its usage, and one deleted in between failed the write. Under the lock
  * the set of objects is the set that is stored.
  *
- * @param packet the client request, for the user and host the change is logged under
+ * Since CS-3502 the usage is cleared in memory only, and the MOD events and the
+ * spooling are deferred as for booked usage (see clear_usage_of()). The request
+ * stays one change under one lock. Without a share tree the tick handler does
+ * not run its publish step, so the events are sent here instead: they are cheap,
+ * it is the spooling that is not.
+ *
+ * @param packet the client request, for the session the events belong to
  * @param task the GDI task being answered
  * @param monitor for monitoring qmaster threads
  * @param parameter the action; it takes no arguments
- * @param answer_list receives the reason of every write that failed
- * @return true when the usage of every user and project was cleared
+ * @param answer_list receives the reason of a failure; clearing in memory cannot fail
+ * @return true, the usage of every user and project was cleared
  */
 bool
-qconf_usage_clear_from_procedure(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monitor,
+qconf_usage_clear_from_procedure(ocs::gdi::Packet *packet, [[maybe_unused]] ocs::gdi::Task *task,
+                                 [[maybe_unused]] monitoring_t *monitor,
                                  [[maybe_unused]] const ocs::QConfActionParameter &parameter,
-                                 ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+                                 [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    DENTER(TOP_LAYER);
 
-   const bool users_ok = clear_usage_of<SGE_TYPE_USER, UU_name, UU_usage, UU_project>(
-           packet, task, monitor, ocs::gdi::Target::UU_LIST, answer_list);
-   const bool projects_ok = clear_usage_of<SGE_TYPE_PROJECT, PR_name, PR_usage, PR_project>(
-           packet, task, monitor, ocs::gdi::Target::PR_LIST, answer_list);
+   const size_t users = clear_usage_of<SGE_TYPE_USER, UU_name, UU_usage, UU_project, UU_version,
+                                       ocs::SharetreeUsage::mark_user_event_dirty,
+                                       ocs::SharetreeUsage::mark_user_spool_dirty>();
+   const size_t projects = clear_usage_of<SGE_TYPE_PROJECT, PR_name, PR_usage, PR_project, PR_version,
+                                          ocs::SharetreeUsage::mark_project_event_dirty,
+                                          ocs::SharetreeUsage::mark_project_spool_dirty>();
+   DPRINTF("cleared the usage of %zu users and %zu projects\n", users, projects);
 
-   DRETURN(users_ok && projects_ok);
+   if (users + projects > 0) {
+      ocs::SharetreeUsage::mark_share_tree_dirty();
+      if (!ocs::DataStore::master_list<SGE_TYPE_SHARETREE>().front()) {
+         ocs::SharetreeUsage::emit_events_all(packet->gdi_session);
+      }
+   }
+
+   DRETURN(true);
 }

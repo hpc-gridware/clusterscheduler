@@ -270,6 +270,12 @@ root/manager privileges.
 ## -clearusage
 Clears all user and project usage from the share tree. All usage will be initialized back to zero.
 
+The usage is cleared at once in xxqs_name_sxx_qmaster(8). Event clients such as the scheduler see the change
+with the next share tree tick (`STREE_TICK_INTERVAL` in xxqs_name_sxx_conf(5)). The changed users and projects are
+written to the spooling database afterwards, together with the booked usage, at the interval set by `STREE_SPOOL_INTERVAL` in
+xxqs_name_sxx_conf(5). If xxqs_name_sxx_qmaster(8) terminates abnormally before that, the usage of the objects
+not yet written is restored when it starts again. A regular shutdown writes all of them.
+
 ## -cq *wc_queue_list*
 Cleans queue from jobs which haven't been reaped. Primarily a development tool. Requires root/manager/operator
 privileges. Find a description of *wc_queue_list* in xxqs_name_sxx_types(1).

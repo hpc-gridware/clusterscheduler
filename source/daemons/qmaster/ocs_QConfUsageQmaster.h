@@ -22,9 +22,9 @@
 /** @file
  * @brief The `qconf -clearusage` action (CS-2963)
  *
- * Lives here for the reason every action does: the change goes through
- * `ocs_gdi_add_mod()`, which is the daemon's. Registered as the action
- * ocs::QConfActionParameter::USAGE_CLEAR at startup.
+ * Lives in the daemon because the change uses the deferred usage spooling
+ * of ocs::SharetreeUsage (CS-1239, CS-3502), which is the daemon's.
+ * Registered as the action ocs::QConfActionParameter::USAGE_CLEAR at startup.
  */
 
 #include "gdi/ocs_gdi_Packet.h"
@@ -35,13 +35,16 @@
 
 /** @brief Clear the share tree usage of every user and every project
  *
- * The ocs::qconf_action_provider of the action USAGE_CLEAR.
+ * The ocs::qconf_action_provider of the action USAGE_CLEAR. The usage is
+ * cleared in memory; the objects are written to the spool afterwards by the
+ * share tree spool handler, so a qmaster that dies before it ran brings the
+ * old usage back, as it does with booked usage.
  *
- * @param packet the client request, for the user and host the change is logged under
+ * @param packet the client request, for the session the events belong to
  * @param task the GDI task being answered
  * @param monitor for monitoring qmaster threads
  * @param parameter the action; it takes no arguments
- * @param answer_list receives the reason of every write that failed
+ * @param answer_list receives the reason of a failure
  * @return true when the usage of every user and project was cleared
  */
 bool
