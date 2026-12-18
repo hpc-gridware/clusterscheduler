@@ -37,6 +37,19 @@ target_include_directories(test_spool_utilities PRIVATE "./")
 target_link_libraries(test_spool_utilities PRIVATE ${SPOOLING_LIBS} gdi sched sgeobj cull comm commlists uti ${SGE_LIBS})
 add_test(NAME test_spool_utilities COMMAND test_spool_utilities)
 
+# CS-3395: spooledit list lists every key of a Berkeley DB spool with 100,000 jobs and their scripts.
+# Built only where the backend is.
+if (${WITH_SPOOL_BERKELEYDB})
+   add_executable(test_spool_bdb_list test_spool_bdb_list.cc)
+   target_include_directories(test_spool_bdb_list PRIVATE "./")
+   target_link_libraries(test_spool_bdb_list PRIVATE spoolb_static spool gdi sched sgeobj cull comm commlists
+         uti berkeleydb ${SGE_LIBS})
+   add_test(NAME test_spool_bdb_list COMMAND test_spool_bdb_list)
+   if (INSTALL_SGE_TEST)
+      install(TARGETS test_spool_bdb_list DESTINATION testbin/${SGE_ARCH})
+   endif ()
+endif ()
+
 add_executable(test_spool test_spool.cc ../../../source/common/sig_handlers.cc)
 target_include_directories(test_spool PRIVATE "./")
 target_link_libraries(test_spool PRIVATE mir evc ${SPOOLING_LIBS} gdi sched sgeobj cull comm commlists uti ${SGE_LIBS})
