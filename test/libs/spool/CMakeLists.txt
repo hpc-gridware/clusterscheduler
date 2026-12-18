@@ -75,6 +75,16 @@ if (${WITH_SPOOL_BERKELEYDB})
    if (INSTALL_SGE_TEST)
       install(TARGETS test_spool_bdb_roundtrip DESTINATION testbin/${SGE_ARCH})
    endif ()
+
+   # CS-3395: spooledit list lists every key of a Berkeley DB spool with 100,000 jobs and their scripts
+   add_executable(test_spool_bdb_list test_spool_bdb_list.cc)
+   target_include_directories(test_spool_bdb_list PRIVATE "./")
+   target_link_libraries(test_spool_bdb_list PRIVATE spoolb_static spool gdi sched sgeobj tom comm commlists
+         uti berkeleydb ${SGE_LIBS})
+   add_test(NAME test_spool_bdb_list COMMAND test_spool_bdb_list)
+   if (INSTALL_SGE_TEST)
+      install(TARGETS test_spool_bdb_list DESTINATION testbin/${SGE_ARCH})
+   endif ()
 endif ()
 
 add_executable(test_spool test_spool.cc ../../../source/common/sig_handlers.cc)

@@ -193,8 +193,11 @@ list_objects(const char *key) {
       /*
        * Sucess: print out data.
        */
-      for (const auto stu_elem : *stu_list) {
-         fprintf(stdout, "%s\n", stu_elem.get<STU_name>());
+      // no key matched: the list is not created at all
+      if (stu_list) {
+         for (const auto stu_elem : *stu_list) {
+            fprintf(stdout, "%s\n", stu_elem.get<STU_name>());
+         }
       }
    } else {
       answer_list_output(&answer_list);

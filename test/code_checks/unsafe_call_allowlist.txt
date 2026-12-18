@@ -52,6 +52,7 @@ test/libs/sgeobj/test_sgeobj_qref.cc  setenv                     # single-thread
 test/libs/sgeobj/test_sgeobj_unique_keys.cc  setenv              # single-threaded module test, starts no thread
 test/libs/sgeobj/test_sgeobj_unique_keys.cc  unsetenv            # single-threaded module test, starts no thread
 test/libs/spool/test_spool_bdb_roundtrip.cc  setenv              # single-threaded module test, starts no thread
+test/libs/spool/test_spool_bdb_list.cc  setenv                   # single-threaded module test, starts no thread
 test/libs/spool/test_spool_classic_job.cc  setenv                # single-threaded module test, starts no thread
 test/libs/spool/test_spool_golden.cc  setenv                     # single-threaded module test, starts no thread
 test/libs/spool/test_spool_performance.cc  rand                  # single-threaded module test, starts no thread
