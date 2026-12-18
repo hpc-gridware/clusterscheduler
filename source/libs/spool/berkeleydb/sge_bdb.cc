@@ -1563,6 +1563,26 @@ spool_berkeleydb_check_reopen_database(lList **answer_list,
    DRETURN(ret);
 }
 
+/** @brief List the keys that start with a prefix, without reading the records
+ *
+ * The cursor runs with degree 2 isolation (`DB_READ_COMMITTED`): it gives up the read lock of a page when it
+ * moves on to the next one. Inside a transaction a cursor of degree 3 keeps the read lock of every page it passed
+ * until the transaction ends, and `spooledit list` on a spool with some 40,000 jobs and their scripts exhausted
+ * the lock table of the environment that way (BDB2055 "lock table out of entries", CS-3395). Raising the size of
+ * the lock table would only move that limit. The records are not read either (`DB_DBT_PARTIAL` with a length of
+ * 0), so a walk over the job database does not fetch every job and every job script.
+ *
+ * Degree 2 means that the keys are not a snapshot: a record written or deleted by another transaction during the
+ * walk may or may not be listed. That is all a listing of keys needs, and the walk takes no lock that a writer
+ * has to wait for until the transaction of the caller ends.
+ *
+ * @param answer_list to return error messages
+ * @param info the handle
+ * @param database which database to look in
+ * @param list receives an STU_Type element with the name of every key found
+ * @param key the key prefix, empty for every key
+ * @return true on success, false on error
+ */
 bool 
 spool_berkeleydb_read_keys(lList **answer_list, bdb_info info,
                            const bdb_database database,
@@ -1589,10 +1609,11 @@ spool_berkeleydb_read_keys(lList **answer_list, bdb_info info,
                               bdb_get_database_name(database));
       ret = false;
    } else {
-      DPRINTF("querying objects with keys %s*\n", key);
+      DPRINTF("querying keys %s*\n", key);
 
+      // degree 2: the read lock of a page is given up when the cursor leaves it, see above
       PROF_START_MEASUREMENT(SGE_PROF_SPOOLINGIO);
-      dbret = db->cursor(db, txn, &dbc, 0);
+      dbret = db->cursor(db, txn, &dbc, DB_READ_COMMITTED);
       PROF_STOP_MEASUREMENT(SGE_PROF_SPOOLINGIO);
       if (dbret != 0) {
          spool_berkeleydb_handle_bdb_error(answer_list, info, dbret);
@@ -1608,6 +1629,10 @@ spool_berkeleydb_read_keys(lList **answer_list, bdb_info info,
          memset(&data_dbt, 0, sizeof(data_dbt));
          key_dbt.data = (void *)key;
          key_dbt.size = strlen(key) + 1;
+         // only the keys are wanted: a partial read of no bytes leaves the record where it is
+         data_dbt.flags = DB_DBT_PARTIAL;
+         data_dbt.doff = 0;
+         data_dbt.dlen = 0;
          PROF_START_MEASUREMENT(SGE_PROF_SPOOLINGIO);
          dbret = dbc->c_get(dbc, &key_dbt, &data_dbt, DB_SET_RANGE);
          PROF_STOP_MEASUREMENT(SGE_PROF_SPOOLINGIO);
@@ -1634,8 +1659,7 @@ spool_berkeleydb_read_keys(lList **answer_list, bdb_info info,
                done = true;
                break;
             } else {
-               DPRINTF(("read object with key " SFQ ", size %d\n",
-                        key_dbt.data, data_dbt.size));
+               DPRINTF("read key " SFQ "\n", static_cast<const char *>(key_dbt.data));
                lAddElemStr(list, STU_name, (const char *)key_dbt.data, STU_Type);
 
                PROF_START_MEASUREMENT(SGE_PROF_SPOOLINGIO);
