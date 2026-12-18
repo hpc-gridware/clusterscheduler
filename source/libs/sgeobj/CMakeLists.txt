@@ -112,6 +112,7 @@ set(LIBRARY_SOURCES
         ocs_Role.cc
         ocs_Session.cc
         ocs_ShareTree.cc
+        ocs_ShareTreeIndex.cc
         ocs_TopologyString.cc
         ocs_Usage.cc
         ocs_UserProject.cc

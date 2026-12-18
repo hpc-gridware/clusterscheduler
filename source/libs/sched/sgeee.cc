@@ -78,6 +78,7 @@
 
 #include "sgeobj/ocs_PriorityData.h"
 #include "sgeobj/ocs_ShareTree.h"
+#include "sgeobj/ocs_ShareTreeIndex.h"
 #include "sgeobj/ocs_Usage.h"
 #include "sgeobj/ocs_UserProject.h"
 #include "sgeobj/sge_order.h"
@@ -807,6 +808,7 @@ locate_department(const ocs::tom::List<ocs::tom::US> dept_list, const char *name
  * @param tref the task reference of a task that is not enrolled, nullptr for an enrolled task
  * @param lists the scheduler's lists
  * @param queued 1 if the job is pending, 0 if it is running
+ * @param index the index of the share tree, learns the temporary copies; nullptr to search the tree
  */
 static void
 sge_set_job_refs(const ocs::tom::Element<ocs::tom::JB> job,
@@ -814,7 +816,8 @@ sge_set_job_refs(const ocs::tom::Element<ocs::tom::JB> job,
                  sge_ref_t *ref,
                  sge_task_ref_t *tref,
                  scheduler_all_data_t *lists,
-                 const int queued) {
+                 const int queued,
+                 ocs::ShareTreeIndex *index) {
    DENTER(BASIS_LAYER);
    int is_enrolled_ja_task = (ja_task != nullptr && tref == nullptr) ? 1 : 0;
 
@@ -874,10 +877,10 @@ sge_set_job_refs(const ocs::tom::Element<ocs::tom::JB> job,
       ref->share_tree_type = root.get<STN_type>();
 
       if (ref->user || ref->project) {
-         const auto [node, pnode] = ocs::ShareTree::search_user_project_node(root,
-               ref->user ? ref->user.get<UU_name>() : nullptr,
-               ref->project ? ref->project.get<PR_name>() : nullptr,
-               root);
+         const char *user_name = ref->user ? ref->user.get<UU_name>() : nullptr;
+         const char *project_name = ref->project ? ref->project.get<PR_name>() : nullptr;
+         const auto [node, pnode] = index != nullptr ? index->search(user_name, project_name)
+                                    : ocs::ShareTree::search_user_project_node(root, user_name, project_name, root);
          ref->node = node;
 
          /*
@@ -893,6 +896,9 @@ sge_set_job_refs(const ocs::tom::Element<ocs::tom::JB> job,
             temp_node->set<STN_children>(nullptr);
             temp_node->set<STN_temp>(1);
             ref->node = pnode.get<STN_children>().push_back(std::move(temp_node));
+            if (index != nullptr) {
+               index->add_leaf(pnode, ref->node);
+            }
          }
       } else
          ref->node = nullptr;
@@ -2231,9 +2237,14 @@ sge_calc_tickets(scheduler_all_data_t *lists,
     *-------------------------------------------------------------*/
 
    const auto root = lists->share_tree->front();
+   std::optional<ocs::ShareTreeIndex> index;
+   ocs::ShareTreeIndex *tree_index = nullptr;
    if (root) {
       sge_init_share_tree_nodes(root);
       ocs::ShareTree::set_node_project_flag(root, *lists->project_list);
+      // CS-3453: one walk of the tree per call instead of one per job; only valid while the job references are
+      // built, the job nodes added further down are not in it
+      tree_index = &index.emplace(root);
    }
 
    for (const auto qep : ocs::tom::ConstList<ocs::tom::QU>(*lists->queue_list)) {
@@ -2302,7 +2313,7 @@ sge_calc_tickets(scheduler_all_data_t *lists,
             if (!job_is_active(job, ja_task)) {
                sge_clear_ja_task(ja_task);
             } else {
-               sge_set_job_refs(job, ja_task, &job_ref[job_ndx], nullptr, lists, 0);
+               sge_set_job_refs(job, ja_task, &job_ref[job_ndx], nullptr, lists, 0, tree_index);
                if (job_ref[job_ndx].node) {
                   job_ref[job_ndx].node.set<STN_job_ref_count>(
                             job_ref[job_ndx].node.get<STN_job_ref_count>()+1);
@@ -2329,7 +2340,7 @@ sge_calc_tickets(scheduler_all_data_t *lists,
                 !job_is_active(job, ja_task)) {
                sge_clear_ja_task(ja_task);
             } else {
-               sge_set_job_refs(job, ja_task, jref, nullptr, lists, 1);
+               sge_set_job_refs(job, ja_task, jref, nullptr, lists, 1, tree_index);
                if (jref->node)
                   jref->node.set<STN_job_ref_count>(
                             jref->node.get<STN_job_ref_count>()+1);
@@ -2348,7 +2359,7 @@ sge_calc_tickets(scheduler_all_data_t *lists,
                   break;
                }
                const auto ja_task = job_get_ja_task_template_pending(job, id);
-               sge_set_job_refs(job, ja_task, jref, tref, lists, 1);
+               sge_set_job_refs(job, ja_task, jref, tref, lists, 1, tree_index);
                if (jref->node) {
                   jref->node.set<STN_job_ref_count>(
                             jref->node.get<STN_job_ref_count>()+1);
@@ -2361,6 +2372,8 @@ sge_calc_tickets(scheduler_all_data_t *lists,
    }
 
    num_jobs = job_ndx;
+   tree_index = nullptr;
+   index.reset();
 
    /*-------------------------------------------------------------
     * Calculate the m_shares in the share tree.  The m_share
@@ -2863,7 +2876,7 @@ sge_calc_tickets(scheduler_all_data_t *lists,
 
          for (const auto ja_task : job.get<JB_ja_tasks>()) {
             jref = sge_ref_t{};
-            sge_set_job_refs(job, ja_task, &jref, nullptr, lists, 0);
+            sge_set_job_refs(job, ja_task, &jref, nullptr, lists, 0, nullptr);
             if (jref.node) {
                if (sge_scheduling_run != jref.node.get<STN_pass2_seqno>()) {
                   ocs::ShareTree::zero_node_fields(jref.node, nullptr);
