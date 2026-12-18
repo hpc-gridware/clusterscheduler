@@ -1,5 +1,219 @@
 # Full List of Fixes
 
+## v9.1.9
+
+### [CS-1129](https://hpc-gridware.atlassian.net/browse/CS-1129) Provide a UI for a modern qmon replacement for cluster configuration
+
+- [CS-1211](https://hpc-gridware.atlassian.net/browse/CS-1211) Add user sessions and CSRF protections to API backend and frontend code
+- [CS-2752](https://hpc-gridware.atlassian.net/browse/CS-2752) Qontrol: User group configuration in ACLs should be more userfriendly
+- [CS-3250](https://hpc-gridware.atlassian.net/browse/CS-3250) Qontrol: two admins saving the same host, PE, calendar, complex, user set or project silently overwrite each other
+- [CS-3251](https://hpc-gridware.atlassian.net/browse/CS-3251) Qontrol: show recently finished jobs, so an admin can see what happened to a job that is no longer running
+- [CS-3323](https://hpc-gridware.atlassian.net/browse/CS-3323) Qontrol: know whether the cluster runs OCS or GCS, so a page can hide what only GCS has
+- [CS-3324](https://hpc-gridware.atlassian.net/browse/CS-3324) Qontrol: search box finds the individual qmaster_params, execd_params and reporting_params settings
+- [CS-3329](https://hpc-gridware.atlassian.net/browse/CS-3329) Qontrol: Host Configurations page opens at once on large clusters (no per-host read at load; all hosts in one batched qconf read)
+- [CS-3429](https://hpc-gridware.atlassian.net/browse/CS-3429) Qontrol: Resource quota rules should be easier to read and write (a sentence per rule, braces as a choice, rule order)
+- [CS-3443](https://hpc-gridware.atlassian.net/browse/CS-3443) Qontrol: change sets - stage configuration changes, review them as one unit, apply them later (also the safe way for an assistant to propose a change)
+- [CS-3594](https://hpc-gridware.atlassian.net/browse/CS-3594) Qontrol: update Go and golang.org/x dependencies to fix known CVEs
+
+### [CS-1626](https://hpc-gridware.atlassian.net/browse/CS-1626) CRA Part1: Compliance Foundation
+
+- [CS-3446](https://hpc-gridware.atlassian.net/browse/CS-3446) dbwriter: update jackson to the 2.21 LTS branch to fix CVE-2026-142546 (re-buffering denial of service)
+
+### [CS-1699](https://hpc-gridware.atlassian.net/browse/CS-1699) Improvements of JSV
+
+- [CS-873](https://hpc-gridware.atlassian.net/browse/CS-873) JSV in the core code will cut environment variables longer that (about) 10000 characters
+
+### [CS-2703](https://hpc-gridware.atlassian.net/browse/CS-2703) RSMAP improvements and fixes
+
+- [CS-2712](https://hpc-gridware.atlassian.net/browse/CS-2712) In qstat -j job_id show the devices of the granted RSMAP ids
+- [CS-3396](https://hpc-gridware.atlassian.net/browse/CS-3396) Write the devices of the granted RSMAP IDs to the accounting and reporting records and show them in qacct
+- [CS-3398](https://hpc-gridware.atlassian.net/browse/CS-3398) A device named by two granted RSMAP ids, once without an access mode and once with "w", is allowed write access only
+
+### [CS-2869](https://hpc-gridware.atlassian.net/browse/CS-2869) dbwriter improvements and bug fixes
+
+- [CS-3385](https://hpc-gridware.atlassian.net/browse/CS-3385) dbwriter junit tests fail with Oracle: the driver class oracle.jdbc.OracleDriver is not recognized
+- [CS-3402](https://hpc-gridware.atlassian.net/browse/CS-3402) dbwriter installation shall accept additional JDBC URL parameters, e.g. for an encrypted database connection
+- [CS-3444](https://hpc-gridware.atlassian.net/browse/CS-3444) inst_dbwriter offers the values of the existing dbwriter.conf as defaults for all questions
+- [CS-3454](https://hpc-gridware.atlassian.net/browse/CS-3454) inst_dbwriter writes the new dbwriter.conf with the database passwords to a world-readable file in /tmp
+- [CS-3457](https://hpc-gridware.atlassian.net/browse/CS-3457) dbwriter checks wait a fixed time for the dbwriter to store data
+
+### [CS-3510](https://hpc-gridware.atlassian.net/browse/CS-3510) Scalability of huge share trees
+
+- [CS-3509](https://hpc-gridware.atlassian.net/browse/CS-3509) qmaster deadlocks when the sharelog is written while a load report is processed (lock order inversion)
+- [CS-3516](https://hpc-gridware.atlassian.net/browse/CS-3516) Deleting a user or project is refused when a share tree node of the other type has the same name
+
+### [CS-640](https://hpc-gridware.atlassian.net/browse/CS-640) RQS verifications, fixes and improvements
+
+- [CS-3289](https://hpc-gridware.atlassian.net/browse/CS-3289) A change of a resource quota set books the jobs running in an advance reservation, the usage stays after they end
+
+### [CS-973](https://hpc-gridware.atlassian.net/browse/CS-973) commlib documentation, cleanup and improvements
+
+- [CS-3482](https://hpc-gridware.atlassian.net/browse/CS-3482) sge_execd stopped with SIGTERM often does not send the connection close message, so the qmaster sets the host to unknown only after max_unheard
+- [CS-3496](https://hpc-gridware.atlassian.net/browse/CS-3496) sge_execd stopped with SIGTERM can still reset its connection, so sge_qmaster sets the host to unknown only after max_unheard
+- [CS-978](https://hpc-gridware.atlassian.net/browse/CS-978) sge_execd commlib layer sometimes not responding to connection close message from shutting down sge_qmaster
+
+### Bug
+
+- [CS-2998](https://hpc-gridware.atlassian.net/browse/CS-2998) Testsuite: upgrade_config does not load the backup's version of objects that a fresh installation already created
+- [CS-3134](https://hpc-gridware.atlassian.net/browse/CS-3134) Client-supplied JB_exec_file is unlinked by qmaster and by execd as root when the job ends
+- [CS-3136](https://hpc-gridware.atlassian.net/browse/CS-3136) JSV parameter c_occasion sets the checkpoint interval instead of the checkpoint occasion
+- [CS-3137](https://hpc-gridware.atlassian.net/browse/CS-3137) JSV receives the -a and -dl dates with the month off by one
+- [CS-3138](https://hpc-gridware.atlassian.net/browse/CS-3138) JSV reject message and JSV stderr text are used as printf format strings
+- [CS-3139](https://hpc-gridware.atlassian.net/browse/CS-3139) Crash on a malformed JSV protocol line with a missing command, subcommand or variable name
+- [CS-3142](https://hpc-gridware.atlassian.net/browse/CS-3142) JSV CMDARG modifications are lost for jobs without arguments or when n equals the argument count
+- [CS-3193](https://hpc-gridware.atlassian.net/browse/CS-3193) qmaster job resend handler can free the array task list while the job still references it
+- [CS-3202](https://hpc-gridware.atlassian.net/browse/CS-3202) execd removes the job's TMPDIR recursively as root, a symlink swapped in during the removal redirects it
+- [CS-3203](https://hpc-gridware.atlassian.net/browse/CS-3203) execd creates the job's TMPDIR as root and chowns a pre-existing path, following a symlink planted there
+- [CS-3204](https://hpc-gridware.atlassian.net/browse/CS-3204) Execd and shepherd miss a job's additional group ID when the "Groups:" line in /proc/<pid>/status is longer than 1023 characters
+- [CS-3205](https://hpc-gridware.atlassian.net/browse/CS-3205) Execd ignores job processes whose command name contains whitespace
+- [CS-3208](https://hpc-gridware.atlassian.net/browse/CS-3208) JSV communication reads script output lines into a fixed 10000 byte buffer without a length limit
+- [CS-3209](https://hpc-gridware.atlassian.net/browse/CS-3209) Load sensor output is read into fixed stack buffers without a length limit in sge_execd
+- [CS-3212](https://hpc-gridware.atlassian.net/browse/CS-3212) An execution host re-added while its sge_execd is running reports 0 processors until the sge_execd is restarted
+- [CS-3214](https://hpc-gridware.atlassian.net/browse/CS-3214) verify_host_name() reports a too long host name but still returns success
+- [CS-3218](https://hpc-gridware.atlassian.net/browse/CS-3218) JSV parameter c_interval is sent as hh:mm:ss but parsed back as a date
+- [CS-3220](https://hpc-gridware.atlassian.net/browse/CS-3220) A JSV CMDARG with a huge index makes the receiver allocate billions of list elements
+- [CS-3222](https://hpc-gridware.atlassian.net/browse/CS-3222) A job owner who deletes the job's TMPDIR puts the queue into error state on the next task of a parallel job
+- [CS-3226](https://hpc-gridware.atlassian.net/browse/CS-3226) Testsuite: installer_save_config reuses a shared reference backup taken from a cluster with other execution hosts, and load_config then replaces the current cluster's hosts
+- [CS-3242](https://hpc-gridware.atlassian.net/browse/CS-3242) The accounting record of a tightly integrated parallel job does not show who ended it when a task that died with the job is reported first
+- [CS-3244](https://hpc-gridware.atlassian.net/browse/CS-3244) Postgres configuration restore hangs in the psql pager when run from a terminal
+- [CS-3273](https://hpc-gridware.atlassian.net/browse/CS-3273) sge_getpwnam_r() does not distinguish a missing user from a failed lookup and logs no error
+- [CS-3276](https://hpc-gridware.atlassian.net/browse/CS-3276) Deleted dependent jobs stay in the successor list of their predecessor until the predecessor ends
+- [CS-3278](https://hpc-gridware.atlassian.net/browse/CS-3278) TLS: certificate has no host name when the FQDN is longer than 64 characters, all clients fail with "certificate verify failed"
+- [CS-3282](https://hpc-gridware.atlassian.net/browse/CS-3282) shepherd expands prolog/epilog/pe and checkpoint methods into fixed buffers without a length check
+- [CS-3283](https://hpc-gridware.atlassian.net/browse/CS-3283) shepherd does not disable the regular checkpoint alarm while a kernel level checkpoint or a migration runs
+- [CS-3286](https://hpc-gridware.atlassian.net/browse/CS-3286) Forked children of sge_peopen()/sge_peopen_r() and the mail child run exit handlers, continue after a failed exec, or log after fork()
+- [CS-3287](https://hpc-gridware.atlassian.net/browse/CS-3287) Host name compare of the commlib ignores the last character with long host names (ignore_fqdn false)
+- [CS-3288](https://hpc-gridware.atlassian.net/browse/CS-3288) TLS: qrsh -inherit with a short host name fails, tightly integrated MPI jobs do not start
+- [CS-3290](https://hpc-gridware.atlassian.net/browse/CS-3290) sge_execd keeps a job whose start failed before its slot was counted, and ignores every later delivery of the job, which stays in state t
+- [CS-3291](https://hpc-gridware.atlassian.net/browse/CS-3291) A PE task which sge_execd refuses stays in its job: it is started later anyway, or it gives back a slot of the job, so that the job's TMPDIR is removed while it runs and the job is kept after it ends
+- [CS-3293](https://hpc-gridware.atlassian.net/browse/CS-3293) qstat -j does not show successor list changes of a predecessor job: no event is sent for the predecessor, so the reader data store never sees them
+- [CS-3294](https://hpc-gridware.atlassian.net/browse/CS-3294) Shell JSV cuts protocol lines longer than 8 KiB, the rest is taken as an unknown command and the job is rejected
+- [CS-3295](https://hpc-gridware.atlassian.net/browse/CS-3295) sge_qmaster aborts when an advance reservation is deleted while one of its array jobs has a finished task
+- [CS-3296](https://hpc-gridware.atlassian.net/browse/CS-3296) A deleted advance reservation stays in state d when its jobs have tasks which never ran
+- [CS-3297](https://hpc-gridware.atlassian.net/browse/CS-3297) Shell JSV splits protocol lines with an unquoted echo_raw: blanks collapse, wildcards expand and lines above 128 KiB fail
+- [CS-3298](https://hpc-gridware.atlassian.net/browse/CS-3298) Shell JSV library runs the value passed to jsv_add_env and jsv_mod_env as shell code
+- [CS-3299](https://hpc-gridware.atlassian.net/browse/CS-3299) Shell JSV runs code from the name of a job environment variable (command injection via qsub -v)
+- [CS-3301](https://hpc-gridware.atlassian.net/browse/CS-3301) Job data sent to a JSV can forge protocol lines: newlines in job arguments, context and environment names are not escaped
+- [CS-3302](https://hpc-gridware.atlassian.net/browse/CS-3302) Python JSV library logs every job to a world-readable /tmp/jsv_<pid>.log by default
+- [CS-3303](https://hpc-gridware.atlassian.net/browse/CS-3303) sge_qmaster crashes when a JSV cannot be restarted after a timeout
+- [CS-3304](https://hpc-gridware.atlassian.net/browse/CS-3304) jsv_allowed_mod does not restrict qalter -tc and changes of the job arguments
+- [CS-3305](https://hpc-gridware.atlassian.net/browse/CS-3305) JSV libraries split sub-parameter lists differently from qmaster after an unmatched closing bracket
+- [CS-3306](https://hpc-gridware.atlassian.net/browse/CS-3306) Shell JSV getters change values: unquoted echo expands wildcards and interprets backslashes
+- [CS-3307](https://hpc-gridware.atlassian.net/browse/CS-3307) Shell JSV jsv_del_param unsets the variables named in the parameter value instead of the parameter
+- [CS-3308](https://hpc-gridware.atlassian.net/browse/CS-3308) Partial JSV answer lines are processed as complete commands and the rest is read for the next job
+- [CS-3309](https://hpc-gridware.atlassian.net/browse/CS-3309) Starting a server JSV changes the credentials of the whole qmaster process
+- [CS-3310](https://hpc-gridware.atlassian.net/browse/CS-3310) Example Tcl JSV aborts on -ac a=..., the obvious fix would allow code injection
+- [CS-3311](https://hpc-gridware.atlassian.net/browse/CS-3311) JSV libraries write their log files to predictable /tmp names and follow symbolic links
+- [CS-3312](https://hpc-gridware.atlassian.net/browse/CS-3312) Perl JSV library runs its callbacks for protocol lines named like them and dies on master_l_hard and other list parameters
+- [CS-3313](https://hpc-gridware.atlassian.net/browse/CS-3313) Python JSV library ends on invalid UTF-8 or a blank line and changes values with blanks
+- [CS-3314](https://hpc-gridware.atlassian.net/browse/CS-3314) Example shell JSV passes -ac a=... to bc unchecked, a crafted value keeps the JSV busy
+- [CS-3315](https://hpc-gridware.atlassian.net/browse/CS-3315) Environment values in the JSV protocol are escaped one way only: backslashes are not escaped and ENV MOD is not unescaped
+- [CS-3316](https://hpc-gridware.atlassian.net/browse/CS-3316) qalter reports success when jsv_allowed_mod rejects the change
+- [CS-3317](https://hpc-gridware.atlassian.net/browse/CS-3317) A server JSV inherits the blocked signal mask of the qmaster thread that starts it
+- [CS-3318](https://hpc-gridware.atlassian.net/browse/CS-3318) jsv_list_add() creates a JSV although its URL could not be parsed
+- [CS-3319](https://hpc-gridware.atlassian.net/browse/CS-3319) A literal linefeed in a job environment value arrives in the job as a line break; escape sequences in environment and context values are not handled consistently
+- [CS-3322](https://hpc-gridware.atlassian.net/browse/CS-3322) JSV libraries send values with a line break unchecked and so let a value forge protocol lines towards qmaster
+- [CS-3328](https://hpc-gridware.atlassian.net/browse/CS-3328) jsv_show_envs of the shell and Tcl JSV libraries lets an environment value forge protocol lines
+- [CS-3342](https://hpc-gridware.atlassian.net/browse/CS-3342) commlib frees an uninitialised pointer and leaks the host name when a new connection meets a closing one to the same endpoint
+- [CS-3343](https://hpc-gridware.atlassian.net/browse/CS-3343) The mail child may inherit a blocked signal mask, so its timeout never fires and a hanging mailer is never stopped
+- [CS-3344](https://hpc-gridware.atlassian.net/browse/CS-3344) qalter -verify aborts when the qstat job view reads a field the reduced job does not hold
+- [CS-3346](https://hpc-gridware.atlassian.net/browse/CS-3346) The mail timeout kills only the mailer, its children such as sendmail keep running
+- [CS-3347](https://hpc-gridware.atlassian.net/browse/CS-3347) commlib leaks a new connection and logs it as created when appending it to the connection list fails
+- [CS-3352](https://hpc-gridware.atlassian.net/browse/CS-3352) issue_2899 fails intermittently: qevent did not deregister within 60 s after CTRL-C
+- [CS-3353](https://hpc-gridware.atlassian.net/browse/CS-3353) Copy upgrade of a cluster with security mode munge,tls ends up with security mode none
+- [CS-3355](https://hpc-gridware.atlassian.net/browse/CS-3355) qalter -cwd clears the working directory of the job instead of setting it to the current directory
+- [CS-3356](https://hpc-gridware.atlassian.net/browse/CS-3356) qconf -kec does not remove an event client whose process is gone, it stays registered until the ack timeout
+- [CS-3370](https://hpc-gridware.atlassian.net/browse/CS-3370) JSV round trip waits in steps of 10 ms
+- [CS-3394](https://hpc-gridware.atlassian.net/browse/CS-3394) qstat(1) man page references non existing load_parameters.asc
+- [CS-3406](https://hpc-gridware.atlassian.net/browse/CS-3406) IJS shepherd: unsynchronized descriptor and thread teardown between the I/O threads
+- [CS-3408](https://hpc-gridware.atlassian.net/browse/CS-3408) Configuration parameters with a value are matched by prefix and read past the token when the "=" is missing
+- [CS-3410](https://hpc-gridware.atlassian.net/browse/CS-3410) Shepherd switches the process-wide euid for trace writes without serialisation against its other threads
+- [CS-3414](https://hpc-gridware.atlassian.net/browse/CS-3414) qstat -j <unknown job id> -xml writes malformed XML
+- [CS-3415](https://hpc-gridware.atlassian.net/browse/CS-3415) After qmaster rejects a line of a server JSV, the next job gets the answer of the rejected job
+- [CS-3416](https://hpc-gridware.atlassian.net/browse/CS-3416) qstat -j -xml writes bytes that are not valid in XML, e.g. for every qrsh job
+- [CS-3417](https://hpc-gridware.atlassian.net/browse/CS-3417) Every qsub with a client JSV takes one second longer, because stopping the JSV sleeps a full second
+- [CS-3419](https://hpc-gridware.atlassian.net/browse/CS-3419) sharetree check counts extra jobs when it notices the end of project2 late on NFS
+- [CS-3421](https://hpc-gridware.atlassian.net/browse/CS-3421) A JSV that sets an environment variable to an empty value gets the job rejected
+- [CS-3425](https://hpc-gridware.atlassian.net/browse/CS-3425) commlib: cl_commlib_close_connection() takes the received message list lock before messages_ready, inverting the lock order of the receive path
+- [CS-3427](https://hpc-gridware.atlassian.net/browse/CS-3427) With classic spooling, qalter -pe of a pending job is rejected when it changes the spool layout of the job
+- [CS-3428](https://hpc-gridware.atlassian.net/browse/CS-3428) sge_qmaster aborts on qalter or qdel of a job after a modification of the job could not be spooled
+- [CS-3430](https://hpc-gridware.atlassian.net/browse/CS-3430) The error reason of a job script whose first line ends with a carriage return names the job script instead of the interpreter
+- [CS-3431](https://hpc-gridware.atlassian.net/browse/CS-3431) qalter -ar accepts an advance reservation that does not exist or that the job does not fit into
+- [CS-3433](https://hpc-gridware.atlassian.net/browse/CS-3433) sge_peopen_r() child uses a freed passwd entry when an environment is passed (9.1)
+- [CS-3441](https://hpc-gridware.atlassian.net/browse/CS-3441) qmod -rj / -rq of a job or queue on a deleted execution host throws in reschedule_job() and leaves the request half done
+- [CS-3445](https://hpc-gridware.atlassian.net/browse/CS-3445) commlib ACK parser cuts off the last digit of the acknowledged message id
+- [CS-3448](https://hpc-gridware.atlassian.net/browse/CS-3448) qstat -t -xml does not write the task information of parallel jobs
+- [CS-3449](https://hpc-gridware.atlassian.net/browse/CS-3449) An array job held by -hold_jid_ad loses its tasks when an advance reservation is submitted and can no longer be deleted
+- [CS-3451](https://hpc-gridware.atlassian.net/browse/CS-3451) qtelemetry: the NVIDIA GPU totals report the free GPUs, so the "total" drops whenever a job takes a GPU
+- [CS-3456](https://hpc-gridware.atlassian.net/browse/CS-3456) qstat -xml leaves out values that the plain output shows
+- [CS-3461](https://hpc-gridware.atlassian.net/browse/CS-3461) commlib client crashes on a connect response (CRM) without rdata from the server
+- [CS-3462](https://hpc-gridware.atlassian.net/browse/CS-3462) commlib client adopts component id and parameters from a connect response that refuses the connection
+- [CS-3472](https://hpc-gridware.atlassian.net/browse/CS-3472) load_formula: a complex name starting with inf or nan is read as a number
+- [CS-3473](https://hpc-gridware.atlassian.net/browse/CS-3473) Scheduler truncates RSMAP same= and id= values to 64 and 256 bytes
+- [CS-3474](https://hpc-gridware.atlassian.net/browse/CS-3474) JSON reporting file truncates the queue state to 9 characters
+- [CS-3476](https://hpc-gridware.atlassian.net/browse/CS-3476) Scheduler formats complex values with %8.3f into a 20 byte buffer and truncates large values
+- [CS-3478](https://hpc-gridware.atlassian.net/browse/CS-3478) RSMAP id range ending at 4294967295 makes the flatfile parser loop forever
+- [CS-3479](https://hpc-gridware.atlassian.net/browse/CS-3479) scaled_mixed_load can divide by zero and truncates operands of the bit operators to 32 bit
+- [CS-3480](https://hpc-gridware.atlassian.net/browse/CS-3480) RSMAP with a consistent huge amount expands billions of ids (MAX_RSMAP_IDS only checked for the short form)
+- [CS-3481](https://hpc-gridware.atlassian.net/browse/CS-3481) RSMAP parser ignores the result of store_resl for id ranges and accepts conflicting values
+- [CS-3484](https://hpc-gridware.atlassian.net/browse/CS-3484) Flatfile reader calls strtod with a null pointer when the first uint32 field of an object is empty
+- [CS-3486](https://hpc-gridware.atlassian.net/browse/CS-3486) Parsing an RSMAP value with a large id range takes quadratic time
+- [CS-3487](https://hpc-gridware.atlassian.net/browse/CS-3487) shepherd passes already formatted error text as printf format string
+- [CS-3488](https://hpc-gridware.atlassian.net/browse/CS-3488) execd and shepherd error paths lose or misprint information
+- [CS-3498](https://hpc-gridware.atlassian.net/browse/CS-3498) A failing getgroups() deadlocks clients and daemons on the component mutex
+- [CS-3499](https://hpc-gridware.atlassian.net/browse/CS-3499) More log calls under the component mutex can deadlock like CS-3498
+- [CS-3506](https://hpc-gridware.atlassian.net/browse/CS-3506) go-drmaa: gestatus cannot read the qstat -xml output of 9.0 and 9.1
+- [CS-3507](https://hpc-gridware.atlassian.net/browse/CS-3507) go-drmaa: HasAborted() reports signaled jobs and Wait() loses jobs deleted while pending
+- [CS-3508](https://hpc-gridware.atlassian.net/browse/CS-3508) go-drmaa: start time, long values, job IDs and other job template bugs
+- [CS-3514](https://hpc-gridware.atlassian.net/browse/CS-3514) Testsuite: an installation without install_rc leaves the enabled systemd units of an earlier install_rc installation on the same port
+- [CS-3532](https://hpc-gridware.atlassian.net/browse/CS-3532) commlib log call in an application thread costs a getpid() syscall and a global mutex even when logging is off
+- [CS-3536](https://hpc-gridware.atlassian.net/browse/CS-3536) JSV URL parser accepts a client JSV with a user and takes an @ in the path for a user name
+- [CS-3542](https://hpc-gridware.atlassian.net/browse/CS-3542) execd overflows a stack buffer when it expands a job working directory starting with ~
+- [CS-3550](https://hpc-gridware.atlassian.net/browse/CS-3550) qmaster start hangs forever when a mirror thread fails on a duplicate initial event
+- [CS-3551](https://hpc-gridware.atlassian.net/browse/CS-3551) upgrade_config.sh never applies its general upgrade step correctly (wrong argument, literal variable name, broken path)
+- [CS-3556](https://hpc-gridware.atlassian.net/browse/CS-3556) ar_initialize_timer adds the AR start timer twice and changes ARs without MOD/DEL events
+- [CS-3558](https://hpc-gridware.atlassian.net/browse/CS-3558) ReplaceLineWithMatch corrupts values containing & or backslash
+- [CS-3560](https://hpc-gridware.atlassian.net/browse/CS-3560) execd stack overflow in mailrec_unparse() with a long qsub -M list
+- [CS-3561](https://hpc-gridware.atlassian.net/browse/CS-3561) Suspend and continue mails (-m s) have an empty body
+- [CS-3562](https://hpc-gridware.atlassian.net/browse/CS-3562) Shepherd pty output forwarding duplicates data on a partial write and loops forever on a write error
+- [CS-3565](https://hpc-gridware.atlassian.net/browse/CS-3565) No load sensor starts when the load_sensor list is longer than MAX_STRING_SIZE
+- [CS-3566](https://hpc-gridware.atlassian.net/browse/CS-3566) qmaster reads freed memory when qalter -N gets an invalid job name
+- [CS-3570](https://hpc-gridware.atlassian.net/browse/CS-3570) The MPI example testmpi shows no progress under Open MPI, so mpi_basic cannot checkpoint the job
+- [CS-3574](https://hpc-gridware.atlassian.net/browse/CS-3574) commlib XML parser misreads the following fields after a field longer than 254 characters
+- [CS-3575](https://hpc-gridware.atlassian.net/browse/CS-3575) OpenSSL certificate check treats a certificate with an OU of 256+ characters as the component's own
+- [CS-3576](https://hpc-gridware.atlassian.net/browse/CS-3576) GDI packet cuts user and group names to 127 characters and uses the cut name as key
+- [CS-3577](https://hpc-gridware.atlassian.net/browse/CS-3577) var_list_copy_prefix_vars cuts variable names at 2047 characters
+- [CS-3578](https://hpc-gridware.atlassian.net/browse/CS-3578) qmaster crashes on qstat when a queue in alarm state has long load or suspend thresholds
+- [CS-3582](https://hpc-gridware.atlassian.net/browse/CS-3582) testsuite leaves job output files in the home directory
+- [CS-3600](https://hpc-gridware.atlassian.net/browse/CS-3600) qgpu: healthcheck run as a job checks all NVIDIA GPUs of the host instead of only the granted ones
+
+### Improvement
+
+- [CS-3125](https://hpc-gridware.atlassian.net/browse/CS-3125) qmaster verifies the structure of GDI request data in the listener thread before a worker takes it
+- [CS-3211](https://hpc-gridware.atlassian.net/browse/CS-3211) qconf -sep truncates host names to 24 characters; there is no way to widen the host name column
+- [CS-3221](https://hpc-gridware.atlassian.net/browse/CS-3221) Directories moved aside as .stale at the job's TMPDIR path are never removed
+- [CS-3224](https://hpc-gridware.atlassian.net/browse/CS-3224) GDI client/server copies the sender host and component name with unbounded strcpy
+- [CS-3268](https://hpc-gridware.atlassian.net/browse/CS-3268) Qontrol: sort recently finished jobs like the live job list, so an admin can find the jobs that stand out
+- [CS-3272](https://hpc-gridware.atlassian.net/browse/CS-3272) Host name cache of the commlib: drop the entry when an automatically added host is removed, and make the cache times a documented setting
+- [CS-3447](https://hpc-gridware.atlassian.net/browse/CS-3447) qtelemetry: export the configured capacity of global consumables, so a license panel can show "0 of 15 left" instead of a bare 0
+
+### New Feature
+
+- [CS-1051](https://hpc-gridware.atlassian.net/browse/CS-1051) XML schema files have not been updated for recent changes done since 9.0.0
+- [CS-3381](https://hpc-gridware.atlassian.net/browse/CS-3381) Add agent instructions (AGENTS.md, skills, subagents) to quickinstall for agent-driven OCS/GCS sandbox clusters
+
+### Task
+
+- [CS-3284](https://hpc-gridware.atlassian.net/browse/CS-3284) config_execd_params_keep_active waits too briefly for the active_jobs directory to be removed after KEEP_ACTIVE is reset
+- [CS-3333](https://hpc-gridware.atlassian.net/browse/CS-3333) 9.1.9: verify fix of CS-3288 (qrsh -inherit with short host name under TLS) with Open MPI on Google Cloud
+- [CS-3450](https://hpc-gridware.atlassian.net/browse/CS-3450) The qstat check compares the plain and the XML output of qstat again
+- [CS-3544](https://hpc-gridware.atlassian.net/browse/CS-3544) The commlib_shutdown check provokes its close-with-unread-messages case on purpose instead of waiting for a race
+- [CS-3546](https://hpc-gridware.atlassian.net/browse/CS-3546) mpi_basic reports why an MPI job failed instead of a bare timeout
+- [CS-3572](https://hpc-gridware.atlassian.net/browse/CS-3572) The MPI Readme explains how to set up libfabric for Intel MPI 2021.19 and later
+- [CS-3597](https://hpc-gridware.atlassian.net/browse/CS-3597) license-manager: update Go and golang.org/x dependencies to fix known CVEs
+- [CS-3598](https://hpc-gridware.atlassian.net/browse/CS-3598) qtelemetry: update Go, OpenTelemetry SDK, compress and golang.org/x dependencies to fix known CVEs
+- [CS-3599](https://hpc-gridware.atlassian.net/browse/CS-3599) qgpu: update Go and golang.org/x dependencies to fix known CVEs
+
 ## v9.1.8
 
 ### [CS-1129](https://hpc-gridware.atlassian.net/browse/CS-1129) Provide a UI for a modern qmon replacement for cluster configuration
