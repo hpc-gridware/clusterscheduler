@@ -40,6 +40,8 @@
 # A VEX document vex.cyclonedx.json next to an SBOM states which vulnerabilities do not affect the
 # product. It is uploaded to the same project once the vulnerability analysis of the SBOM is done,
 # as Dependency-Track applies a VEX document to the findings the project has at that time.
+# The metrics of the project, computed when the SBOM was processed, still count the findings the
+# VEX document suppresses, so they are recomputed afterwards, then those of the parent project.
 #
 # Reads dtrack.site and dtrack.token (an API key of a team with the permissions VIEW_PORTFOLIO,
 # PORTFOLIO_MANAGEMENT, BOM_UPLOAD, PROJECT_CREATION_UPLOAD and VULNERABILITY_ANALYSIS) from
@@ -128,6 +130,29 @@ dt_wait() {
    return 1
 }
 
+# time of the current metrics of a project, empty when it has none yet
+dt_metrics_time() {
+   dt_call GET "/metrics/project/$1/current" 2>/dev/null |
+      jq -r '.lastOccurrence // empty' 2>/dev/null
+}
+
+# recompute the metrics of a project (dt_refresh_metrics <uuid>) - returns 1 when they are not
+# recomputed in time
+# The refresh is asynchronous, a new time of the current metrics shows that it is done. The time
+# set by Dependency-Track is compared with the one before, so the local clock does not matter.
+dt_refresh_metrics() {
+   before=`dt_metrics_time "$1"`
+   dt_call GET "/metrics/project/$1/refresh" > /dev/null || return 1
+   waited=0
+   while [ $waited -lt $PROCESSING_TIMEOUT ]; do
+      after=`dt_metrics_time "$1"`
+      [ -n "$after" ] && [ "$after" != "$before" ] && return 0
+      sleep 2
+      waited=`expr $waited + 2`
+   done
+   return 1
+}
+
 # a lookup of a project which does not exist fails as well - so check the access itself first,
 # otherwise a wrong token or site would look like a project to be created
 dt_call GET "/project?pageSize=1" > /dev/null ||
@@ -207,13 +232,27 @@ for sbom in $sboms; do
    fi
    result=`dt_call POST /vex -F "project=$uuid" -F "vex=@$vex"` &&
       dt_wait "`echo "$result" | jq -r '.token'`"
-   if [ $? -eq 0 ]; then
-      echo "uploaded $vex to \"$project\" $version"
-   else
+   if [ $? -ne 0 ]; then
       echo "error: uploading $vex to \"$project\" $version failed: $result" >&2
+      errors=`expr $errors + 1`
+      continue
+   fi
+   echo "uploaded $vex to \"$project\" $version"
+   if ! dt_refresh_metrics "$uuid"; then
+      echo "error: \"$project\" $version: metrics not recomputed after ${PROCESSING_TIMEOUT}s" >&2
       errors=`expr $errors + 1`
    fi
 done
 
-[ $errors -eq 0 ] || fail "$errors SBOM(s) or VEX document(s) could not be uploaded"
+# the parent project aggregates the metrics of its children - recompute them after theirs
+if ! $dry_run; then
+   if dt_refresh_metrics "$parent_uuid"; then
+      echo "recomputed the metrics of \"$product\" $version"
+   else
+      echo "error: \"$product\" $version: metrics not recomputed after ${PROCESSING_TIMEOUT}s" >&2
+      errors=`expr $errors + 1`
+   fi
+fi
+
+[ $errors -eq 0 ] || fail "$errors SBOM(s), VEX document(s) or metrics could not be processed"
 exit 0
