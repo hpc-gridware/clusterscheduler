@@ -80,6 +80,7 @@
 #include "sgeobj/tom/ocs_tom_UU.h"
 
 #include "ocs_CategoryQmaster.h"
+#include "ocs_SharetreeUsage.h"
 #include "sge_utility_qmaster.h"
 #include "sge_userprj_qmaster.h"
 #include "sge_userset_qmaster.h"
@@ -628,8 +629,9 @@ verify_project_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Const
 /** @brief Remove automatically created users that have gone idle
  *
  * Handles automatically deleting automatic user objects which have expired.
- * A user that still has jobs gets its delete time pushed out, a user that
- * cannot be deleted becomes a non auto user.
+ * A user that still has jobs gets its delete time pushed out and is marked
+ * spool-dirty (ocs::SharetreeUsage), a user that cannot be deleted becomes a
+ * non auto user in memory only.
  *
  * @param anEvent the timed event that fired
  * @param monitor for monitoring qmaster threads
@@ -670,6 +672,8 @@ sge_automatic_user_cleanup_handler(te_event_t anEvent, monitoring_t *monitor) {
             /* if the user has jobs, we increment the delete time */
             if (suser_get_job_counter(suser_list_find(master_suser_list, name)) > 0) {
                user.set<UU_delete_time>(next_delete);
+               // CS-3521: spooled by the share tree spool handler, or by spool_all() on shutdown
+               ocs::SharetreeUsage::mark_user_spool_dirty(name);
             } else {
                /* if the delete time has expired, delete user */
                if (delete_time <= now) {
@@ -684,6 +688,8 @@ sge_automatic_user_cleanup_handler(te_event_t anEvent, monitoring_t *monitor) {
                       * if deleting the user failes (due to user being referenced
                       * in other objects, e.g. queue), regard him as non auto user
                       */
+                     // Not spooled: after a restart the delete time is the spooled one again,
+                     // deleting the user fails again, and it is reset to 0 again (CS-3521).
                      user.set<UU_delete_time>(0);
                   }
                   /* output low level error messages */
@@ -701,7 +707,10 @@ sge_automatic_user_cleanup_handler(te_event_t anEvent, monitoring_t *monitor) {
 /** @brief Create a user object on demand, from the auto_user template
  *
  * Handles automatically adding GEEE user objects, called in
- * ocs::gdi::Client::sge_gdi_add_job.
+ * ocs::gdi::Client::sge_gdi_add_job. A new auto user is added and spooled by
+ * a GDI add request. For an existing auto user the delete time is pushed out
+ * and the user is marked spool-dirty, so that the share tree spool handler, or
+ * ocs::SharetreeUsage::spool_all() on shutdown, writes it (CS-3521).
  *
  * @param packet the client request
  * @param task the GDI task being answered
@@ -727,6 +736,8 @@ sge_add_auto_user(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const char *us
          /* and we shall not keep auto users forever */
          if (auto_user_delete_time > 0) {
             uep.set<UU_delete_time>(sge_get_gmt64() + auto_user_delete_time);
+            // CS-3521: spooled by the share tree spool handler, not on every submit
+            ocs::SharetreeUsage::mark_user_spool_dirty(user);
          }
       }
       /* and we are done */
