@@ -4436,8 +4436,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          }
 
          // The gdi_timeout parameter is deliberately not applied with cl_com_set_synchron_receive_timeout():
-         // GDI sets that timeout explicitly, applying it here would overwrite explicit settings, e.g. the
-         // timeout of 1 in sge_shepherd_ijs.cc. Testsuite test issue_2372 tests "gdi_timeout" this way.
+         // GDI applies it for each wait, also when it arrives during one, see ocs_gdi_receive_answer() (CS-3614);
+         // applying it here would overwrite explicit settings, e.g. the timeout of 1 in sge_shepherd_ijs.cc.
+         // Testsuite test issue_2372 tests "gdi_timeout" this way.
 
          crm_message.reset();
          DPRINTF_LAYER(COMMD_LAYER, "our local comp_id is: %d", (int) connection->local->comp_id);

@@ -914,10 +914,12 @@ belongs to a host that will not come back -- shortens it. (e.g. matcher_cache_ti
 
 ***gdi_timeout***
 
-Sets how long the communication will wait for gdi send/receive operations. The default value is set to 60 seconds. 
+Sets how long a client waits for the answer to a gdi request. The default value is set to 60 seconds. 
 After this time, the communication library will retry, if *gdi_retries* is configured, receiving the gdi request. 
 In case of not configured "gdi_retries" the communication will return with a "gdi receive failure" (e.g.
 gdi_timeout=120 will set the timeout time to 120 sec) Configuring no gdi_timeout value, the value defaults to 60 sec.
+A client receives the value from sge_qmaster(8) when it connects; the value applies already to the first request
+of the client and does not need *gdi_retries*.
 
 ***gdi_retries***
 

@@ -462,6 +462,74 @@ ocs_gdi_pause_before_retry(const uint64_t first_attempt, int &pause, uint32_t &w
 }
 
 /**
+ * @brief Wait for the answer to a GDI request as long as `gdi_timeout` says (CS-3614)
+ *
+ * A client learns `gdi_timeout` from the connect response of qmaster. The commlib opens the connection only
+ * after the request was queued, so the value may still be unknown when the wait for the first answer starts.
+ * The wait then runs in slices of a second, and the deadline is moved as soon as the value is known. Before,
+ * the whole first wait used the timeout preset in the handle, and a different `gdi_timeout` took effect only
+ * from the first retry on, which needed `gdi_retries`.
+ *
+ * After the wait the synchronous receive timeout of the handle is the full timeout that applied, which is
+ * what later uses of the handle expect. A `gdi_timeout` that is no positive number keeps the preset timeout.
+ *
+ * @note The handle is shared by the threads of a client, as before. A thread that starts a wait while another
+ *       one waits in slices takes the slice as its preset, until `gdi_timeout` is known.
+ *
+ * @param handle the commlib handle of the client, may be nullptr
+ * @param rcv_host host to accept the answer from, then the actual one, see sge_gdi_get_any_request()
+ * @param rcv_commproc component to accept the answer from, then the actual one
+ * @param id commlib id to accept the answer from, then the actual one
+ * @param rpb receives the answer
+ * @param tag tag to accept, then the actual one
+ * @param message_id id of the request whose answer is awaited
+ * @return the result of the last sge_gdi_get_any_request(), CL_RETVAL_SYNC_RECEIVE_TIMEOUT when the timeout
+ *         expired
+ */
+static int
+ocs_gdi_receive_answer(cl_com_handle_t *handle, char *rcv_host, char *rcv_commproc, u_short *id, sge_pack_buffer *rpb,
+                       ocs::gdi::ClientServerBase::ClientServerBaseTag *tag, const uint32_t message_id) {
+   DENTER(GDI_LAYER);
+   // the timeout preset in the handle applies until qmaster told its gdi_timeout
+   const int preset_timeout = handle != nullptr ? handle->synchron_receive_timeout : 0;
+   const auto start = std::chrono::steady_clock::now();
+   while (true) {
+      std::optional<int> gdi_timeout;
+      if (const auto gdi_timeout_str = ocs_get_cl_parameter("gdi_timeout"); gdi_timeout_str) {
+         // strict (CS-3438): a value that is no number keeps the timeout, atoi() set it to 0;
+         // the commlib refuses a timeout that is not positive
+         if (int value = 0; ocs::uti::parse_number(*gdi_timeout_str, value) && value > 0) {
+            gdi_timeout = value;
+         } else {
+            DPRINTF("gdi_timeout \"%s\" is no positive number, the timeout is kept\n", gdi_timeout_str->c_str());
+         }
+      }
+      const int timeout = gdi_timeout.value_or(preset_timeout);
+      const auto waited = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - start);
+      const int remaining = std::max(timeout - static_cast<int>(waited.count()), 0);
+      if (handle != nullptr && remaining == 0) {
+         // gdi_timeout arrived after it had already expired
+         cl_com_set_synchron_receive_timeout(handle, timeout);
+         DRETURN(CL_RETVAL_SYNC_RECEIVE_TIMEOUT);
+      }
+
+      // a known timeout is waited for in one go, an unknown one in slices, so that it applies once it arrives
+      const bool last_wait = handle == nullptr || gdi_timeout.has_value() || remaining <= 1;
+      if (handle != nullptr) {
+         cl_com_set_synchron_receive_timeout(handle, last_wait ? remaining : 1);
+      }
+      const int gdi_error = ocs::gdi::ClientServerBase::sge_gdi_get_any_request(rcv_host, rcv_commproc, id, rpb, tag,
+                                                                               true, message_id, nullptr);
+      if (last_wait || gdi_error != CL_RETVAL_SYNC_RECEIVE_TIMEOUT) {
+         if (handle != nullptr) {
+            cl_com_set_synchron_receive_timeout(handle, timeout);
+         }
+         DRETURN(gdi_error);
+      }
+   }
+}
+
+/**
  * @brief Pack this packet, send it to qmaster through the commlib and receive the answer
  *
  * The path an ordinary client takes. A job submission is verified by the client JSV first.
@@ -595,21 +663,9 @@ bool ocs::gdi::Packet::execute_external(ocs::tom::ListPtr<ocs::tom::AN> *answer_
 
          // running this loop as long as configured in gdi_retries, doing a break after getting a gdi_request
          do {
-            // If GDI parameter (like gdi_timeout) changed then we will update the handle within this loop
-            cl_com_handle_t *handle = cl_com_get_handle(component_get_component_name(), 0);
-            if (handle != nullptr) {
-               if (const auto gdi_timeout_str = ocs_get_cl_parameter("gdi_timeout"); gdi_timeout_str) {
-                  // strict (CS-3438): a value that is no number keeps the timeout, atoi() set it to 0
-                  if (int gdi_timeout = 0; ocs::uti::parse_number(*gdi_timeout_str, gdi_timeout)) {
-                     cl_com_set_synchron_receive_timeout(handle, gdi_timeout);
-                  } else {
-                     DPRINTF("gdi_timeout \"%s\" is no number, the timeout is kept\n", gdi_timeout_str->c_str());
-                  }
-               }
-            }
-
-            gdi_error = ClientServerBase::sge_gdi_get_any_request(rcv_host, rcv_commproc, &id, &rpb, &tag, true,
-                                                                  message_id, nullptr);
+            // waits as long as gdi_timeout says, also when qmaster tells it only during the wait (CS-3614)
+            gdi_error = ocs_gdi_receive_answer(cl_com_get_handle(component_get_component_name(), 0), rcv_host,
+                                               rcv_commproc, &id, &rpb, &tag, message_id);
 
             bool do_ping = get_cl_ping_value();
             retries = get_gdi_retries_value();
