@@ -820,4 +820,7 @@
 // CS-3606: one line per run of the qmaster_params AUTO_REMOVE_HOSTS_AFTER check, only while it is switched on
 #define MSG_AUTOREMOVEHOSTS_RUN_UU             _MESSAGE(34043, _("AUTO_REMOVE_HOSTS_AFTER: checked " sge_u32 " exec host(s) which added themselves, removed " sge_u32))
 
+// CS-3584: an unknown month name in a year calendar
+#define MSG_PARSE_XISNOTAMONTH_S               _MESSAGE(34044, _(SFQ " is not a month"))
+
 // clang-format on

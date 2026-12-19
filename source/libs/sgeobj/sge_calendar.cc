@@ -1204,7 +1204,7 @@ ocs::CalendarParser::disabled_year_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, c
 ERROR:
    cal.reset();
    answer_list_add_sprintf(alpp, STATUS_EEXIST, ANSWER_QUALITY_ERROR,
-                           MSG_ANSWER_ERRORINDISABLYEAROFCALENDARXY_SS, parse_error_.c_str(), cal_name);
+                           MSG_ANSWER_ERRORINDISABLYEAROFCALENDARXY_SS, cal_name, parse_error_.c_str());
    DRETURN(std::nullopt);
 }
 
@@ -1488,6 +1488,7 @@ int ocs::CalendarParser::month(int *mp) {
    if (scan()==STRING) {
       const char *s = get_string();
       if ((m = cheap_scan(s, monthv, 3, "month"))<0) {
+         ocs::uti::sprintf_assign(parse_error_, MSG_PARSE_XISNOTAMONTH_S, s);
          DRETURN(-1);
       }
       eat_token();

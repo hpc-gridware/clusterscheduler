@@ -660,6 +660,57 @@ static bool run_parallel_parse_test() {
    return ok;
 }
 
+/**
+ * @brief A calendar with a syntax error gives the exact error message (CS-3584)
+ *
+ * The year message names the calendar first and then the reason, like the week message, and an unknown month name
+ * gives a reason naming the token. The week case guards the message the year message has to match in its form.
+ *
+ * @return true if every case gave exactly the expected message
+ */
+static bool run_error_message_test() {
+   struct MessageCase {
+      const char *year;     ///< the year calendar
+      const char *week;     ///< the week calendar
+      const char *expected; ///< the one message the parse must give
+   };
+   static constexpr MessageCase cases[] = {
+      {"7.13.2004=off", "NONE",
+       "error in disabled_year of calendar \"msgtest\": \"13\" outside of range 1-12 of month"},
+      {"1.foo.2004=off", "NONE", "error in disabled_year of calendar \"msgtest\": \"foo\" is not a month"},
+      {"NONE", "Mon-Fri=06:00-18:00=off Sat=bogus",
+       "error in disabled_week of calendar \"msgtest\": \"bogus\" is not a state specifier"}};
+
+   bool ok = true;
+   for (const auto &c : cases) {
+      auto cal = ocs::tom::ElementPtr<ocs::tom::CAL>::create();
+      cal->set<CAL_name>("msgtest");
+      cal->set<CAL_year_calendar>(c.year);
+      cal->set<CAL_week_calendar>(c.week);
+
+      ocs::tom::ListPtr<ocs::tom::AN> answers;
+      calendar_parse_year(*cal, &answers);
+      calendar_parse_week(*cal, &answers);
+
+      std::string got;
+      int count = 0;
+      if (answers) {
+         for (const auto an : *answers) {
+            const char *text = an.get<AN_text>();
+            got = text != nullptr ? text : "";
+            count++;
+         }
+      }
+      const bool case_ok = count == 1 && got == c.expected;
+      printf("   %s year=\"%s\" week=\"%s\"\n", case_ok ? "ok  " : "FAIL", c.year, c.week);
+      if (!case_ok) {
+         printf("      expected: %s\n      got (%d message(s), last): %s\n", c.expected, count, got.c_str());
+         ok = false;
+      }
+   }
+   return ok;
+}
+
 static int s_fail = 0;
 
 /** @def CHECK
@@ -729,6 +780,9 @@ int main(int /*argc*/, char * /*argv*/[]) {
 
    printf("\n--- parallel parser test ---\n");
    CHECK(id++, "two threads parse different calendars at the same time", run_parallel_parse_test());
+
+   printf("\n--- error message tests ---\n");
+   CHECK(id++, "a calendar with a syntax error gives the exact error message", run_error_message_test());
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    DRETURN(s_fail == 0 ? 0 : 1);
