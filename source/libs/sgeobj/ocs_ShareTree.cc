@@ -366,12 +366,13 @@ ocs::ShareTree::calc_proportions(const ocs::tom::List<ocs::tom::STN> share_tree,
    DRETURN_VOID;
 }
 
-/** @brief Take the values of the scheduler configuration calc_proportions() reads (CS-3515)
+/** @brief Take the values of the scheduler configuration calc_proportions() and the targets read (CS-3515)
  *
  * The scheduler configuration lives in the data store, so this must be called with the data store lock held;
- * calc_proportions() can then work with the result on copies of the lists without it.
+ * calc_proportions() and ocs_calc_node_targets() can then work with the result on copies of the lists without it.
  *
- * @return the halftime and a copy of the usage weights; no weights when there is no scheduler configuration
+ * @return the halftime, the compensation factor and a copy of the usage weights; no weights when there is no
+ *         scheduler configuration
  * @throw ocs::RuntimeException if there is no memory
  */
 ocs::ShareTreeUsageConfig
@@ -379,6 +380,7 @@ ocs::ShareTree::usage_config() {
    DENTER(TOP_LAYER);
    ShareTreeUsageConfig config;
    config.halftime = sconf_get_halftime();
+   config.compensation_factor = sconf_get_compensation_factor();
    if (sconf_is()) {
       config.usage_weight_list = sconf_get_usage_weight_list();
    }

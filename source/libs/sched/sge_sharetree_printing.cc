@@ -47,6 +47,7 @@
 #include <vector>
 #include <pthread.h>
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_string_format.h"
 #include "uti/ocs_Tokenizer.h"
@@ -57,12 +58,16 @@
 #include "uti/sge_time.h"
 
 #include "sgeobj/ocs_ShareTree.h"
+#include "sgeobj/ocs_ShareTreeIndex.h"
+#include "sgeobj/sge_job.h"
 #include "sgeobj/sge_sharetree.h"
 #include "sgeobj/sge_userprj.h"
 #include "sgeobj/sge_usage.h"
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
 #include "tom/ocs_Select.h"
+#include "sgeobj/tom/ocs_tom_JAT.h"
+#include "sgeobj/tom/ocs_tom_JB.h"
 #include "sgeobj/tom/ocs_tom_PR.h"
 #include "sgeobj/tom/ocs_tom_STN.h"
 #include "sgeobj/tom/ocs_tom_UA.h"
@@ -71,6 +76,7 @@
 #include "sgeobj/tom/ocs_tom_UU.h"
 
 #include "sge_sharetree_printing.h"
+#include "sgeee.h"
 
 /** @brief Type of one printable field of a share tree node */
 typedef enum {
@@ -472,11 +478,61 @@ print_nodes(std::string *out, rapidjson::StringBuffer *jsonBuffer, const ocs::to
 }
 
 /**
+ * @brief Compute the job counts and the long and short term target shares of the share tree of a snapshot
+ *
+ * Until CS-3513 the share tree tick computed these fields in the master share tree every few seconds under the
+ * write lock of the data store, and the reports copied them. Now the report computes them on its copy, with the
+ * same steps as the tick did: the active array tasks are counted at the leaf the job maps to (the "default"
+ * node for an owner without a node of their own, no node per such owner), the counts are summed up the tree,
+ * then the long term target shares (STN_m_share), the combined usage and the short term target shares
+ * (STN_adjusted_current_proportion) are computed. The usage is taken as it is in the copy, without decay: the
+ * tick computed it right after decaying the users and projects, and the copy holds the values of that decay.
+ * Must run before the users of the default nodes are added to the tree, as the tick did not add them either.
+ *
+ * @param snapshot the share tree, the users and projects, the active tasks and the configuration taken by
+ *                 ocs_sharetree_snapshot(); its tree must not be empty. The node fields of the tree are set.
+ * @return nothing
+ */
+static void
+ocs_sharetree_compute_targets(ocs::ShareTreeSnapshot &snapshot) {
+   DENTER(TOP_LAYER);
+
+   const auto root = snapshot.sharetree->front();
+
+   sge_init_share_tree_nodes(root);
+   ocs::ShareTree::set_node_project_flag(root, *snapshot.projects);
+
+   // one walk of the tree instead of one search per owner and project (CS-3453)
+   ocs::ShareTreeIndex index(root);
+   for (const auto &[key, count] : snapshot.active_tasks) {
+      const auto &[owner, project] = key;
+      const auto leaf = index.search(owner ? owner->c_str() : nullptr, project ? project->c_str() : nullptr).first;
+      if (leaf) {
+         leaf.set<STN_job_ref_count>(leaf.get<STN_job_ref_count>() + count);
+         leaf.set<STN_active_job_ref_count>(leaf.get<STN_active_job_ref_count>() + count);
+      }
+   }
+
+   update_job_ref_count(root);
+   update_active_job_ref_count(root);
+   root.set<STN_m_share>(1.0);
+   calculate_m_shares(root);
+
+   // no decay (time 0), and seqno (u_long)-1 does not stamp UU_/PR_usage_seqno
+   ocs::ShareTree::calc_node_usage(root, *snapshot.users, *snapshot.projects, ocs::tom::ConstList<ocs::tom::UA>(),
+                                   0, nullptr, static_cast<u_long>(-1), &snapshot.usage_config);
+   ocs_calc_node_targets(root, root, snapshot.usage_config.compensation_factor);
+
+   DRETURN_VOID;
+}
+
+/**
  * @brief Dump sharetree information as text and/or as JSON
  *
  * The common part of ocs_sharetree_print_append() and ocs_sharetree_print_json(), see there. Works on the
- * objects of @p snapshot, which it changes: the users of the default nodes are added to its tree, the
- * proportions are set in its nodes and, with @p decay_usage, the usage of its users and projects is decayed.
+ * objects of @p snapshot, which it changes: the job counts and target shares are computed in its tree
+ * (CS-3513), the users of the default nodes are added to it, the proportions are set in its nodes and, with
+ * @p decay_usage, the usage of its users and projects is decayed. A snapshot can therefore be printed only once.
  *
  * @param out the text form is appended here, or nullptr
  * @param jsonBuffer the JSON form is appended here, or nullptr
@@ -496,6 +552,9 @@ sharetree_print(std::string *out, rapidjson::StringBuffer *jsonBuffer, ocs::Shar
    const auto sharetree = *snapshot.sharetree;
    const auto users = *snapshot.users;
    const auto projects = *snapshot.projects;
+
+   // the fields the share tree tick computed in the master tree up to CS-3513
+   ocs_sharetree_compute_targets(snapshot);
 
    /*
     * The sharetree might contain "default" nodes which have to be resolved to individual user nodes.
@@ -594,10 +653,11 @@ ocs_sharetree_what_except(const int excluded) {
  * @brief Copy the share tree and the objects it refers to, for one of the reports below
  *
  * Only the copy is taken under the data store lock of the caller; the computation and the rendering of
- * ocs_sharetree_print_append() and ocs_sharetree_print_json() then work on it without one (CS-3515). The
- * values the share tree tick computes (job count, long and short term target share) are copied with the
- * tree. So are the halftime and the usage weights of the scheduler configuration, which is read from the data
- * store as well. The usage debited to the running jobs of a user or project (UU_debited_job_usage,
+ * ocs_sharetree_print_append() and ocs_sharetree_print_json() then work on it without one (CS-3515). Of the
+ * jobs only the number of active array tasks per owner and project is taken, from which the report computes
+ * the job counts and the long and short term target shares (CS-3513). The halftime, the compensation factor
+ * and the usage weights of the scheduler configuration are taken as well, because it is read from the data
+ * store. The usage debited to the running jobs of a user or project (UU_debited_job_usage,
  * PR_debited_job_usage), one entry per job, is left out: no report reads it, and with many jobs it would be the
  * largest part of the copy and so of the time the lock is held.
  *
@@ -605,6 +665,8 @@ ocs_sharetree_what_except(const int excluded) {
  * @param users the users
  * @param projects the projects
  * @param usersets the usersets
+ * @param jobs the jobs, may be an empty handle; an array task counts as active as in the scheduler: running,
+ *             migrating or being transferred, and not suspended
  * @return the copies
  * @throw ocs::RuntimeException if there is no memory
  *
@@ -613,9 +675,28 @@ ocs_sharetree_what_except(const int excluded) {
 ocs::ShareTreeSnapshot
 ocs_sharetree_snapshot(const ocs::tom::ConstList<ocs::tom::STN> sharetree,
                        const ocs::tom::ConstList<ocs::tom::UU> users, const ocs::tom::ConstList<ocs::tom::PR> projects,
-                       const ocs::tom::ConstList<ocs::tom::US> usersets) {
+                       const ocs::tom::ConstList<ocs::tom::US> usersets, const ocs::tom::ConstList<ocs::tom::JB> jobs) {
    DENTER(TOP_LAYER);
    ocs::ShareTreeSnapshot snapshot;
+   for (const auto job : jobs) {
+      const char *owner = job.get<JB_owner>();
+      const char *project = job.get<JB_project>();
+      if (owner == nullptr && project == nullptr) {
+         continue;
+      }
+      uint32_t active = 0;
+      for (const auto ja_task : job.get<JB_ja_tasks>()) {
+         if (ocs::uti::has_any(ja_task.get<JAT_status>(), JRUNNING | JMIGRATING | JTRANSFERING) &&
+             !ocs::uti::has_any(ja_task.get<JAT_state>(), JSUSPENDED | JSUSPENDED_ON_THRESHOLD)) {
+            active++;
+         }
+      }
+      if (active > 0) {
+         auto key = std::make_pair(owner != nullptr ? std::optional<std::string>(owner) : std::nullopt,
+                                   project != nullptr ? std::optional<std::string>(project) : std::nullopt);
+         snapshot.active_tasks[std::move(key)] += active;
+      }
+   }
    snapshot.sharetree = sharetree.clone("copy of sharetree");
    // a selection leaves out an element whose fields cannot be copied, which happens only on an internal error;
    // the report then misses that user or project
@@ -640,8 +721,9 @@ ocs_sharetree_snapshot(const ocs::tom::ConstList<ocs::tom::STN> sharetree,
  *
  * @param out the string to append to; its content is kept
  * @param snapshot the share tree and the objects it refers to, see ocs_sharetree_snapshot(); its tree must not
- *                 be empty. The objects are changed: the users of the default nodes are added to the tree, the
- *                 proportions are set and, with @p decay_usage, the usage is decayed.
+ *                 be empty. The objects are changed: the job counts and target shares are computed, the users of
+ *                 the default nodes are added to the tree, the proportions are set and, with @p decay_usage, the
+ *                 usage is decayed. A snapshot is printed only once.
  * @param group_nodes print the inner nodes too, not only the leaves
  * @param decay_usage apply the configured usage decay before printing, so the values are the ones the policy
  *                    currently works with
@@ -666,7 +748,8 @@ ocs_sharetree_print_append(std::string &out, ocs::ShareTreeSnapshot &snapshot, c
  * The same information as ocs_sharetree_print_append() writes as text.
  *
  * @param jsonBuffer the buffer to append to
- * @param snapshot the share tree and the objects it refers to, changed as by ocs_sharetree_print_append()
+ * @param snapshot the share tree and the objects it refers to, changed as by ocs_sharetree_print_append(); a
+ *                 snapshot is printed only once
  * @param group_nodes print the inner nodes too, not only the leaves
  * @param decay_usage apply the configured usage decay before printing
  * @param names the full names of the nodes to print, nullptr terminated; nullptr prints every node

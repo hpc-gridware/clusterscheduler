@@ -175,11 +175,9 @@ qconf_usage_clear_from_procedure(ocs::gdi::Packet *packet, [[maybe_unused]] ocs:
                                           ocs::SharetreeUsage::mark_project_spool_dirty>();
    DPRINTF("cleared the usage of %zu users and %zu projects\n", users, projects);
 
-   if (users + projects > 0) {
-      ocs::SharetreeUsage::mark_share_tree_dirty();
-      if (!ocs::DataStore::master_list<SGE_TYPE_SHARETREE>().front()) {
-         ocs::SharetreeUsage::emit_events_all(packet->gdi_session);
-      }
+   // with a share tree the next tick sends the events, without one it does not run
+   if (users + projects > 0 && !ocs::DataStore::master_list<SGE_TYPE_SHARETREE>().front()) {
+      ocs::SharetreeUsage::emit_events_all(packet->gdi_session);
    }
 
    DRETURN(true);

@@ -31,6 +31,8 @@
 
 /** @brief Copy the share tree, the users, the projects and the usersets out of the data store
  *
+ * The active array tasks of the jobs are counted per owner and project as well, from which the report computes
+ * the job counts and the target shares of the nodes (CS-3513).
  * Reads the master lists of the data store of the calling thread, whose lock the caller holds. The format of
  * the parameters is checked first, because it is applied in qmaster, see ShareMonParameter::check_format().
  *
@@ -57,7 +59,8 @@ ocs::ShareMonModel::make_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, 
 
    snapshot_ = ocs_sharetree_snapshot(master_stree_list, ocs::DataStore::master_list<SGE_TYPE_USER>(),
                                       ocs::DataStore::master_list<SGE_TYPE_PROJECT>(),
-                                      ocs::DataStore::master_list<SGE_TYPE_USERSET>());
+                                      ocs::DataStore::master_list<SGE_TYPE_USERSET>(),
+                                      ocs::DataStore::master_list<SGE_TYPE_JOB>());
 
    DRETURN(true);
 }

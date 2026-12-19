@@ -51,10 +51,11 @@
  *
  * @note CS-1239 removed `ORT_remove_job`, `ORT_update_project_usage`,
  *       `ORT_update_user_usage` and `ORT_share_tree`. Finished job booking and
- *       burial moved to the worker thread (`sge_book_finished_job_usage`), and
- *       the master share tree recomputation plus the `sgeE_NEW_SHARETREE`
- *       emission moved to the qmaster timed event handler. The scheduler emits
- *       none of them any more and `sge_follow.cc` has no handlers for them.
+ *       burial moved to the worker thread (`sge_book_finished_job_usage`).
+ *       Since CS-3513 nobody recomputes the master share tree: the scheduler
+ *       computes the node fields in its copy, the share tree reports in
+ *       theirs. The scheduler emits none of these orders any more and
+ *       `sge_follow.cc` has no handlers for them.
  */
 enum {
    ORT_start_job = 1,            ///< start the job on the queues named in the order

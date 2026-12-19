@@ -56,12 +56,14 @@ namespace ocs {
 
    /** @brief The values of the scheduler configuration the usage computation of the share tree reads (CS-3515)
     *
-    * Taken with usage_config() while the data store lock is held, so that calc_proportions() can run on copies
-    * of the lists after the lock was released: the scheduler configuration is read from the data store.
+    * Taken with usage_config() while the data store lock is held, so that calc_proportions() and the target
+    * computation (ocs_calc_node_targets()) can run on copies of the lists after the lock was released: the
+    * scheduler configuration is read from the data store.
     */
    struct ShareTreeUsageConfig {
       uint32_t halftime = 0;                                ///< halftime, in hours
       ocs::tom::ListPtr<ocs::tom::UA> usage_weight_list;    ///< usage_weight_list, empty without configuration
+      double compensation_factor = 1;                       ///< compensation_factor (CS-3513)
    };
 
    /// The share tree: the hierarchy of users and projects the fair share policy distributes tickets over

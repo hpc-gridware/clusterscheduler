@@ -882,8 +882,8 @@ STREE_SPOOL_INTERVAL=00:02:00)
 
 ***STREE_TICK_INTERVAL***
 
-Sets the cadence at which share-tree usage is decayed and the resulting share-tree state is republished to
-clients such as the scheduler and *sge_share_mon*. The value is given in seconds or as a colon-separated time
+Sets the cadence at which share-tree usage is decayed and the decayed usage of the users and projects is sent
+to clients such as the scheduler. The value is given in seconds or as a colon-separated time
 string. The valid range is 1 to 300 seconds; values above the upper bound are clamped on use, and values
 \<= 0 are rejected with a warning and reset to the default. The default value is 5 seconds. Changes take
 effect within seconds. (e.g. STREE_TICK_INTERVAL=00:00:30)

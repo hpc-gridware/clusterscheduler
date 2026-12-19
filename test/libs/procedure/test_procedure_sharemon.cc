@@ -131,7 +131,7 @@ ocs_test_controller_report(ocs::ShareMonParameter &client, const ocs_test_object
    ocs::ShareMonParameter server(*bundle, nullptr);
    ocs::ShareMonModel model(nullptr, nullptr);
    model.get_snapshot() = ocs_sharetree_snapshot(*objects.tree, *objects.users, *objects.projects,
-                                                 *objects.usersets);
+                                                 *objects.usersets, ocs::tom::ConstList<ocs::tom::JB>());
    ocs::ShareMonView view(server);
    ocs::OutputBuffer out;
    ocs::ShareMonController controller(out);
@@ -155,7 +155,8 @@ ocs_test_client_report(const format_t &format, const bool header, const bool gro
    if (header) {
       ocs_sharetree_print_hdr_append(text, &format);
    }
-   auto snapshot = ocs_sharetree_snapshot(*objects.tree, *objects.users, *objects.projects, *objects.usersets);
+   auto snapshot = ocs_sharetree_snapshot(*objects.tree, *objects.users, *objects.projects, *objects.usersets,
+                                          ocs::tom::ConstList<ocs::tom::JB>());
    ocs_sharetree_print_append(text, snapshot, group_nodes, false, names, &format);
    return text;
 }

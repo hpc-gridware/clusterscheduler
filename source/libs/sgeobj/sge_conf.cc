@@ -137,7 +137,7 @@
 /**
  * @name STREE_TICK_INTERVAL bounds
  *
- * Seconds between two runs of the periodic share tree decay and republish
+ * Seconds between two runs of the periodic share tree usage decay
  * tick, which the Timed Event Thread drives (CS-1239). A configured value
  * outside the range is clamped when it is read.
  * @{

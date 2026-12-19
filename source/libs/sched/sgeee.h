@@ -91,13 +91,16 @@ void
 ocs_sched_build_priority_orders(scheduler_all_data_t *lists, ocs::tom::ListPtr<ocs::tom::JB> *splitted_job_lists[],
                                 order_t *orders);
 
-/* CS-1239 step 5: share-tree compute primitives exposed so the qmaster
- * TET share-tree publish handler can recompute master-sharetree node
- * fields without depending on a scheduler_all_data_t. The scheduler
- * itself still uses these on its mirror data store. */
+/* Share tree compute primitives exposed so the share tree reports (sge_share_mon, sharelog) can compute the
+ * node fields on their copy of the tree without a scheduler_all_data_t (CS-3513). The scheduler itself uses
+ * them on its mirror data store. */
 int  sge_init_share_tree_nodes(ocs::tom::Element<ocs::tom::STN> root);
 void calculate_m_shares(ocs::tom::Element<ocs::tom::STN> parent_node);
 u_long update_job_ref_count(ocs::tom::Element<ocs::tom::STN> node);
 u_long update_active_job_ref_count(ocs::tom::Element<ocs::tom::STN> node);
 int  sge_calc_node_targets(ocs::tom::ConstElement<ocs::tom::STN> root, ocs::tom::Element<ocs::tom::STN> node);
+
+void
+ocs_calc_node_targets(ocs::tom::ConstElement<ocs::tom::STN> root, ocs::tom::Element<ocs::tom::STN> node,
+                      double compensation_factor);
 

@@ -810,8 +810,8 @@ ocs::ClassicReportingFileWriter::create_host_consumable_record(ocs::tom::ListPtr
  * @brief Render the share tree usage as classic sharelog records
  *
  * Takes `LOCK_GLOBAL` for reading, so it must be called without any writer mutex held (CS-3509). The lock is
- * held only while the share tree, the users, the projects and the usersets are copied; the records are computed
- * and rendered from the copies without it (CS-3515).
+ * held only while the share tree, the users, the projects and the usersets are copied and the active tasks of the
+ * jobs are counted; the records are computed and rendered from the copies without it (CS-3515, CS-3513).
  *
  * @param monitor monitors the use of the global lock
  * @return the sharelog records as they go into the reporting file; empty when there is no share tree
@@ -846,7 +846,8 @@ ocs::ClassicReportingFileWriter::render_sharelog(monitoring_t *monitor) {
       if (!master_stree_list.empty()) {
          snapshot = ocs_sharetree_snapshot(master_stree_list, ocs::DataStore::master_list<SGE_TYPE_USER>(),
                                            ocs::DataStore::master_list<SGE_TYPE_PROJECT>(),
-                                           ocs::DataStore::master_list<SGE_TYPE_USERSET>());
+                                           ocs::DataStore::master_list<SGE_TYPE_USERSET>(),
+                                           ocs::DataStore::master_list<SGE_TYPE_JOB>());
       }
    }
 

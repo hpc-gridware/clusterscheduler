@@ -3061,7 +3061,8 @@ sge_calc_sharetree_targets(const ocs::tom::Element<ocs::tom::STN> root,
  *
  * The target is what the node *should* get according to its shares; the
  * difference to what it actually got is what the compensation factor works
- * against.
+ * against. The compensation factor is read from the scheduler configuration,
+ * see ocs_calc_node_targets() for a caller that took it already.
  *
  * @param[in]     root the root of the share tree
  * @param[in,out] node the node whose subtree is calculated
@@ -3072,8 +3073,27 @@ int
 sge_calc_node_targets(const ocs::tom::ConstElement<ocs::tom::STN> root,
                       const ocs::tom::Element<ocs::tom::STN> node) {
    DENTER(TOP_LAYER);
+   ocs_calc_node_targets(root, node, sconf_get_compensation_factor());
+   DRETURN(0);
+}
 
-   double sum_shares, sum, compensation_factor;
+/**
+ * @brief Calculates the targeted proportions of the subtree below a node with a given compensation factor
+ *
+ * The same as sge_calc_node_targets(), but the compensation factor is passed in, so that a caller working on
+ * copies without the data store lock can take it with the copies (CS-3513).
+ *
+ * @param[in]     root the root of the share tree
+ * @param[in,out] node the node whose subtree is calculated
+ * @param[in]     compensation_factor the compensation_factor of the scheduler configuration
+ * @return nothing
+ */
+void
+ocs_calc_node_targets(const ocs::tom::ConstElement<ocs::tom::STN> root, const ocs::tom::Element<ocs::tom::STN> node,
+                      const double compensation_factor) {
+   DENTER(TOP_LAYER);
+
+   double sum_shares, sum;
 
    /*---------------------------------------------------------------
     * if this is the root node, initialize proportions
@@ -3096,7 +3116,7 @@ sge_calc_node_targets(const ocs::tom::ConstElement<ocs::tom::STN> root,
 
    const auto children = node.get<STN_children>();
    if (children.empty()) {
-      DRETURN(0);
+      DRETURN_VOID;
    }
 
 /*
@@ -3197,8 +3217,6 @@ sge_calc_node_targets(const ocs::tom::ConstElement<ocs::tom::STN> root,
     * adjust targeted proportion based on compensation factor
     *---------------------------------------------------------------*/
 
-   compensation_factor = sconf_get_compensation_factor();
-
    if (compensation_factor != 0) {
       u_long compensation = 0;
 
@@ -3252,11 +3270,11 @@ sge_calc_node_targets(const ocs::tom::ConstElement<ocs::tom::STN> root,
 
    for (const auto child : children) {
       if (child.get<STN_job_ref_count>()>0) {
-         sge_calc_node_targets(root, child);
+         ocs_calc_node_targets(root, child, compensation_factor);
       }
    }
 
-   DRETURN(0);
+   DRETURN_VOID;
 }
 
 /**

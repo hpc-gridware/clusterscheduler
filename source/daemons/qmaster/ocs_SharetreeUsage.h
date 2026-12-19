@@ -42,19 +42,15 @@ namespace ocs {
     *      mark_user_event_dirty / mark_project_event_dirty for each user /
     *      project whose UU_/PR_/UPP_ usage just changed. The TET share-tree
     *      tick handler drains both FIFOs inside one event-master transaction
-    *      (sge_set_commit_required / sge_commit) and batches the resulting
-    *      sgeE_USER_MOD / sgeE_PROJECT_MOD events with the sgeE_NEW_SHARETREE
-    *      republish, restoring the pre-CS-1239 invariant that mirror clients
-    *      see the three event types as one atomic snapshot. Shutdown calls
-    *      emit_events_all to emit whatever is left before the event master
-    *      is torn down.
+    *      (sge_set_commit_required / sge_commit), so mirror clients see the
+    *      resulting sgeE_USER_MOD / sgeE_PROJECT_MOD events as one package.
+    *      The tick sends no sgeE_NEW_SHARETREE (CS-3513): the node fields of
+    *      the share tree are computed by the scheduler and by the share tree
+    *      reports on their copies. Shutdown calls emit_events_all to emit
+    *      whatever is left before the event master is torn down.
     *
-    *  The share-tree-dirty bool is independent of the user/project FIFOs:
-    *  it is set when the master share tree itself is now stale (any finish,
-    *  any decay pass) and consumed when the tick handler republishes.
-    *
-    *  All methods must be called under LOCK_GLOBAL. The FIFOs and the bool
-    *  are implicitly serialised through that lock; no second-level mutex.
+    *  All methods must be called under LOCK_GLOBAL. The FIFOs are
+    *  implicitly serialised through that lock; no second-level mutex.
     */
    class SharetreeUsage {
    public:
@@ -78,9 +74,6 @@ namespace ocs {
 
       static void emit_events_all(uint64_t gdi_session);
 
-      static void mark_share_tree_dirty();
-
-      static bool consume_share_tree_dirty();
    };
 }
 

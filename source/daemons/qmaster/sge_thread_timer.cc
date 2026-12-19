@@ -49,8 +49,6 @@
 #include "uti/sge_time.h"
 
 #include "sgeobj/ocs_DataStore.h"
-#include "sgeobj/ocs_ShareTree.h"
-#include "sgeobj/ocs_ShareTreeIndex.h"
 #include "sgeobj/ocs_UserProject.h"
 #include "sgeobj/ocs_Usage.h"
 #include "sgeobj/sge_answer.h"
@@ -66,18 +64,14 @@
 #include "sgeobj/tom/ocs_tom_JAT.h"
 #include "sgeobj/tom/ocs_tom_JB.h"
 #include "sgeobj/tom/ocs_tom_PR.h"
-#include "sgeobj/tom/ocs_tom_STN.h"
 #include "sgeobj/tom/ocs_tom_TE.h"
 #include "sgeobj/tom/ocs_tom_UA.h"
 #include "sgeobj/tom/ocs_tom_UU.h"
 
 #include "evm/sge_event_master.h"
 
-#include "sched/sgeee.h"
-
 #include "comm/cl_commlib.h"
 
-#include "uti/ocs_Bits.h"
 #include "uti/sge_profiling.h"
 #include "uti/sge_thread_ctrl.h"
 
@@ -147,58 +141,37 @@ sge_sharetree_spool_handler(te_event_t /* anEvent */, monitoring_t *monitor) {
    DRETURN_VOID;
 }
 
-/** @brief CS-1239 step 5: periodic share-tree tick - decay UU_/PR_/UPP_, then (if
- * anything is dirty) emit batched sgeE_USER_MOD / sgeE_PROJECT_MOD /
- * sgeE_NEW_SHARETREE inside one event-master transaction.
- *
- * Replaces the previous split into TYPE_USAGE_DECAY_EVENT (decay + per-user
- * MOD events) and TYPE_SHARETREE_PUBLISH_EVENT (republish). Pre-CS-1239 the
- * scheduler emitted USER_MOD / PROJECT_MOD / NEW_SHARETREE as one event
- * package on every share-tree-affecting order roundtrip; mirror clients
- * (including the scheduler thread itself) relied on that atomicity to
- * compute consistent tickets. The split path broke the invariant because
- * MOD events shipped on the worker thread at job-finish time and
- * NEW_SHARETREE shipped a tick later: between them the scheduler saw fresh
- * usage against a stale tree and dispatched the wrong jobs.
- *
- * This handler restores the invariant: one tick, one transaction, one event
- * package.
+/** @brief Periodic share tree tick: decay UU_/PR_/UPP_, then emit the batched sgeE_USER_MOD / sgeE_PROJECT_MOD
  *
  * Inside the tick (under LOCK_GLOBAL write):
- *   1. Decay every master user / project via decay_userprj_usage and mark
+ *   1. Refresh the default decay constant (formerly in sge_calc_tickets).
+ *   2. Decay every master user / project via decay_userprj_usage and mark
  *      each event-dirty (UniqueFifo dedup absorbs the case where worker
  *      booking already marked the same name in this interval). Master is
  *      the sole owner of usage decay - scheduler PASS 0 and sge_share_mon
  *      both read UU_/PR_usage at face value with no local catch-up, so
  *      the mass MOD storm IS the mechanism that keeps every mirror's
- *      UU_/PR_usage current.
- *   2. Refresh the default decay constant (formerly in sge_calc_tickets).
- *   3. If anything is dirty (event-dirty queues OR the share-tree-dirty
- *      flag), open a commit-required transaction:
- *        a. Emit sgeE_USER_MOD for each event-dirty user.
- *        b. Emit sgeE_PROJECT_MOD for each event-dirty project.
- *        c. Recompute master share tree (init nodes, count active ja_tasks
- *           per leaf, propagate counts, m_share, calc_node_usage, targets,
- *           STN_version bump).
- *        d. Emit sgeE_NEW_SHARETREE.
- *        e. Commit - the events ship as one package.
+ *      UU_/PR_usage current. Decaying here saves the scheduler the orders
+ *      a worker would have to apply under the write lock (CS-1239).
+ *   3. If any user or project is event-dirty, open a commit-required
+ *      transaction, emit sgeE_USER_MOD / sgeE_PROJECT_MOD for each of them
+ *      and commit, so the events ship as one package.
  *   4. Self-reschedule at +mconf_get_sharetree_tick_interval().
  *
- * Note on the leaf counting at step 3c: we walk the master job list and
- * count active ja_tasks per leaf via an ocs::ShareTreeIndex built once per
- * tick (CS-3453; same result as search_user_project_node), mirroring
- * what the scheduler does on its mirror copy but on master state. We
- * deliberately do NOT create temp "default" sibling nodes (a
- * scheduler-mirror-only construct), so default-mapped users see their
- * counts aggregated on the "default" leaf instead of split per-user.
- * Acceptable trade-off flagged in CS-1239 step 5.
+ * The tick neither computes the node fields of the master share tree nor
+ * sends sgeE_NEW_SHARETREE (CS-3513). Up to CS-3513 it counted the active
+ * array tasks per leaf, computed the job counts, the long and short term
+ * target shares and the combined usage in the master tree and sent the whole
+ * tree to every event client. Nobody needs that: the scheduler resets these
+ * fields in its copy and computes them itself in every run, because it also
+ * needs the pending jobs, and the share tree reports (sge_share_mon, sharelog)
+ * compute them on their copy (ocs_sharetree_snapshot()). A change of the tree
+ * itself (qconf -Mstree, -astnode, ...) sends its own sgeE_NEW_SHARETREE.
  *
  * Seqno: handler keeps its own monotonic counter so we never collide with
  * the scheduler thread's sge_scheduling_run namespace and never get skipped
  * by the "seqno already processed" idempotency guard in
- * decay_userprj_usage. The calc_node_usage call inside the publish step
- * passes (u_long)-1 to recompute without stamping UU_/PR_usage_seqno
- * (that stamp is owned by the decay step a few lines above).
+ * decay_userprj_usage.
  *
  * Cadence: mconf_get_sharetree_tick_interval() returns the STREE_TICK_INTERVAL
  * qmaster_param value (default 5 s, clamped to [1, 300]). Runtime changes
@@ -207,6 +180,7 @@ sge_sharetree_spool_handler(te_event_t /* anEvent */, monitoring_t *monitor) {
  *
  * @param anEvent the timed event that fired (unused)
  * @param monitor for monitoring qmaster threads
+ * @return nothing
  */
 static void
 sge_sharetree_tick_handler(te_event_t /* anEvent */, monitoring_t *monitor) {
@@ -222,11 +196,10 @@ sge_sharetree_tick_handler(te_event_t /* anEvent */, monitoring_t *monitor) {
 
    /* CS-1239: short-circuit when no master share tree is configured. The
     * decay walk would mark every user / project event-dirty for nothing (no
-    * consumer), and the publish step has nothing to publish. Self-reschedule
-    * so a later qconf -Astree is picked up on the next tick. This restores
-    * the pre-CS-1239 implicit gate ("no UU/PR objects -> no work"; see
-    * calc_usage.md) by checking the direct indicator. Matching gate is in
-    * sge_book_finished_job_usage. */
+    * consumer). Self-reschedule so a later qconf -Astree is picked up on the
+    * next tick. This restores the pre-CS-1239 implicit gate ("no UU/PR
+    * objects -> no work"; see calc_usage.md) by checking the direct
+    * indicator. Matching gate is in sge_book_finished_job_usage. */
    if (!ocs::DataStore::master_list<SGE_TYPE_SHARETREE>().front()) {
       global_lock.unlock();
 
@@ -241,7 +214,7 @@ sge_sharetree_tick_handler(te_event_t /* anEvent */, monitoring_t *monitor) {
    }
 
    /* 1+2: decay all users / projects on the master GLOBAL store and mark each
-    *      one event-dirty so the publish step below ships sgeE_USER_MOD /
+    *      one event-dirty so the step below ships sgeE_USER_MOD /
     *      sgeE_PROJECT_MOD to every mirror. With CS-1239 the master is the
     *      sole owner of usage decay: scheduler PASS 0 and sge_share_mon both
     *      read UU_/PR_usage at face value (no local catch-up), so the mirror
@@ -253,85 +226,23 @@ sge_sharetree_tick_handler(te_event_t /* anEvent */, monitoring_t *monitor) {
     *      Refresh the default decay constant in case halftime changed. */
    ocs::Usage::calculate_default_decay_constant(sconf_get_halftime());
 
-   bool any_object = false;
    for (const auto user : ocs::DataStore::master_list_rw<SGE_TYPE_USER>()) {
       ocs::UserProject::decay_userprj_usage(user, *decay_list, tet_decay_run, curr_time);
       ocs::SharetreeUsage::mark_user_event_dirty(user.get<UU_name>());
-      any_object = true;
    }
    for (const auto project : ocs::DataStore::master_list_rw<SGE_TYPE_PROJECT>()) {
       ocs::UserProject::decay_userprj_usage(project, *decay_list, tet_decay_run, curr_time);
       ocs::SharetreeUsage::mark_project_event_dirty(project.get<PR_name>());
-      any_object = true;
-   }
-   if (any_object) {
-      ocs::SharetreeUsage::mark_share_tree_dirty();
    }
 
    /* 3: if anything is dirty, open a transaction and ship the batched
-    *    USER_MOD / PROJECT_MOD / NEW_SHARETREE as one event package. */
-   const bool tree_dirty = ocs::SharetreeUsage::consume_share_tree_dirty();
-   const bool any_events = ocs::SharetreeUsage::has_event_dirty();
-
-   if (tree_dirty || any_events) {
-      const auto root = ocs::DataStore::master_list_rw<SGE_TYPE_SHARETREE>().front();
-
+    *    USER_MOD / PROJECT_MOD as one event package. No share tree
+    *    computation and no sgeE_NEW_SHARETREE here (CS-3513). */
+   if (ocs::SharetreeUsage::has_event_dirty()) {
       sge_set_commit_required();
 
       ocs::SharetreeUsage::emit_dirty_user_events(ocs::SessionManager::GDI_SESSION_NONE);
       ocs::SharetreeUsage::emit_dirty_project_events(ocs::SessionManager::GDI_SESSION_NONE);
-
-      if (root) {
-         const auto master_user_list = ocs::DataStore::master_list_rw<SGE_TYPE_USER>();
-         const auto master_project_list = ocs::DataStore::master_list_rw<SGE_TYPE_PROJECT>();
-         const auto master_job_list = ocs::DataStore::master_list<SGE_TYPE_JOB>();
-
-         sge_init_share_tree_nodes(root);
-         ocs::ShareTree::set_node_project_flag(root, master_project_list);
-
-         /* CS-3453: one walk of the tree per tick instead of one search per active task */
-         ocs::ShareTreeIndex index(root);
-
-         /* Active-ja_task predicate matches scheduler's job_is_active. */
-         for (const auto job : master_job_list) {
-            for (const auto ja_task : job.get<JB_ja_tasks>()) {
-               const u_long status = ja_task.get<JAT_status>();
-               const u_long state = ja_task.get<JAT_state>();
-               const bool active = ocs::uti::has_any(status, JRUNNING | JMIGRATING | JTRANSFERING)
-                                && !ocs::uti::has_any(state, JSUSPENDED | JSUSPENDED_ON_THRESHOLD);
-               if (!active) {
-                  continue;
-               }
-               const char *owner = job.get<JB_owner>();
-               const char *project = job.get<JB_project>();
-               if (owner == nullptr && project == nullptr) {
-                  continue;
-               }
-               const auto leaf = index.search(owner, project).first;
-               if (leaf) {
-                  leaf.set<STN_job_ref_count>(leaf.get<STN_job_ref_count>() + 1);
-                  leaf.set<STN_active_job_ref_count>(leaf.get<STN_active_job_ref_count>() + 1);
-               }
-            }
-         }
-
-         update_job_ref_count(root);
-         update_active_job_ref_count(root);
-         root.set<STN_m_share>(1.0);
-         calculate_m_shares(root);
-
-         /* Seqno (u_long)-1 tells calc_node_usage to recurse + recompute
-          * without stamping UU_/PR_usage_seqno - the decay step above owns
-          * that stamp and we must not double-stamp inside the same tick. */
-         ocs::ShareTree::calc_node_usage(root, master_user_list, master_project_list,
-                                         *decay_list, curr_time, nullptr, (u_long)-1);
-         sge_calc_node_targets(root, root);
-
-         root.add<STN_version>(1);
-
-         sge_add_event(curr_time, sgeE_NEW_SHARETREE, 0, 0, nullptr, nullptr,
-                       nullptr, root, ocs::SessionManager::GDI_SESSION_NONE);
-      }
 
       sge_commit(ocs::SessionManager::GDI_SESSION_NONE);
    }
@@ -547,10 +458,10 @@ sge_timer_register_event_handler() {
 /**
  * @brief Start periodic qmaster tasks
  *
- * Start periodic qmaster tasks. Periodic tasks are implemented as recurring
- * events.
- */
-/** @brief Arm the recurring events qmaster needs
+ * Arms the recurring events qmaster needs. Periodic tasks are implemented as
+ * recurring events or as one-time events that reschedule themselves.
+ *
+ * @return nothing
  */
 void sge_timer_start_periodic_tasks() {
    DENTER(TOP_LAYER);
@@ -598,9 +509,8 @@ void sge_timer_start_periodic_tasks() {
    te_free_event(&ev);
 
    /* CS-1239: bootstrap the periodic share-tree tick (decay + batched
-    * USER_MOD/PROJECT_MOD/NEW_SHARETREE publish) at +5 s so a freshly
-    * started qmaster has STN_combined_usage / m_share populated for
-    * sge_share_mon within seconds. After the first tick the handler
+    * USER_MOD/PROJECT_MOD publish) at +5 s so a freshly started qmaster
+    * decays the usage within seconds. After the first tick the handler
     * self-reschedules at +STREE_TICK_INTERVAL. ONE_TIME_EVENT +
     * handler-side reschedule means a runtime change to STREE_TICK_INTERVAL
     * takes effect on the next tick. Config changes that need to take effect

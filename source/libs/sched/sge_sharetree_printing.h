@@ -45,13 +45,18 @@
 
 #include "tom/ocs_Types.h"
 #include "sgeobj/ocs_ShareTree.h"
+#include "sgeobj/tom/ocs_tom_JB.h"
 #include "sgeobj/tom/ocs_tom_PR.h"
 #include "sgeobj/tom/ocs_tom_STN.h"
 #include "sgeobj/tom/ocs_tom_US.h"
 #include "sgeobj/tom/ocs_tom_UU.h"
 #include "tom/ocs_List.h"
 
+#include <cstdint>
+#include <map>
+#include <optional>
 #include <string>
+#include <utility>
 
 #include "rapidjson/writer.h"
 
@@ -68,24 +73,35 @@ struct format_t {
 };
 
 namespace ocs {
+   /** @brief The number of active array tasks per job owner and project (CS-3513)
+    *
+    * The key is the owner and the project of a job; an absent name (std::nullopt) is a job without one, which
+    * is not the same as an empty name.
+    */
+   using ShareTreeActiveTasks = std::map<std::pair<std::optional<std::string>, std::optional<std::string>>,
+                                         uint32_t>;
+
    /** @brief The objects a share tree report is computed from, copied out of a data store
     *
-    * The report adds the users of the default nodes to the tree and computes proportions and, on request, the
-    * decayed usage in the objects it reports from. These are copies, so that the computation and the
-    * rendering need no data store lock and leave the data store untouched (CS-3515).
+    * The report computes the job counts and the long and short term target shares of the nodes (CS-3513), adds
+    * the users of the default nodes to the tree and computes proportions and, on request, the decayed usage in
+    * the objects it reports from. These are copies, so that the computation and the rendering need no data
+    * store lock and leave the data store untouched (CS-3515).
     */
    struct ShareTreeSnapshot {
       ocs::tom::ListPtr<ocs::tom::STN> sharetree; ///< The share tree, an empty handle when there is none
       ocs::tom::ListPtr<ocs::tom::UU> users;      ///< All users
       ocs::tom::ListPtr<ocs::tom::PR> projects;   ///< All projects
       ocs::tom::ListPtr<ocs::tom::US> usersets;   ///< All usersets, for the access lists of the projects
-      ocs::ShareTreeUsageConfig usage_config;     ///< halftime and usage weights of the scheduler configuration
+      ShareTreeActiveTasks active_tasks;          ///< The active array tasks of all jobs, per owner and project
+      ocs::ShareTreeUsageConfig usage_config;     ///< halftime, compensation factor and usage weights
    };
 }
 
 ocs::ShareTreeSnapshot
 ocs_sharetree_snapshot(ocs::tom::ConstList<ocs::tom::STN> sharetree, ocs::tom::ConstList<ocs::tom::UU> users,
-                       ocs::tom::ConstList<ocs::tom::PR> projects, ocs::tom::ConstList<ocs::tom::US> usersets);
+                       ocs::tom::ConstList<ocs::tom::PR> projects, ocs::tom::ConstList<ocs::tom::US> usersets,
+                       ocs::tom::ConstList<ocs::tom::JB> jobs);
 
 std::string &
 ocs_sharetree_print_hdr_append(std::string &out, const format_t *format);

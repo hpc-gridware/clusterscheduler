@@ -49,16 +49,9 @@ namespace {
    ocs::UniqueFifo<std::string> dirty_projects_spool;
 
    /* Event FIFOs - drained by the TET share-tree tick handler inside one
-    * event-master transaction together with sgeE_NEW_SHARETREE. */
+    * event-master transaction. */
    ocs::UniqueFifo<std::string> dirty_users_event;
    ocs::UniqueFifo<std::string> dirty_projects_event;
-
-   /* CS-1239 step 5: single bool, no FIFO - mirror clients only care that
-    * "something changed", not which leaves. Guarded by LOCK_GLOBAL like the
-    * FIFOs above. Starts true so the +5s bootstrap publish in
-    * sge_timer_start_periodic_tasks always populates a freshly started
-    * qmaster's master share tree with combined_usage / m_share. */
-   bool share_tree_dirty = true;
 
    /**
     * @brief Spool one user by name
@@ -206,12 +199,14 @@ ocs::SharetreeUsage::has_event_dirty() {
    return !dirty_users_event.empty() || !dirty_projects_event.empty();
 }
 
-/** Drain the user event FIFO, emitting sgeE_USER_MOD for each entry
- *  via sge_add_event. Must be called inside an open event-master
- *  transaction (sge_set_commit_required ... sge_commit) so the events
- *  ship as one package with the trailing sgeE_NEW_SHARETREE.
+/** @brief Drain the user event FIFO, emitting sgeE_USER_MOD for each entry
+ *
+ *  The events are added via sge_add_event. Must be called inside an open
+ *  event-master transaction (sge_set_commit_required ... sge_commit) so the
+ *  events ship as one package with the project events.
  *
  *  @param gdi_session the session the events belong to
+ *  @return nothing
  */
 void
 ocs::SharetreeUsage::emit_dirty_user_events(uint64_t gdi_session) {
@@ -220,10 +215,12 @@ ocs::SharetreeUsage::emit_dirty_user_events(uint64_t gdi_session) {
    }
 }
 
-/** Drain the project event FIFO, emitting sgeE_PROJECT_MOD for each
- *  entry. Same transaction-context contract as emit_dirty_user_events.
+/** @brief Drain the project event FIFO, emitting sgeE_PROJECT_MOD for each entry
+ *
+ *  Same transaction-context contract as emit_dirty_user_events.
  *
  *  @param gdi_session the session the events belong to
+ *  @return nothing
  */
 void
 ocs::SharetreeUsage::emit_dirty_project_events(uint64_t gdi_session) {
@@ -296,30 +293,6 @@ ocs::SharetreeUsage::spool_all(uint64_t gdi_session) {
    while (!dirty_projects_spool.empty()) {
       spool_one_project(dirty_projects_spool.pop_front(), gdi_session);
    }
-}
-
-/** CS-1239 step 5: mark the master share tree as "needs republish".
- *  Set by the worker thread after sge_book_finished_job_usage sums a
- *  finish into UU_/PR_/UPP_ usage, and by the TET decay handler after
- *  a decay pass. Consumed (and cleared) by the TET share-tree tick
- *  handler when it next emits sgeE_NEW_SHARETREE.
- */
-void
-ocs::SharetreeUsage::mark_share_tree_dirty() {
-   share_tree_dirty = true;
-}
-
-/** Returns true and clears the flag atomically (under LOCK_GLOBAL).
- *  The tick handler uses this so the "saw dirty -> clear -> publish"
- *  sequence cannot lose a concurrent mark.
- *
- *  @return true when the share tree needed republishing
- */
-bool
-ocs::SharetreeUsage::consume_share_tree_dirty() {
-   const bool was_dirty = share_tree_dirty;
-   share_tree_dirty = false;
-   return was_dirty;
 }
 
 /** CS-1239: re-schedule the periodic share-tree tick event with the *current*

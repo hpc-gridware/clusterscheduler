@@ -1275,15 +1275,13 @@ sge_follow_order(const ocs::tom::Element<ocs::tom::OR> ep, [[maybe_unused]] char
        * affected user/project event-dirty + spool-dirty via
        * ocs::SharetreeUsage. The TET share-tree tick handler
        * (sge_sharetree_tick_handler in sge_thread_timer.cc) drains the event
-       * FIFOs and batches USER_MOD / PROJECT_MOD with the trailing
-       * NEW_SHARETREE inside one event-master transaction; the TET dirty-
-       * objects flush handler takes care of throttled spool persistence. */
+       * FIFOs and batches USER_MOD / PROJECT_MOD inside one event-master
+       * transaction; the TET dirty-objects flush handler takes care of
+       * throttled spool persistence. */
 
-      /* CS-1239 step 5: ORT_share_tree handler removed. Recomputation +
-       * sgeE_NEW_SHARETREE emission now happen in the merged TET share-tree
-       * tick handler (see above), driven by ocs::SharetreeUsage::
-       * mark_share_tree_dirty() set from sge_book_finished_job_usage and
-       * from the decay step of the tick itself. */
+      /* CS-1239 step 5: ORT_share_tree handler removed. Nobody needs the
+       * node fields of the master share tree: the scheduler computes them in
+       * its copy and the share tree reports in theirs (CS-3513). */
 
          /* -----------------------------------------------------------------------
           * UPDATE FIELDS IN SCHEDULING CONFIGURATION

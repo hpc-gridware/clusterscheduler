@@ -30,10 +30,17 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <utility>
+#include <vector>
 
+#include "uti/ocs_string_format.h"
 #include "uti/sge_rmon_macros.h"
 
+#include "sgeobj/ocs_ShareTree.h"
+#include "sgeobj/ocs_ShareTreeIndex.h"
 #include "sgeobj/sge_answer.h"
+#include "sgeobj/sge_job.h"
+#include "sgeobj/sge_usage.h"
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/tom/ocs_tom_model.h"
 #include "sgeobj/tom/ocs_tom_AN.h"
@@ -50,6 +57,7 @@
 #include "sge_resource_utilization.h"
 #include "sge_sharetree_printing.h"
 #include "sge_schedd_text.h"
+#include "sgeee.h"
 
 #include "ocs_test_model.h"
 
@@ -210,7 +218,7 @@ test_sharetree_print() {
          same(text, "xnode_name;user_name;project_name;shares;\n\n"));
 
    // CS-3515: the printing works on a copy, which it changes
-   auto snapshot = ocs_sharetree_snapshot(*tree, *users, *projects, *usersets);
+   auto snapshot = ocs_sharetree_snapshot(*tree, *users, *projects, *usersets, ocs::tom::ConstList<ocs::tom::JB>());
    text = "x";
    ocs_sharetree_print_append(text, snapshot, true, false, nullptr, &format);
    check("S02", "every node, the root as /, a leaf with its user, appended",
@@ -222,20 +230,195 @@ test_sharetree_print() {
    format.name_format = false;
    format.line_prefix = "sharelog";
    text.clear();
-   snapshot = ocs_sharetree_snapshot(*tree, *users, *projects, *usersets);
+   snapshot = ocs_sharetree_snapshot(*tree, *users, *projects, *usersets, ocs::tom::ConstList<ocs::tom::JB>());
    ocs_sharetree_print_append(text, snapshot, true, false, names, &format);
    check("S03", "only the named node, without field names, with the line prefix",
          same(text, "sharelog/other;;;20;\n"));
 
    rapidjson::StringBuffer json;
    format.field_names = "node_name,shares";
-   snapshot = ocs_sharetree_snapshot(*tree, *users, *projects, *usersets);
+   snapshot = ocs_sharetree_snapshot(*tree, *users, *projects, *usersets, ocs::tom::ConstList<ocs::tom::JB>());
    ocs_sharetree_print_json(json, snapshot, true, false, nullptr, &format);
    const std::string json_text = json.GetString();
    check("S04", "one JSON object per node and line",
          json_text.find("\"type\":\"sharelog\",\"node_name\":\"/\",\"shares\":1}\n{") != std::string::npos &&
             json_text.find("\"node_name\":\"/user1\",\"shares\":10}\n{") != std::string::npos &&
             json_text.ends_with("\"node_name\":\"/other\",\"shares\":20}"));
+}
+
+/**
+ * @brief Compute the node fields of a share tree as the share tree tick did up to CS-3513
+ *
+ * The steps of sge_sharetree_tick_handler() before CS-3513, one index search per active array task, on the
+ * tree given, and calc_node_usage() with the time of the tick and a decay list as the tick called it, right after
+ * the decay had stamped the users and projects with that time. The usage weights and the compensation factor are
+ * the ones given, because the test has no scheduler configuration to read them from.
+ *
+ * @param root the root of the tree, its node fields are set
+ * @param users the users, their usage time stamp is @p now
+ * @param projects the projects, their usage time stamp is @p now
+ * @param jobs the jobs
+ * @param decay_list the decay list
+ * @param now the time of the tick
+ * @param config the usage weights and the compensation factor
+ * @return nothing
+ */
+static void
+ocs_test_tick_reference(const ocs::tom::Element<ocs::tom::STN> root, const ocs::tom::List<ocs::tom::UU> users,
+                        const ocs::tom::List<ocs::tom::PR> projects, const ocs::tom::ConstList<ocs::tom::JB> jobs,
+                        const ocs::tom::ConstList<ocs::tom::UA> decay_list, const uint64_t now,
+                        const ocs::ShareTreeUsageConfig &config) {
+   sge_init_share_tree_nodes(root);
+   ocs::ShareTree::set_node_project_flag(root, projects);
+   ocs::ShareTreeIndex index(root);
+   for (const auto job : jobs) {
+      for (const auto ja_task : job.get<JB_ja_tasks>()) {
+         const u_long status = ja_task.get<JAT_status>();
+         const u_long state = ja_task.get<JAT_state>();
+         const bool active = (status & (JRUNNING | JMIGRATING | JTRANSFERING)) != 0 &&
+                             (state & (JSUSPENDED | JSUSPENDED_ON_THRESHOLD)) == 0;
+         if (!active || (job.get<JB_owner>() == nullptr && job.get<JB_project>() == nullptr)) {
+            continue;
+         }
+         const auto leaf = index.search(job.get<JB_owner>(), job.get<JB_project>()).first;
+         if (leaf) {
+            leaf.set<STN_job_ref_count>(leaf.get<STN_job_ref_count>() + 1);
+            leaf.set<STN_active_job_ref_count>(leaf.get<STN_active_job_ref_count>() + 1);
+         }
+      }
+   }
+   update_job_ref_count(root);
+   update_active_job_ref_count(root);
+   root.set<STN_m_share>(1.0);
+   calculate_m_shares(root);
+   ocs::ShareTree::calc_node_usage(root, users, projects, decay_list, now, nullptr, static_cast<u_long>(-1), &config);
+   ocs_calc_node_targets(root, root, config.compensation_factor);
+}
+
+/**
+ * @brief Add a job with array tasks of the given status and state to a job list
+ * @param jobs the job list
+ * @param number the job number
+ * @param owner the owner, nullptr for none
+ * @param project the project, nullptr for none
+ * @param tasks the status and the state of each array task
+ * @return nothing
+ */
+static void
+ocs_test_add_job(const ocs::tom::List<ocs::tom::JB> jobs, const uint32_t number, const char *owner,
+                 const char *project, const std::vector<std::pair<uint32_t, uint32_t>> &tasks) {
+   const auto job = jobs.emplace_back<JB_job_number>(number);
+   job.set<JB_owner>(owner);
+   job.set<JB_project>(project);
+   uint32_t task_number = 1;
+   for (const auto &[status, state] : tasks) {
+      const auto ja_task = job.emplace_back_in<JB_ja_tasks, JAT_task_number>(task_number++);
+      ja_task.set<JAT_status>(status);
+      ja_task.set<JAT_state>(state);
+   }
+}
+
+/**
+ * @brief The share tree report computes the job counts and target shares as the share tree tick did (CS-3513)
+ *
+ * Up to CS-3513 the tick computed STN_job_ref_count, STN_m_share and STN_adjusted_current_proportion in the master
+ * share tree and the report copied them; now the report computes them on its copy. The test computes them with
+ * the steps of the old tick on another copy and compares what the report prints for each node, including the
+ * node of a user below a default node, which is a copy of the default node.
+ */
+static void
+test_sharetree_targets() {
+   auto tree = ocs::tom::ListPtr<ocs::tom::STN>::create("sharetree");
+   const auto root = tree->emplace_back<STN_name>("Root");
+   root.set<STN_shares>(1);
+   root.emplace_back_in<STN_children, STN_name>("user1").set<STN_shares>(10);
+   root.emplace_back_in<STN_children, STN_name>("user2").set<STN_shares>(20);
+   const auto project = root.emplace_back_in<STN_children, STN_name>("prj1");
+   project.set<STN_shares>(30);
+   project.emplace_back_in<STN_children, STN_name>("default").set<STN_shares>(5);
+   root.emplace_back_in<STN_children, STN_name>("default").set<STN_shares>(7);
+   root.emplace_back_in<STN_children, STN_name>("idle").set<STN_shares>(40);
+
+   // the usage as the decay of the last tick left it, stamped with the time of that tick
+   const uint64_t tick_time = 1'800'000'000'000'000;
+   auto users = ocs::tom::ListPtr<ocs::tom::UU>::create("users");
+   const double cpu[] = {100.0, 400.0, 50.0};
+   int i = 0;
+   for (const char *name : {"user1", "user2", "user3"}) {
+      const auto user = users->emplace_back<UU_name>(name);
+      user.emplace_back_in<UU_usage, UA_name>(USAGE_ATTR_CPU).set<UA_value>(cpu[i++]);
+      user.set<UU_usage_time_stamp>(tick_time);
+   }
+   auto projects = ocs::tom::ListPtr<ocs::tom::PR>::create("projects");
+   const auto prj1 = projects->emplace_back<PR_name>("prj1");
+   prj1.emplace_back_in<PR_usage, UA_name>(USAGE_ATTR_CPU).set<UA_value>(70.0);
+   prj1.set<PR_usage_time_stamp>(tick_time);
+   auto decay_list = ocs::tom::ListPtr<ocs::tom::UA>::create("decay list");
+   decay_list->emplace_back<UA_name>(USAGE_ATTR_CPU).set<UA_value>(0.5);
+   auto usersets = ocs::tom::ListPtr<ocs::tom::US>::create("usersets");
+
+   auto jobs = ocs::tom::ListPtr<ocs::tom::JB>::create("jobs");
+   ocs_test_add_job(*jobs, 1, "user1", nullptr, {{JRUNNING, 0}, {JRUNNING, 0}, {JIDLE, 0}});
+   ocs_test_add_job(*jobs, 2, "user2", nullptr, {{JRUNNING, JSUSPENDED}, {JTRANSFERING, 0}});
+   ocs_test_add_job(*jobs, 3, "user3", "prj1", {{JRUNNING, 0}});
+   ocs_test_add_job(*jobs, 4, "user4", nullptr, {{JMIGRATING, 0}, {JRUNNING, JSUSPENDED_ON_THRESHOLD}});
+   ocs_test_add_job(*jobs, 5, "user1", nullptr, {{JRUNNING, 0}});
+   ocs_test_add_job(*jobs, 6, nullptr, nullptr, {{JRUNNING, 0}});
+
+   ocs::ShareTreeUsageConfig config;
+   config.usage_weight_list = ocs::tom::ListPtr<ocs::tom::UA>::create("usage weights");
+   config.usage_weight_list->emplace_back<UA_name>(USAGE_ATTR_CPU).set<UA_value>(1.0);
+   config.compensation_factor = 2.0;
+
+   auto reference = tree->clone("reference");
+   auto reference_users = users->clone("reference users");
+   auto reference_projects = projects->clone("reference projects");
+   ocs_test_tick_reference(reference->front(), *reference_users, *reference_projects, *jobs, *decay_list, tick_time,
+                           config);
+
+   format_t format;
+   format.name_format = false;
+   format.format_times = false;
+   format.delim = ";";
+   format.line_delim = "\n";
+   format.rec_delim = "";
+   format.str_format = "%s";
+   format.field_names = "job_count,long_target_share,short_target_share";
+   format.line_prefix = nullptr;
+
+   // the expected lines, in the order of the tree; the user below a default node has the values of that node
+   std::string expected;
+   const auto append = [&expected](const ocs::tom::ConstElement<ocs::tom::STN> node) {
+      ocs::uti::sprintf_append(expected, "%u;%f;%f;\n", node.get<STN_job_ref_count>(), node.get<STN_m_share>(),
+                               node.get<STN_adjusted_current_proportion>());
+   };
+   const auto ref_root = reference->front();
+   const auto ref_children = ref_root.get<STN_children>();
+   const auto ref_project_default = ref_children.find_first<STN_name>("prj1").get<STN_children>().front();
+   append(ref_root);
+   append(ref_children.find_first<STN_name>("user1"));
+   append(ref_children.find_first<STN_name>("user2"));
+   append(ref_children.find_first<STN_name>("prj1"));
+   append(ref_project_default);
+   append(ref_project_default);
+   append(ref_children.find_first<STN_name>("default"));
+   append(ref_children.find_first<STN_name>("idle"));
+
+   auto snapshot = ocs_sharetree_snapshot(*tree, *users, *projects, *usersets, *jobs);
+   snapshot.usage_config.usage_weight_list = config.usage_weight_list->clone("usage weights");
+   snapshot.usage_config.compensation_factor = config.compensation_factor;
+   const char *names[] = {"/", "/user1", "/user2", "/prj1", "/prj1/default", "/prj1/default/user3", "/default",
+                          "/idle", nullptr};
+   std::string text;
+   ocs_sharetree_print_append(text, snapshot, true, false, names, &format);
+
+   check("G01", "the active tasks are counted per owner and project, one entry per pair",
+         snapshot.active_tasks.size() == 4);
+   check("G02", "job counts, long and short term target shares are the ones of the old share tree tick",
+         same(text, expected));
+   check("G03", "the counts reach the root: 3 of user1, 1 of user2, 1 below prj1, 1 on the default node",
+         ref_root.get<STN_job_ref_count>() == 6);
+   check("G04", "the input tree is not changed", tree->front().get<STN_job_ref_count>() == 0);
 }
 
 /**
@@ -251,6 +434,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_bound();
    test_utilization_text();
    test_sharetree_print();
+   test_sharetree_targets();
 
    printf("\n%s: %d failure(s)\n", failures == 0 ? "PASSED" : "FAILED", failures);
    DRETURN(failures == 0 ? 0 : 1);
