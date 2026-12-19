@@ -58,7 +58,6 @@ namespace ocs {
     * @ingroup libprocedure
     */
    class QHostViewBase : public ProcedureView {
-      uint32_t full_listing_ = 0;      ///< Which optional columns the user asked for
       bool show_job_header_ = true;    ///< Whether the job section still needs its header line
    protected:
       size_t indent_ = 0;              ///< Current nesting depth, for the formats that indent
@@ -75,14 +74,13 @@ namespace ocs {
                                        QHostViewBase &report_handler);
       virtual void show_job(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::JB> job,
                             ocs::tom::ConstElement<ocs::tom::JAT> jatep, ocs::tom::ConstElement<ocs::tom::QU> qep,
-                            int print_jobid, const char *master, const std::string &dyn_task_str, uint32_t full_listing,
-                            int slots, int slot, const char *indent, uint32_t group_opt, int slots_per_line,
-                            int queue_name_length, QHostParameter &parameter, QHostModelBase &model,
-                            QHostViewBase &report_handler);
+                            bool print_jobid, const char *master, const std::string &dyn_task_str,
+                            uint32_t full_listing, const char *indent, int queue_name_length,
+                            QHostParameter &parameter, QHostModelBase &model, QHostViewBase &report_handler);
       virtual void show_jobs_per_queue(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::QU> qep,
-                                       int print_jobs_of_queue, uint32_t full_listing, const char *indent,
-                                       uint32_t group_opt, int queue_name_length, QHostParameter &parameter,
-                                       QHostModelBase &model, QHostViewBase &report_handler);
+                                       uint32_t full_listing, const char *indent, int queue_name_length,
+                                       QHostParameter &parameter, QHostModelBase &model,
+                                       QHostViewBase &report_handler);
       virtual void show_host_queues(OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::EH> host,
                                     QHostParameter &parameter, QHostModelBase &model, QHostViewBase &report_handler);
 
