@@ -762,6 +762,12 @@ int ocs::gdi::ClientBase::prepare_enroll(lList **answer_list) {
                                        MSG_GDI_CANT_CONNECT_HANDLE_SSUUS, component_get_qualified_hostname(),
                                        component_get_component_name(), static_cast<u_long32>(my_component_id),
                                        sge_qmaster_port, cl_get_error_text(cl_ret));
+            } else {
+               // sge_qmaster deletes the messages of a closed connection which its listener has received but not
+               // yet taken, e.g. the exit message of an event client. It answers the connection close message only
+               // when it has taken them all, so wait for the answer even after SIGINT or SIGTERM, at most a few
+               // seconds, otherwise a message sent last may get lost (CS-3158)
+               cl_com_set_wait_for_ccrm_ignored_timeouts(handle, true);
             }
             break;
       }

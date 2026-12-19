@@ -58,7 +58,15 @@ target_link_libraries(test_comm_close_receive PRIVATE comm commlists uti ${SGE_L
 add_test(NAME test_comm_close_receive COMMAND test_comm_close_receive)
 set_tests_properties(test_comm_close_receive PROPERTIES TIMEOUT 300)
 
+# CS-3158: the last message of a client survives its shutdown with ignored timeouts, the wait for it is bounded
+add_executable(test_comm_shutdown_ccrm test_comm_shutdown_ccrm.cc)
+target_include_directories(test_comm_shutdown_ccrm PRIVATE "./")
+target_link_libraries(test_comm_shutdown_ccrm PRIVATE comm commlists uti ${SGE_LIBS})
+add_test(NAME test_comm_shutdown_ccrm COMMAND test_comm_shutdown_ccrm)
+set_tests_properties(test_comm_shutdown_ccrm PROPERTIES TIMEOUT 120)
+
 if (INSTALL_SGE_TEST)
    install(TARGETS test_comm_xml_parse test_comm_crm_rdata test_comm_host_list test_comm_compare_hosts
-           test_comm_open_connection test_comm_endpoint_list test_comm_close_receive DESTINATION testbin/${SGE_ARCH})
+           test_comm_open_connection test_comm_endpoint_list test_comm_close_receive test_comm_shutdown_ccrm
+           DESTINATION testbin/${SGE_ARCH})
 endif ()
