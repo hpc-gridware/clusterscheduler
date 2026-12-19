@@ -31,6 +31,7 @@
  *
  ************************************************************************/
 /*___INFO__MARK_END__*/
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <unistd.h>
@@ -484,20 +485,18 @@ struct hostent *sge_gethostbyname(const char *name, int *system_error_retval) {
    DRETURN(he);
 }
 
-/****** uti/host/sge_copy_hostent() ****************************************
-*  NAME
-*     sge_copy_hostent() -- make a deep copy of a struct hostent
-*
-*  SYNOPSIS
-*     struct hostent *sge_copy_hostent (struct hostent *orig)
-*
-*  FUNCTION
-*     Makes a deep copy of a struct hostent so that sge_gethostbyname() can
-*     free it's buffer for the gethostbyname_r() calls on Linux and Solaris.
-*
-*  NOTES
-*     MT-NOTE: sge_copy_hostent() is MT safe
-*******************************************************************************/
+/**
+ * @brief Make a deep copy of a struct hostent
+ *
+ * Makes a deep copy of a struct hostent so that sge_gethostbyname() can free its buffer for the gethostbyname_r()
+ * calls on Linux and Solaris. The addresses are copied with their length h_length, so a copy of an IPv6 result is
+ * complete (CS-3501).
+ *
+ * @param orig the hostent to copy
+ * @return a deep copy of @p orig, to be released with sge_free_hostent()
+ *
+ * @note MT-NOTE: sge_copy_hostent() is MT safe
+ */
 struct hostent *sge_copy_hostent(struct hostent *orig) {
    struct hostent *copy = (struct hostent *) sge_malloc(sizeof(struct hostent));
    char **p = nullptr;
@@ -526,16 +525,15 @@ struct hostent *sge_copy_hostent(struct hostent *orig) {
 
       /* Copy the entries */
       count = 0;
+      // CS-3501: an address was copied with the size of an IPv4 address while h_length kept the size given, so a
+      // reader of an IPv6 copy read 16 bytes from a 4-byte buffer; the copy takes h_length bytes into a zeroed
+      // buffer of at least the size of an IPv4 address
+      const size_t addr_len = static_cast<size_t>(std::max(orig->h_length, 0));
+      const size_t buffer_len = std::max(addr_len, sizeof(struct in_addr));
       for (p = orig->h_addr_list; *p != nullptr; p++) {
-
-#ifndef in_addr_t
-         int tmp_size = sizeof(uint32_t); /* POSIX definition for AF_INET */
-#else
-         int tmp_size = sizeof (in_addr_t);
-#endif
-         /* struct in_addr */
-         copy->h_addr_list[count] = sge_malloc(tmp_size);
-         memcpy(copy->h_addr_list[count++], *p, tmp_size);
+         copy->h_addr_list[count] = sge_malloc(buffer_len);
+         memset(copy->h_addr_list[count], 0, buffer_len);
+         memcpy(copy->h_addr_list[count++], *p, addr_len);
       }
 
       copy->h_addr_list[count] = nullptr;

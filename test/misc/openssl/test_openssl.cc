@@ -91,6 +91,14 @@ static void usage(void)
 }
 
 #define BUFFERSIZE 1024
+
+/**
+ * @brief Run the OpenSSL test as server or as client of a server
+ *
+ * @param argc number of arguments
+ * @param argv `s` for the server, `c <host>` for a client of the server on that host
+ * @return EXIT_SUCCESS when the session ends, also after a failed connect; the setup errors exit with EXIT_FAILURE
+ */
 int main(int argc, char **argv)
 {
     bool isServer;
@@ -269,13 +277,19 @@ int main(int argc, char **argv)
             perror("Unable to resolve hostname");
             goto exit;
         }
+        // CS-3501: the address was copied with its own length into the 4-byte sin_addr
+        if (hp->h_addrtype != AF_INET || hp->h_length != static_cast<int>(sizeof(addr.sin_addr)) ||
+            hp->h_addr == nullptr) {
+            fprintf(stderr, "No IPv4 address for %s\n", rem_server_name);
+            goto exit;
+        }
 
         /* Create "bare" socket */
         client_skt = create_socket(false);
         /* Set up connect address */
         addr.sin_family = AF_INET;
         //inet_pton(AF_INET, rem_server_name, &addr.sin_addr.s_addr);
-        memcpy((char *) &addr.sin_addr, (char *) hp->h_addr, hp->h_length);
+        memcpy(&addr.sin_addr, hp->h_addr, sizeof(addr.sin_addr));
         printf("%s -> sin_addr: 0x%X\n", rem_server_name, ntohl(addr.sin_addr.s_addr));
         addr.sin_port = htons(server_port);
         /* Do TCP connect with server */

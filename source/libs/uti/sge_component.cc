@@ -616,6 +616,10 @@ component_hosts_fatal(const std::source_location &where = std::source_location::
  * the SGE_ASSERTs this replaces logged a failed one, while the mutex was held; sge_log() locks it again for the host
  * name and the thread deadlocked. A host that cannot be resolved is still fatal, the process is aborted.
  *
+ * A resolver that gives a short name is asked again by address, which works for an IPv4 address only; for an IPv6
+ * address the short name is taken as the qualified one, as aborting a host the resolver knows would be worse than a
+ * name without domain (CS-3501).
+ *
  * @param[out] qualified_hostname receives the qualified name
  * @param[out] unqualified_hostname receives the unqualified name; left alone when sge_dirname() finds none
  *
@@ -640,10 +644,15 @@ component_resolve_hosts(std::string &qualified_hostname, std::string &unqualifie
    }
    sge_free(&s);
    /* Bad resolving in some networks leads to short qualified host names */
-   if (qualified_hostname == unqualified_hostname) {
-      char tmp_addr[8];
-      memcpy(tmp_addr, hent->h_addr, hent->h_length);
-      struct hostent *hent2 = sge_gethostbyaddr((const struct in_addr *) tmp_addr, nullptr);
+   // CS-3501: the address was copied with its own length into an 8-byte buffer, an IPv6 address (16 bytes)
+   // overflowed it. sge_gethostbyaddr() takes an IPv4 address only, so only such an address is looked up; for any
+   // other one the short name stays the qualified name, the name the resolver gave.
+   if (qualified_hostname == unqualified_hostname && hent->h_addrtype == AF_INET &&
+       hent->h_length == static_cast<int>(sizeof(struct in_addr)) && hent->h_addr_list != nullptr &&
+       hent->h_addr_list[0] != nullptr) {
+      struct in_addr addr{};
+      memcpy(&addr, hent->h_addr_list[0], sizeof(addr));
+      struct hostent *hent2 = sge_gethostbyaddr(&addr, nullptr);
       if (hent2 == nullptr) {
          sge_free_hostent(&hent);
          component_hosts_fatal();
@@ -1133,7 +1142,9 @@ void component_set_thread_name(const char *thread_name) {
 }
 
 /**
- * \brief Log the component details.
+ * @brief Log the component details as debug output
+ *
+ * @return nothing
  */
 void component_do_log() {
    GET_SPECIFIC(sge_component_tl0_t, tl, component_tl0_init, sge_component_tl0_key);
@@ -1142,12 +1153,12 @@ void component_do_log() {
    DPRINTF("THREAD ===\n");
    DPRINTF("   thread_name                      >%s<\n", tl->thread_name);
    DPRINTF("   thread_id                        >%d<\n", tl->thread_id);
-   DPRINTF("   qmaster_internal                 >%s<\n", tl->qmaster_internal);
+   DPRINTF("   qmaster_internal                 >%s<\n", tl->qmaster_internal ? "true" : "false");
    DPRINTF("COMPONENT ===\n");
    DPRINTF("   component_id                     >%d<\n", tl->component_id);
    DPRINTF("   component_name                   >%s<\n", tl->component_name);
-   DPRINTF("   daemonized                       >%s<\n", tl->daemonized);
-   DPRINTF("   exit_func                        >%p<\n", tl->exit_func);
+   DPRINTF("   daemonized                       >%s<\n", tl->daemonized ? "true" : "false");
+   DPRINTF("   exit_func                        >%p<\n", reinterpret_cast<void *>(tl->exit_func));
 
    // thread shared info
    sge_mutex_lock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
@@ -1161,9 +1172,9 @@ void component_do_log() {
    DPRINTF("   gid                              >%d<\n", user->gid);
    DPRINTF("   username                         >%s<\n", user->username);
    DPRINTF("   groupname                        >%s<\n", user->groupname);
-   DPRINTF("   supplementary_grp_initialized    >%0<\n", user->supplementary_grp_initialized);
+   DPRINTF("   supplementary_grp_initialized    >%s<\n", user->supplementary_grp_initialized ? "true" : "false");
    if (user->supplementary_grp_initialized) {
-      for (int i = 0; i <= user->amount; i++) {
+      for (int i = 0; i < user->amount; i++) {
          DPRINTF("      grp_array               >%s< >%d<\n", user->grp_array[i].name, user->grp_array[i].id);
       }
    }
