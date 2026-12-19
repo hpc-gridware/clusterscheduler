@@ -182,6 +182,14 @@ static lListElem *job_create_from_file(u_long32 job_id, u_long32 ja_task_id,
    DRETURN(job);
 }
 
+/**
+ * @brief Read the array tasks of a job spooled as a directory, with the pe tasks of a tightly integrated job
+ *
+ * @param job_id the job
+ * @param ja_task_id the array task the path is built for
+ * @param flags spooling flags, see `sge_spool_flags_t`
+ * @return the array tasks, or nullptr if none was found or one could not be read
+ */
 static lList *ja_task_list_create_from_file(u_long32 job_id, 
                                             u_long32 ja_task_id,
                                             sge_spool_flags_t flags)
@@ -206,8 +214,9 @@ static lList *ja_task_list_create_from_file(u_long32 job_id,
       const char *entry;
  
       entry = lGetString(dir_entry, ST_name);
-      if (strcmp(entry, ".") && strcmp(entry, "..") && 
-          strcmp(entry, "common")) {
+      // dot entries are ".", ".." and the dot files a write leaves behind when its rename failed or the
+      // daemon died before it (CS-3624): none of them is a task directory
+      if (entry[0] != '.' && strcmp(entry, "common")) {
          char spool_dir_tasks[SGE_PATH_MAX];
          const lListElem *ja_task_entry;
 
@@ -217,7 +226,7 @@ static lList *ja_task_list_create_from_file(u_long32 job_id,
             const char *ja_task_string;
 
             ja_task_string = lGetString(ja_task_entry, ST_name);
-            if (strcmp(ja_task_string, ".") && strcmp(ja_task_string, "..")) {
+            if (ja_task_string[0] != '.') {
                char spool_dir_pe_tasks[SGE_PATH_MAX];
                const lListElem *pe_task_entry;
                u_long32 ja_task_id;
@@ -243,9 +252,7 @@ static lList *ja_task_list_create_from_file(u_long32 job_id,
                      const char *pe_task_string;
 
                      pe_task_string = lGetString(pe_task_entry, ST_name);
-                     if (strcmp(pe_task_string, ".") && 
-                         strcmp(pe_task_string, "..") &&
-                         strcmp(pe_task_string, "common")) {
+                     if (pe_task_string[0] != '.' && strcmp(pe_task_string, "common")) {
                         lListElem *pe_task;
                         
                         pe_task = pe_task_create_from_file(job_id, ja_task_id, pe_task_string, flags);
@@ -597,10 +604,9 @@ int job_write_common_part(lListElem *job, u_long32 ja_task_id,
  * @param job_id the job
  * @param pe_task_id the parallel task to write, or nullptr for all
  * @param flags spooling flags, see `sge_spool_flags_t`
- * @param error_text if not nullptr, receives the reason of a failed write
+ * @param error_text if not nullptr, receives the reason of a failure
  *
- * @return 0 on success, else != 0; a failed rename() of a temporary file returns 0 as well, and so does a
- *         failed write of a pe task followed by a successful one (error_text is filled then)
+ * @return 0 on success, else != 0
  */
 static int ja_task_write_to_disk(lListElem *ja_task, u_long32 job_id,
                                  const char *pe_task_id,
@@ -645,7 +651,13 @@ static int ja_task_write_to_disk(lListElem *ja_task, u_long32 job_id,
          lXchgList(ja_task, JAT_task_list, &tmp_task_list);
          /* make spooling permanent = COMMIT */
          if (!ret && (rename(tmp_task_spool_file, task_spool_file) == -1)) {
+            rename_failed(error_text, tmp_task_spool_file, task_spool_file);
             DTRACE;
+            ret = 1;    // the task is not spooled: report it (CS-3624)
+            goto error;
+         }
+         if (ret) {
+            // a failed write must not be hidden by the pe tasks written after it (CS-3624)
             goto error;
          }
       }
@@ -680,7 +692,13 @@ static int ja_task_write_to_disk(lListElem *ja_task, u_long32 job_id,
             }
             /* make spooling permanent = COMMIT */
             if (!ret && (rename(tmp_pe_task_spool_file, pe_task_spool_file) == -1)) {
+               rename_failed(error_text, tmp_pe_task_spool_file, pe_task_spool_file);
                DTRACE;
+               ret = 1;    // the pe task is not spooled: report it (CS-3624)
+               goto error;
+            }
+            if (ret) {
+               // a failed write must not be hidden by the next pe task (CS-3624)
                goto error;
             }
       
@@ -713,7 +731,9 @@ static int ja_task_write_to_disk(lListElem *ja_task, u_long32 job_id,
       }
       /* make spooling permanent = COMMIT */
       if (!ret && (rename(tmp_task_spool_file, task_spool_file) == -1)) {
+         rename_failed(error_text, tmp_task_spool_file, task_spool_file);
          DTRACE;
+         ret = 1;    // the task is not spooled: report it (CS-3624)
          goto error;
       }    
    }
