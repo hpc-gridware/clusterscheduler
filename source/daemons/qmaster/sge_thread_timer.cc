@@ -145,18 +145,25 @@ sge_sharetree_spool_handler(te_event_t /* anEvent */, monitoring_t *monitor) {
  *
  * Inside the tick (under LOCK_GLOBAL write):
  *   1. Refresh the default decay constant (formerly in sge_calc_tickets).
- *   2. Decay every master user / project via decay_userprj_usage and mark
- *      each event-dirty (UniqueFifo dedup absorbs the case where worker
- *      booking already marked the same name in this interval). Master is
- *      the sole owner of usage decay - scheduler PASS 0 and sge_share_mon
- *      both read UU_/PR_usage at face value with no local catch-up, so
- *      the mass MOD storm IS the mechanism that keeps every mirror's
- *      UU_/PR_usage current. Decaying here saves the scheduler the orders
- *      a worker would have to apply under the write lock (CS-1239).
- *   3. If any user or project is event-dirty, open a commit-required
+ *   2. Decay every master user / project via decay_userprj_usage. The master
+ *      is the sole owner of usage decay - scheduler PASS 0 and sge_share_mon
+ *      read UU_/PR_usage of their mirror at face value with no local
+ *      catch-up - so the decayed values have to reach the mirrors by
+ *      sgeE_USER_MOD / sgeE_PROJECT_MOD. Decaying here saves the scheduler
+ *      the orders a worker would have to apply under the write lock (CS-1239).
+ *   3. Mark an object event-dirty because of decay only when the mirrors
+ *      would otherwise lag behind by more than ocs::Usage::decay_event_threshold
+ *      (0.1 %, CS-3512). All objects decay in lockstep, so the threshold is a
+ *      time since the last MOD event of the object, computed from the shortest
+ *      decaying half life (ocs::Usage::get_decay_event_interval(); about
+ *      14.6 min for the default halftime of 168 h). Objects without decaying
+ *      usage get no decay-driven event at all. Booked usage, qconf -clearusage
+ *      and any other event-dirty mark are sent with the next tick as before,
+ *      and every sent MOD event restarts the interval of its object.
+ *   4. If any user or project is event-dirty, open a commit-required
  *      transaction, emit sgeE_USER_MOD / sgeE_PROJECT_MOD for each of them
  *      and commit, so the events ship as one package.
- *   4. Self-reschedule at +mconf_get_sharetree_tick_interval().
+ *   5. Self-reschedule at +mconf_get_sharetree_tick_interval().
  *
  * The tick neither computes the node fields of the master share tree nor
  * sends sgeE_NEW_SHARETREE (CS-3513). Up to CS-3513 it counted the active
@@ -188,6 +195,8 @@ sge_sharetree_tick_handler(te_event_t /* anEvent */, monitoring_t *monitor) {
 
    static u_long tet_decay_run = 0;
    ++tet_decay_run;
+   // how long the last tick took from reading the time to its end, see the due rule below (CS-3512)
+   static uint64_t last_tick_span = 0;
 
    const uint64_t curr_time = sge_get_gmt64();
    const auto decay_list = ocs::Usage::get_decay_list();
@@ -195,11 +204,11 @@ sge_sharetree_tick_handler(te_event_t /* anEvent */, monitoring_t *monitor) {
    ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_WRITE, monitor);
 
    /* CS-1239: short-circuit when no master share tree is configured. The
-    * decay walk would mark every user / project event-dirty for nothing (no
-    * consumer). Self-reschedule so a later qconf -Astree is picked up on the
-    * next tick. This restores the pre-CS-1239 implicit gate ("no UU/PR
-    * objects -> no work"; see calc_usage.md) by checking the direct
-    * indicator. Matching gate is in sge_book_finished_job_usage. */
+    * decay walk and its MOD events would have no consumer. Self-reschedule
+    * so a later qconf -Astree is picked up on the next tick. This restores
+    * the pre-CS-1239 implicit gate ("no UU/PR objects -> no work"; see
+    * calc_usage.md) by checking the direct indicator. Matching gate is in
+    * sge_book_finished_job_usage. */
    if (!ocs::DataStore::master_list<SGE_TYPE_SHARETREE>().front()) {
       global_lock.unlock();
 
@@ -213,44 +222,62 @@ sge_sharetree_tick_handler(te_event_t /* anEvent */, monitoring_t *monitor) {
       DRETURN_VOID;
    }
 
-   /* 1+2: decay all users / projects on the master GLOBAL store and mark each
-    *      one event-dirty so the step below ships sgeE_USER_MOD /
-    *      sgeE_PROJECT_MOD to every mirror. With CS-1239 the master is the
-    *      sole owner of usage decay: scheduler PASS 0 and sge_share_mon both
-    *      read UU_/PR_usage at face value (no local catch-up), so the mirror
-    *      must carry the current decayed value or those consumers compute
-    *      against a stale historic value. The mass mark is the price of "one
-    *      authoritative decay site"; spool-dirty stays worker-only because
+   /* 1+2: decay all users / projects on the master GLOBAL store (sole decay
+    *      site since CS-1239). Refresh the default decay constant in case
+    *      halftime changed.
+    * 3:   mark an object event-dirty only if it holds decaying usage and its
+    *      last MOD event is old enough that the mirrors would lag behind by
+    *      more than the threshold before the next tick (CS-3512). The next
+    *      tick reads its time one interval after the end of this one, so the
+    *      margin is the interval plus the span of a tick, estimated by the
+    *      last one. The interval follows a runtime change of halftime or
+    *      halflife_decay_list with this tick. Spool-dirty stays worker-only:
     *      the spool snapshot doesn't need to reflect every decay tick (the
-    *      load-time stamp lets the recovery-side catch-up resolve it).
-    *      Refresh the default decay constant in case halftime changed. */
+    *      load-time stamp lets the recovery-side catch-up resolve it). */
    ocs::Usage::calculate_default_decay_constant(sconf_get_halftime());
+   const double default_decay_constant = sconf_get_decay_constant();
+   const uint64_t event_interval = ocs::Usage::get_decay_event_interval(*decay_list, default_decay_constant);
+   const uint64_t tick_interval =
+      sge_gmt32_to_gmt64(static_cast<uint32_t>(mconf_get_sharetree_tick_interval())) + last_tick_span;
 
    for (const auto user : ocs::DataStore::master_list_rw<SGE_TYPE_USER>()) {
       ocs::UserProject::decay_userprj_usage(user, *decay_list, tet_decay_run, curr_time);
-      ocs::SharetreeUsage::mark_user_event_dirty(user.get<UU_name>());
+      const char *name = user.get<UU_name>();
+      if (ocs::UserProject::has_decaying_usage(user, *decay_list, default_decay_constant) &&
+          ocs::SharetreeUsage::is_user_decay_event_due(name, curr_time, event_interval, tick_interval)) {
+         ocs::SharetreeUsage::mark_user_event_dirty(name);
+      }
    }
    for (const auto project : ocs::DataStore::master_list_rw<SGE_TYPE_PROJECT>()) {
       ocs::UserProject::decay_userprj_usage(project, *decay_list, tet_decay_run, curr_time);
-      ocs::SharetreeUsage::mark_project_event_dirty(project.get<PR_name>());
+      const char *name = project.get<PR_name>();
+      if (ocs::UserProject::has_decaying_usage(project, *decay_list, default_decay_constant) &&
+          ocs::SharetreeUsage::is_project_decay_event_due(name, curr_time, event_interval, tick_interval)) {
+         ocs::SharetreeUsage::mark_project_event_dirty(name);
+      }
    }
+   ocs::SharetreeUsage::prune_event_times();
 
-   /* 3: if anything is dirty, open a transaction and ship the batched
+   /* 4: if anything is dirty, open a transaction and ship the batched
     *    USER_MOD / PROJECT_MOD as one event package. No share tree
-    *    computation and no sgeE_NEW_SHARETREE here (CS-3513). */
+    *    computation and no sgeE_NEW_SHARETREE here (CS-3513). The sent usage
+    *    was decayed to curr_time, which is therefore the time of the events
+    *    for the due rule (CS-3512). */
    if (ocs::SharetreeUsage::has_event_dirty()) {
       sge_set_commit_required();
 
-      ocs::SharetreeUsage::emit_dirty_user_events(ocs::SessionManager::GDI_SESSION_NONE);
-      ocs::SharetreeUsage::emit_dirty_project_events(ocs::SessionManager::GDI_SESSION_NONE);
+      ocs::SharetreeUsage::emit_dirty_user_events(ocs::SessionManager::GDI_SESSION_NONE, curr_time);
+      ocs::SharetreeUsage::emit_dirty_project_events(ocs::SessionManager::GDI_SESSION_NONE, curr_time);
 
       sge_commit(ocs::SessionManager::GDI_SESSION_NONE);
    }
 
    global_lock.unlock();
 
+   const uint64_t tick_end = sge_get_gmt64();
+   last_tick_span = tick_end > curr_time ? tick_end - curr_time : 0;
    const uint32_t next_in_s = static_cast<uint32_t>(mconf_get_sharetree_tick_interval());
-   te_event_t ev = te_new_event(sge_get_gmt64() + sge_gmt32_to_gmt64(next_in_s),
+   te_event_t ev = te_new_event(tick_end + sge_gmt32_to_gmt64(next_in_s),
                                 TYPE_SHARETREE_TICK_EVENT, ONE_TIME_EVENT,
                                 0, 0, "sharetree-tick");
    te_add_event(ev);

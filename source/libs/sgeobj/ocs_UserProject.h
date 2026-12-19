@@ -52,5 +52,9 @@ namespace ocs {
                                       ocs::tom::ConstList<ocs::tom::UA> decay_list, u_long seqno, uint64_t curr_time);
       static void decay_userprj_usage(ocs::tom::Element<ocs::tom::PR> project,
                                       ocs::tom::ConstList<ocs::tom::UA> decay_list, u_long seqno, uint64_t curr_time);
+      static bool has_decaying_usage(ocs::tom::ConstElement<ocs::tom::UU> user,
+                                     ocs::tom::ConstList<ocs::tom::UA> decay_list, double default_decay_constant);
+      static bool has_decaying_usage(ocs::tom::ConstElement<ocs::tom::PR> project,
+                                     ocs::tom::ConstList<ocs::tom::UA> decay_list, double default_decay_constant);
    };
 }

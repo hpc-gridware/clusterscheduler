@@ -36,7 +36,10 @@
  * @brief Resource usage reported for a job or task
  */
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <limits>
 #include <math.h>
 #include <utility>
 
@@ -210,6 +213,123 @@ ocs::Usage::decay_usage(const ocs::tom::List<ocs::tom::UA> usage_list,
    }
 
    DRETURN_VOID;
+}
+
+/** @brief Whether a decay constant makes usage decay
+ *
+ * calculate_decay_constant() returns 1.0 for "no decay" (half life 0 or the
+ * negative sentinel), anything below 1.0 decays.
+ *
+ * @param decay_constant the decay constant per usage interval
+ * @return true if a usage value with this decay constant shrinks over time
+ */
+bool
+ocs::Usage::is_decaying(const double decay_constant) {
+   return decay_constant < 1.0;
+}
+
+/** @brief Time after which decayed usage has to be sent to the event mirrors again (CS-3512)
+ *
+ * The share tree tick decays all users and projects in lockstep: every value of
+ * a usage attribute shrinks by the same factor, which depends only on the time
+ * and on the decay constant of the attribute. A relative change of at most
+ * #decay_event_threshold since the last event is therefore the same as a fixed
+ * time T since the last event, T = h * log2(1 / (1 - threshold)) for the half
+ * life h. The interval is computed from the decay constants themselves,
+ * T = sge_usage_interval * ln(1 - threshold) / ln(c), so that it matches the
+ * factor decay_usage() really applies. The shortest interval of all decaying
+ * constants wins, which keeps every usage attribute within the threshold.
+ *
+ * @param decay_list the decay constants per usage attribute (UA), see get_decay_list(); may be an empty handle
+ * @param default_decay_constant the decay constant for the attributes without an entry in decay_list
+ * @return the interval in microseconds; 0 if a decay constant is so small that every tick changes the value by
+ *         more than the threshold; #decay_event_never if no usage decays at all
+ */
+uint64_t
+ocs::Usage::get_decay_event_interval(const ocs::tom::ConstList<ocs::tom::UA> decay_list,
+                                     const double default_decay_constant) {
+   DENTER(BASIS_LAYER);
+
+   double shortest = std::numeric_limits<double>::infinity();
+   const auto consider = [&shortest](const double decay_constant) {
+      if (!is_decaying(decay_constant)) {
+         return;
+      }
+      if (decay_constant <= 0.0) {
+         // a half life below ln 2 minutes; the value is gone after one usage interval
+         shortest = 0.0;
+         return;
+      }
+      shortest = std::min(shortest, sge_usage_interval * std::log1p(-decay_event_threshold) / std::log(decay_constant));
+   };
+
+   consider(default_decay_constant);
+   for (const auto decay : decay_list) {
+      consider(decay.get<UA_value>());
+   }
+
+   // a half life so long that the interval does not fit is as good as no decay at all
+   uint64_t interval = decay_event_never;
+   if (const double interval_us = shortest * 1000000.0;
+       std::isfinite(interval_us) && interval_us < static_cast<double>(decay_event_never)) {
+      interval = static_cast<uint64_t>(interval_us);
+   }
+
+   DRETURN(interval);
+}
+
+/** @brief Whether a usage list holds a value that decays (CS-3512)
+ *
+ * A value decays if it is not 0 and its decay constant (the entry of the
+ * attribute in decay_list, else the default) is below 1.0. A list with only
+ * zeros or only non-decaying attributes (e.g. finished_jobs) does not change
+ * when the share tree tick decays it.
+ *
+ * @param usage_list the usage list (UA), may be an empty handle
+ * @param decay_list the decay constants per usage attribute (UA), may be an empty handle
+ * @param default_decay_constant the decay constant for the attributes without an entry in decay_list
+ * @return true if at least one value of the list decays
+ */
+bool
+ocs::Usage::has_decaying_usage(const ocs::tom::ConstList<ocs::tom::UA> usage_list,
+                               const ocs::tom::ConstList<ocs::tom::UA> decay_list,
+                               const double default_decay_constant) {
+   for (const auto usage : usage_list) {
+      if (usage.get<UA_value>() == 0.0) {
+         continue;
+      }
+      const auto decay_elem = decay_list.find_first<UA_name>(usage.get<UA_name>());
+      if (is_decaying(decay_elem ? decay_elem.get<UA_value>() : default_decay_constant)) {
+         return true;
+      }
+   }
+   return false;
+}
+
+/** @brief Whether a user or project has to be sent again because of decay (CS-3512)
+ *
+ * The object is due if the mirrors would otherwise lag behind by more than
+ * event_interval before the next tick: the age of the last event plus one
+ * tick interval exceeds event_interval. An object that was never sent, or
+ * whose last event lies in the future (the clock was set back), is due.
+ *
+ * @param last_event_time the time of the last MOD event of the object in microseconds, 0 if none was sent
+ * @param curr_time the current time in microseconds
+ * @param event_interval the interval from get_decay_event_interval() in microseconds
+ * @param tick_interval the time until the next share tree tick in microseconds
+ * @return true if a MOD event has to be sent in this tick
+ */
+bool
+ocs::Usage::is_decay_event_due(const uint64_t last_event_time, const uint64_t curr_time,
+                               const uint64_t event_interval, const uint64_t tick_interval) {
+   if (event_interval == decay_event_never) {
+      return false;
+   }
+   if (last_event_time == 0 || curr_time < last_event_time) {
+      return true;
+   }
+   const uint64_t age = curr_time - last_event_time;
+   return age >= event_interval || event_interval - age < tick_interval;
 }
 
 

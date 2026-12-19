@@ -23,10 +23,12 @@
  */
 
 #include <string>
+#include <unordered_map>
 
 #include "evm/sge_event_master.h"
 
 #include "sgeobj/ocs_DataStore.h"
+#include "sgeobj/ocs_Usage.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_userprj.h"
 #include "sgeobj/tom/ocs_tom_PR.h"
@@ -52,6 +54,12 @@ namespace {
     * event-master transaction. */
    ocs::UniqueFifo<std::string> dirty_users_event;
    ocs::UniqueFifo<std::string> dirty_projects_event;
+
+   /* Time of the last sgeE_USER_MOD / sgeE_PROJECT_MOD sent from the event
+    * FIFOs per name (CS-3512), in memory only. A missing name counts as never
+    * sent. Names of deleted objects are dropped by prune_event_times(). */
+   std::unordered_map<std::string, uint64_t> user_event_times;
+   std::unordered_map<std::string, uint64_t> project_event_times;
 
    /**
     * @brief Spool one user by name
@@ -106,16 +114,17 @@ namespace {
     *
     * @param name the user
     * @param gdi_session the session the event belongs to
+    * @return true if the event was added, false if the user does not exist
     */
-   void emit_one_user_event(const std::string &name, uint64_t gdi_session) {
+   bool emit_one_user_event(const std::string &name, uint64_t gdi_session) {
       DENTER(TOP_LAYER);
       const auto master_user_list = ocs::DataStore::master_list_rw<SGE_TYPE_USER>();
       const auto u = master_user_list.find_first<UU_name>(name.c_str());
       if (!u) {
-         DRETURN_VOID;
+         DRETURN(false);
       }
       sge_add_event(0, sgeE_USER_MOD, 0, 0, name.c_str(), nullptr, nullptr, u, gdi_session);
-      DRETURN_VOID;
+      DRETURN(true);
    }
 
    /**
@@ -125,16 +134,58 @@ namespace {
     *
     * @param name the project
     * @param gdi_session the session the event belongs to
+    * @return true if the event was added, false if the project does not exist
     */
-   void emit_one_project_event(const std::string &name, uint64_t gdi_session) {
+   bool emit_one_project_event(const std::string &name, uint64_t gdi_session) {
       DENTER(TOP_LAYER);
       const auto master_project_list = ocs::DataStore::master_list_rw<SGE_TYPE_PROJECT>();
       const auto p = master_project_list.find_first<PR_name>(name.c_str());
       if (!p) {
-         DRETURN_VOID;
+         DRETURN(false);
       }
       sge_add_event(0, sgeE_PROJECT_MOD, 0, 0, name.c_str(), nullptr, nullptr, p, gdi_session);
-      DRETURN_VOID;
+      DRETURN(true);
+   }
+
+   /**
+    * @brief Whether an object has to be sent again because of decay, looked up by name
+    * @param event_times the time of the last MOD event per name
+    * @param name the user or project
+    * @param curr_time the current time in microseconds
+    * @param event_interval the interval from ocs::Usage::get_decay_event_interval() in microseconds
+    * @param tick_interval the time until the next share tree tick in microseconds
+    * @return true if a MOD event has to be sent in this tick
+    */
+   bool is_decay_event_due(const std::unordered_map<std::string, uint64_t> &event_times, const char *name,
+                           const uint64_t curr_time, const uint64_t event_interval, const uint64_t tick_interval) {
+      if (name == nullptr) {
+         return false;
+      }
+      const auto it = event_times.find(name);
+      const uint64_t last_event_time = it == event_times.end() ? 0 : it->second;
+      return ocs::Usage::is_decay_event_due(last_event_time, curr_time, event_interval, tick_interval);
+   }
+
+   /**
+    * @brief Drop the event times of objects that no longer exist
+    *
+    * Only walks the map when it holds more names than the master list has
+    * objects, which happens only after a delete.
+    *
+    * @tparam NAME the name field of the object
+    * @tparam List the master list handle type
+    * @param event_times the time of the last MOD event per name
+    * @param master_list the master list of the objects
+    * @return nothing
+    */
+   template <auto NAME, typename List>
+   void prune_event_times(std::unordered_map<std::string, uint64_t> &event_times, const List master_list) {
+      if (event_times.size() <= master_list.size()) {
+         return;
+      }
+      std::erase_if(event_times, [&master_list](const auto &entry) {
+         return !master_list.template find_first<NAME>(entry.first.c_str());
+      });
    }
 }
 
@@ -199,48 +250,108 @@ ocs::SharetreeUsage::has_event_dirty() {
    return !dirty_users_event.empty() || !dirty_projects_event.empty();
 }
 
+/** @brief Whether a user has to be sent again because of the decay of its usage (CS-3512)
+ *
+ *  Looks up the time of the last sgeE_USER_MOD sent for the user and applies
+ *  ocs::Usage::is_decay_event_due(). The caller checks beforehand that the
+ *  user holds decaying usage at all.
+ *
+ *  @param name the user
+ *  @param curr_time the current time in microseconds
+ *  @param event_interval the interval from ocs::Usage::get_decay_event_interval() in microseconds
+ *  @param tick_interval the time until the next share tree tick in microseconds
+ *  @return true if the user has to be marked event-dirty in this tick
+ */
+bool
+ocs::SharetreeUsage::is_user_decay_event_due(const char *name, const uint64_t curr_time,
+                                             const uint64_t event_interval, const uint64_t tick_interval) {
+   return is_decay_event_due(user_event_times, name, curr_time, event_interval, tick_interval);
+}
+
+/** @brief Whether a project has to be sent again because of the decay of its usage (CS-3512)
+ *
+ *  Same contract as is_user_decay_event_due().
+ *
+ *  @param name the project
+ *  @param curr_time the current time in microseconds
+ *  @param event_interval the interval from ocs::Usage::get_decay_event_interval() in microseconds
+ *  @param tick_interval the time until the next share tree tick in microseconds
+ *  @return true if the project has to be marked event-dirty in this tick
+ */
+bool
+ocs::SharetreeUsage::is_project_decay_event_due(const char *name, const uint64_t curr_time,
+                                                const uint64_t event_interval, const uint64_t tick_interval) {
+   return is_decay_event_due(project_event_times, name, curr_time, event_interval, tick_interval);
+}
+
+/** @brief Drop the event times of deleted users and projects (CS-3512)
+ *
+ *  Called by the share tree tick. Cheap when nothing was deleted.
+ *
+ *  @return nothing
+ */
+void
+ocs::SharetreeUsage::prune_event_times() {
+   ::prune_event_times<UU_name>(user_event_times, ocs::DataStore::master_list<SGE_TYPE_USER>());
+   ::prune_event_times<PR_name>(project_event_times, ocs::DataStore::master_list<SGE_TYPE_PROJECT>());
+}
+
 /** @brief Drain the user event FIFO, emitting sgeE_USER_MOD for each entry
  *
  *  The events are added via sge_add_event. Must be called inside an open
  *  event-master transaction (sge_set_commit_required ... sge_commit) so the
- *  events ship as one package with the project events.
+ *  events ship as one package with the project events. event_time is kept
+ *  per user for the decay rule of the share tree tick (CS-3512); it has to be
+ *  the time the sent usage was decayed to, not a later one, or the rule
+ *  underestimates how far the mirrors lag behind.
  *
  *  @param gdi_session the session the events belong to
+ *  @param event_time the time the usage of the users was decayed to, in microseconds
  *  @return nothing
  */
 void
-ocs::SharetreeUsage::emit_dirty_user_events(uint64_t gdi_session) {
+ocs::SharetreeUsage::emit_dirty_user_events(const uint64_t gdi_session, const uint64_t event_time) {
    while (!dirty_users_event.empty()) {
-      emit_one_user_event(dirty_users_event.pop_front(), gdi_session);
+      auto name = dirty_users_event.pop_front();
+      if (emit_one_user_event(name, gdi_session)) {
+         user_event_times.insert_or_assign(std::move(name), event_time);
+      }
    }
 }
 
 /** @brief Drain the project event FIFO, emitting sgeE_PROJECT_MOD for each entry
  *
- *  Same transaction-context contract as emit_dirty_user_events.
+ *  Same contract as emit_dirty_user_events.
+ *
+ *  @param gdi_session the session the events belong to
+ *  @param event_time the time the usage of the projects was decayed to, in microseconds
+ *  @return nothing
+ */
+void
+ocs::SharetreeUsage::emit_dirty_project_events(const uint64_t gdi_session, const uint64_t event_time) {
+   while (!dirty_projects_event.empty()) {
+      auto name = dirty_projects_event.pop_front();
+      if (emit_one_project_event(name, gdi_session)) {
+         project_event_times.insert_or_assign(std::move(name), event_time);
+      }
+   }
+}
+
+/** @brief Drain both event FIFOs entirely, emitting the queued MOD events
+ *
+ *  Called by qconf -clearusage when no share tree is configured: the tick,
+ *  which sends the events otherwise, does nothing then. Caller is responsible
+ *  for the surrounding transaction. The cleared usage does not decay, so
+ *  the current time is a safe event time for the decay rule (CS-3512).
  *
  *  @param gdi_session the session the events belong to
  *  @return nothing
  */
 void
-ocs::SharetreeUsage::emit_dirty_project_events(uint64_t gdi_session) {
-   while (!dirty_projects_event.empty()) {
-      emit_one_project_event(dirty_projects_event.pop_front(), gdi_session);
-   }
-}
-
-/** Drain both event FIFOs entirely, emitting the queued MOD events.
- *  Called from the qmaster shutdown sequence so finish-driven events
- *  do not get dropped on the last tick interval. Caller is responsible
- *  for the surrounding transaction (or for accepting the per-event
- *  package overhead if shutdown speed beats atomicity here).
- *
- *  @param gdi_session the session the events belong to
- */
-void
 ocs::SharetreeUsage::emit_events_all(uint64_t gdi_session) {
-   emit_dirty_user_events(gdi_session);
-   emit_dirty_project_events(gdi_session);
+   const uint64_t now = sge_get_gmt64();
+   emit_dirty_user_events(gdi_session, now);
+   emit_dirty_project_events(gdi_session, now);
 }
 
 /** Drain the head of the user and project spool FIFOs to the spool

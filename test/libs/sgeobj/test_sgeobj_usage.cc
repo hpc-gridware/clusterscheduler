@@ -237,7 +237,7 @@ test_sum_usage_user_only(int *id) {
 }
 
 /**
- * @brief sum_usage for a user+project job (checks 5-9)
+ * @brief sum_usage for a user+project job (checks 5-10)
  * @param id the running check number, advanced by every CHECK
  * @return nothing; CHECK records the results
  */
@@ -285,7 +285,7 @@ test_sum_usage_user_and_project(int *id) {
 }
 
 /**
- * @brief decay_userprj_usage over wallclock time (checks 10-12)
+ * @brief decay_userprj_usage over wallclock time (checks 11-13)
  * @param id the running check number, advanced by every CHECK
  * @return nothing; CHECK records the results
  */
@@ -328,6 +328,137 @@ test_decay_over_interval(int *id) {
               get_usage_value<UU_usage>(*user, "cpu"), 25.0, 1.5);
 }
 
+/**
+ * @brief Build a decay list (UA) with one entry
+ * @param attr the usage attribute
+ * @param halftime_min its half life in minutes, negative for no decay
+ * @return the decay list holding the decay constant
+ */
+static ocs::tom::ListPtr<ocs::tom::UA>
+make_decay_list(const char *attr, const double halftime_min) {
+   ocs::tom::ListPtr<ocs::tom::UA> decay_list;
+   ocs::Usage::add_decay_element(decay_list, halftime_min, attr);
+   return decay_list;
+}
+
+/**
+ * @brief The decay constant of a half life given in hours
+ * @param halftime_h the half life in hours
+ * @return the decay constant per usage interval
+ */
+static double
+decay_constant_of(const double halftime_h) {
+   return ocs::Usage::calculate_decay_constant(halftime_h * 60.0).second;
+}
+
+/**
+ * @brief The decay event interval of CS-3512 (checks 14-21)
+ *
+ * The expected values follow T = h * log2(1 / (1 - 0.001)); the decay constant
+ * is a linear approximation, so a second of tolerance is allowed for long half lives.
+ *
+ * @param id the running check number, advanced by every CHECK
+ * @return nothing; CHECK records the results
+ */
+static void
+test_decay_event_interval(int *id) {
+   printf("\n--- get_decay_event_interval: threshold as a time (CS-3512) ---\n");
+
+   const auto expected_s = [](const double halftime_h) {
+      return halftime_h * 3600.0 * std::log2(1.0 / (1.0 - ocs::Usage::decay_event_threshold));
+   };
+   const auto interval_s = [](const ocs::tom::ConstList<ocs::tom::UA> decay_list, const double default_constant) {
+      return static_cast<double>(ocs::Usage::get_decay_event_interval(decay_list, default_constant)) / 1e6;
+   };
+
+   CHECK_NEAR((*id)++, "halftime 168 h: about 14.6 min",
+              interval_s(nullptr, decay_constant_of(168)), expected_s(168), 1.0);
+   CHECK_NEAR((*id)++, "halftime 24 h: about 2.1 min",
+              interval_s(nullptr, decay_constant_of(24)), expected_s(24), 0.2);
+   CHECK((*id)++, "halftime 0 and no decay list: never",
+         ocs::Usage::get_decay_event_interval(nullptr, decay_constant_of(0)) == ocs::Usage::decay_event_never);
+
+   const auto no_decay_finished = make_decay_list("finished_jobs", -1);
+   CHECK((*id)++, "halftime 0, only the finished_jobs sentinel: never",
+         ocs::Usage::get_decay_event_interval(*no_decay_finished, decay_constant_of(0)) ==
+         ocs::Usage::decay_event_never);
+   CHECK_NEAR((*id)++, "halftime 168 h, finished_jobs sentinel: the halftime wins",
+              interval_s(*no_decay_finished, decay_constant_of(168)), expected_s(168), 1.0);
+
+   const auto cpu_1h = make_decay_list("cpu", 60);
+   CHECK_NEAR((*id)++, "halftime 168 h, cpu 60 min: the shortest half life wins (about 5.2 s)",
+              interval_s(*cpu_1h, decay_constant_of(168)), expected_s(1), 0.05);
+
+   const auto cpu_tiny = make_decay_list("cpu", 0.5);
+   CHECK((*id)++, "a half life below ln 2 min: every tick",
+         ocs::Usage::get_decay_event_interval(*cpu_tiny, decay_constant_of(168)) == 0);
+
+   const auto cpu_huge = make_decay_list("cpu", 1e15);
+   CHECK((*id)++, "a half life too long for the interval: never",
+         ocs::Usage::get_decay_event_interval(*cpu_huge, decay_constant_of(0)) == ocs::Usage::decay_event_never);
+}
+
+/**
+ * @brief Decaying usage of a usage list, a user and a project (checks 22-29)
+ * @param id the running check number, advanced by every CHECK
+ * @return nothing; CHECK records the results
+ */
+static void
+test_has_decaying_usage(int *id) {
+   printf("\n--- has_decaying_usage (CS-3512) ---\n");
+
+   const double c168 = decay_constant_of(168);
+   const double c0 = decay_constant_of(0);
+   const auto finished_sentinel = make_decay_list("finished_jobs", -1);
+
+   CHECK((*id)++, "empty usage list does not decay", !ocs::Usage::has_decaying_usage(nullptr, nullptr, c168));
+   const auto zero_cpu = make_usage_list("usage", "cpu", 0.0);
+   CHECK((*id)++, "cpu 0 does not decay", !ocs::Usage::has_decaying_usage(*zero_cpu, nullptr, c168));
+   const auto cpu = make_usage_list("usage", "cpu", 10.0);
+   CHECK((*id)++, "cpu 10 decays with halftime 168 h", ocs::Usage::has_decaying_usage(*cpu, nullptr, c168));
+   CHECK((*id)++, "cpu 10 does not decay with halftime 0", !ocs::Usage::has_decaying_usage(*cpu, nullptr, c0));
+   const auto finished = make_usage_list("usage", "finished_jobs", 3.0);
+   CHECK((*id)++, "finished_jobs with the no-decay sentinel does not decay",
+         !ocs::Usage::has_decaying_usage(*finished, *finished_sentinel, c168));
+
+   auto user = make_user("u1");
+   CHECK((*id)++, "user without usage does not decay",
+         !ocs::UserProject::has_decaying_usage(*user, *finished_sentinel, c168));
+   auto job = make_job(/*job_number=*/3, /*owner=*/"u1", /*project=*/"p1", /*cpu=*/5.0);
+   auto project = make_project("p1");
+   ocs::Usage::sum_usage(*job, job->get<JB_ja_tasks>().front(), *user, *project,
+                         ocs::tom::ConstList<ocs::tom::UA>());
+   CHECK((*id)++, "user with usage only in UU_project decays",
+         ocs::UserProject::has_decaying_usage(*user, *finished_sentinel, c168));
+   CHECK((*id)++, "project with booked cpu decays",
+         ocs::UserProject::has_decaying_usage(*project, *finished_sentinel, c168));
+}
+
+/**
+ * @brief The due rule of a decay-driven event (checks 30-36)
+ * @param id the running check number, advanced by every CHECK
+ * @return nothing; CHECK records the results
+ */
+static void
+test_decay_event_due(int *id) {
+   printf("\n--- is_decay_event_due (CS-3512) ---\n");
+
+   const uint64_t interval = sge_gmt32_to_gmt64(873);
+   const uint64_t tick = sge_gmt32_to_gmt64(5);
+   const uint64_t now = sge_gmt32_to_gmt64(2000000000);
+
+   CHECK((*id)++, "never sent: due", ocs::Usage::is_decay_event_due(0, now, interval, tick));
+   CHECK((*id)++, "nothing decays: never due",
+         !ocs::Usage::is_decay_event_due(0, now, ocs::Usage::decay_event_never, tick));
+   CHECK((*id)++, "just sent: not due", !ocs::Usage::is_decay_event_due(now, now, interval, tick));
+   CHECK((*id)++, "next tick reaches the interval exactly: not due",
+         !ocs::Usage::is_decay_event_due(now - (interval - tick), now, interval, tick));
+   CHECK((*id)++, "next tick would exceed the interval: due",
+         ocs::Usage::is_decay_event_due(now - (interval - tick) - 1, now, interval, tick));
+   CHECK((*id)++, "clock set back: due", ocs::Usage::is_decay_event_due(now + 1, now, interval, tick));
+   CHECK((*id)++, "interval 0: due every tick", ocs::Usage::is_decay_event_due(now, now, 0, tick));
+}
+
 /* main ------------------------------------------------------------------- */
 
 /**
@@ -347,6 +478,9 @@ main(int /*argc*/, char * /*argv*/[]) {
    test_sum_usage_user_only(&id);
    test_sum_usage_user_and_project(&id);
    test_decay_over_interval(&id);
+   test_decay_event_interval(&id);
+   test_has_decaying_usage(&id);
+   test_decay_event_due(&id);
 
    printf("\n--- summary: %s ---\n", s_fail == 0 ? "all green" : "FAILURES");
    return s_fail;

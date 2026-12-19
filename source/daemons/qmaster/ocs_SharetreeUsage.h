@@ -46,8 +46,17 @@ namespace ocs {
     *      resulting sgeE_USER_MOD / sgeE_PROJECT_MOD events as one package.
     *      The tick sends no sgeE_NEW_SHARETREE (CS-3513): the node fields of
     *      the share tree are computed by the scheduler and by the share tree
-    *      reports on their copies. Shutdown calls emit_events_all to emit
-    *      whatever is left before the event master is torn down.
+    *      reports on their copies. Without a share tree the tick does
+    *      nothing, so qconf -clearusage sends its events with emit_events_all.
+    *
+    *  The time of the last MOD event per user and project is kept in memory
+    *  only (never spooled, CS-3512): the tick marks an object event-dirty
+    *  because of decay only when is_user_decay_event_due() /
+    *  is_project_decay_event_due() says the mirrors would otherwise lag
+    *  behind by more than ocs::Usage::decay_event_threshold. Only the MOD
+    *  events sent from the event FIFOs set the time; a MOD event of the
+    *  generic modify path (qconf -muser, -mprj) does not, which costs at
+    *  most one decay-driven event earlier than needed.
     *
     *  All methods must be called under LOCK_GLOBAL. The FIFOs are
     *  implicitly serialised through that lock; no second-level mutex.
@@ -68,9 +77,17 @@ namespace ocs {
 
       static bool has_event_dirty();
 
-      static void emit_dirty_user_events(uint64_t gdi_session);
+      static bool is_user_decay_event_due(const char *name, uint64_t curr_time, uint64_t event_interval,
+                                          uint64_t tick_interval);
 
-      static void emit_dirty_project_events(uint64_t gdi_session);
+      static bool is_project_decay_event_due(const char *name, uint64_t curr_time, uint64_t event_interval,
+                                             uint64_t tick_interval);
+
+      static void prune_event_times();
+
+      static void emit_dirty_user_events(uint64_t gdi_session, uint64_t event_time);
+
+      static void emit_dirty_project_events(uint64_t gdi_session, uint64_t event_time);
 
       static void emit_events_all(uint64_t gdi_session);
 

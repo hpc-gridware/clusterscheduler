@@ -37,6 +37,7 @@
  * @brief Resource usage reported for a job or task
  */
 
+#include <cstdint>
 #include <utility>
 
 #include "tom/ocs_Types.h"
@@ -63,12 +64,29 @@ namespace ocs {
     */
    class Usage {
    public:
+      /// Relative change of a decaying usage value the event mirrors may lag behind the qmaster (CS-3512)
+      static constexpr double decay_event_threshold = 0.001;
+
+      /// Return value of #get_decay_event_interval when no usage decays
+      static constexpr uint64_t decay_event_never = UINT64_MAX;
+
       static void calculate_default_decay_constant(int halftime);
 
       static std::pair<double, double> calculate_decay_constant(double halftime);
 
       static void decay_usage(ocs::tom::List<ocs::tom::UA> usage_list, ocs::tom::ConstList<ocs::tom::UA> decay_list,
                               double interval);
+
+      static bool is_decaying(double decay_constant);
+
+      static uint64_t get_decay_event_interval(ocs::tom::ConstList<ocs::tom::UA> decay_list,
+                                               double default_decay_constant);
+
+      static bool has_decaying_usage(ocs::tom::ConstList<ocs::tom::UA> usage_list,
+                                     ocs::tom::ConstList<ocs::tom::UA> decay_list, double default_decay_constant);
+
+      static bool is_decay_event_due(uint64_t last_event_time, uint64_t curr_time, uint64_t event_interval,
+                                     uint64_t tick_interval);
 
       static void add_decay_element(ocs::tom::ListPtr<ocs::tom::UA> &decay_list, double value, const char *name);
 

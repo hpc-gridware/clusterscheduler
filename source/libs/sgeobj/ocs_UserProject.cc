@@ -143,3 +143,68 @@ ocs::UserProject::decay_userprj_usage(const ocs::tom::Element<ocs::tom::PR> proj
    DRETURN_VOID;
 }
 
+
+/**
+ * @brief Whether a user or a project object holds usage that decays (CS-3512)
+ *
+ * Both objects have the same usage layout; the fields are given per type. The
+ * object usage and the usage per project entry are looked at.
+ *
+ * @tparam USAGE the usage list field
+ * @tparam PROJECT the per-project usage list field
+ * @tparam T the object type
+ * @param userprj the user or project element, may be an empty handle
+ * @param decay_list the decay constants (UA), may be an empty handle
+ * @param default_decay_constant the decay constant for the attributes without an entry in decay_list
+ * @return true if at least one usage value of the object decays
+ */
+template <auto USAGE, auto PROJECT, typename T>
+static bool
+ocs_has_decaying_userprj_usage(const ocs::tom::ConstElement<T> userprj,
+                               const ocs::tom::ConstList<ocs::tom::UA> decay_list,
+                               const double default_decay_constant) {
+   if (!userprj) {
+      return false;
+   }
+   if (ocs::Usage::has_decaying_usage(userprj.template get<USAGE>(), decay_list, default_decay_constant)) {
+      return true;
+   }
+   for (const auto upp : userprj.template get<PROJECT>()) {
+      if (ocs::Usage::has_decaying_usage(upp.template get<UPP_usage>(), decay_list, default_decay_constant)) {
+         return true;
+      }
+   }
+   return false;
+}
+
+/** @brief Whether the passed user object holds usage that decays (CS-3512)
+ *
+ * The share tree tick sends a decay-driven sgeE_USER_MOD only for such users.
+ *
+ * @param user the user element, may be an empty handle
+ * @param decay_list the decay constants (UA), may be an empty handle
+ * @param default_decay_constant the decay constant for the attributes without an entry in decay_list
+ * @return true if at least one value of UU_usage or of a UU_project entry decays
+ */
+bool
+ocs::UserProject::has_decaying_usage(const ocs::tom::ConstElement<ocs::tom::UU> user,
+                                     const ocs::tom::ConstList<ocs::tom::UA> decay_list,
+                                     const double default_decay_constant) {
+   return ocs_has_decaying_userprj_usage<UU_usage, UU_project>(user, decay_list, default_decay_constant);
+}
+
+/** @brief Whether the passed project object holds usage that decays (CS-3512)
+ *
+ * See the overload for a user object.
+ *
+ * @param project the project element, may be an empty handle
+ * @param decay_list the decay constants (UA), may be an empty handle
+ * @param default_decay_constant the decay constant for the attributes without an entry in decay_list
+ * @return true if at least one value of PR_usage or of a PR_project entry decays
+ */
+bool
+ocs::UserProject::has_decaying_usage(const ocs::tom::ConstElement<ocs::tom::PR> project,
+                                     const ocs::tom::ConstList<ocs::tom::UA> decay_list,
+                                     const double default_decay_constant) {
+   return ocs_has_decaying_userprj_usage<PR_usage, PR_project>(project, decay_list, default_decay_constant);
+}

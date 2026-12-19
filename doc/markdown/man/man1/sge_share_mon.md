@@ -91,7 +91,9 @@ time zone of sge_qmaster.
 ## -u
 
 If specified, the command will show decayed usage (since timestamp) in nodes. This means that the output will
-include information about how much share usage has decayed over time for each node in the share tree.
+include information about how much share usage has decayed over time for each node in the share tree. The usage
+of each user and project is decayed from its *usage_time* to the current time, and *usage_time* then shows the
+current time.
 
 ## -x
 
@@ -103,7 +105,9 @@ the share tree will be displayed, which can be useful for focusing on the actual
 The output format of `sge_share_mon` can be customized using the `-f` option. The available fields are:
 
 * *curr_time*: the time of the last status collection (either in seconds since epoch or formatted if `-t` is used)
-* *usage_time*: the time of the last time the usage was updated
+* *usage_time*: the time of the last time the usage was updated. The usage values are refreshed when usage is
+  booked for a finished job, and otherwise when the decay has changed them by at least 0.1 %, so without `-u`
+  *usage_time* can be several minutes old (about 15 minutes with the default `halftime` of 168 hours).
 * *node_name*: the name of the node
 * *user_name*: the name of the user if this is a user node
 * *project_name*: the name of the project if this is a project node
