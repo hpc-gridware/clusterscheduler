@@ -119,11 +119,13 @@ pid_t sge_peopen(const char *shell, int login_shell, const char *command,
    /* open pipes - close on failure */
    for (i = 0; i < 3; i++) {
       if (pipe(pipefds[i]) != 0) {
+         const int pipe_errno = errno;
          while (--i >= 0) {
             close(pipefds[i][0]);
             close(pipefds[i][1]);
          }
-         ERROR(SGE_EVENT, MSG_SYSTEM_FAILOPENPIPES_SS, command, strerror(errno));
+         // the message is the format: the log buffer it is formatted into was the format before (CS-3596)
+         ERROR(MSG_SYSTEM_FAILOPENPIPES_SS, command, strerror(pipe_errno));
          DRETURN(-1);
       }
    }

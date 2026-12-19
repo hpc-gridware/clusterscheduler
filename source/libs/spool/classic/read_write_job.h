@@ -33,12 +33,13 @@
  ************************************************************************/
 /*___INFO__MARK_END__*/
 
+#include "uti/sge_dstring.h"
 #include "uti/sge_spool.h"
 #include "uti/sge_htable.h"
 
 int job_write_spool_file(lListElem *jep, u_long32 ja_taskid, 
                          const char *pe_task_id,
-                         sge_spool_flags_t flags);
+                         sge_spool_flags_t flags, dstring *error_text = nullptr);
 
 int job_remove_spool_file(u_long32 job_id, u_long32 ja_taskid, 
                           const char *pe_task_id,
@@ -49,4 +50,4 @@ int job_list_read_from_disk(lList **job_list, const char *list_name, int check,
                             int (*init_function)(lListElem*)); 
 
 int job_write_common_part(lListElem *job, u_long32 ja_task_id,
-                          sge_spool_flags_t flags);
+                          sge_spool_flags_t flags, dstring *error_text = nullptr);

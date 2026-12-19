@@ -600,16 +600,21 @@ sge_gdi_send_any_request(int synchron, u_long32 *mid, const char *rhost, const c
 }
 
 
-/*----------------------------------------------------------
- * sge_get_any_request
+/**
+ * @brief Receive a message from a host and commproc, or from anybody
  *
- * returns 0               on success
- *         -1              rhost is nullptr
- *         commlib return values (always positive)
+ * @param rhost the host to receive from, "" for any; receives the sender's host then
+ * @param commproc the commproc to receive from, "" for any; receives the sender's commproc then
+ * @param id the commproc id to receive from, 0 for any, or nullptr; receives the sender's id
+ * @param pb receives the message
+ * @param tag if not nullptr, receives the tag of the message
+ * @param synchron whether to wait for a message
+ * @param for_request_mid the id of the request a response is expected for, or 0
+ * @param mid if not nullptr, receives the id of the message
+ * @return 0 on success, -1 if rhost is nullptr, otherwise a commlib return value (always positive)
  *
- * NOTES
- *    MT-NOTE: sge_get_any_request() is MT safe (assumptions)
- *----------------------------------------------------------*/
+ * @note MT-NOTE: sge_gdi_get_any_request() is MT safe (assumptions)
+ */
 int
 sge_gdi_get_any_request(char *rhost, char *commproc, u_short *id, sge_pack_buffer *pb,
                          int *tag, int synchron, u_long32 for_request_mid, u_long32 *mid) {
@@ -664,7 +669,9 @@ sge_gdi_get_any_request(char *rhost, char *commproc, u_short *id, sge_pack_buffe
    if (i != CL_RETVAL_OK) {
       if (i != CL_RETVAL_NO_MESSAGE) {
          /* This if for errors */
-         DPRINTF(SGE_EVENT, MSG_GDI_RECEIVEMESSAGEFROMCOMMPROCFAILED_SISS, (commproc[0] ? commproc : "any"), (int) usid, (commproc[0] ? commproc : "any"), cl_get_error_text(i));
+         // the message is the format, the log buffer is no argument of DPRINTF (CS-3596)
+         DPRINTF(MSG_GDI_RECEIVEMESSAGEFROMCOMMPROCFAILED_SISS, (commproc[0] ? commproc : "any"), (int) usid,
+                 (rhost[0] ? rhost : "any"), cl_get_error_text(i));
       }
       cl_com_free_message(&message);
       cl_com_free_endpoint(&sender);
