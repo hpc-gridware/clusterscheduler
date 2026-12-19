@@ -35,6 +35,7 @@
 #include "sgeobj/sge_object.h"
 #include "sgeobj/sge_qref.h"
 #include "sgeobj/sge_sharetree.h"
+#include "sgeobj/ocs_ShareTreeNameIndex.h"
 #include "sgeobj/sge_qinstance.h"
 #include "sgeobj/sge_href.h"
 #include "sgeobj/sge_centry.h"
@@ -1161,6 +1162,8 @@ ocs::QConfModelBase::make_sharetree_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *an
    /* the same split the hand written switch used, so an empty element between two
     * commas is skipped rather than reported as a missing node */
    const auto path_list = ocs::tom::ListPtr<ocs::tom::STN>::from_string<STN_name>(paths, ", ");
+   // one name index for all paths (CS-3517)
+   ocs::ShareTreeNameIndex index(root);
    for (const auto path_elem : *path_list) {
       const char *path = path_elem.get<STN_name>();
       if (path == nullptr) {
@@ -1172,7 +1175,7 @@ ocs::QConfModelBase::make_sharetree_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *an
       const bool is_root = (strcmp(path, "/") == 0) || (strcasecmp(path, "Root") == 0);
       if (!is_root) {
          ancestors_t ancestors{};
-         if (search_named_node_path(root, path, &ancestors) == nullptr) {
+         if (search_named_node_path(root, path, &ancestors, &index) == nullptr) {
             answer_list_add_sprintf(answer_list, STATUS_EEXIST, ANSWER_QUALITY_ERROR,
                                     MSG_TREE_UNABLETOLACATEXINSHARETREE_S, path);
          }

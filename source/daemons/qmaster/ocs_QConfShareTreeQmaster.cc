@@ -34,6 +34,7 @@
 #include "sgeobj/ocs_DataStore.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_sharetree.h"
+#include "sgeobj/ocs_ShareTreeNameIndex.h"
 #include "tom/ocs_Element.h"
 #include "sgeobj/tom/ocs_tom_STN.h"
 #include "uti/sge_rmon_macros.h"
@@ -136,6 +137,8 @@ namespace {
 
       int modified = 0;
       std::string buffer;
+      // one name index for all paths of the request (CS-3517), kept in step with the nodes added below
+      ocs::ShareTreeNameIndex index(root);
       for (const auto arg : nodes) {
          std::string path;
          int shares = 0;
@@ -147,7 +150,7 @@ namespace {
 
          ancestors_t ancestors;
          memset(&ancestors, 0, sizeof(ancestors));
-         auto node = search_named_node_path(root, path.c_str(), &ancestors);
+         auto node = search_named_node_path(root, path.c_str(), &ancestors, &index);
          if (!node && add) {
             // the basename of the path, after the last '/' or '.'
             const std::string::size_type last = path.find_last_of("/.");
@@ -158,7 +161,7 @@ namespace {
                } else {
                   ancestors_t parent_ancestors;
                   memset(&parent_ancestors, 0, sizeof(parent_ancestors));
-                  parent = search_named_node_path(root, path.substr(0, last).c_str(), &parent_ancestors);
+                  parent = search_named_node_path(root, path.substr(0, last).c_str(), &parent_ancestors, &index);
                   free_ancestors(&parent_ancestors);
                }
                if (parent) {
@@ -174,9 +177,10 @@ namespace {
                   if (new_children) {
                      parent.set<STN_children>(std::move(new_children));
                   }
+                  index.add_leaf(parent, added);
                   free_ancestors(&ancestors);
                   memset(&ancestors, 0, sizeof(ancestors));
-                  node = search_named_node_path(root, path.c_str(), &ancestors);
+                  node = search_named_node_path(root, path.c_str(), &ancestors, &index);
                   if (node != added) {
                      buffer.clear();
                      report.problem(
@@ -224,6 +228,8 @@ namespace {
 
       int modified = 0;
       std::string buffer;
+      // one name index for all paths of the request (CS-3517), kept in step with the nodes deleted below
+      ocs::ShareTreeNameIndex index(root);
       for (const auto arg : nodes) {
          const char *path = arg.get<STN_name>();
          if (path == nullptr) {
@@ -231,7 +237,7 @@ namespace {
          }
          ancestors_t ancestors;
          memset(&ancestors, 0, sizeof(ancestors));
-         const auto node = search_named_node_path(root, path, &ancestors);
+         const auto node = search_named_node_path(root, path, &ancestors, &index);
          if (!node) {
             buffer.clear();
             report.problem(ocs::uti::sprintf_append(buffer, MSG_TREE_UNABLETOLACATEXINSHARETREE_S, path).c_str());
@@ -248,6 +254,7 @@ namespace {
             report.info(MSG_TREE_REMOVING);
             report.info(ancestors_path(ancestors, buffer));
             const auto siblings = parent.get<STN_children>();
+            index.remove_leaf(node);
             siblings.erase(node);
             if (siblings.empty()) {
                parent.set<STN_children>(nullptr);

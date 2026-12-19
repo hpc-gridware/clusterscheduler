@@ -40,9 +40,17 @@
    We save the sharetree to <spool>/qmaster/sharetree
  */
 
+#include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
+#include <vector>
 
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -64,6 +72,61 @@
 
 #include "msg_common.h"
 #include "msg_qmaster.h"
+
+namespace {
+   /**
+    * @brief The names of the nodes of the master share tree, for the delete check of users and projects (CS-3517)
+    *
+    * Deleting many users or projects in one request asked the whole tree once per object. The names are collected
+    * once and kept until the tree is replaced or removed (ocs_sharetree_names_invalidate()); the root element and
+    * its STN_version are compared as well, so a tree that changed by another way is never answered from old names.
+    */
+   struct OcsShareTreeNames {
+      std::mutex mutex;                                 ///< guards the members below
+      bool valid{false};                                ///< the names belong to the tree identified below
+      const ocs::tom::ElementData *root{nullptr};       ///< the root element the names were collected from
+      uint32_t version{0};                              ///< its STN_version at that time
+      std::unordered_set<std::string> names;            ///< the names of all nodes
+   };
+
+   /**
+    * @brief The one instance of the name cache
+    * @return the cache
+    */
+   OcsShareTreeNames &
+   ocs_sharetree_names() {
+      static OcsShareTreeNames names;
+      return names;
+   }
+
+   /**
+    * @brief Collect the names of a node and of all nodes below it
+    *
+    * @param node the node
+    * @param[in,out] names receives the names
+    */
+   void
+   ocs_sharetree_names_collect(const ocs::tom::ConstElement<ocs::tom::STN> node,
+                               std::unordered_set<std::string> &names) {
+      if (const char *name = node.get<STN_name>(); name != nullptr) {
+         names.emplace(name);
+      }
+      for (const auto child : node.get<STN_children>()) {
+         ocs_sharetree_names_collect(child, names);
+      }
+   }
+
+   /**
+    * @brief Forget the collected names; called whenever the master share tree is replaced or removed
+    */
+   void
+   ocs_sharetree_names_invalidate() {
+      auto &cache = ocs_sharetree_names();
+      const std::lock_guard lock(cache.mutex);
+      cache.valid = false;
+      cache.names.clear();
+   }
+}
 
 /** @brief Install a share tree
  *
@@ -146,6 +209,7 @@ sge_mod_sharetree(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom
       tree.erase(first);
       adding = 0;
    }
+   ocs_sharetree_names_invalidate();
 
    ep.set<STN_version>(prev_version + 1);
 
@@ -201,6 +265,7 @@ sge_del_sharetree(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::List
 
    // take the list out of the data store and free it; the slot holds nullptr afterwards
    ocs::DataStore::replace_master_list<SGE_TYPE_SHARETREE>(ocs::tom::ListPtr<ocs::tom::STN>()).reset();
+   ocs_sharetree_names_invalidate();
 
    INFO_ANSWER(alpp, STATUS_OK, MSG_SGETEXT_REMOVEDLIST_SSS, ruser, rhost, MSG_OBJ_SHARETREE);
 
@@ -281,27 +346,48 @@ check_sharetree(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<o
          DRETURN(-1);
       }
 
+      /* ensure pathes are identically inside share tree: per child the next sibling after it that has no name
+       * or the same name decides, as comparing the child with every later sibling did - found here in one pass
+       * from the end instead of for every pair (CS-3517) */
+      std::vector<ocs::tom::Element<ocs::tom::STN>> siblings;
       for (const auto child : children) {
-         /* ensure pathes are identically inside share tree */
-         for (auto remaining = child.next(); remaining; remaining = remaining.next()) {
+         siblings.push_back(child);
+      }
+      const size_t none = siblings.size();
+      std::vector<size_t> next_conflict(siblings.size(), none);
+      {
+         std::unordered_map<std::string_view, size_t> next_of_name;
+         size_t next_nameless = none;
+         for (size_t i = siblings.size(); i-- > 0;) {
+            const char *cn = siblings[i].get<STN_name>();
+            if (cn == nullptr) {
+               // a child without a name conflicts with any later sibling
+               next_conflict[i] = (i + 1 < siblings.size()) ? i + 1 : none;
+               next_nameless = i;
+               continue;
+            }
+            const auto it = next_of_name.find(cn);
+            const size_t same = (it != next_of_name.end()) ? it->second : none;
+            next_conflict[i] = std::min(same, next_nameless);
+            next_of_name[cn] = i;
+         }
+      }
+
+      for (size_t i = 0; i < siblings.size(); i++) {
+         const auto child = siblings[i];
+         if (const size_t j = next_conflict[i]; j != none) {
             const char *cn = child.get<STN_name>();
-            const char *rn = remaining.get<STN_name>();
+            const char *rn = siblings[j].get<STN_name>();
             if (cn == nullptr || rn == nullptr) {
                ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_GDI_KEYSTR_NULL_S, "STN_name");
-               /* restore old found list */
-               if (save_found) {
-                  found = std::move(save_found);
-               }
-               DRETURN(-1);
-            }
-            if (!strcmp(cn, rn)) {
+            } else {
                ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_FOUND_UP_TWICE_SS, cn, node.get<STN_name>());
-               /* restore old found list */
-               if (save_found) {
-                  found = std::move(save_found);
-               }
-               DRETURN(-1);
             }
+            /* restore old found list */
+            if (save_found) {
+               found = std::move(save_found);
+            }
+            DRETURN(-1);
          }
 
          if (check_sharetree(alpp, child, user_list, project_list, project, found)) {
@@ -381,35 +467,51 @@ check_sharetree(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<o
    DRETURN(0);
 }
 
-/** @brief Find the share tree node that refers to a given user or project
+/** @brief Whether the share tree has a node that refers to a given user or project
  *
- * Users and projects are separate name spaces, so a node with the given name only matches when it refers to an
- * object of the requested type. The type follows the rule the share tree itself applies
- * (ocs::ShareTree::set_node_project_flag()): a node refers to a project if a project of its name exists, otherwise
- * it refers to a user. The search descends the whole tree.
+ * Users and projects are separate name spaces, so a node with the given name only refers to an object of the
+ * requested type. The type follows the rule the share tree itself applies (ocs::ShareTree::set_node_project_flag()):
+ * a node refers to a project if a project of its name exists, otherwise it refers to a user. Since that depends on
+ * the name alone, the answer is: a node of that name exists, and the name is a project exactly when a project is
+ * asked for.
  *
- * @param share_tree the share tree (`STN`) to search, may be an empty handle
+ * Until CS-3517 this was getNode(), which walked the whole tree for every deleted user or project; the names of the
+ * tree are collected once now and kept until the tree changes, so deleting many objects in one request no longer
+ * costs objects × nodes.
+ *
+ * @param share_tree the share tree (`STN`), may be an empty handle
  * @param name the user or project name to look for
  * @param node_type `STT_USER` or `STT_PROJECT`, the type of object `name` stands for
  * @param project_list the known projects (`PR`), may be an empty handle
- * @return the first node referring to the object, or an empty handle if the tree holds no such node
+ * @return true when a node of the tree refers to the object
  */
-ocs::tom::ConstElement<ocs::tom::STN>
-getNode(const ocs::tom::ConstList<ocs::tom::STN> share_tree, const char *name, const int node_type,
-        const ocs::tom::ConstList<ocs::tom::PR> project_list) {
+bool
+ocs_sharetree_references_object(const ocs::tom::ConstList<ocs::tom::STN> share_tree, const char *name,
+                                const int node_type, const ocs::tom::ConstList<ocs::tom::PR> project_list) {
    DENTER(TOP_LAYER);
 
-   for (const auto node : share_tree) {
-      if (!strcmp(name, node.get<STN_name>())) {
-         const bool is_project = static_cast<bool>(project_list.find_first<PR_name>(name));
-         if (is_project == (node_type == STT_PROJECT)) {
-            DRETURN(node);
-         }
-      }
-      if (const auto tmp = getNode(node.get<STN_children>(), name, node_type, project_list); tmp) {
-         DRETURN(tmp);
-      }
+   const auto root = share_tree.front();
+   if (!root || name == nullptr) {
+      DRETURN(false);
    }
 
-   DRETURN(nullptr);
+   bool in_tree;
+   {
+      auto &cache = ocs_sharetree_names();
+      const std::lock_guard lock(cache.mutex);
+      const uint32_t version = root.get<STN_version>();
+      if (!cache.valid || cache.root != root.raw() || cache.version != version) {
+         cache.names.clear();
+         for (const auto node : share_tree) {
+            ocs_sharetree_names_collect(node, cache.names);
+         }
+         cache.root = root.raw();
+         cache.version = version;
+         cache.valid = true;
+      }
+      in_tree = cache.names.contains(name);
+   }
+
+   const bool is_project = static_cast<bool>(project_list.find_first<PR_name>(name));
+   DRETURN(in_tree && is_project == (node_type == STT_PROJECT));
 }

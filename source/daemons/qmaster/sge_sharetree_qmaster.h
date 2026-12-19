@@ -58,9 +58,9 @@ int
 sge_del_sharetree(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::tom::AN> *alpp,
                   char *ruser, char *rhost);
 
-ocs::tom::ConstElement<ocs::tom::STN>
-getNode(ocs::tom::ConstList<ocs::tom::STN> share_tree, const char *name, int node_type,
-        ocs::tom::ConstList<ocs::tom::PR> project_list);
+bool
+ocs_sharetree_references_object(ocs::tom::ConstList<ocs::tom::STN> share_tree, const char *name, int node_type,
+                                ocs::tom::ConstList<ocs::tom::PR> project_list);
 
 int
 check_sharetree(ocs::tom::ListPtr<ocs::tom::AN> *alpp, ocs::tom::Element<ocs::tom::STN> node,

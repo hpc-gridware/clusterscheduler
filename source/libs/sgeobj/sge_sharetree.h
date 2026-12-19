@@ -106,13 +106,18 @@ struct ancestors_t {
    ocs::tom::Element<ocs::tom::STN> *nodes;   ///< the nodes, root first; from ocs::uti::create_array()
 };
 
+namespace ocs {
+   class ShareTreeNameIndex;
+}
+
 bool id_sharetree(ocs::tom::ListPtr<ocs::tom::AN> *alpp, ocs::tom::Element<ocs::tom::STN> ep, int id);
 int show_sharetree_path(ocs::OutputBuffer &out, ocs::tom::Element<ocs::tom::STN> root, const char *path,
-                        bool recursive);
+                        bool recursive, ocs::ShareTreeNameIndex *index = nullptr);
 int show_sharetree(ocs::OutputBuffer &out, ocs::tom::ConstElement<ocs::tom::STN> ep, const char *indent, int level = 0);
 ocs::tom::ElementPtr<ocs::tom::STN> getSNTemplate();
 ocs::tom::Element<ocs::tom::STN> search_named_node_path(ocs::tom::Element<ocs::tom::STN> ep, const char *path,
-                                                        ancestors_t *ancestors);
+                                                        ancestors_t *ancestors,
+                                                        ocs::ShareTreeNameIndex *index = nullptr);
 void free_ancestors( ancestors_t *ancestors);
 ocs::tom::Element<ocs::tom::STN> search_ancestors(ocs::tom::Element<ocs::tom::STN> ep, const char *name,
                                                   ancestors_t *ancestors, int depth);

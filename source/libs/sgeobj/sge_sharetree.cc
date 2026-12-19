@@ -42,10 +42,12 @@
  * @see sge_sharetree.h
  */
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <format>
 #include <optional>
+#include <vector>
 
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -57,8 +59,10 @@
 #include "sgeobj/sge_sharetree.h"
 #include "sgeobj/sge_answer.h"
 #include "tom/ocs_Element.h"
+#include "tom/ocs_FieldException.h"
 #include "tom/ocs_List.h"
 #include "sgeobj/tom/ocs_tom_STN.h"
+#include "sgeobj/ocs_ShareTreeNameIndex.h"
 
 #include "msg_common.h"
 
@@ -170,6 +174,8 @@ int show_sharetree(ocs::OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom
  * @param root      the root of the share tree (STN), may be an empty handle
  * @param path      the path of the node; "/" and "Root" (any case) name the root
  * @param recursive also print every node of the subtree below the node
+ * @param index     the name index of the tree for the path search (CS-3517); nullptr makes the call use one of
+ *                  its own, which the recursion shares
  * @return 0 on success, 1 when `root` is empty or `path` names no node
  *
  * @note It writes **no** diagnostic of its own. Until CS-2820 it printed "Unable
@@ -180,16 +186,23 @@ int show_sharetree(ocs::OutputBuffer &out, const ocs::tom::ConstElement<ocs::tom
  *       into a message where it has an answer list to put one in.
  */
 int show_sharetree_path(ocs::OutputBuffer &out, const ocs::tom::Element<ocs::tom::STN> root, const char *path,
-                        const bool recursive) {
+                        const bool recursive, ocs::ShareTreeNameIndex *index) {
    DENTER(TOP_LAYER);
 
    if (!root || path == nullptr) {
       DRETURN(1);
    }
 
+   if (index == nullptr) {
+      // the recursion resolves the path of every node below; one index serves all of them
+      ocs::ShareTreeNameIndex own_index(root);
+      const int ret = show_sharetree_path(out, root, path, recursive, &own_index);
+      DRETURN(ret);
+   }
+
    const bool is_root = (strcmp(path, "/") == 0) || (strcasecmp(path, "Root") == 0);
    ancestors_t ancestors{};
-   const auto node = is_root ? root : search_named_node_path(root, path, &ancestors);
+   const auto node = is_root ? root : search_named_node_path(root, path, &ancestors, index);
    if (!node) {
       free_ancestors(&ancestors);
       DRETURN(1);
@@ -210,7 +223,7 @@ int show_sharetree_path(ocs::OutputBuffer &out, const ocs::tom::Element<ocs::tom
          const char *child_name = stn_cstr(cep.get<STN_name>());
          const std::string child_path = is_root ? std::format("/{}", child_name)
                                                 : std::format("{}/{}", path, child_name);
-         show_sharetree_path(out, root, child_path.c_str(), true);
+         show_sharetree_path(out, root, child_path.c_str(), true, index);
       }
    }
 
@@ -276,87 +289,214 @@ ocs_ancestors_alloc(ancestors_t *ancestors, const int depth) {
    DRETURN_VOID;
 }
 
-/**
- * @brief Search a share tree node by the rest of a path
- *
- * @param ep root of the [sub]tree, not empty
- * @param name the path component this node has to match; nullptr at the start of the search
- * @param path the rest of the path
- * @param delim the delimiter that preceded @p name, '.' or '/'
- * @param[out] ancestors receives the nodes from the root down to the match; may be nullptr
- * @param depth the depth @p ep sits at, 0 for the root
- * @return the node, or an empty handle when the path does not resolve
- */
-static ocs::tom::Element<ocs::tom::STN>
-search_by_path(const ocs::tom::Element<ocs::tom::STN> ep, const char *name, const char *path, int delim,
-               ancestors_t *ancestors, const int depth) {
-   DENTER(TOP_LAYER);
+namespace {
+   /// the state of one path search
+   struct OcsPathSearch {
+      ocs::ShareTreeNameIndex *index;                       ///< the name index, nullptr to walk the tree
+      std::vector<ocs::tom::Element<ocs::tom::STN>> chain;  ///< the nodes from below the root down to the current one
+   };
 
-   ocs::tom::Element<ocs::tom::STN> ret;
-   // the next path component; name points into it during the search of the children
-   std::string buf;
+   ocs::tom::Element<ocs::tom::STN>
+   ocs_path_match_rest(OcsPathSearch &search, ocs::tom::Element<ocs::tom::STN> node, const char *path, int delim);
 
-   if (name == nullptr)
-      delim = '.';
+   /**
+    * @brief Whether a node has a name
+    *
+    * @param node the node
+    * @param name the name
+    * @return true when the node has the name; a node without a name has none
+    */
+   bool
+   ocs_path_name_is(const ocs::tom::Element<ocs::tom::STN> node, const char *name) {
+      const char *node_name = node.get<STN_name>();
+      return node_name != nullptr && strcmp(node_name, name) == 0;
+   }
 
-   if (name == nullptr || !strcmp(name, "*") ||
-       !strcmp(name, ep.get<STN_name>())) {
-      if (*path == 0) {
-         if (name) {
-            ret = ep;
-            if (ancestors && depth > 0) {
-               ocs_ancestors_alloc(ancestors, depth);
-               ancestors->nodes[depth-1] = ep;
+   /**
+    * @brief Try a node that fits a path component: push it onto the chain and resolve the rest of the path from it
+    *
+    * @param search the state of the search
+    * @param node the node
+    * @param rest the rest of the path, after the component
+    * @param delim the delimiter that preceded the component
+    * @return the node the path names, or an empty handle; the chain is as before then
+    */
+   ocs::tom::Element<ocs::tom::STN>
+   ocs_path_try(OcsPathSearch &search, const ocs::tom::Element<ocs::tom::STN> node, const char *rest,
+                const int delim) {
+      search.chain.push_back(node);
+      const auto ret = ocs_path_match_rest(search, node, rest, delim);
+      if (!ret) {
+         search.chain.pop_back();
+      }
+      return ret;
+   }
+
+   /**
+    * @brief Search a "." component in a subtree by walking it
+    *
+    * The node is compared; a node that fits is tried and not descended into, any other node is descended into.
+    *
+    * @param search the state of the search
+    * @param node the root of the subtree
+    * @param name the component
+    * @param rest the rest of the path
+    * @return the node the path names, or an empty handle; the chain is as before then
+    */
+   ocs::tom::Element<ocs::tom::STN>
+   ocs_path_walk(OcsPathSearch &search, const ocs::tom::Element<ocs::tom::STN> node, const char *name,
+                 const char *rest) {
+      if (ocs_path_name_is(node, name)) {
+         return ocs_path_try(search, node, rest, '.');
+      }
+      search.chain.push_back(node);
+      for (const auto child : node.get<STN_children>()) {
+         if (const auto ret = ocs_path_walk(search, child, name, rest); ret) {
+            return ret;
+         }
+      }
+      search.chain.pop_back();
+      return {};
+   }
+
+   /**
+    * @brief Search the nodes below a node that fit a path component and resolve the rest of the path from them
+    *
+    * - `*` fits every direct child; it never needs to descend, a direct child always fits.
+    * - After `/` only a direct child fits. Siblings have distinct names (check_sharetree()), so the hash of the
+    *   children list gives the one candidate.
+    * - After `.` a node at any depth fits, in pre-order, without descending into a node that fit. The name index
+    *   gives these candidates where there is one, else the subtree is walked.
+    *
+    * @param search the state of the search
+    * @param parent the node the previous component matched, the root at the start
+    * @param name the component
+    * @param rest the rest of the path
+    * @param delim the delimiter that preceded the component
+    * @return the first node, in the order above, from which the rest resolves, or an empty handle
+    */
+   ocs::tom::Element<ocs::tom::STN>
+   ocs_path_search_component(OcsPathSearch &search, const ocs::tom::Element<ocs::tom::STN> parent, const char *name,
+                             const char *rest, const int delim) {
+      const auto children = parent.get<STN_children>();
+      if (strcmp(name, "*") == 0) {
+         for (const auto child : children) {
+            if (const auto ret = ocs_path_try(search, child, rest, delim); ret) {
+               return ret;
             }
          }
-         DRETURN(ret);
+         return {};
       }
 
-      /* get next component from path */
+      if (delim == '/') {
+         ocs::tom::Element<ocs::tom::STN> child;
+         try {
+            child = children.find_first<STN_name>(name);
+         } catch (const ocs::tom::FieldException &) {
+            // two siblings of the same name, which check_sharetree() refuses: the lookup throws only where it
+            // notices them (debug build, hashed list), else it gives the first; here each is tried, as the walk did
+            for (const auto sibling : children) {
+               if (ocs_path_name_is(sibling, name)) {
+                  if (const auto ret = ocs_path_try(search, sibling, rest, delim); ret) {
+                     return ret;
+                  }
+               }
+            }
+            return {};
+         }
+         return child ? ocs_path_try(search, child, rest, delim) : ocs::tom::Element<ocs::tom::STN>();
+      }
 
-      if (*path == '.' || *path == '/')
+      if (search.index != nullptr && search.index->knows(parent)) {
+         ocs::tom::Element<ocs::tom::STN> ret;
+         const auto size = search.chain.size();
+         search.index->for_each_below(parent, name, [&](const ocs::tom::Element<ocs::tom::STN> candidate) {
+            // the nodes between parent and the candidate belong to the chain as well
+            search.index->path_between(parent, candidate, search.chain);
+            ret = ocs_path_match_rest(search, candidate, rest, delim);
+            if (!ret) {
+               search.chain.resize(size);
+            }
+            return static_cast<bool>(ret);
+         });
+         return ret;
+      }
+
+      for (const auto child : children) {
+         if (const auto ret = ocs_path_walk(search, child, name, rest); ret) {
+            return ret;
+         }
+      }
+      return {};
+   }
+
+   /**
+    * @brief Resolve the rest of a path from a node that fit the previous component
+    *
+    * @param search the state of the search
+    * @param node the node
+    * @param path the rest of the path; empty when @p node is the node the path names
+    * @param delim the delimiter in effect when @p path does not start with one (only at the start of the path)
+    * @return the node the path names, or an empty handle
+    */
+   ocs::tom::Element<ocs::tom::STN>
+   ocs_path_match_rest(OcsPathSearch &search, const ocs::tom::Element<ocs::tom::STN> node, const char *path,
+                       int delim) {
+      if (*path == '\0') {
+         return node;
+      }
+      if (*path == '.' || *path == '/') {
          delim = *path++;
+      }
       const char *component = path;
-      while (*path && *path != '.' && *path != '/')
+      while (*path != '\0' && *path != '.' && *path != '/') {
          path++;
-      buf.assign(component, static_cast<size_t>(path - component));
-      name = buf.c_str();
-   } else if (delim == '/') {
-      DRETURN(nullptr);
+      }
+      const std::string name(component, static_cast<size_t>(path - component));
+      return ocs_path_search_component(search, node, name.c_str(), path, delim);
    }
-
-   for (auto child = ep.get<STN_children>().front(); child && !ret; child = child.next()) {
-      ret = search_by_path(child, name, path, delim, ancestors, depth+1);
-   }
-
-   if (ret && ancestors && ancestors->nodes && depth > 0)
-      ancestors->nodes[depth-1] = ep;
-   DRETURN(ret);
 }
 
 /**
  * @brief Find a share tree node by its path
  *
- * The path components are separated by `.` or `/`; `*` matches any node name.
- * This identifies exactly one node even when the same name occurs several
- * times in the tree. `/` alone names the root itself; @p ancestors is left
- * untouched then, the root has none.
+ * The path components are separated by `/` or `.`: after `/` a component names a direct child of the node the
+ * path has reached, after `.` - and for a first component without separator - a node at any depth below it; `*`
+ * matches any node name. Where several nodes fit, they are tried in pre-order and the first one from which the
+ * rest of the path resolves wins; a node that fits a component is not searched below for the same component.
+ * This identifies exactly one node even when the same name occurs several times in the tree. `/` alone names the
+ * root itself; @p ancestors is left untouched then, the root has none.
  *
- * @param ep root of the tree (STN), not empty
+ * Since CS-3517 a component after `/` is looked up in the hash of the children list, and a component after `.` in
+ * @p index if there is one; the result is the same as that of the walk through the tree it replaces.
+ *
+ * @param ep root of the tree (STN)
  * @param path the path to resolve
- * @param[out] ancestors receives the nodes from the root down to the match;
+ * @param[out] ancestors receives the nodes from below the root down to the match;
  *             may be nullptr. The caller frees it with #free_ancestors.
+ * @param index the name index of the tree, nullptr to walk the subtrees for a `.` component; it has to be kept in
+ *              step with changes of the tree (ocs::ShareTreeNameIndex::add_leaf(), remove_leaf())
  * @return the node, or an empty handle when the path does not resolve
  */
 ocs::tom::Element<ocs::tom::STN>
-search_named_node_path(const ocs::tom::Element<ocs::tom::STN> ep, const char *path, ancestors_t *ancestors) {
+search_named_node_path(const ocs::tom::Element<ocs::tom::STN> ep, const char *path, ancestors_t *ancestors,
+                       ocs::ShareTreeNameIndex *index) {
    DENTER(TOP_LAYER);
+   if (!ep || path == nullptr || *path == '\0') {
+      DRETURN(nullptr);
+   }
    /* "/" is the root itself (CS-573): the path search below only ever matches
-    * the children of the node it starts at, so it cannot find the root */
-   if (path != nullptr && strcmp(path, "/") == 0) {
+    * the nodes below the node it starts at, so it cannot find the root */
+   if (strcmp(path, "/") == 0) {
       DRETURN(ep);
    }
-   const auto ret = search_by_path(ep, nullptr, path, 0, ancestors, 0);
+
+   OcsPathSearch search{index, {}};
+   const auto ret = ocs_path_match_rest(search, ep, path, '.');
+   if (ret && ancestors != nullptr) {
+      ocs_ancestors_alloc(ancestors, static_cast<int>(search.chain.size()));
+      std::copy(search.chain.begin(), search.chain.end(), ancestors->nodes);
+   }
    DRETURN(ret);
 }
 

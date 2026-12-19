@@ -27,6 +27,7 @@
 #include "../ocs_QConfViewBase.h"
 
 #include "sgeobj/sge_sharetree.h"
+#include "sgeobj/ocs_ShareTreeNameIndex.h"
 #include "sgeobj/tom/ocs_tom_STN.h"
 #include "tom/ocs_Element.h"
 
@@ -80,8 +81,10 @@ namespace ocs {
        */
       void show_paths(OutputBuffer &out, const ocs::tom::Element<ocs::tom::STN> root,
                       const std::vector<std::string> &paths, const bool recursive) {
+         // one name index for all paths and the nodes below them (CS-3517)
+         ShareTreeNameIndex index(root);
          for (const auto &path : paths) {
-            show_sharetree_path(out, root, path.c_str(), recursive);
+            show_sharetree_path(out, root, path.c_str(), recursive, &index);
          }
       }
    };
