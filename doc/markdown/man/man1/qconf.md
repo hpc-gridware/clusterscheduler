@@ -234,9 +234,10 @@ be given together with `-dry`.
 ## -strict
 Modifier for the file/directory based add and modify operations (`-Acal`/`-Mcal` and the equivalents for other
 objects). When a directory is given, all files are read and validated first and the batch is applied only if every
-file is valid; if any file fails to parse, nothing is sent to xxqs_name_sxx_qmaster(8). This is a client-side
-pre-apply check, not a multi-object transaction: once validation passes, a failure while sending an already
-validated batch can still leave earlier objects applied.
+file is valid; if any file fails to parse, nothing is applied. This is a pre-apply check, not a multi-object
+transaction: once validation passes, a failure while applying an already validated batch can still leave earlier
+objects applied. A directory that is sent in several requests (see `-M<obj>`) is checked as a whole: every request is
+first sent as a dry run, and the requests are applied only when no file of any of them failed to parse.
 
 ## -S*obj* *name*|*dir*
 Exports (saves) objects to re-importable files, the inverse of the `-A`/`-M` bulk add/modify operations.
@@ -359,6 +360,10 @@ If the argument is a directory, every (non-hidden) regular file in it is process
 one bulk delete: it is confirmed interactively unless `-f` is given, and `-dry`
 previews it without deleting anything. Deletion is idempotent — an object named in a
 file that no longer exists is reported and skipped rather than treated as an error.
+Like a bulk add or modify (see `-M<obj>`), a delete of more than 1000 objects - from a
+directory or from a `-d<obj>` name list - is sent in several requests of at most 1000
+names each, in the order given; a request whose deletes fail does not stop the
+following ones, and *gdi_timeout* applies to each request.
 Each object is identified by the name field of its file:
 
 | Option | Object | Name taken from |
@@ -586,8 +591,29 @@ upserts. If the argument is a directory, every (non-hidden) regular file in it i
 applied the same way and a one-line summary of the number of objects modified/added
 and failed is printed. See also `-dry`, `-strict` and the EXIT STATUS section. Files
 written by `-S<obj>` re-import unchanged through `-M<obj>`. Requires root/manager
-privileges. Each object's file must comply to the format of its configuration man
-page:
+privileges.
+
+A directory of more than 1000 objects is sent to xxqs_name_sxx_qmaster(8) in several
+requests of at most 1000 objects each, one after another. xxqs_name_sxx_qmaster(8)
+processes each request as one unit under its global lock and serves other requests,
+for example job submissions, scheduler orders and execution host reports, between
+them. The objects are applied in the order the directory lists them, as they would be
+in one request, so the split does not change which objects an object may refer to: an
+object finds every object applied before it, in its own request or in an earlier one.
+A request whose objects fail does not stop the following requests; every failure is
+reported and counted in the summary line and the exit status. `-strict` checks the
+files of all requests before any of them is applied, and `-dry` reports the whole
+directory. A resource quota set file (`-Arqs`, `-Mrqs`) and the complex list (`-Mc`)
+hold a list of objects each and are always sent in one request.
+
+Each request has to be answered within the *gdi_timeout* of xxqs_name_sxx_conf(5),
+60 seconds by default. Where spooling is slow, for example classic spooling on a busy
+NFS server, a request of 1000 objects can take longer than that, and the client
+reports a receive failure although xxqs_name_sxx_qmaster(8) goes on applying the
+request. Raise *gdi_timeout*, or set *gdi_retries*, in the *qmaster_params* of the
+global configuration in that case; *cl_ping* shows what the client is waiting for.
+
+Each object's file must comply to the format of its configuration man page:
 
 | Option | Object | File format |
 |--------|--------|-------------|

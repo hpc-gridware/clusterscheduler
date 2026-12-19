@@ -48,11 +48,196 @@
 #include "qconf/ocs_QConfParameterClient.h"
 #include "msg_common.h"
 #include "msg_qconf.h"
+#include "procedure/qconf/msg_qconf.h"
 
 #include "ocs_qconf_write.h"
 #include "ocs_qconf_common.h"
 #include "ocs_qconf_read.h"
 #include "ocs_qconf_parse.h"
+
+/** @brief The counts one or more requests of a write report back (CS-3518)
+ *
+ * Typed rather than inferred from the answer list, see
+ * ProcedureParameter::WRITE_APPLIED; added up over the chunks of a bulk write.
+ */
+struct OcsQConfWriteCounts {
+   uint32_t applied = 0;        ///< items that went in completely
+   uint32_t parse_failed = 0;   ///< items that did not parse
+   uint32_t elements = 0;       ///< objects written, for a type whose text holds a list
+   bool reached = true;         ///< false when a request never reached the procedure; not added up
+
+   /** @brief Add the counts of another request
+    * @param other the counts to add
+    * @return this object
+    */
+   OcsQConfWriteCounts &operator+=(const OcsQConfWriteCounts &other) {
+      applied += other.applied;
+      parse_failed += other.parse_failed;
+      elements += other.elements;
+      return *this;
+   }
+};
+
+/** @brief What every request of one write carries besides its items and its mode (CS-3518) */
+struct OcsQConfWriteRequest {
+   QConfObj object;      ///< the object type, which decides the GDI target
+   const char *select;   ///< the names to write out of a list text, nullptr for all
+   const char *name;     ///< the name for a type whose text does not carry it, nullptr otherwise
+};
+
+/** @brief Send the texts [begin, end) as one request of the write procedure (CS-3518)
+ *
+ * One request is one unit of work in qmaster: it is applied under one global
+ * lock, and the lock is released before the next request is served.
+ *
+ * @param request the object type, the selection and the name of the write
+ * @param items every text of the write
+ * @param begin the first text this request carries
+ * @param end one past the last text this request carries
+ * @param mode the write modes, a mask of QConfWriteParameter::MODE_*
+ * @param alp receives what qmaster answered, for the caller to take over
+ * @return what the request applied; all zero when it never reached the procedure
+ */
+static OcsQConfWriteCounts
+ocs_qconf_write_send(const OcsQConfWriteRequest &request, const std::vector<OcsQConfWriteItem> &items,
+                     const size_t begin, const size_t end, const uint32_t mode,
+                     ocs::tom::ListPtr<ocs::tom::AN> *alp) {
+   DENTER(TOP_LAYER);
+
+   ocs::QConfWriteParameter param;
+   param.set_output_format(qconf_opt_format == SP_FORM_JSON
+                              ? ocs::ProcedureParameter::OutputFormat::JSON
+                              : ocs::ProcedureParameter::OutputFormat::PLAIN);
+   param.set_mode(mode);
+   if (request.select != nullptr) {
+      param.set_select(request.select);
+   }
+   /* The one type whose text does not name its object - for "-Mconf" the name
+    * is the file's basename, resolved by the caller, see
+    * QConfWriteParameter::set_name() */
+   if (request.name != nullptr) {
+      param.set_name(request.name);
+   }
+   for (size_t i = begin; i < end; i++) {
+      param.add_item(items[i].label.c_str(), items[i].text);
+   }
+
+   DPRINTF("bulk write: sending objects %zu to %zu of %zu in one request\n", begin + 1, end, items.size());
+   ocs::QConfWriteModelClient model(qconf_desc(request.object).target);
+   model.make_snapshot(alp, param);
+
+   OcsQConfWriteCounts counts;
+   if (!model.get_write_result(counts.applied, counts.parse_failed, &counts.elements)) {
+      /* No write result means the request never reached the procedure -
+       * refused on permission, say. Nothing was applied, and the reason is in
+       * the answer list. */
+      DPRINTF("no write result, treating all %zu item(s) as failed\n", end - begin);
+      counts = {};
+      counts.reached = false;
+   }
+   DRETURN(counts);
+}
+
+/** @brief Take qmaster's "nothing was changed" summary out of the answers of one chunk (CS-3518)
+ *
+ * qmaster adds the summary to a request that changed none of its objects. Said
+ * per chunk it would claim that nothing changed while other chunks did change
+ * something, so the caller removes it from every chunk and prints it once when
+ * every chunk said it - which is exactly when the whole write changed nothing.
+ *
+ * @param alp the answers of one chunk; loses the summary
+ * @return true when the chunk carried the summary
+ */
+static bool
+ocs_qconf_write_strip_no_change(ocs::tom::ListPtr<ocs::tom::AN> *alp) {
+   DENTER(TOP_LAYER);
+   if (*alp == nullptr) {
+      DRETURN(false);
+   }
+   ocs::tom::Element<ocs::tom::AN> found;
+   for (const auto aep : **alp) {
+      const char *text = aep.get<AN_text>();
+      if (aep.get<AN_quality>() == ANSWER_QUALITY_INFO && text != nullptr &&
+          strcmp(text, MSG_QCONF_WRITENOCHANGE) == 0) {
+         found = aep;
+         break;
+      }
+   }
+   if (found == nullptr) {
+      DRETURN(false);
+   }
+   (*alp)->extract(found).reset();
+   DRETURN(true);
+}
+
+/** @brief First pass of a chunked "-strict" write: does every text of every chunk parse? (CS-3518)
+ *
+ * "-strict" promises that nothing is applied unless every text reads. qmaster
+ * checks that per request, so with the write split into chunks the promise would
+ * only hold per chunk. This pass sends every chunk as a dry run first - the dry
+ * run parses like the write and stops before anything is applied - and only when
+ * no text of any chunk failed does the caller send the chunks for real.
+ *
+ * What a chunk answered is kept when its texts failed to parse: those answers
+ * hold the parse errors and nothing else, because qmaster stops at the strict
+ * gate before it reports what it would apply. A chunk that never reached the
+ * procedure - refused on permission, say - stops the pass with its answers, and
+ * nothing is sent: the write it checks would be refused just the same. The
+ * answers of a clean chunk are dropped, unless the caller asked for a dry run
+ * itself: then this pass is that dry run, and the caller sends nothing more.
+ *
+ * @param request the object type, the selection and the name of the write
+ * @param items every text of the write
+ * @param mode the write modes of the caller, MODE_STRICT among them
+ * @param alpp the answer list of the operation, receives the kept answers
+ * @param total receives the added counts when nothing is left to send
+ * @param sent set to true when nothing is left to send: this pass was the caller's
+ *             dry run, or a chunk was refused
+ * @return the number of texts that failed to parse; 0 and @p sent false when the
+ *         chunks may be sent
+ */
+static uint32_t
+ocs_qconf_write_strict_prepass(const OcsQConfWriteRequest &request, const std::vector<OcsQConfWriteItem> &items,
+                               const uint32_t mode, ocs::tom::ListPtr<ocs::tom::AN> *alpp,
+                               OcsQConfWriteCounts *total, bool *sent) {
+   DENTER(TOP_LAYER);
+
+   uint32_t failed = 0;
+   bool refused = false;
+   OcsQConfWriteCounts dry_total;
+   std::vector<ocs::tom::ListPtr<ocs::tom::AN>> dry_answers;
+   ocs_qconf_for_each_chunk(items.size(), [&](const size_t begin, const size_t end) {
+      if (refused) {
+         return;
+      }
+      ocs::tom::ListPtr<ocs::tom::AN> alp;
+      const OcsQConfWriteCounts counts =
+         ocs_qconf_write_send(request, items, begin, end, mode | ocs::QConfWriteParameter::MODE_DRY, &alp);
+      if (!counts.reached) {
+         refused = true;
+         qconf_answer_take(alpp, &alp);
+      } else if (counts.parse_failed > 0) {
+         failed += counts.parse_failed;
+         qconf_answer_take(alpp, &alp);
+      } else if (qconf_opt_dry_run) {
+         dry_total += counts;
+         dry_answers.push_back(std::move(alp));
+      }
+   });
+
+   if (refused) {
+      // nothing was applied and nothing is sent, the reason is in the answer list
+      *total = {};
+      *sent = true;
+   } else if (failed == 0 && qconf_opt_dry_run) {
+      for (auto &alp : dry_answers) {
+         qconf_answer_take(alpp, &alp);
+      }
+      *total = dry_total;
+      *sent = true;
+   }
+   DRETURN(failed);
+}
 
 /** @brief Add or modify every object at a path through the write procedure (CS-2822)
  *
@@ -83,6 +268,24 @@
  * in the apply and not in the parse. The phase comments in
  * ocs_QConfWriteQmaster.cc say why, and name the ticket that could change it.
  *
+ * **A bulk write is sent in chunks** (CS-3518): more than
+ * OCS_QCONF_BULK_CHUNK_SIZE texts go out as several requests of at most that many,
+ * one after another, in the order of the files - see ocs_qconf_for_each_chunk()
+ * for why the order is enough for objects that refer to each other. Each request
+ * is a unit of work of its own in qmaster, which releases the global lock between
+ * them. A chunk whose objects fail does not stop the next one; the counts and the
+ * messages of all chunks are added up, so the summary and the exit status read as
+ * they did for one request. Three things keep the meaning they had:
+ *
+ *  - "-strict" stays all or nothing at the parse level across every chunk: a
+ *    first pass sends every chunk as a dry run and applies nothing when one text
+ *    of any chunk does not parse, see ocs_qconf_write_strict_prepass();
+ *  - a type whose text holds a list is never split: its items are whole lists,
+ *    which are strict by nature, and a replacing write ("-Mc") would delete in
+ *    one chunk what another one adds;
+ *  - qmaster's "nothing was changed" summary is printed once, and only when every
+ *    chunk said it, see ocs_qconf_write_strip_no_change().
+ *
  * @param os the stream the summary is written to (CS-1841)
  * @param o the object type
  * @param path file or directory to apply
@@ -101,26 +304,14 @@ qconf_apply_path_procedure(std::ostream &os, const QConfObj o, const char *path,
    DENTER(TOP_LAYER);
 
    const bool is_dir = sge_is_directory(path);
-
-   ocs::QConfWriteParameter param;
-   param.set_output_format(qconf_opt_format == SP_FORM_JSON
-                              ? ocs::ProcedureParameter::OutputFormat::JSON
-                              : ocs::ProcedureParameter::OutputFormat::PLAIN);
-   param.set_mode((qconf_opt_strict ? ocs::QConfWriteParameter::MODE_STRICT : 0u) |
-                  (qconf_opt_dry_run ? ocs::QConfWriteParameter::MODE_DRY : 0u) |
-                  extra_mode);
+   const uint32_t mode = (qconf_opt_strict ? ocs::QConfWriteParameter::MODE_STRICT : 0u) |
+                         (qconf_opt_dry_run ? ocs::QConfWriteParameter::MODE_DRY : 0u) |
+                         extra_mode;
    const bool as_list = ocs::uti::has_all(extra_mode, ocs::QConfWriteParameter::MODE_LIST);
-   if (select != nullptr) {
-      param.set_select(select);
-   }
-   /* The one type whose text does not name its object - for "-Mconf" the name
-    * is the file's basename, resolved by the caller, see
-    * QConfWriteParameter::set_name() */
-   if (name != nullptr) {
-      param.set_name(name);
-   }
+   const OcsQConfWriteRequest request{o, select, name};
 
-   qconf_text_ctx ctx = {&param, 0, alpp};
+   std::vector<OcsQConfWriteItem> items;
+   qconf_text_ctx ctx = {&items, 0, alpp};
    qconf_for_each_file(path, qconf_collect_text, &ctx, alpp);
 
    /* A file this side could not even open counts as a file that failed to parse,
@@ -136,35 +327,57 @@ qconf_apply_path_procedure(std::ostream &os, const QConfObj o, const char *path,
       DRETURN(ctx.n_fail);
    }
 
-   const int n_items = param.get_item_count();
-   uint32_t applied = 0;
-   uint32_t parse_failed = 0;
-   uint32_t elements = 0;
+   const size_t n_items = items.size();
+   OcsQConfWriteCounts total;
 
    /* Nothing readable at the path means nothing to send - but still a summary
     * below, because an empty directory has always produced one. */
    if (n_items > 0) {
-      ocs::QConfWriteModelClient model(qconf_desc(o).target);
-      ocs::tom::ListPtr<ocs::tom::AN> alp;
-      model.make_snapshot(&alp, param);
+      const bool chunked = !as_list && n_items > OCS_QCONF_BULK_CHUNK_SIZE;
+      bool sent = false;
 
-      /* The counts come back typed rather than being inferred from the answers,
-       * because the two kinds of failure are not distinguishable there and
-       * -strict turns on exactly that difference - see
-       * ProcedureParameter::WRITE_APPLIED. */
-      if (!model.get_write_result(applied, parse_failed, &elements)) {
-         /* No write result means the request never reached the procedure -
-          * refused on permission, say. Nothing was applied, and the reason is in
-          * the answer list. */
-         DPRINTF("no write result, treating all %d item(s) as failed\n", n_items);
+      if (chunked && qconf_opt_strict) {
+         const uint32_t failed = ocs_qconf_write_strict_prepass(request, items, mode, alpp, &total, &sent);
+         if (failed > 0) {
+            qconf_answer(alpp, ANSWER_QUALITY_ERROR, MSG_QCONF_STRICTNOTHINGAPPLIED_SI, path,
+                         static_cast<int>(failed));
+            DRETURN(static_cast<int>(failed));
+         }
       }
 
-      /* the per-item messages are what qmaster put into the answer list, and
-       * this is where every qconf write surfaces them - see
-       * qconf_edit_obj_procedure() */
-      qconf_answer_take(alpp, &alp);
+      if (!sent && !chunked) {
+         /* The answer list is taken over as it came: the per-item messages are what
+          * qmaster put into it, and this is where every qconf write surfaces them -
+          * see qconf_edit_obj_procedure() */
+         ocs::tom::ListPtr<ocs::tom::AN> alp;
+         total = ocs_qconf_write_send(request, items, 0, n_items, mode, &alp);
+         qconf_answer_take(alpp, &alp);
+      } else if (!sent) {
+         /* A chunk that never reached the procedure was refused as a request -
+          * on permission, say. Every further chunk would be refused for the same
+          * reason and repeat the message, so the rest is not sent; its objects
+          * count as failed, as they did in the one request. */
+         size_t no_change = 0;
+         bool refused = false;
+         const size_t n_chunks = ocs_qconf_for_each_chunk(n_items, [&](const size_t begin, const size_t end) {
+            if (refused) {
+               return;
+            }
+            ocs::tom::ListPtr<ocs::tom::AN> alp;
+            const OcsQConfWriteCounts counts = ocs_qconf_write_send(request, items, begin, end, mode, &alp);
+            refused = !counts.reached;
+            total += counts;
+            if (ocs_qconf_write_strip_no_change(&alp)) {
+               no_change++;
+            }
+            qconf_answer_take(alpp, &alp);
+         });
+         if (!refused && no_change == n_chunks) {
+            qconf_answer(alpp, ANSWER_QUALITY_INFO, "%s", MSG_QCONF_WRITENOCHANGE);
+         }
+      }
 
-      if ((qconf_opt_strict || (as_list && is_dir)) && parse_failed > 0) {
+      if (((qconf_opt_strict && !chunked) || (as_list && is_dir)) && total.parse_failed > 0) {
          /* qmaster applied nothing. The message names the path, which is this
           * side's, and it is the one place where the two phases have to be told
           * apart - hence the typed count rather than a count of error entries.
@@ -174,15 +387,21 @@ qconf_apply_path_procedure(std::ostream &os, const QConfObj o, const char *path,
           * file among several reports "nothing applied" and applies nothing. A
           * single file does not get the line - there the per item message is the
           * whole story, and adding one would be a new sentence for an unchanged
-          * behaviour (CS-2823). */
+          * behaviour (CS-2823).
+          *
+          * Not for a chunked -strict write: its first pass already refused every
+          * text that does not parse, so a parse failure here - a text that parsed
+          * in the first pass and not in the second - comes after earlier chunks
+          * were applied, and "nothing applied" would be false. The summary below
+          * counts it as a failed object instead. */
          qconf_answer(alpp, ANSWER_QUALITY_ERROR, MSG_QCONF_STRICTNOTHINGAPPLIED_SI, path,
-                      static_cast<int>(parse_failed));
-         DRETURN(static_cast<int>(parse_failed));
+                      static_cast<int>(total.parse_failed));
+         DRETURN(static_cast<int>(total.parse_failed));
       }
    }
 
-   const int n_ok = static_cast<int>(applied);
-   const int n_fail = n_items - n_ok + ctx.n_fail;
+   const int n_ok = static_cast<int>(total.applied);
+   const int n_fail = static_cast<int>(n_items) - n_ok + ctx.n_fail;
    if (is_dir) {
       /* CS-2299 H1: one summary line per directory batch. Still printed here and
        * still to this stream - it names the path, which is this side's.
@@ -193,7 +412,7 @@ qconf_apply_path_procedure(std::ostream &os, const QConfObj o, const char *path,
        * about. The failures stay items - a file either went in whole or did
        * not (CS-2823). */
       qconf_info(os, MSG_QCONF_ADDMODSUMMARY_SII, path,
-                 as_list ? static_cast<int>(elements) : n_ok, n_fail);
+                 as_list ? static_cast<int>(total.elements) : n_ok, n_fail);
    }
 
    DRETURN(n_fail);

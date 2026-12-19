@@ -29,6 +29,7 @@
 #include <format>
 #include <ostream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "uti/ocs_Tokenizer.h"
@@ -322,7 +323,7 @@ qconf_collect_text(const char *filepath, void *vctx) {
       return 1;
    }
 
-   ctx->param->add_item(filepath, text);
+   ctx->items->push_back({filepath, std::move(text)});
    return 0;
 }
 

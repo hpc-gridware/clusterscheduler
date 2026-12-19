@@ -921,6 +921,13 @@ gdi_timeout=120 will set the timeout time to 120 sec) Configuring no gdi_timeout
 A client receives the value from sge_qmaster(8) when it connects; the value applies already to the first request
 of the client and does not need *gdi_retries*. It applies to all clients alike, qdel(1) included.
 
+A request that changes many objects takes longer to answer than one that changes a single object, because
+xxqs_name_sxx_qmaster(8) verifies, stores and spools each of them before it answers. qconf(1) therefore sends a bulk
+add, modify or delete in requests of at most 1000 objects; where spooling is slow, for example classic spooling on a
+busy NFS server, even such a request can exceed the default timeout, and the client reports a receive failure while
+xxqs_name_sxx_qmaster(8) goes on applying the request. Raising *gdi_timeout*, or setting *gdi_retries*, avoids that;
+*cl_ping* helps to find out why a client times out.
+
 ***gdi_retries***
 
 Sets how often the gdi receive call will be repeated until the gdi receive error appears. The default is set to 0. 

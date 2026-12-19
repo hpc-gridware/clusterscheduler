@@ -49,20 +49,57 @@
 #include "ocs_qconf_common.h"
 #include "ocs_qconf_parse.h"
 
-/** @brief Join names or files for one argument of the delete action
+/** @brief Join names or files of a range for one argument of the delete action
  * @param lines the names or the files
+ * @param begin the first line to join
+ * @param end one past the last line to join
  * @return them, separated by QConfActionParameter::LINE_SEPARATOR
  */
 static std::string
-qconf_delete_join(const std::vector<std::string> &lines) {
+qconf_delete_join(const std::vector<std::string> &lines, const size_t begin, const size_t end) {
    std::string joined;
-   for (const std::string &line : lines) {
-      if (!joined.empty()) {
+   for (size_t i = begin; i < end && i < lines.size(); i++) {
+      if (i > begin) {
          joined += ocs::QConfActionParameter::LINE_SEPARATOR;
       }
-      joined += line;
+      joined += lines[i];
    }
    return joined;
+}
+
+/** @brief Send the names [begin, end) as one request of the delete action (CS-3518)
+ *
+ * @param o       the object type
+ * @param names   every name of the delete
+ * @param sources for each name the file it was read from, or empty for a name list
+ * @param begin   the first name this request carries
+ * @param end     one past the last name this request carries
+ * @param alpp    the answer list of the operation
+ * @return 0 when every object of the request was deleted, 1 otherwise
+ */
+static int
+ocs_qconf_delete_send_chunk(const QConfObj o, const std::vector<std::string> &names,
+                            const std::vector<std::string> &sources, const size_t begin, const size_t end,
+                            ocs::tom::ListPtr<ocs::tom::AN> *alpp) {
+   DENTER(TOP_LAYER);
+
+   ocs::QConfActionParameter action(ocs::QConfActionParameter::OBJECT_DELETE);
+   action.set_arg(ocs::QConfActionParameter::ARG_NAMES, qconf_delete_join(names, begin, end));
+   if (!sources.empty()) {
+      action.set_arg(ocs::QConfActionParameter::ARG_SOURCES, qconf_delete_join(sources, begin, end));
+      action.set_arg(ocs::QConfActionParameter::ARG_SKIP_MISSING, ocs::QConfActionParameter::ARG_TRUE);
+   }
+   if (qconf_opt_dry_run) {
+      action.set_arg(ocs::QConfActionParameter::ARG_DRY, ocs::QConfActionParameter::ARG_TRUE);
+   }
+
+   DPRINTF("bulk delete: sending objects %zu to %zu of %zu in one request\n", begin + 1, end, names.size());
+   ocs::QConfWriteModelClient model(qconf_desc(o).target);
+   ocs::tom::ListPtr<ocs::tom::AN> answer_list;
+   const bool ok = model.make_snapshot(&answer_list, action);
+   const int shown = qconf_answer_take(alpp, &answer_list);
+
+   DRETURN((!ok || shown != 0) ? 1 : 0);
 }
 
 /** @brief Hand the names to the delete action in qmaster (CS-2983)
@@ -73,6 +110,11 @@ qconf_delete_join(const std::vector<std::string> &lines) {
  * the names were read from, a name that does not exist is skipped with a
  * warning naming its file (CS-2299 H5); without them it is refused, as it is
  * for a name list. Under "-dry" qmaster reports what it would delete.
+ *
+ * More than OCS_QCONF_BULK_CHUNK_SIZE names are sent in several requests, one
+ * after another and in the order given, so that qmaster releases the global lock
+ * between them (CS-3518). A request whose deletes fail does not stop the next
+ * one; the result says whether any delete of any request failed.
  *
  * @param o       the object type
  * @param names   the names; empty for the share tree, which is deleted as a whole
@@ -85,22 +127,16 @@ qconf_delete_send(const QConfObj o, const std::vector<std::string> &names, const
                   ocs::tom::ListPtr<ocs::tom::AN> *alpp) {
    DENTER(TOP_LAYER);
 
-   ocs::QConfActionParameter action(ocs::QConfActionParameter::OBJECT_DELETE);
-   action.set_arg(ocs::QConfActionParameter::ARG_NAMES, qconf_delete_join(names));
-   if (!sources.empty()) {
-      action.set_arg(ocs::QConfActionParameter::ARG_SOURCES, qconf_delete_join(sources));
-      action.set_arg(ocs::QConfActionParameter::ARG_SKIP_MISSING, ocs::QConfActionParameter::ARG_TRUE);
-   }
-   if (qconf_opt_dry_run) {
-      action.set_arg(ocs::QConfActionParameter::ARG_DRY, ocs::QConfActionParameter::ARG_TRUE);
+   // the share tree is deleted by a request that names nothing
+   if (names.empty()) {
+      DRETURN(ocs_qconf_delete_send_chunk(o, names, sources, 0, 0, alpp));
    }
 
-   ocs::QConfWriteModelClient model(qconf_desc(o).target);
-   ocs::tom::ListPtr<ocs::tom::AN> answer_list;
-   const bool ok = model.make_snapshot(&answer_list, action);
-   const int shown = qconf_answer_take(alpp, &answer_list);
-
-   DRETURN((!ok || shown != 0) ? 1 : 0);
+   int failed = 0;
+   ocs_qconf_for_each_chunk(names.size(), [&](const size_t begin, const size_t end) {
+      failed |= ocs_qconf_delete_send_chunk(o, names, sources, begin, end, alpp);
+   });
+   DRETURN(failed);
 }
 
 /** @brief The names of a parsed name list of a known type

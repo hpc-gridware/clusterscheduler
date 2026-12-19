@@ -27,7 +27,9 @@
  * switch into object names, and the result every dispatcher reports.
  */
 
+#include <algorithm>
 #include <cstdarg>
+#include <cstddef>
 #include <cstdio>
 #include <ostream>
 #include <string>
@@ -104,6 +106,51 @@ int
 qconf_for_each_file(const char *path, int (*per_file)(const char *, void *), void *ctx,
                     ocs::tom::ListPtr<ocs::tom::AN> *alpp);
 
+/** @brief The most objects one request of a bulk add, modify or delete carries (CS-3518)
+ *
+ * qmaster handles one request as one unit of work under the global write lock:
+ * every object of it is verified, stored, spooled and announced before any other
+ * write request - a scheduler order, an execd report, a submit - is served. A
+ * directory of 20000 objects in one request held the lock for minutes and ran
+ * into the client's receive timeout. So qconf sends a bulk operation in requests
+ * of at most this many objects, one after another, and qmaster releases the lock
+ * between them.
+ *
+ * Fixed rather than configurable: at a few milliseconds per object a chunk keeps
+ * the lock for seconds at most, and the number of requests it adds is small
+ * against the number of objects.
+ */
+inline constexpr std::size_t OCS_QCONF_BULK_CHUNK_SIZE = 1000;
+
+/** @brief Split a bulk operation into the chunks it is sent in (CS-3518)
+ *
+ * Calls @p per_chunk for consecutive ranges [begin, end) of at most
+ * OCS_QCONF_BULK_CHUNK_SIZE elements that together cover [0, count), in order.
+ * The order matters: an object may refer to one that comes before it in the same
+ * bulk operation - a host group naming another host group, a cluster queue a new
+ * host group. qmaster applies the objects of a request in the order given, and
+ * the chunks keep that order, so an object still finds every object before it,
+ * whether that one went in with an earlier request or with its own.
+ *
+ * Every chunk is sent, whatever an earlier one reported: a bulk operation was
+ * never atomic, and a failing object stops neither its own request nor the next.
+ *
+ * @tparam F callable as per_chunk(size_t begin, size_t end)
+ * @param count the number of elements of the bulk operation
+ * @param per_chunk called once per chunk with its first and one past its last index
+ * @return the number of chunks, 0 for a count of 0
+ */
+template <typename F>
+std::size_t
+ocs_qconf_for_each_chunk(const std::size_t count, F &&per_chunk) {
+   std::size_t chunks = 0;
+   for (std::size_t begin = 0; begin < count; begin += OCS_QCONF_BULK_CHUNK_SIZE) {
+      per_chunk(begin, std::min(count, begin + OCS_QCONF_BULK_CHUNK_SIZE));
+      chunks++;
+   }
+   return chunks;
+}
+
 /** @brief Context shared by the per-file callbacks driven by qconf_for_each_file(). */
 struct qconf_file_ctx {
    std::ostream *os;               ///< where the per-file messages go (CS-1841)
@@ -132,11 +179,21 @@ struct qconf_file_ctx {
 int
 qconf_collect_name(const char *filepath, void *vctx);
 
+/** @brief One object text of a write, as read from its file (CS-3518)
+ *
+ * Collected for the whole path first and put into requests afterwards, so that a
+ * bulk write can be sent in chunks, see ocs_qconf_for_each_chunk().
+ */
+struct OcsQConfWriteItem {
+   std::string label;   ///< what the answer calls the item: the file it was read from
+   std::string text;    ///< the object text, unparsed
+};
+
 /** @brief Context of the batch being assembled for the write procedure (CS-2822). */
 struct qconf_text_ctx {
-   ocs::QConfWriteParameter *param;   ///< the batch being filled
-   int n_fail;                        ///< files this side could not read at all
-   ocs::tom::ListPtr<ocs::tom::AN> *alpp;                      ///< the answer list of the operation (CS-2971)
+   std::vector<OcsQConfWriteItem> *items;   ///< the texts read so far, in the order of the files
+   int n_fail;                             ///< files this side could not read at all
+   ocs::tom::ListPtr<ocs::tom::AN> *alpp;  ///< the answer list of the operation (CS-2971)
 };
 
 /** @brief qconf_for_each_file() callback: hand one file's text to the batch
