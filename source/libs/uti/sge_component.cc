@@ -19,6 +19,7 @@
 /*___INFO__MARK_END_NEW__*/
 
 #include <cstring>
+#include <string>
 #include <pthread.h>
 
 #include "uti/sge_hostname.h"
@@ -210,55 +211,112 @@ static void set_username(sge_component_tl0_t *tl, const char *username) {
    strncpy(tl->username, username, sizeof(tl->username)-1);
 }
 /**
- * \brief Initialize the component hosts
+ * @brief Resolve the name of the host where the component is running into the qualified and the unqualified name
  *
- * Figures out the hostname where the component is running
- * and resolves it into qualified and unqualified hostnames.
+ * Runs without the component mutex (CS-3499): sge_gethostbyname() and sge_gethostbyaddr() log a slow lookup, and
+ * the SGE_ASSERTs log a failed one; sge_log() asks for the host name, which takes the mutex. While the mutex was
+ * held here, the thread deadlocked.
  *
- * \note expects the component_ts0_data mutex to be locked
+ * @param[out] qualified_hostname receives the qualified name
+ * @param[out] unqualified_hostname receives the unqualified name; left alone when sge_dirname() finds none
+ *
+ * @return nothing
  */
 static void
-component_ts0_init_hosts() {
+component_resolve_hosts(std::string &qualified_hostname, std::string &unqualified_hostname) {
    // setup short and long hostnames
-   char *s = nullptr;
    char tmp_str[CL_MAXHOSTNAMELEN + 1];
    struct hostent *hent = nullptr;
    /* Fetch hostnames */
    SGE_ASSERT((gethostname(tmp_str, CL_MAXHOSTNAMELEN) == 0));
    SGE_ASSERT(((hent = sge_gethostbyname(tmp_str, nullptr)) != nullptr));
-   set_qualified_hostname(hent->h_name);
-   s = sge_dirname(hent->h_name, '.');
-   set_unqualified_hostname(s);
+   qualified_hostname = hent->h_name;
+   char *s = sge_dirname(hent->h_name, '.');
+   if (s != nullptr) {
+      unqualified_hostname = s;
+   }
    sge_free(&s);
    /* Bad resolving in some networks leads to short qualified host names */
-   if (strcmp(component_ts0_data.qualified_hostname, component_ts0_data.unqualified_hostname) == 0) {
+   if (qualified_hostname == unqualified_hostname) {
       char tmp_addr[8];
       struct hostent *hent2 = nullptr;
       memcpy(tmp_addr, hent->h_addr, hent->h_length);
       SGE_ASSERT(((hent2 = sge_gethostbyaddr((const struct in_addr *) tmp_addr, nullptr)) != nullptr));
 
-      set_qualified_hostname(hent2->h_name);
+      qualified_hostname = hent2->h_name;
       s = sge_dirname(hent2->h_name, '.');
-      set_unqualified_hostname(s);
+      if (s != nullptr) {
+         unqualified_hostname = s;
+      }
       sge_free(&s);
       sge_free_hostent(&hent2);
    }
    sge_free_hostent(&hent);
-   component_ts0_data.hosts_initialized = true;
 }
 
 /**
- * \brief Initialize the thread shared data.
+ * @brief Resolve the host names on the first call, without holding the component mutex
+ *
+ * The resolution runs unlocked, see component_resolve_hosts(). A log line raised by it asks for the host name and
+ * comes back here; the thread local flag makes that call return at once, so the line is logged with the name
+ * resolved so far, at the start an empty one. Two threads that come here first both resolve, the first one to finish
+ * stores its result.
+ *
+ * @note must be called without holding the component mutex
+ *
+ * @return nothing
+ */
+static void
+component_ensure_hosts_initialized() {
+   // true while the calling thread resolves the host names
+   thread_local bool resolving = false;
+   if (resolving) {
+      return;
+   }
+
+   sge_mutex_lock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   const bool initialized = component_ts0_data.hosts_initialized;
+   sge_mutex_unlock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   if (initialized) {
+      return;
+   }
+
+   std::string qualified_hostname;
+   std::string unqualified_hostname;
+   {
+      /// resets the flag also when the resolution throws, the thread would never resolve again otherwise
+      struct ResolvingGuard {
+         bool &flag; ///< the flag to reset
+         /** @brief Reset the flag */
+         ~ResolvingGuard() {
+            flag = false;
+         }
+      } resolving_guard{resolving};
+      resolving = true;
+      component_resolve_hosts(qualified_hostname, unqualified_hostname);
+   }
+
+   sge_mutex_lock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   if (!component_ts0_data.hosts_initialized) {
+      set_qualified_hostname(qualified_hostname.c_str());
+      if (!unqualified_hostname.empty()) {
+         set_unqualified_hostname(unqualified_hostname.c_str());
+      }
+      component_ts0_data.hosts_initialized = true;
+   }
+   sge_mutex_unlock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+}
+
+/**
+ * @brief Initialize the thread shared data.
  *
  * The function can be called during a component's initialization.
  * Otherwise, data is initialized on demand.
+ *
+ * @return nothing
  */
 void component_ts0_init() {
-   sge_mutex_lock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
-   if (!component_ts0_data.hosts_initialized) {
-      component_ts0_init_hosts();
-   }
-   sge_mutex_unlock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
+   component_ensure_hosts_initialized();
 }
 
 /**
@@ -451,13 +509,11 @@ size_t component_get_log_buffer_size() {
  * \return The qualified hostname.
  */
 const char *component_get_qualified_hostname() {
-   const char *qualified_hostname;
+   // CS-3499: resolved without holding the mutex, the resolver logs
+   component_ensure_hosts_initialized();
 
    sge_mutex_lock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
-   if (!component_ts0_data.hosts_initialized) {
-      component_ts0_init_hosts();
-   }
-   qualified_hostname = component_ts0_data.qualified_hostname;
+   const char *qualified_hostname = component_ts0_data.qualified_hostname;
    sge_mutex_unlock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
 
    return qualified_hostname;
@@ -526,13 +582,11 @@ uid_t component_get_uid() {
  * \return The unqualified hostname.
  */
 const char *component_get_unqualified_hostname() {
-   const char *unqualified_hostname;
+   // CS-3499: resolved without holding the mutex, the resolver logs
+   component_ensure_hosts_initialized();
 
    sge_mutex_lock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
-   if (!component_ts0_data.hosts_initialized) {
-      component_ts0_init_hosts();
-   }
-   unqualified_hostname = component_ts0_data.unqualified_hostname;
+   const char *unqualified_hostname = component_ts0_data.unqualified_hostname;
    sge_mutex_unlock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
 
    return unqualified_hostname;
@@ -605,10 +659,10 @@ void component_set_qmaster_internal(bool qmaster_internal) {
  * \param[in] qualified_hostname Qualified hostname to set.
  */
 void component_set_qualified_hostname(const char *qualified_hostname) {
+   // CS-3499: resolved without holding the mutex, the resolver logs
+   component_ensure_hosts_initialized();
+
    sge_mutex_lock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
-   if (!component_ts0_data.hosts_initialized) {
-      component_ts0_init_hosts();
-   }
    set_qualified_hostname(qualified_hostname);
    sge_mutex_unlock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
 }
