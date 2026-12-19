@@ -533,6 +533,44 @@ hgroup_rollback_cqueues(const ocs::tom::Element<ocs::tom::HGRP> hgroup) {
    DRETURN_VOID;
 }
 
+/** @brief Find the cluster queues whose host list reaches one of the given host groups
+ *
+ * With `only_hostlist` a cluster queue references a host group exactly when the
+ * group is its own queue host group `@@<queue>` (cqueue_is_href_referenced(),
+ * CS-2677, N-T-5). When the only group given is a queue host group -- the case of
+ * every queue host group change, since no host group can reference one -- the
+ * single queue is looked up by name instead of asking every cluster queue
+ * (CS-3325). Otherwise every cluster queue is asked, in list order.
+ *
+ * @param master_cqueue_list the cluster queues
+ * @param occupant_groups the modified host group and all groups referencing it (HR), may be an empty handle
+ * @return the referencing cluster queues, in the order of @p master_cqueue_list
+ */
+static std::vector<ocs::tom::Element<ocs::tom::CQ>>
+ocs_hgroup_referencing_cqueues(const ocs::tom::List<ocs::tom::CQ> master_cqueue_list,
+                               const ocs::tom::ConstList<ocs::tom::HR> occupant_groups) {
+   std::vector<ocs::tom::Element<ocs::tom::CQ>> ret;
+
+   if (occupant_groups != nullptr && occupant_groups.size() == 1) {
+      const char *queue_name = hgroup_queue_of_group_name(occupant_groups.front().get<HR_name>());
+
+      if (queue_name != nullptr) {
+         const auto cqueue = master_cqueue_list.find_first<CQ_name>(queue_name);
+
+         if (cqueue != nullptr) {
+            ret.push_back(cqueue);
+         }
+         return ret;
+      }
+   }
+   for (const auto cqueue : master_cqueue_list) {
+      if (cqueue_is_a_href_referenced(cqueue, occupant_groups, true)) {
+         ret.push_back(cqueue);
+      }
+   }
+   return ret;
+}
+
 /** @brief Apply one attribute change to a host group
  *
  * The modifier of host groups, bound in ocs_gdi_hooks<ocs::tom::HGRP>; see ocs_gdi_add_mod() in
@@ -702,138 +740,139 @@ hgroup_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs
          std::string referencing_queues;
 
          if (ret) {
-            for (const auto cqueue : master_cqueue_list) {
-               if (cqueue_is_a_href_referenced(cqueue, occupant_groups.get(), true)) {
-                  ocs::tom::Element<ocs::tom::CQ> new_cqueue = nullptr;
-                  ocs::tom::ListPtr<ocs::tom::HR> real_add_hosts;
-                  ocs::tom::ListPtr<ocs::tom::HR> real_rem_hosts;
-                  ocs::tom::ListPtr<ocs::tom::HR> before_mod_list;
-                  ocs::tom::ListPtr<ocs::tom::HR> after_mod_list;
-                  ocs::tom::ConstList<ocs::tom::HR> href_list = nullptr;
-                  const char *name = nullptr;
-                  ocs::tom::Element<ocs::tom::HGRP> org_hgroup = nullptr;
-                  ocs::tom::ElementPtr<ocs::tom::HGRP> org_hgroup_held;
+            const auto referencing_cqueues = ocs_hgroup_referencing_cqueues(master_cqueue_list,
+                                                                            occupant_groups.get());
 
-                  is_referenced_by_cqueue = true;
+            for (const auto cqueue : referencing_cqueues) {
+               ocs::tom::Element<ocs::tom::CQ> new_cqueue = nullptr;
+               ocs::tom::ListPtr<ocs::tom::HR> real_add_hosts;
+               ocs::tom::ListPtr<ocs::tom::HR> real_rem_hosts;
+               ocs::tom::ListPtr<ocs::tom::HR> before_mod_list;
+               ocs::tom::ListPtr<ocs::tom::HR> after_mod_list;
+               ocs::tom::ConstList<ocs::tom::HR> href_list = nullptr;
+               const char *name = nullptr;
+               ocs::tom::Element<ocs::tom::HGRP> org_hgroup = nullptr;
+               ocs::tom::ElementPtr<ocs::tom::HGRP> org_hgroup_held;
 
-                  if (!referencing_queues.empty()) {
-                     referencing_queues.append(", ");
-                  }
-                  // a missing name adds nothing
-                  if (const char *cqueue_name = cqueue.get<CQ_name>(); cqueue_name != nullptr) {
-                     referencing_queues.append(cqueue_name);
-                  }
+               is_referenced_by_cqueue = true;
 
-                  /*
-                   * Find CQs lists of referenced hosts before and after
-                   * the hgroup modification
-                   *
-                   * Both href_list_find_all_references() calls below MUST walk
-                   * the host group tree. They must never be switched to the
-                   * resolved-host cache (HGRP_cached_hosts / HGRP_cache_version,
-                   * CS-2451): between the lDechainElem() and the rollback further
-                   * down, the temporarily inserted element has no valid cache
-                   * while the referencing groups still hold the old state. A
-                   * cached answer would hand back the pre-modification host set
-                   * as after_mod_list, the add/remove delta below would come out
-                   * empty, and the CQ would silently keep the wrong queue
-                   * instances. See the NOTES at href_list_find_all_references().
-                   */
+               if (!referencing_queues.empty()) {
+                  referencing_queues.append(", ");
+               }
+               // a missing name adds nothing
+               if (const char *cqueue_name = cqueue.get<CQ_name>(); cqueue_name != nullptr) {
+                  referencing_queues.append(cqueue_name);
+               }
 
-                  name = hgroup.get<HGRP_name>();
-                  org_hgroup = master_hgroup_list.find_first<HGRP_name>(ocs::tom::Host(name));
+               /*
+                * Find CQs lists of referenced hosts before and after
+                * the hgroup modification
+                *
+                * Both href_list_find_all_references() calls below MUST walk
+                * the host group tree. They must never be switched to the
+                * resolved-host cache (HGRP_cached_hosts / HGRP_cache_version,
+                * CS-2451): between the lDechainElem() and the rollback further
+                * down, the temporarily inserted element has no valid cache
+                * while the referencing groups still hold the old state. A
+                * cached answer would hand back the pre-modification host set
+                * as after_mod_list, the add/remove delta below would come out
+                * empty, and the CQ would silently keep the wrong queue
+                * instances. See the NOTES at href_list_find_all_references().
+                */
 
-                  /*
-                   * CS-2677: the host list is fetched again after the swap, not
-                   * hoisted out of the two calls. For a queue that merely
-                   * REFERENCES this group its own list is unaffected and one
-                   * fetch would do -- but the host list of a cluster queue is
-                   * now the member list of "@@<queue>", and for the queue that
-                   * OWNS the group being modified that list is the very thing
-                   * that changes. A hoisted pointer still refers to the old
-                   * element's list, both resolutions then answer the same, the
-                   * difference comes out empty, and the queue silently keeps
-                   * queue instances for hosts it no longer reaches.
-                   */
-                  href_list = cqueue_get_hostlist(cqueue, master_hgroup_list);
-                  ret &= href_list_find_all_references(href_list, answer_list, master_hgroup_list, &before_mod_list,
-                                                       nullptr);
+               name = hgroup.get<HGRP_name>();
+               org_hgroup = master_hgroup_list.find_first<HGRP_name>(ocs::tom::Host(name));
 
-                  /*
-                   * !!! Modify master list temorarily 
-                   *     (find rollback below)
-                   */
-                  if (org_hgroup != nullptr) {
-                     org_hgroup_held = master_hgroup_list.extract(org_hgroup);
-                  }
-                  // the master list only borrows the element until the rollback below, the caller keeps owning it
-                  master_hgroup_list.push_back(ocs::tom::ElementPtr<ocs::tom::HGRP>::from_typed(hgroup));
-                  href_list = cqueue_get_hostlist(cqueue, master_hgroup_list);
-                  ret &= href_list_find_all_references(href_list,
-                                                       answer_list,
-                                                       master_hgroup_list,
-                                                       &after_mod_list,
-                                                       nullptr);
+               /*
+                * CS-2677: the host list is fetched again after the swap, not
+                * hoisted out of the two calls. For a queue that merely
+                * REFERENCES this group its own list is unaffected and one
+                * fetch would do -- but the host list of a cluster queue is
+                * now the member list of "@@<queue>", and for the queue that
+                * OWNS the group being modified that list is the very thing
+                * that changes. A hoisted pointer still refers to the old
+                * element's list, both resolutions then answer the same, the
+                * difference comes out empty, and the queue silently keeps
+                * queue instances for hosts it no longer reaches.
+                */
+               href_list = cqueue_get_hostlist(cqueue, master_hgroup_list);
+               ret &= href_list_find_all_references(href_list, answer_list, master_hgroup_list, &before_mod_list,
+                                                    nullptr);
 
-                  /*
-                   * Find the real set of hosts to be added/removed from
-                   * the list of QIs of the CQ
-                   */
-                  if (ret) {
-                     ret &= href_list_compare(rem_hosts.get(), answer_list,
-                                              after_mod_list.get(),
-                                              &real_rem_hosts,
-                                              nullptr, nullptr, nullptr);
-                     ret &= href_list_compare(add_hosts.get(), answer_list,
-                                              before_mod_list.get(),
-                                              &real_add_hosts,
-                                              nullptr, nullptr, nullptr);
-                  }
+               /*
+                * !!! Modify master list temorarily 
+                *     (find rollback below)
+                */
+               if (org_hgroup != nullptr) {
+                  org_hgroup_held = master_hgroup_list.extract(org_hgroup);
+               }
+               // the master list only borrows the element until the rollback below, the caller keeps owning it
+               master_hgroup_list.push_back(ocs::tom::ElementPtr<ocs::tom::HGRP>::from_typed(hgroup));
+               href_list = cqueue_get_hostlist(cqueue, master_hgroup_list);
+               ret &= href_list_find_all_references(href_list,
+                                                    answer_list,
+                                                    master_hgroup_list,
+                                                    &after_mod_list,
+                                                    nullptr);
 
-                  /*
-                   * Make a copy of CQ
-                   */
-                  if (ret) {
-                     const ocs::tom::List<ocs::tom::CQ> cqueue_list =
-                             hgroup.get_or_create<HGRP_cqueue_list>("");
+               /*
+                * Find the real set of hosts to be added/removed from
+                * the list of QIs of the CQ
+                */
+               if (ret) {
+                  ret &= href_list_compare(rem_hosts.get(), answer_list,
+                                           after_mod_list.get(),
+                                           &real_rem_hosts,
+                                           nullptr, nullptr, nullptr);
+                  ret &= href_list_compare(add_hosts.get(), answer_list,
+                                           before_mod_list.get(),
+                                           &real_add_hosts,
+                                           nullptr, nullptr, nullptr);
+               }
 
-                     new_cqueue = cqueue_list.push_back(cqueue.clone());
-                  }
+               /*
+                * Make a copy of CQ
+                */
+               if (ret) {
+                  const ocs::tom::List<ocs::tom::CQ> cqueue_list =
+                          hgroup.get_or_create<HGRP_cqueue_list>("");
 
-                  /*
-                   * Mopdify QIs of CQ
-                   */
-                  if (ret) {
-                     bool refresh_all_values = ((add_hosts != nullptr) || (rem_hosts != nullptr)) ? true : false;
+                  new_cqueue = cqueue_list.push_back(cqueue.clone());
+               }
 
-                     ret &= cqueue_handle_qinstances(packet, task, new_cqueue, answer_list, reduced_elem,
-                                                     real_add_hosts.get(), real_rem_hosts.get(), refresh_all_values,
-                                                     monitor, master_hgroup_list, master_cqueue_list);
-                  }
+               /*
+                * Mopdify QIs of CQ
+                */
+               if (ret) {
+                  bool refresh_all_values = ((add_hosts != nullptr) || (rem_hosts != nullptr)) ? true : false;
 
-                  /*
-                   * Free all temorarily allocated memory
-                   */
-                  after_mod_list.reset();
-                  before_mod_list.reset();
-                  real_add_hosts.reset();
-                  real_rem_hosts.reset();
+                  ret &= cqueue_handle_qinstances(packet, task, new_cqueue, answer_list, reduced_elem,
+                                                  real_add_hosts.get(), real_rem_hosts.get(), refresh_all_values,
+                                                  monitor, master_hgroup_list, master_cqueue_list);
+               }
 
-                  /*
-                   * !!! Rollback of masterlist modification
-                   * (the borrowed element goes back to the caller without being freed)
-                   */
-                  static_cast<void>(master_hgroup_list.extract(hgroup).release());
-                  if (org_hgroup_held != nullptr) {
-                     master_hgroup_list.push_back(std::move(org_hgroup_held));
-                  }
+               /*
+                * Free all temorarily allocated memory
+                */
+               after_mod_list.reset();
+               before_mod_list.reset();
+               real_add_hosts.reset();
+               real_rem_hosts.reset();
 
-                  /*
-                   * Skip other CQs if this failed
-                   */
-                  if (!ret) {
-                     break;
-                  }
+               /*
+                * !!! Rollback of masterlist modification
+                * (the borrowed element goes back to the caller without being freed)
+                */
+               static_cast<void>(master_hgroup_list.extract(hgroup).release());
+               if (org_hgroup_held != nullptr) {
+                  master_hgroup_list.push_back(std::move(org_hgroup_held));
+               }
+
+               /*
+                * Skip other CQs if this failed
+                */
+               if (!ret) {
+                  break;
                }
             }
             if (!ret) {
