@@ -383,16 +383,18 @@ rqs_host_booking_name(std::string &buffer, const char *limit_name, const char *h
 /**
  * @brief Number of hosts on which a parallel job can still book a HOST consumable limit
  *
- * Every host of the job books the amount the job requests once. The amount used is taken the
- * same way ri_slots_by_time() takes it: the current utilization, or the maximum utilization over
- * the time frame of the job for resource reservation and when reservations are scheduled. With
- * different amounts for the master and the slave tasks (-scope) the larger one is used.
+ * Every host of the job books the amount the job requests globally or for its slave tasks once.
+ * A request for the master task only (-scope master) is booked once per job, on the master host,
+ * so it is not counted per host. The amount used is taken the same way ri_slots_by_time() takes
+ * it: the current utilization, or the maximum utilization over the time frame of the job for
+ * resource reservation and when reservations are scheduled.
  *
  * @param[in] a          the assignment
  * @param[in] raw_centry the complex definition of the limit
  * @param[in] limit      the limit, RQRL_dvalue is already evaluated
  * @param[in] rue_name   name of the usage entry of the limit instance in RQRL_usage
- * @return the number of hosts, INT_MAX if the job does not request the complex
+ * @return the number of hosts, INT_MAX if the job does not request the complex globally or for its
+ *         slave tasks
  */
 static int
 rqs_host_budget(sge_assignment_t *a, const ocs::tom::ConstElement<ocs::tom::CE> raw_centry,
@@ -401,7 +403,7 @@ rqs_host_budget(sge_assignment_t *a, const ocs::tom::ConstElement<ocs::tom::CE> 
 
    const char *name = raw_centry.get<CE_name>();
    double request = 0.0;
-   for (uint32_t scope : {JRS_SCOPE_GLOBAL, JRS_SCOPE_MASTER, JRS_SCOPE_SLAVE}) {
+   for (uint32_t scope : {JRS_SCOPE_GLOBAL, JRS_SCOPE_SLAVE}) {
       double value = 0.0;
       if (job_get_contribution_by_scope(a->job, name, &value, raw_centry, scope)) {
          request = std::max(request, value);
