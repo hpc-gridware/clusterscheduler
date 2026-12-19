@@ -57,8 +57,10 @@
 #include "uti/sge_stdlib.h"
 #include "test_cl_number.h"
 
-/* shutdown when test client can't connect for more than 15 min */
-#define SGE_TEST_VIRTUAL_CLIENT_SHUTDOWN_TIMEOUT 15*60   ///< How long the virtual client waits for its shutdown to complete
+/** @brief Seconds a client that got a message keeps running while no further message arrives */
+constexpr time_t SGE_TEST_VIRTUAL_CLIENT_SHUTDOWN_TIMEOUT = 15 * 60;
+/** @brief Seconds a client waits for the first message from the virtual qmaster before it gives up */
+constexpr time_t SGE_TEST_VIRTUAL_CLIENT_CONNECT_TIMEOUT = 5 * 60;
 #define DATA_SIZE 5000   ///< Size of one test package, in bytes
 /** @brief Defined to make the client count the packages it sent */
 #define PACKAGE_COUNTER
@@ -93,8 +95,18 @@ void sighandler_client(
 }
 
 /** @brief Run the test
+ *
+ * The client waits SGE_TEST_VIRTUAL_CLIENT_CONNECT_TIMEOUT seconds (5 min) for the first answer of
+ * the virtual qmaster and exits when none arrives. The testsuite starts the clients shortly before
+ * the virtual qmaster, so the wait covers that start-up gap; a client left over from a failed run no
+ * longer lingers for 15 min. Once an answer arrived, each further answer restarts the
+ * SGE_TEST_VIRTUAL_CLIENT_SHUTDOWN_TIMEOUT period (15 min), and a lost connection ends the client.
+ * With `no_output` neither the per second message count nor the per attempt
+ * "Waiting for connection" line is printed.
+ *
  * @param argc argument count
- * @param argv arguments
+ * @param argv arguments: debug level, virtual qmaster port, virtual qmaster host, reconnect
+ *             (1: new connection for each request), optional `no_output`
  * @return 0 on success, 1 on a usage error or failure
  */
 extern int main(int argc, char **argv) {
@@ -142,7 +154,7 @@ extern int main(int argc, char **argv) {
    sigaction(SIGPIPE, &sa, nullptr);
 
    gettimeofday(&now, nullptr);
-   shutdown_time = now.tv_sec + SGE_TEST_VIRTUAL_CLIENT_SHUTDOWN_TIMEOUT;
+   shutdown_time = now.tv_sec + SGE_TEST_VIRTUAL_CLIENT_CONNECT_TIMEOUT;
 
    printf("virtual gdi client is connecting to the virtual qmaster for each request.\n");
 
@@ -253,7 +265,9 @@ extern int main(int argc, char **argv) {
                printf("cl_commlib_send_message returned: %s\n", cl_get_error_text(retval));
                do_shutdown = 1;
             } else {
-               printf("Waiting for connection to virtual_qmaster ...\n");
+               if (!no_output) {
+                  printf("Waiting for connection to virtual_qmaster ...\n");
+               }
                cl_commlib_trigger(handle, 1);
             }
          }

@@ -54,8 +54,10 @@
 #include "basis_types.h"
 #include "test_cl_number.h"
 
-/* shutdown when test client can't connect for more than 15 min */
-#define SGE_TEST_VIRTUAL_CLIENT_SHUTDOWN_TIMEOUT 15*60   ///< How long the virtual client waits for its shutdown to complete
+/** @brief Seconds a client that got a message keeps running while no further message arrives */
+constexpr time_t SGE_TEST_VIRTUAL_CLIENT_SHUTDOWN_TIMEOUT = 15 * 60;
+/** @brief Seconds a client waits for the first message from the virtual qmaster before it gives up */
+constexpr time_t SGE_TEST_VIRTUAL_CLIENT_CONNECT_TIMEOUT = 5 * 60;
 
 /* counters */
 static int snd_messages = 0;
@@ -87,8 +89,16 @@ void sighandler_client(
 }
 
 /** @brief Run the test
+ *
+ * The client waits SGE_TEST_VIRTUAL_CLIENT_CONNECT_TIMEOUT seconds (5 min) for the first message of
+ * the virtual qmaster and exits when none arrives. The testsuite starts the client shortly before
+ * the virtual qmaster, so the wait covers that start-up gap; a client left over from a failed run no
+ * longer lingers for 15 min. Once a message arrived, each further message restarts the
+ * SGE_TEST_VIRTUAL_CLIENT_SHUTDOWN_TIMEOUT period (15 min), and a lost connection ends the client.
+ * With `no_output` the per second status line is not printed.
+ *
  * @param argc argument count
- * @param argv arguments
+ * @param argv arguments: debug level, virtual qmaster port, virtual qmaster host, optional `no_output`
  * @return 0 on success, 1 on a usage error or failure
  */
 extern int main(int argc, char **argv) {
@@ -122,7 +132,7 @@ extern int main(int argc, char **argv) {
    sigaction(SIGPIPE, &sa, nullptr);
 
    gettimeofday(&now, nullptr);
-   shutdown_time = now.tv_sec + SGE_TEST_VIRTUAL_CLIENT_SHUTDOWN_TIMEOUT;
+   shutdown_time = now.tv_sec + SGE_TEST_VIRTUAL_CLIENT_CONNECT_TIMEOUT;
 
 
    printf("startup commlib ...\n");
