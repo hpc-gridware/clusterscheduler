@@ -780,7 +780,15 @@ parallel_check_and_debit_rqs_slots(sge_assignment_t *a, const char *host, const 
          limit_name.assign(rule_name).append(1, '=').append(rue_name);
          if (const auto rql = a->limit_list->find_first<RQL_name>(limit_name.c_str());
              rql != nullptr) {
-            *slots = std::min(*slots, rql.get<RQL_slots>());
+            // A limit that was found exceeded is cached with its result, but its slot count can
+            // still be the initial INT_MAX. A queue instance that was not sorted out itself, e.g.
+            // because its host is still visited for another queue instance, must not pass such a
+            // limit (CS-3621).
+            if (rql.get<RQL_result>() != DISPATCH_OK) {
+               *slots = 0;
+            } else {
+               *slots = std::min(*slots, rql.get<RQL_slots>());
+            }
          } else {
             *slots = 0;
          }
