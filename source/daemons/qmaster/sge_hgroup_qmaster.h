@@ -70,7 +70,7 @@ hgroup_refresh_matcher_caches(ocs::tom::List<ocs::tom::HGRP> master_hgroup_list,
 /* CS-2438 chunk 7: install the queue copies a membership change produced, and
  * discard them if the change is abandoned. Shared with the @exec_hosts sync. */
 void
-hgroup_commit(ocs::tom::Element<ocs::tom::HGRP> hgroup, uint64_t gdi_session);
+hgroup_commit(ocs::tom::Element<ocs::tom::HGRP> hgroup, uint64_t gdi_session, monitoring_t *monitor);
 
 void
 hgroup_rollback_cqueues(ocs::tom::Element<ocs::tom::HGRP> hgroup);

@@ -951,7 +951,7 @@ host_sync_exec_hostgroup(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitor
    }
 
    /* installs the modified queues and sends their QINSTANCE add/mod/del events */
-   hgroup_commit(hgrp, gdi_session);
+   hgroup_commit(hgrp, gdi_session, monitor);
 
    answer_list_output(&answer_list);
 

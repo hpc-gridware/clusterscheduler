@@ -40,6 +40,8 @@
 #include <cctype>
 #include <cstring>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "uti/ocs_Pattern.h"
 #include "uti/ocs_string_format.h"
@@ -61,8 +63,10 @@
 #include "sgeobj/tom/ocs_tom_HR.h"
 #include "sgeobj/tom/ocs_tom_QU.h"
 #include "sgeobj/tom/ocs_tom_AN.h"
+#include "sgeobj/tom/ocs_tom_ASOLIST.h"
 #include "sgeobj/tom/ocs_tom_EH.h"
 #include "sgeobj/tom/ocs_tom_HGRP.h"
+#include "sgeobj/tom/ocs_tom_SO.h"
 #include "sgeobj/tom/ocs_tom_ST.h"
 #include "tom/ocs_List.h"
 
@@ -76,6 +80,7 @@
 #include "sge_host_qmaster.h"
 #include "sge_utility_qmaster.h"
 #include "sge_persistence_qmaster.h"
+#include "sge_subordinate_qmaster.h"
 #include "msg_common.h"
 #include "msg_qmaster.h"
 
@@ -407,23 +412,69 @@ hgroup_mod_hostlist(const ocs::tom::Element<ocs::tom::HGRP> hgroup, ocs::tom::Li
    DRETURN(ret);
 }
 
+/** @brief Is slot-wise subordination configured anywhere?
+ *
+ * Looks at the subordinate lists of all cluster queues, the default and every
+ * host or host group override, for an entry with a slot-wise threshold
+ * (`SO_slots_sum` > 0). One scan of the queue list, so that hgroup_commit() can
+ * skip the per instance slot-wise checks when no slot-wise tree can exist.
+ *
+ * @param master_cqueue_list the cluster queues
+ * @return true if at least one subordinate list is slot-wise
+ */
+static bool
+ocs_hgroup_has_slotwise_subordination(const ocs::tom::ConstList<ocs::tom::CQ> master_cqueue_list) {
+   for (const auto cqueue : master_cqueue_list) {
+      for (const auto aso : cqueue.get<CQ_subordinate_list>()) {
+         for (const auto so : aso.get<ASOLIST_value>()) {
+            if (so.get<SO_slots_sum>() > 0) {
+               return true;
+            }
+         }
+      }
+   }
+   return false;
+}
+
 /** @brief Make the pending changes to a host group permanent
+ *
+ * Installs the queue copies the membership change produced in the master list
+ * and sends their queue instance events. Afterwards the slot-wise
+ * subordination check runs for every queue instance the change added or
+ * altered (CS-3615): since the queue host groups of CS-2677 the instances of a
+ * new cluster queue, or of a queue that gains hosts, are created here and not
+ * in cqueue_success(), and a slot-wise tree that is already above its
+ * threshold has to (un)suspend at once, not at the next job start or end.
+ * The check needs the instances in the master list, hence after the loop.
+ * It is skipped as a whole when no cluster queue has a slot-wise subordinate
+ * list (one scan of the queue list per call).
  *
  * @param hgroup the host group
  * @param gdi_session the session the change belongs to
+ * @param monitor for monitoring qmaster threads
  */
 void
-hgroup_commit(const ocs::tom::Element<ocs::tom::HGRP> hgroup, const uint64_t gdi_session) {
+hgroup_commit(const ocs::tom::Element<ocs::tom::HGRP> hgroup, const uint64_t gdi_session, monitoring_t *monitor) {
    DENTER(TOP_LAYER);
 
    const auto master_cqueue_list = ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>();
    ocs::tom::List<ocs::tom::CQ> cqueue_list = hgroup.get<HGRP_cqueue_list>();
    ocs::tom::Element<ocs::tom::CQ> next_cqueue = cqueue_list.front();
    ocs::tom::Element<ocs::tom::CQ> cqueue = nullptr;
+   // queue and host of every instance added or altered; cqueue_commit() resets the tags
+   std::vector<std::pair<std::string, std::string>> changed_qinstances;
 
    while ((cqueue = next_cqueue)) {
       const char *name = cqueue.get<CQ_name>();
       const ocs::tom::Element<ocs::tom::CQ> org_queue = master_cqueue_list.find_first<CQ_name>(name);
+
+      for (const auto qinstance : cqueue.get<CQ_qinstances>()) {
+         const uint32_t tag = qinstance.get<QU_tag>();
+
+         if (tag != SGE_QI_TAG_DEFAULT && tag != SGE_QI_TAG_DEL) {
+            changed_qinstances.emplace_back(name, qinstance.get<QU_qhostname>().c_str());
+         }
+      }
 
       next_cqueue = cqueue.next();
       cqueue_commit(cqueue, gdi_session);
@@ -434,6 +485,25 @@ hgroup_commit(const ocs::tom::Element<ocs::tom::HGRP> hgroup, const uint64_t gdi
       master_cqueue_list.push_back(std::move(committed));
    }
    hgroup.set<HGRP_cqueue_list>(nullptr);
+
+   // without any slot-wise subordinate list there is nothing to check, and a big
+   // host group change must not pay a queue list scan per instance for it
+   if (!changed_qinstances.empty() && !ocs_hgroup_has_slotwise_subordination(master_cqueue_list)) {
+      changed_qinstances.clear();
+   }
+   for (const auto &[queue_name, hostname] : changed_qinstances) {
+      const auto installed = master_cqueue_list.find_first<CQ_name>(queue_name.c_str());
+
+      if (installed == nullptr) {
+         continue;
+      }
+      const auto qinstance = installed.find_first_in_rw<CQ_qinstances, QU_qhostname>(hostname.c_str());
+
+      if (qinstance != nullptr) {
+         do_slotwise_x_on_subordinate_check(qinstance, false, false, monitor);
+         do_slotwise_x_on_subordinate_check(qinstance, true, false, monitor);
+      }
+   }
    DRETURN_VOID;
 }
 
@@ -1207,7 +1277,7 @@ hgroup_success(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::E
    /*
     * QI add or delete events. Finalize operation.
     */
-   hgroup_commit(hgroup, packet->gdi_session);
+   hgroup_commit(hgroup, packet->gdi_session, monitor);
 
    DRETURN(0);
 }
