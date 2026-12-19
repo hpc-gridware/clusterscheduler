@@ -136,6 +136,13 @@ target_link_libraries(test_comm_close_ack PRIVATE comm commlists uti ${SGE_LIBS}
 add_test(NAME test_comm_close_ack COMMAND test_comm_close_ack)
 set_tests_properties(test_comm_close_ack PROPERTIES TIMEOUT 300)
 
+# CS-3158: the last message of a client survives its shutdown with ignored timeouts, the wait for it is bounded
+add_executable(test_comm_shutdown_ccrm test_comm_shutdown_ccrm.cc)
+target_include_directories(test_comm_shutdown_ccrm PRIVATE "./")
+target_link_libraries(test_comm_shutdown_ccrm PRIVATE comm commlists uti ${SGE_LIBS})
+add_test(NAME test_comm_shutdown_ccrm COMMAND test_comm_shutdown_ccrm)
+set_tests_properties(test_comm_shutdown_ccrm PROPERTIES TIMEOUT 120)
+
 # the list programs of libs/comm and libs/comm/lists, module tests since CS-3262 step 8a: they pin the lists before the
 # containers are replaced
 foreach (list_test test_comm_string_list test_cl_parameter_list test_cl_util test_cl_thread
@@ -155,5 +162,6 @@ if (INSTALL_SGE_TEST)
            test_comm_handle_api test_comm_close_receive test_comm_message_list test_comm_connection_list
            test_comm_string_list test_cl_parameter_list test_cl_util test_cl_thread test_cl_thread_list
            test_cl_hostalias_list test_comm_ssl_setup test_comm_handle_lifecycle test_comm_close_ack
+           test_comm_shutdown_ccrm
            DESTINATION testbin/${SGE_ARCH})
 endif ()
