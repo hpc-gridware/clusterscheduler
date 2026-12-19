@@ -107,7 +107,7 @@ int delete_qrsh_pid_file() {
  * @return 0 if function finishes correctly, 1 if the config entry
  *         `qrsh_control_port` does not exist, 2 if it contains illegal data,
  *         3 if opening the socket failed, 4 if the hostname cannot be
- *         resolved, 5 if connecting to the socket fails, 6 if writing the data
+ *         resolved or has no IPv4 address, 5 if connecting to the socket fails, 6 if writing the data
  *         fails
  */
 int write_to_qrsh(const char *data) {
@@ -170,8 +170,15 @@ int write_to_qrsh(const char *data) {
       close(sock);
       return 4;
    }
+   // CS-3501: the address was copied with its own length into the 4-byte sin_addr, an IPv6 one overflowed it
+   if (hp->h_addrtype != AF_INET || hp->h_length != static_cast<int>(sizeof(server.sin_addr)) ||
+       hp->h_addr == nullptr) {
+      shepherd_trace("%s: no IPv4 address", host);
+      close(sock);
+      return 4;
+   }
 
-   memcpy((char *) &server.sin_addr, (char *) hp->h_addr, hp->h_length);
+   memcpy(&server.sin_addr, hp->h_addr, sizeof(server.sin_addr));
    server.sin_port = htons(port);
  
    if (connect(sock, (struct sockaddr *) &server, sizeof server) == -1) {

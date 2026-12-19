@@ -37,6 +37,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstring>
+#include <arpa/inet.h>
 #include <netdb.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
@@ -455,6 +456,92 @@ static struct hostent *failing_gethostbyname(const char * /*name*/, int *system_
    return nullptr;
 }
 
+/// the short name the IPv6 resolver of the CS-3501 checks gives, without a domain
+static constexpr const char *IPV6_HOST_NAME = "ipv6host";
+
+/**
+ * @brief Make the resolver result of a host known by an IPv6 address only (CS-3501)
+ *
+ * @param[out] addr receives the address 2001:db8::1, 16 bytes
+ * @return a deep copy made by sge_copy_hostent(), to be released with sge_free_hostent(), or nullptr
+ */
+static struct hostent *make_ipv6_hostent(struct in6_addr &addr) {
+   if (inet_pton(AF_INET6, "2001:db8::1", &addr) != 1) {
+      return nullptr;
+   }
+   char *addr_list[] = {reinterpret_cast<char *>(&addr), nullptr};
+   char *aliases[] = {nullptr};
+   struct hostent he{};
+   he.h_name = const_cast<char *>(IPV6_HOST_NAME);
+   he.h_aliases = aliases;
+   he.h_addrtype = AF_INET6;
+   he.h_length = sizeof(addr);
+   he.h_addr_list = addr_list;
+   return sge_copy_hostent(&he);
+}
+
+/**
+ * @brief A replacement for sge_gethostbyname() that gives a short name and an IPv6 address (CS-3501)
+ *
+ * The short name makes component_resolve_hosts() ask again by address, the path that copied the 16 bytes of the
+ * address into an 8-byte buffer.
+ *
+ * @param name unused
+ * @param[out] system_error_retval receives 0
+ * @return the result of make_ipv6_hostent()
+ */
+static struct hostent *ipv6_gethostbyname(const char * /*name*/, int *system_error_retval) {
+   mark_hook_reached();
+   if (system_error_retval != nullptr) {
+      *system_error_retval = 0;
+   }
+   struct in6_addr addr{};
+   return make_ipv6_hostent(addr);
+}
+
+/**
+ * @brief CS-3501: a host the resolver knows by a short name and an IPv6 address keeps the short name
+ *
+ * The address was copied with its length of 16 bytes into an 8-byte buffer on the stack, and its first 4 bytes were
+ * then looked up as an IPv4 address; that lookup failed and aborted the process, or a stack protector did.
+ *
+ * @return true if the child got the short name as both host names and came back
+ */
+static bool check_ipv6_host_keeps_short_name() {
+   return run_in_child([](const std::string &) {
+      ocs_component_set_gethostbyname_func(ipv6_gethostbyname);
+      const char *qualified = component_get_qualified_hostname();
+      const char *unqualified = component_get_unqualified_hostname();
+      const bool ok = qualified != nullptr && strcmp(qualified, IPV6_HOST_NAME) == 0 &&
+                      unqualified != nullptr && strcmp(unqualified, IPV6_HOST_NAME) == 0;
+      if (!ok) {
+         printf("      qualified >%s<, unqualified >%s<\n", qualified != nullptr ? qualified : "(null)",
+                unqualified != nullptr ? unqualified : "(null)");
+      }
+      return ok ? 0 : 1;
+   }, ChildEnd::EXIT_0, true);
+}
+
+/**
+ * @brief CS-3501: sge_copy_hostent() copies an IPv6 address in full
+ *
+ * The copy took 4 bytes per address and kept h_length 16, so a reader of the copy read past the buffer.
+ *
+ * @return true if the copy has the length and all 16 bytes of the address
+ */
+static bool check_copy_hostent_keeps_ipv6_address() {
+   struct in6_addr addr{};
+   struct hostent *he = make_ipv6_hostent(addr);
+   if (he == nullptr) {
+      return false;
+   }
+   const bool ok = he->h_addrtype == AF_INET6 && he->h_length == static_cast<int>(sizeof(addr)) &&
+                   he->h_addr_list[0] != nullptr && memcmp(he->h_addr_list[0], &addr, sizeof(addr)) == 0 &&
+                   he->h_addr_list[1] == nullptr;
+   sge_free_hostent(&he);
+   return ok;
+}
+
 /**
  * @brief CS-3499: a failed lookup of the user name aborts the process instead of deadlocking it
  *
@@ -565,6 +652,12 @@ int main(int /*argc*/, char * /*argv*/[]) {
          check_unresolvable_host_aborts());
    CHECK(id++, "component_get_auth_info() exits instead of hanging without a bootstrap file",
          check_bootstrap_error_does_not_deadlock());
+
+   printf("\n--- AUTHINFO: a host known by an IPv6 address only (CS-3501) ---\n");
+   CHECK(id++, "a short name with an IPv6 address is kept as both host names",
+         check_ipv6_host_keeps_short_name());
+   CHECK(id++, "sge_copy_hostent() copies all 16 bytes of an IPv6 address",
+         check_copy_hostent_keeps_ipv6_address());
 
    // Must happen before anything asks Bootstrap anything -- it caches on first use.
    const std::string private_root = setup_private_bootstrap();

@@ -1731,7 +1731,8 @@ int cl_com_free_handle_statistic(cl_com_handle_statistic_t **statistic) {
 
 /** @brief Take the part of a resolver result the commlib uses
  *
- * Copies the official name, the aliases and the addresses; the addresses stay in network byte order.
+ * Copies the official name, the aliases and the addresses; the addresses stay in network byte order. The commlib
+ * knows IPv4 only, the addresses of any other family are left out instead of cut to 4 bytes (CS-3501).
  *
  * @param he the resolver result
  * @return the name, the aliases and the addresses of @p he
@@ -1744,7 +1745,8 @@ cl_com_hostent_t ocs_commlib_hostent_value(const struct hostent &he) {
    for (char **alias = he.h_aliases; alias != nullptr && *alias != nullptr; ++alias) {
       value.aliases.emplace_back(*alias);
    }
-   for (char **address = he.h_addr_list; address != nullptr && *address != nullptr; ++address) {
+   const bool is_ipv4 = he.h_addrtype == AF_INET && he.h_length == static_cast<int>(sizeof(struct in_addr));
+   for (char **address = he.h_addr_list; is_ipv4 && address != nullptr && *address != nullptr; ++address) {
       struct in_addr in{};
       memcpy(&in, *address, sizeof(in));
       value.addresses.push_back(in);
@@ -1858,13 +1860,13 @@ static int cl_com_gethostbyname(const char *hostname_unresolved, std::optional<c
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_UNKNOWN_HOST_ERROR));
       return CL_RETVAL_UNKNOWN_HOST_ERROR;
    }
-   if (he->h_addr == nullptr) {
-      sge_free_hostent(&he);
-      return CL_RETVAL_IP_NOT_RESOLVED_ERROR;
-   }
-
    hostent = ocs_commlib_hostent_value(*he);
    sge_free_hostent(&he);
+   // no address, or none of the IPv4 family (CS-3501): the callers take the first address
+   if (hostent->addresses.empty()) {
+      hostent.reset();
+      return CL_RETVAL_IP_NOT_RESOLVED_ERROR;
+   }
 #if CL_DO_COMMUNICATION_DEBUG
    cl_com_print_host_info(&*hostent);
 #endif
@@ -1891,13 +1893,13 @@ static int cl_com_gethostbyaddr(const struct in_addr *addr, std::optional<cl_com
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_UNKNOWN_HOST_ERROR));
       return CL_RETVAL_UNKNOWN_HOST_ERROR;
    }
-   if (he->h_addr == nullptr) {
-      sge_free_hostent(&he);
-      return CL_RETVAL_IP_NOT_RESOLVED_ERROR;
-   }
-
    hostent = ocs_commlib_hostent_value(*he);
    sge_free_hostent(&he);
+   // no address, or none of the IPv4 family (CS-3501): the callers take the first address
+   if (hostent->addresses.empty()) {
+      hostent.reset();
+      return CL_RETVAL_IP_NOT_RESOLVED_ERROR;
+   }
 #if CL_DO_COMMUNICATION_DEBUG
    cl_com_print_host_info(&*hostent);
 #endif
