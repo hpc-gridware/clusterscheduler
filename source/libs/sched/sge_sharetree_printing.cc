@@ -43,16 +43,16 @@
  */
 
 #include <cstring>
+#include <optional>
 #include <string>
+#include <type_traits>
+#include <variant>
 #include <vector>
-#include <pthread.h>
 
 #include "uti/ocs_Bits.h"
-#include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_string_format.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_log.h"
-#include "uti/sge_mtutil.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 #include "uti/sge_time.h"
@@ -78,56 +78,69 @@
 #include "sge_sharetree_printing.h"
 #include "sgeee.h"
 
-/** @brief Type of one printable field of a share tree node */
-typedef enum {
-   ULONG_T=0,   ///< Unsigned integer
-   DATE_T,      ///< Time value, printed as a date when `format_times` is set
-   STRING_T,    ///< String
-   DOUBLE_T     ///< Floating point value
-} item_type_t;
+namespace {
+   /** @brief The values of the share tree node being printed
+    *
+    * One instance per printed node, owned by print_node(), so that renders in different threads share no
+    * state (CS-3619). Up to CS-3619 these were variables of this module, and every render was serialised by a
+    * process wide mutex.
+    */
+   struct NodeValues {
+      uint64_t current_time{0};          ///< curr_time: the time the node is printed
+      uint64_t time_stamp{0};            ///< usage_time: the time stamp of the usage
+      const char *node_name{nullptr};    ///< node_name: the full name of the node
+      const char *user_name{nullptr};    ///< user_name: the user the node stands for, or ""
+      const char *project_name{nullptr}; ///< project_name: the project of the node, or ""
+      uint32_t shares{0};                ///< shares: the configured shares
+      uint32_t job_count{0};             ///< job_count: the number of jobs below the node
+      double level{0};                   ///< level%: the proportion of the shares among the siblings
+      double total{0};                   ///< total%: the proportion of the shares in the tree
+      double lt_share{0};                ///< long_target_share
+      double st_share{0};                ///< short_target_share
+      double actual_share{0};            ///< actual_share
+      double combined_usage{0};          ///< usage: the combined usage
+      double cpu{0};                     ///< cpu: the cpu usage
+      double mem{0};                     ///< mem: the memory usage
+      double io{0};                      ///< io: the io usage
+      double ltcpu{0};                   ///< ltcpu: the long term cpu usage
+      double ltmem{0};                   ///< ltmem: the long term memory usage
+      double ltio{0};                    ///< ltio: the long term io usage
+   };
 
-/** @brief One printable field of a share tree node */
-struct item_t {
-   const char *name;   ///< Field name, as it appears in the header and in `field_names`
-   item_type_t type;   ///< How to render `val`
-   void *val;          ///< Pointer to the value, interpreted according to `type`
-};
+   /** @brief One printable field of a share tree node
+    *
+    * The member it is read from decides how it is rendered: a uint32_t as unsigned integer, a uint64_t as time
+    * (as a date when `format_times` is set), a double as floating point value, a const char * as string.
+    */
+   struct item_t {
+      const char *name; ///< Field name, as it appears in the header and in `field_names`
+      std::variant<uint32_t NodeValues::*, uint64_t NodeValues::*, double NodeValues::*,
+                   const char *NodeValues::*> member; ///< The member of NodeValues holding the value
+   };
 
-
-/* This module uses a number of module global variables.
- * Access to these variables will be locked using this mutex.
- */
-static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
-
-static double mem, cpu, io, ltmem, ltcpu, ltio, level, total,
-       lt_share, st_share, actual_share, combined_usage;
-static uint64_t current_time, time_stamp;
-static uint32_t shares, job_count;
-static const char *node_name, *user_name, *project_name;
-
-static const item_t item[] = {
-    { "curr_time", DATE_T, &current_time },
-    { "usage_time", DATE_T, &time_stamp },
-    { "node_name", STRING_T, &node_name },
-    { "user_name", STRING_T, &user_name },
-    { "project_name", STRING_T, &project_name },
-    { "shares", ULONG_T, &shares },
-    { "job_count", ULONG_T, &job_count },
-    { "level%", DOUBLE_T, &level },
-    { "total%", DOUBLE_T, &total },
-    { "long_target_share", DOUBLE_T, &lt_share },
-    { "short_target_share", DOUBLE_T, &st_share },
-    { "actual_share", DOUBLE_T, &actual_share },
-    { "usage", DOUBLE_T, &combined_usage },
-    { "cpu", DOUBLE_T, &cpu },
-    { "mem", DOUBLE_T, &mem },
-    { "io", DOUBLE_T, &io },
-    { "ltcpu", DOUBLE_T, &ltcpu },
-    { "ltmem", DOUBLE_T, &ltmem },
-    { "ltio", DOUBLE_T, &ltio }
-};
-
-static const int items = sizeof(item) / sizeof(item_t);
+   /** @brief The printable fields, in the order of the header */
+   constexpr item_t item[] = {
+       { "curr_time", &NodeValues::current_time },
+       { "usage_time", &NodeValues::time_stamp },
+       { "node_name", &NodeValues::node_name },
+       { "user_name", &NodeValues::user_name },
+       { "project_name", &NodeValues::project_name },
+       { "shares", &NodeValues::shares },
+       { "job_count", &NodeValues::job_count },
+       { "level%", &NodeValues::level },
+       { "total%", &NodeValues::total },
+       { "long_target_share", &NodeValues::lt_share },
+       { "short_target_share", &NodeValues::st_share },
+       { "actual_share", &NodeValues::actual_share },
+       { "usage", &NodeValues::combined_usage },
+       { "cpu", &NodeValues::cpu },
+       { "mem", &NodeValues::mem },
+       { "io", &NodeValues::io },
+       { "ltcpu", &NodeValues::ltcpu },
+       { "ltmem", &NodeValues::ltmem },
+       { "ltio", &NodeValues::ltio }
+   };
+}
 
 /* ------------- static functions ---------------- */
 
@@ -191,66 +204,65 @@ get_usage_value(const ocs::tom::ConstList<ocs::tom::UA> usage, const char *name)
  * @brief Print one field of a sharetree node
  *
  * Appends the field to the text form and/or writes it as key and value to the JSON writer. A non-zero
- * DATE_T value is printed as formatted time if @p format requests it, otherwise as plain number.
+ * time value is printed as formatted time if @p format requests it, otherwise as plain number.
  *
  * @param out    the text form is appended here, or nullptr
  * @param writer the JSON form is written here, or nullptr
  * @param field  the field to print
+ * @param values the values of the node, the field is read from them
  * @param format the output format
  * @return nothing
  */
 static void
-print_field(std::string *out, rapidjson::Writer<rapidjson::StringBuffer> *writer, const item_t *field,
-            const format_t *format) {
+print_field(std::string *out, rapidjson::Writer<rapidjson::StringBuffer> *writer, const item_t &field,
+            const NodeValues &values, const format_t *format) {
    // print item name (key in case of json)
    if (out != nullptr && format->name_format) {
-      ocs::uti::sprintf_append(*out, "%s=", field->name);
+      ocs::uti::sprintf_append(*out, "%s=", field.name);
    }
    if (writer != nullptr) {
-      writer->Key(field->name);
+      writer->Key(field.name);
    }
 
    // print item data
-   switch (field->type) {
-      case ULONG_T:
+   std::visit([out, writer, &values, format](const auto member) {
+      const auto value = values.*member;
+      using value_t = std::remove_cv_t<decltype(value)>;
+      if constexpr (std::is_same_v<value_t, uint32_t>) {
          if (out != nullptr) {
-            ocs::uti::append_number(*out, *static_cast<uint32_t *>(field->val));
+            ocs::uti::append_number(*out, value);
          }
          if (writer != nullptr) {
-            writer->Uint64(*(uint32_t *) field->val);
+            writer->Uint64(value);
          }
-         break;
-      case DATE_T: {
-         uint64_t t = *(uint64_t *) field->val;
+      } else if constexpr (std::is_same_v<value_t, uint64_t>) {
          if (out != nullptr) {
-            if (t && format->format_times) {
-               ocs::uti::sprintf_append(*out, format->str_format, ocs_ctime64(t).c_str());
+            if (value && format->format_times) {
+               ocs::uti::sprintf_append(*out, format->str_format, ocs_ctime64(value).c_str());
             } else {
-               ocs::uti::append_number(*out, t);
+               ocs::uti::append_number(*out, value);
             }
          }
          if (writer != nullptr) {
-            writer->Uint64(t);
+            writer->Uint64(value);
+         }
+      } else if constexpr (std::is_same_v<value_t, double>) {
+         if (out != nullptr) {
+            ocs::uti::sprintf_append(*out, "%f", value);
+         }
+         if (writer != nullptr) {
+            writer->Double(value);
+         }
+      } else {
+         static_assert(std::is_same_v<value_t, const char *>, "unhandled type of a share tree field");
+         if (out != nullptr) {
+            ocs::uti::sprintf_append(*out, format->str_format, value);
+         }
+         if (writer != nullptr) {
+            writer->String(value);
          }
       }
-         break;
-      case DOUBLE_T:
-         if (out != nullptr) {
-            ocs::uti::sprintf_append(*out, "%f", *(double *) field->val);
-         }
-         if (writer != nullptr) {
-            writer->Double(*(double *) field->val);
-         }
-         break;
-      case STRING_T:
-         if (out != nullptr) {
-            ocs::uti::sprintf_append(*out, format->str_format, *(char **) field->val);
-         }
-         if (writer != nullptr) {
-            writer->String(*(char **) field->val);
-         }
-         break;
-   }
+   }, field.member);
 
    if (out != nullptr) {
       // through the format, so that a missing delimiter is written as "(null)" as before
@@ -269,6 +281,7 @@ print_field(std::string *out, rapidjson::Writer<rapidjson::StringBuffer> *writer
  * @param format the format
  * @param parent the parent node, an empty handle for the root node
  * @param parent_node_names the full name of the parent node
+ * @return nothing
  */
 static void
 print_node(std::string *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom::ConstElement<ocs::tom::STN> node,
@@ -279,10 +292,12 @@ print_node(std::string *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom
    if (node) {
       ocs::tom::ConstList<ocs::tom::UA> usage;
       ocs::tom::ConstList<ocs::tom::UA> ltusage;
-      int i, fields_printed=0;
-      // node_name, which the item table reads, points into this string until the node is printed
+      int fields_printed=0;
+      // the values of this node, owned by this call so that concurrent renders share nothing (CS-3619)
+      NodeValues values;
+      // values.node_name points into this string until the node is printed
       std::string node_name_buffer;
-      rapidjson::Writer<rapidjson::StringBuffer> *writer = nullptr;
+      std::optional<rapidjson::Writer<rapidjson::StringBuffer>> json_writer;
       if (jsonBuffer != nullptr) {
          // we write multiple lines into the buffer, start a new line
          // the current stable version of rapidjson (1.1.0) doesn't have GetLength().
@@ -290,10 +305,11 @@ print_node(std::string *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom
          if (jsonBuffer->GetSize() > 0) {
             jsonBuffer->Put('\n');
          }
-         writer = new rapidjson::Writer<rapidjson::StringBuffer>(*jsonBuffer);
+         json_writer.emplace(*jsonBuffer);
       }
+      const auto writer = json_writer ? &*json_writer : nullptr;
 
-      current_time = sge_get_gmt64();
+      values.current_time = sge_get_gmt64();
       /* CS-1239: previously this only read UU_usage_time_stamp, so project
        * leaves (which match a project but no user) always showed usage_time=0.
        * Fall back to PR_usage_time_stamp when the leaf maps to a project,
@@ -301,7 +317,7 @@ print_node(std::string *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom
        * of whether the node is a user, a project, or a UPP leaf (where the
        * user UU stamp wins because it's set by worker booking on every
        * project-job finish too). */
-      time_stamp = user ? user.get<UU_usage_time_stamp>() :
+      values.time_stamp = user ? user.get<UU_usage_time_stamp>() :
                    project ? project.get<PR_usage_time_stamp>() : 0;
 
       /*
@@ -314,18 +330,18 @@ print_node(std::string *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom
          // through the format, so that a node without a name is written as "(null)" as before
          ocs::uti::sprintf_append(node_name_buffer, "%s/%s", parent_node_names, node.get<STN_name>());
       }
-      node_name = node_name_buffer.c_str();
+      values.node_name = node_name_buffer.c_str();
 
-      user_name = user ? user.get<UU_name>() : "";
-      project_name = project ? project.get<PR_name>() : "";
-      shares = node.get<STN_shares>();
-      job_count = node.get<STN_job_ref_count>();
-      level = node.get<STN_proportion>();
-      total = node.get<STN_adjusted_proportion>();
-      lt_share = node.get<STN_m_share>();
-      st_share = node.get<STN_adjusted_current_proportion>();
-      actual_share = node.get<STN_actual_proportion>();
-      combined_usage = node.get<STN_combined_usage>();
+      values.user_name = user ? user.get<UU_name>() : "";
+      values.project_name = project ? project.get<PR_name>() : "";
+      values.shares = node.get<STN_shares>();
+      values.job_count = node.get<STN_job_ref_count>();
+      values.level = node.get<STN_proportion>();
+      values.total = node.get<STN_adjusted_proportion>();
+      values.lt_share = node.get<STN_m_share>();
+      values.st_share = node.get<STN_adjusted_current_proportion>();
+      values.actual_share = node.get<STN_actual_proportion>();
+      values.combined_usage = node.get<STN_combined_usage>();
 
       if (!node.get<STN_children>() && user && project) {
          auto projl = user.get<UU_project>();
@@ -346,34 +362,29 @@ print_node(std::string *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom
          ltusage = project.get<PR_long_term_usage>();
       }
 
+      // without usage the values stay 0
       if (usage) {
-         cpu = get_usage_value(usage, USAGE_ATTR_CPU);
-         mem = get_usage_value(usage, USAGE_ATTR_MEM);
-         io  = get_usage_value(usage, USAGE_ATTR_IO);
-      } else {
-         cpu = mem = io = 0;
+         values.cpu = get_usage_value(usage, USAGE_ATTR_CPU);
+         values.mem = get_usage_value(usage, USAGE_ATTR_MEM);
+         values.io  = get_usage_value(usage, USAGE_ATTR_IO);
       }
 
       if (ltusage) {
-         ltcpu = get_usage_value(ltusage, USAGE_ATTR_CPU);
-         ltmem = get_usage_value(ltusage, USAGE_ATTR_MEM);
-         ltio  = get_usage_value(ltusage, USAGE_ATTR_IO);
-      } else {
-         ltcpu = ltmem = ltio = 0;
+         values.ltcpu = get_usage_value(ltusage, USAGE_ATTR_CPU);
+         values.ltmem = get_usage_value(ltusage, USAGE_ATTR_MEM);
+         values.ltio  = get_usage_value(ltusage, USAGE_ATTR_IO);
       }
 
       if (names) {
          int found=0;
          const char **name = names;
          while (*name) {
-            if (strcmp(*name, node_name)==0) {
+            if (strcmp(*name, values.node_name)==0) {
                found = 1;
             }   
             name++;
          }
          if (!found) {
-            // the writer was created above and must not leak on this path
-            delete writer;
             DRETURN_VOID;
          }
       }
@@ -386,7 +397,7 @@ print_node(std::string *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom
          if (writer != nullptr) {
             writer->StartObject();
             writer->Key("time");
-            writer->Uint64(current_time);
+            writer->Uint64(values.current_time);
             writer->Key("type");
             writer->String(format->line_prefix);
          }
@@ -394,17 +405,17 @@ print_node(std::string *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom
 
       if (format->field_names != nullptr) {
          for (const std::string_view field : ocs::uti::Tokens(format->field_names, ",")) {
-            for (i = 0; i < items; i++) {
-               if (field == item[i].name) {
-                  print_field(out, writer, &item[i], format);
+            for (const auto &field_item : item) {
+               if (field == field_item.name) {
+                  print_field(out, writer, field_item, values, format);
                   fields_printed++;
                   break;
                }
             }
          }
       } else {
-         for (i = 0; i < items; i++) {
-            print_field(out, writer, &item[i], format);
+         for (const auto &field_item : item) {
+            print_field(out, writer, field_item, values, format);
             fields_printed++;
          }
       }
@@ -416,10 +427,6 @@ print_node(std::string *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom
          if (writer != nullptr) {
             writer->EndObject();
          }
-      }
-
-      if (writer != nullptr) {
-         delete writer;
       }
    }
    DRETURN_VOID;
@@ -439,6 +446,7 @@ print_node(std::string *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom
  * @param names the full names of the nodes to print, nullptr terminated; nullptr prints every node
  * @param format the format
  * @param parent_node_names the full name of the parent node
+ * @return nothing
  */
 static void
 print_nodes(std::string *out, rapidjson::StringBuffer *jsonBuffer, const ocs::tom::ConstElement<ocs::tom::STN> node,
@@ -562,12 +570,8 @@ sharetree_print(std::string *out, rapidjson::StringBuffer *jsonBuffer, ocs::Shar
     */
    ocs::ShareTree::add_all_auto_users(sharetree.front(), users, projects, *snapshot.usersets);
 
-   /* 
-    * The sharetree calculation and output uses lots of global variables
-    * Better control access to them through a mutex.
-    */
-   ocs::uti::ScopedMutex print_lock("sharetree_printing", &mtx);
-
+   // the computation and the rendering use only the snapshot, the state of this call and the thread local decay
+   // constant of the scheduler configuration, so concurrent renders need no lock (CS-3619)
    auto root = sharetree.front();
 
    calculate_share_percents(root, 1.0, root.get<STN_shares>());
@@ -580,8 +584,6 @@ sharetree_print(std::string *out, rapidjson::StringBuffer *jsonBuffer, ocs::Shar
 
    print_nodes(out, jsonBuffer, root, ocs::tom::ConstElement<ocs::tom::STN>(), ocs::tom::ConstElement<ocs::tom::PR>(),
                users, projects, group_nodes, names, format, "");
-
-   print_lock.unlock();
 
    DRETURN_VOID;
 }
@@ -597,7 +599,7 @@ sharetree_print(std::string *out, rapidjson::StringBuffer *jsonBuffer, ocs::Shar
  * @param format format description
  * @return @p out
  *
- * @note MT-NOTE: ocs_sharetree_print_hdr_append() is MT-safe
+ * @note MT-NOTE: ocs_sharetree_print_hdr_append() is MT-safe, it reads only constant data
  *
  * @see #ocs_sharetree_print_append
  */
@@ -605,28 +607,25 @@ std::string &
 ocs_sharetree_print_hdr_append(std::string &out, const format_t *format) {
    DENTER(TOP_LAYER);
 
-   ocs::uti::ScopedMutex print_lock("sharetree_printing", &mtx);
-
    // the delimiters through the format, so that a missing one is written as "(null)" as before
    if (format->field_names) {
       for (const std::string_view field : ocs::uti::Tokens(format->field_names, ",")) {
-         for (int i = 0; i < items; i++) {
-            if (field == item[i].name) {
-               ocs::uti::sprintf_append(out, "%s%s", item[i].name, format->delim);
+         for (const auto &field_item : item) {
+            if (field == field_item.name) {
+               ocs::uti::sprintf_append(out, "%s%s", field_item.name, format->delim);
                break;
             }
          }
       }
    } else {
-      for (int i = 0; i < items; i++) {
-         ocs::uti::sprintf_append(out, "%s%s", item[i].name, format->delim);
+      for (const auto &field_item : item) {
+         ocs::uti::sprintf_append(out, "%s%s", field_item.name, format->delim);
       }
    }
 
    ocs::uti::sprintf_append(out, "%s", format->line_delim);
    ocs::uti::sprintf_append(out, "%s", format->rec_delim);
 
-   print_lock.unlock();
    DRETURN(out);
 }
 
@@ -731,7 +730,7 @@ ocs_sharetree_snapshot(const ocs::tom::ConstList<ocs::tom::STN> sharetree,
  * @param format format description
  * @return @p out
  *
- * @note MT-NOTE: ocs_sharetree_print_append() is MT-safe
+ * @note MT-NOTE: ocs_sharetree_print_append() is MT-safe for different snapshots, renders run concurrently
  *
  * @see #ocs_sharetree_print_hdr_append, #ocs_sharetree_print_json
  */
@@ -756,7 +755,7 @@ ocs_sharetree_print_append(std::string &out, ocs::ShareTreeSnapshot &snapshot, c
  * @param format format description; its delimiters are not used
  * @return nothing
  *
- * @note MT-NOTE: ocs_sharetree_print_json() is MT-safe
+ * @note MT-NOTE: ocs_sharetree_print_json() is MT-safe for different snapshots, renders run concurrently
  *
  * @see #ocs_sharetree_print_append
  */

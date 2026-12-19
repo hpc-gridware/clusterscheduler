@@ -29,7 +29,10 @@
 
 #include <cstdio>
 #include <cstring>
+#include <latch>
 #include <string>
+#include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -422,6 +425,209 @@ test_sharetree_targets() {
 }
 
 /**
+ * @brief The objects of a share tree report for test_sharetree_print_concurrent()
+ */
+struct ocs_test_sharetree_objects {
+   ocs::tom::ListPtr<ocs::tom::STN> tree;    ///< The share tree
+   ocs::tom::ListPtr<ocs::tom::UU> users;    ///< The users
+   ocs::tom::ListPtr<ocs::tom::PR> projects; ///< The projects
+   ocs::tom::ListPtr<ocs::tom::US> usersets; ///< The usersets
+   ocs::tom::ListPtr<ocs::tom::JB> jobs;     ///< The jobs, for the job counts and the target shares
+};
+
+/**
+ * @brief Build a share tree with users that have usage and jobs, its names and values depending on a seed
+ *
+ * The shares grow with the square of the position of a node, and the usage, the usage time stamps and the
+ * number of running tasks with the seed, so that two trees of different seeds differ in every printed field
+ * but project_name, in every leaf.
+ *
+ * @param prefix put in front of every user name, so that two trees have no name in common
+ * @param seed scales the shares, the usage and the time stamps; two trees of different seeds have different values
+ * @return the objects
+ */
+static ocs_test_sharetree_objects
+ocs_test_sharetree_build(const std::string &prefix, const uint32_t seed) {
+   ocs_test_sharetree_objects objects{ocs::tom::ListPtr<ocs::tom::STN>::create("sharetree"),
+                                      ocs::tom::ListPtr<ocs::tom::UU>::create("users"),
+                                      ocs::tom::ListPtr<ocs::tom::PR>::create("projects"),
+                                      ocs::tom::ListPtr<ocs::tom::US>::create("usersets"),
+                                      ocs::tom::ListPtr<ocs::tom::JB>::create("jobs")};
+   auto root = objects.tree->emplace_back<STN_name>("Root");
+   root.set<STN_shares>(seed);
+   auto group = root.emplace_back_in<STN_children, STN_name>((prefix + "group").c_str());
+   group.set<STN_shares>(seed * seed);
+   for (uint32_t i = 1; i <= 8; i++) {
+      const std::string name = prefix + "user" + std::to_string(i);
+      auto parent = i % 2 == 0 ? group : root;
+      parent.emplace_back_in<STN_children, STN_name>(name.c_str()).set<STN_shares>(seed + i * i);
+      auto user = objects.users->emplace_back<UU_name>(name.c_str());
+      user.set<UU_usage_time_stamp>(1000000ULL * (seed * 100 + i));
+      user.emplace_back_in<UU_usage, UA_name>(USAGE_ATTR_CPU).set<UA_value>(seed * i * 1.5 + i * i);
+      user.emplace_back_in<UU_usage, UA_name>(USAGE_ATTR_MEM).set<UA_value>(seed * i * 2.25);
+      user.emplace_back_in<UU_usage, UA_name>(USAGE_ATTR_IO).set<UA_value>(seed * i * 0.5);
+      user.emplace_back_in<UU_long_term_usage, UA_name>(USAGE_ATTR_CPU).set<UA_value>(seed * i * 3.5 + i * i);
+      user.emplace_back_in<UU_long_term_usage, UA_name>(USAGE_ATTR_MEM).set<UA_value>(seed * i * 4.25);
+      user.emplace_back_in<UU_long_term_usage, UA_name>(USAGE_ATTR_IO).set<UA_value>(seed * i * 0.75);
+      ocs_test_add_job(*objects.jobs, i, name.c_str(), nullptr,
+                       std::vector<std::pair<uint32_t, uint32_t>>(seed + i, {JRUNNING, 0}));
+   }
+   return objects;
+}
+
+/**
+ * @brief Render a share tree once as text and once as JSON, each from a fresh snapshot
+ * @param objects the objects of the report, not changed
+ * @param format the format; it leaves out the time of the print, so the text is fixed
+ * @return the text followed by the JSON lines, in which the time of the print is replaced by "T"
+ */
+static std::string
+ocs_test_sharetree_render(const ocs_test_sharetree_objects &objects, const format_t &format) {
+   // the usage weights of the scheduler configuration, which the test does not have
+   const auto set_config = [](ocs::ShareTreeSnapshot &snapshot) {
+      snapshot.usage_config.usage_weight_list = ocs::tom::ListPtr<ocs::tom::UA>::create("usage weights");
+      snapshot.usage_config.usage_weight_list->emplace_back<UA_name>(USAGE_ATTR_CPU).set<UA_value>(1.0);
+      snapshot.usage_config.usage_weight_list->emplace_back<UA_name>(USAGE_ATTR_MEM).set<UA_value>(0.5);
+      snapshot.usage_config.compensation_factor = 2.0;
+   };
+
+   std::string text;
+   ocs_sharetree_print_hdr_append(text, &format);
+   auto snapshot = ocs_sharetree_snapshot(*objects.tree, *objects.users, *objects.projects, *objects.usersets,
+                                          *objects.jobs);
+   set_config(snapshot);
+   ocs_sharetree_print_append(text, snapshot, true, false, nullptr, &format);
+   rapidjson::StringBuffer json;
+   snapshot = ocs_sharetree_snapshot(*objects.tree, *objects.users, *objects.projects, *objects.usersets,
+                                     *objects.jobs);
+   set_config(snapshot);
+   ocs_sharetree_print_json(json, snapshot, true, false, nullptr, &format);
+
+   // the line prefix puts the time of the print into every JSON object
+   std::string json_text = json.GetString();
+   constexpr std::string_view time_key = "\"time\":";
+   for (auto pos = json_text.find(time_key); pos != std::string::npos; pos = json_text.find(time_key, pos)) {
+      pos += time_key.size();
+      const auto end = json_text.find_first_not_of("0123456789", pos);
+      json_text.replace(pos, end - pos, "T");
+   }
+   return text + json_text;
+}
+
+/**
+ * @brief The fields of the text form of two renders that differ in every leaf
+ *
+ * A leaf is a line with a user name; the inner nodes have none and share the root name "/".
+ *
+ * @param first the first render, one node per line with the line prefix "sharelog" and the field names
+ * @param second the second render, of a tree of the same shape
+ * @param fields the number of fields per line
+ * @return per field whether its value differs in every leaf; all false if the renders have different shapes
+ */
+static std::vector<bool>
+ocs_test_sharetree_fields_differ(const std::string &first, const std::string &second, const size_t fields) {
+   std::vector<bool> differ(fields, true);
+   const auto split = [](const std::string &text, const char delim) {
+      std::vector<std::string> parts;
+      size_t start = 0;
+      for (auto pos = text.find(delim); pos != std::string::npos; pos = text.find(delim, start)) {
+         parts.push_back(text.substr(start, pos - start));
+         start = pos + 1;
+      }
+      parts.push_back(text.substr(start));
+      return parts;
+   };
+   const auto first_lines = split(first, '\n');
+   const auto second_lines = split(second, '\n');
+   size_t nodes = 0;
+   for (size_t l = 0; l < first_lines.size() && l < second_lines.size(); l++) {
+      if (!first_lines[l].starts_with("sharelog") || !second_lines[l].starts_with("sharelog")) {
+         continue;
+      }
+      const auto first_fields = split(first_lines[l], ';');
+      const auto second_fields = split(second_lines[l], ';');
+      if (first_fields.size() != fields + 1 || second_fields.size() != fields + 1) {
+         return std::vector<bool>(fields, false);
+      }
+      if (first_fields[2] == "user_name=" || second_fields[2] == "user_name=") {
+         continue;
+      }
+      for (size_t f = 0; f < fields; f++) {
+         if (first_fields[f] == second_fields[f]) {
+            differ[f] = false;
+         }
+      }
+      nodes++;
+   }
+   return nodes > 0 ? differ : std::vector<bool>(fields, false);
+}
+
+/**
+ * @brief Two share tree renders run concurrently and give the result each gives alone (CS-3619)
+ *
+ * Up to CS-3619 the values of the node being printed were variables of the module and every render was
+ * serialised by a mutex. Now each render keeps them itself, so renders run in parallel, as they do in the
+ * reader threads of qmaster (sge_share_mon) and in the sharelog writers. Two threads render two trees many times
+ * each, text and JSON with every field but the time of the print. The trees differ in every printed field but
+ * project_name, in every leaf (checked), so a value of one render that leaks into the other changes its result.
+ * The check is probabilistic: it found the module variables without the mutex in every run, but cannot prove
+ * that no race is left.
+ *
+ * @return nothing
+ */
+static void
+test_sharetree_print_concurrent() {
+   format_t format;
+   format.name_format = true;
+   format.format_times = false;
+   format.delim = ";";
+   format.line_delim = "\n";
+   format.rec_delim = "\n";
+   format.str_format = "%s";
+   format.field_names = "usage_time,node_name,user_name,project_name,shares,job_count,level%,total%,"
+                        "long_target_share,short_target_share,actual_share,usage,cpu,mem,io,ltcpu,ltmem,ltio";
+   format.line_prefix = "sharelog";
+   constexpr size_t fields = 18;
+   constexpr size_t project_name_field = 3;
+
+   const ocs_test_sharetree_objects objects[] = {ocs_test_sharetree_build("a", 3), ocs_test_sharetree_build("b", 7)};
+   const std::string expected[] = {ocs_test_sharetree_render(objects[0], format),
+                                   ocs_test_sharetree_render(objects[1], format)};
+
+   constexpr int rounds = 500;
+   int mismatches[] = {0, 0};
+   std::latch start(2);
+   // std::thread, not std::jthread: the libc++ of FreeBSD has no std::jthread
+   std::vector<std::thread> threads;
+   for (int t = 0; t < 2; t++) {
+      threads.emplace_back([&objects, &expected, &format, &mismatches, &start, t]() {
+         start.arrive_and_wait();
+         for (int round = 0; round < rounds; round++) {
+            if (ocs_test_sharetree_render(objects[t], format) != expected[t]) {
+               mismatches[t]++;
+            }
+         }
+      });
+   }
+   for (auto &thread : threads) {
+      thread.join();
+   }
+
+   const auto differ = ocs_test_sharetree_fields_differ(expected[0], expected[1], fields);
+   bool all_differ = true;
+   for (size_t f = 0; f < fields; f++) {
+      if (f != project_name_field && !differ[f]) {
+         printf("      field %zu has the same value in a leaf of both trees\n", f);
+         all_differ = false;
+      }
+   }
+   check("C01", "the two trees differ in every field but project_name, in every leaf, so a leaked value shows",
+         all_differ && expected[0].find("\"time\":T,") != std::string::npos);
+   check("C02", "every concurrent render of the first tree equals its render alone", mismatches[0] == 0);
+   check("C03", "every concurrent render of the second tree equals its render alone", mismatches[1] == 0);
+}
+
+/**
  * @brief Run the tests
  * @return 0 if all checks held, 1 otherwise
  */
@@ -434,6 +640,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_bound();
    test_utilization_text();
    test_sharetree_print();
+   test_sharetree_print_concurrent();
    test_sharetree_targets();
 
    printf("\n%s: %d failure(s)\n", failures == 0 ? "PASSED" : "FAILED", failures);
