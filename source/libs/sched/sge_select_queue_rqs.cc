@@ -797,7 +797,15 @@ parallel_check_and_debit_rqs_slots(sge_assignment_t *a, const char *host, const 
          rqs_get_rue_string(rue_name, rule, user, project, host, queue, pe);
          sge_dstring_sprintf(limit_name, "%s=%s", sge_dstring_get_string(rule_name), sge_dstring_get_string(rue_name));
          if (const lListElem *rql = lGetElemStr(a->limit_list, RQL_name, sge_dstring_get_string(limit_name)); rql != nullptr) {
-            *slots = MIN(*slots, lGetInt(rql, RQL_slots));
+            // A limit that was found exceeded is cached with its result, but its slot count can
+            // still be the initial INT_MAX. A queue instance that was not sorted out itself, e.g.
+            // because its host is still visited for another queue instance, must not pass such a
+            // limit (CS-3621).
+            if (lGetInt(rql, RQL_result) != DISPATCH_OK) {
+               *slots = 0;
+            } else {
+               *slots = MIN(*slots, lGetInt(rql, RQL_slots));
+            }
          } else {
             *slots = 0;
          }
