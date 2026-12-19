@@ -656,6 +656,11 @@ bool href_list_find_all_references(const ocs::tom::ConstList<ocs::tom::HR> this_
  * added to 'occupant_groups'. In case of any errors 'answer_list'
  * will be filled.
  *
+ * A queue host group (CS-2677) is skipped without walking 'master_list':
+ * it can never be a member of another host group, hgroup_mod() and
+ * cqueue_verify_hostlist() refuse such a member (N-O-4). Every cluster queue
+ * owns such a group, so walking the list for it would cost O(#queues).
+ *
  * @param this_list HR list
  * @param answer_list AN
  * @param master_list HGRP list, may be an empty handle
@@ -675,7 +680,8 @@ bool href_list_find_referencees(const ocs::tom::ConstList<ocs::tom::HR> this_lis
       for (const auto href : this_list) {
          const char *name = href.get<HR_name>();
 
-         if (ocs::is_hgroup_name(name)) {
+         // a queue host group is referenced by no host group, see above
+         if (ocs::is_hgroup_name(name) && !hgroup_is_queue_group(name)) {
             for (const auto hgroup : master_list) {
                const auto href_list = hgroup.get<HGRP_host_list>();
 
