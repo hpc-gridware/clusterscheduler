@@ -171,6 +171,8 @@ ocs_sharetree_node_add_usage(const ocs::tom::Element<ocs::tom::STN> node,
  * @param now The current time.
  * @param project_name The name of the project to filter by (optional).
  * @param seqno The sequence number for usage updates.
+ * @param config The usage weights to combine the usage with, taken by usage_config(); nullptr reads them from
+ *               the scheduler configuration, which needs the data store lock.
  * @return The calculated usage value for the node.
  */
 double
@@ -178,7 +180,8 @@ ocs::ShareTree::calc_node_usage(const ocs::tom::Element<ocs::tom::STN> node,
                                 const ocs::tom::List<ocs::tom::UU> user_list,
                                 const ocs::tom::List<ocs::tom::PR> project_list,
                                 const ocs::tom::ConstList<ocs::tom::UA> decay_list, const uint64_t now,
-                                const char *project_name, const u_long seqno) {
+                                const char *project_name, const u_long seqno,
+                                const ShareTreeUsageConfig *config) {
    DENTER(TOP_LAYER);
 
    bool is_project = false;
@@ -229,19 +232,23 @@ ocs::ShareTree::calc_node_usage(const ocs::tom::Element<ocs::tom::STN> node,
          }
       }
 
-      // Sum usage weighting factors
-      if (sconf_is()) {
+      // Sum usage weighting factors; from the configuration taken with the copies if there is one (CS-3515)
+      if (config == nullptr && sconf_is()) {
          usage_weight_list = sconf_get_usage_weight_list();
-         for (const auto usage_weight : usage_weight_list.get()) {
-            sum_of_usage_weights += usage_weight.get<UA_value>();
-         }
+      }
+      ocs::tom::ConstList<ocs::tom::UA> weights = usage_weight_list.get();
+      if (config != nullptr) {
+         weights = config->usage_weight_list.get();
+      }
+      for (const auto usage_weight : weights) {
+         sum_of_usage_weights += usage_weight.get<UA_value>();
       }
 
       // Combine user/project usage based on usage weighting factors
-      if (usage_weight_list) {
+      if (weights) {
          for (const auto usage_elem : usage_list) {
             const char *usage_name = usage_elem.get<UA_name>();
-            const auto usage_weight = usage_weight_list.get().find_first<UA_name>(usage_name);
+            const auto usage_weight = weights.find_first<UA_name>(usage_name);
             if (usage_weight && sum_of_usage_weights > 0) {
                usage_value += usage_elem.get<UA_value>() *
                               (usage_weight.get<UA_value>() / sum_of_usage_weights);
@@ -260,7 +267,8 @@ ocs::ShareTree::calc_node_usage(const ocs::tom::Element<ocs::tom::STN> node,
 
       // Sum child usage
       for (const auto child_node : children) {
-         child_usage += calc_node_usage(child_node, user_list, project_list, decay_list, now, project_name, seqno);
+         child_usage += calc_node_usage(child_node, user_list, project_list, decay_list, now, project_name, seqno,
+                                        config);
 
          // Sum other usage values
          if (!is_project) {
@@ -331,12 +339,16 @@ ocs::ShareTree::calc_node_proportion(const ocs::tom::Element<ocs::tom::STN> node
  * @param project_list The list of projects to consider (PR); with @p curr_time their usage is decayed.
  * @param decay_list The list of decay values to apply (UA), may be an empty handle.
  * @param curr_time The current time for decay calculations.
+ * @param config The halftime and the usage weights, taken by usage_config() under the data store lock; nullptr
+ *               reads them from the scheduler configuration, which needs the data store lock.
+ * @return nothing
  */
 void
 ocs::ShareTree::calc_proportions(const ocs::tom::List<ocs::tom::STN> share_tree,
                                  const ocs::tom::List<ocs::tom::UU> user_list,
                                  const ocs::tom::List<ocs::tom::PR> project_list,
-                                 const ocs::tom::ConstList<ocs::tom::UA> decay_list, const uint64_t curr_time) {
+                                 const ocs::tom::ConstList<ocs::tom::UA> decay_list, const uint64_t curr_time,
+                                 const ShareTreeUsageConfig *config) {
    DENTER(TOP_LAYER);
 
    const auto root = share_tree.front();
@@ -344,13 +356,33 @@ ocs::ShareTree::calc_proportions(const ocs::tom::List<ocs::tom::STN> share_tree,
       DRETURN_VOID;
    }
 
-   Usage::calculate_default_decay_constant(sconf_get_halftime());
+   Usage::calculate_default_decay_constant(config != nullptr ? config->halftime : sconf_get_halftime());
 
-   const double total_usage = calc_node_usage(root, user_list, project_list, decay_list, curr_time, nullptr, -1);
+   const double total_usage = calc_node_usage(root, user_list, project_list, decay_list, curr_time, nullptr, -1,
+                                              config);
 
    calc_node_proportion(root, total_usage);
 
    DRETURN_VOID;
+}
+
+/** @brief Take the values of the scheduler configuration calc_proportions() reads (CS-3515)
+ *
+ * The scheduler configuration lives in the data store, so this must be called with the data store lock held;
+ * calc_proportions() can then work with the result on copies of the lists without it.
+ *
+ * @return the halftime and a copy of the usage weights; no weights when there is no scheduler configuration
+ * @throw ocs::RuntimeException if there is no memory
+ */
+ocs::ShareTreeUsageConfig
+ocs::ShareTree::usage_config() {
+   DENTER(TOP_LAYER);
+   ShareTreeUsageConfig config;
+   config.halftime = sconf_get_halftime();
+   if (sconf_is()) {
+      config.usage_weight_list = sconf_get_usage_weight_list();
+   }
+   DRETURN(config);
 }
 
 /** @brief Set the project flag for the share tree nodes

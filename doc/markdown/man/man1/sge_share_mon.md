@@ -78,11 +78,15 @@ Specifies the delimiter between collection records in the output. The default is
 ## -s *string_format*
 
 Specifies the format of displayed strings. The default is "%s", which means that strings will be printed as they are.
+The format may hold at most one "%s" conversion, with flags, and field width and precision given as digits up to
+256 (e.g. "%-20s"), and "%%" for a percent sign; a format with any other conversion is rejected. The delimiters of
+-d, -l and -r and the field list of -f may be at most 256 characters long.
 
 ## -t
 
 If specified, the command will show formatted times in the output. This is useful for displaying time-related
-information in a human-readable format.
+information in a human-readable format. The report is rendered by sge_qmaster, so the times are formatted in the
+time zone of sge_qmaster.
 
 ## -u
 

@@ -91,6 +91,11 @@ set(LIBRARY_SOURCES
         qquota/ocs_QQuotaViewJSON.cc
         qquota/ocs_QQuotaController.cc
 
+        sharemon/ocs_ShareMonParameter.cc
+        sharemon/ocs_ShareMonModel.cc
+        sharemon/ocs_ShareMonView.cc
+        sharemon/ocs_ShareMonController.cc
+
         qstat/default/ocs_QStatDefaultController.cc
         qstat/default/ocs_QStatDefaultViewBase.cc
         qstat/default/ocs_QStatDefaultViewPlain.cc

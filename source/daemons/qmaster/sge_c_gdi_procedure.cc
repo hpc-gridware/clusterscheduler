@@ -98,6 +98,10 @@
 #include "procedure/qquota/ocs_QQuotaViewJSON.h"
 #include "procedure/qquota/ocs_QQuotaViewPlain.h"
 #include "procedure/qquota/ocs_QQuotaViewXML.h"
+#include "procedure/sharemon/ocs_ShareMonController.h"
+#include "procedure/sharemon/ocs_ShareMonModel.h"
+#include "procedure/sharemon/ocs_ShareMonParameter.h"
+#include "procedure/sharemon/ocs_ShareMonView.h"
 
 #include "procedure/qrstat/ocs_QRStatController.h"
 #include "procedure/qrstat/ocs_QRStatModelServer.h"
@@ -512,6 +516,39 @@ namespace {
 
       static std::unique_ptr<ViewBase> make_json_view(const Parameter &parameter) {
          return std::make_unique<ocs::QQuotaViewJSON>(parameter);
+      }
+   };
+
+   /** @brief `sge_share_mon`: the share tree report (CS-3515). Plain text in the format of its switches, so one
+    * view for all three factories. */
+   struct ShareMonTraits {
+      using Parameter = ocs::ShareMonParameter;
+      using Model = ocs::ShareMonModel;
+      using ViewBase = ocs::ShareMonView;
+      using Controller = ocs::ShareMonController;
+
+      static constexpr ProgName prog_number = SGE_SHARE_MON;
+
+      /** @brief The view for -fmt xml, the plain text view
+       * @param parameter the switches of the call
+       * @return the view
+       */
+      static std::unique_ptr<ViewBase> make_xml_view(const Parameter &parameter) {
+         return std::make_unique<ViewBase>(parameter);
+      }
+      /** @brief The plain text view
+       * @param parameter the switches of the call
+       * @return the view
+       */
+      static std::unique_ptr<ViewBase> make_plain_view(const Parameter &parameter) {
+         return std::make_unique<ViewBase>(parameter);
+      }
+      /** @brief The view for -fmt json, the plain text view
+       * @param parameter the switches of the call
+       * @return the view
+       */
+      static std::unique_ptr<ViewBase> make_json_view(const Parameter &parameter) {
+         return std::make_unique<ViewBase>(parameter);
       }
    };
 
@@ -1221,6 +1258,7 @@ namespace {
       {to_string_view(QHOST), "", READS, &run_procedure<QHostTraits>},
       {to_string_view(QQUOTA), "", READS, &run_procedure<QQuotaTraits>},
       {to_string_view(QRSTAT), "", READS, &run_procedure<QRStatTraits>},
+      {to_string_view(SGE_SHARE_MON), "", READS, &run_procedure<ShareMonTraits>},
       {to_string_view(QSTAT), to_string_view(QSELECT), READS, &run_procedure<QStatSelectTraits>},
       {to_string_view(QSTAT), ocs::QStatParameter::DEFAULT_FORMAT, READS, &run_procedure<QStatDefaultTraits>},
       {to_string_view(QSTAT), ocs::QStatParameter::CQ_FORMAT, READS, &run_procedure<QStatCQFormatTraits>},

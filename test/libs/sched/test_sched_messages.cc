@@ -209,8 +209,10 @@ test_sharetree_print() {
    check("S01", "the header names the selected fields and is appended",
          same(text, "xnode_name;user_name;project_name;shares;\n\n"));
 
+   // CS-3515: the printing works on a copy, which it changes
+   auto snapshot = ocs_sharetree_snapshot(*tree, *users, *projects, *usersets);
    text = "x";
-   ocs_sharetree_print_append(text, *tree, *users, *projects, *usersets, true, false, nullptr, &format);
+   ocs_sharetree_print_append(text, snapshot, true, false, nullptr, &format);
    check("S02", "every node, the root as /, a leaf with its user, appended",
          same(text, "xnode_name=/;user_name=;project_name=;shares=1;\n"
                     "node_name=/user1;user_name=user1;project_name=;shares=10;\n"
@@ -220,13 +222,15 @@ test_sharetree_print() {
    format.name_format = false;
    format.line_prefix = "sharelog";
    text.clear();
-   ocs_sharetree_print_append(text, *tree, *users, *projects, *usersets, true, false, names, &format);
+   snapshot = ocs_sharetree_snapshot(*tree, *users, *projects, *usersets);
+   ocs_sharetree_print_append(text, snapshot, true, false, names, &format);
    check("S03", "only the named node, without field names, with the line prefix",
          same(text, "sharelog/other;;;20;\n"));
 
    rapidjson::StringBuffer json;
    format.field_names = "node_name,shares";
-   ocs_sharetree_print_json(json, *tree, *users, *projects, *usersets, true, false, nullptr, &format);
+   snapshot = ocs_sharetree_snapshot(*tree, *users, *projects, *usersets);
+   ocs_sharetree_print_json(json, snapshot, true, false, nullptr, &format);
    const std::string json_text = json.GetString();
    check("S04", "one JSON object per node and line",
          json_text.find("\"type\":\"sharelog\",\"node_name\":\"/\",\"shares\":1}\n{") != std::string::npos &&

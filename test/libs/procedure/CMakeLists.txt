@@ -53,7 +53,14 @@ target_link_libraries(test_procedure_qstat_resource_map PRIVATE procedure sched 
                       ${SGE_LIBS})
 add_test(NAME test_procedure_qstat_resource_map COMMAND test_procedure_qstat_resource_map)
 
+# CS-3515: the parameters and the report of the sge_share_mon procedure
+add_executable(test_procedure_sharemon test_procedure_sharemon.cc)
+target_include_directories(test_procedure_sharemon PRIVATE "./")
+target_link_libraries(test_procedure_sharemon PRIVATE procedure sched gdi sgeobj tom comm commlists uti ${SGE_LIBS})
+add_test(NAME test_procedure_sharemon COMMAND test_procedure_sharemon)
+
 if (INSTALL_SGE_TEST)
+   install(TARGETS test_procedure_sharemon DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_procedure_qquota_json DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_procedure_qrstat_json DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_procedure_qquota_plain DESTINATION testbin/${SGE_ARCH})

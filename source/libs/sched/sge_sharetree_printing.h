@@ -44,6 +44,7 @@
  */
 
 #include "tom/ocs_Types.h"
+#include "sgeobj/ocs_ShareTree.h"
 #include "sgeobj/tom/ocs_tom_PR.h"
 #include "sgeobj/tom/ocs_tom_STN.h"
 #include "sgeobj/tom/ocs_tom_US.h"
@@ -66,17 +67,33 @@ struct format_t {
    const char *line_prefix;  ///< String put in front of every line
 };
 
+namespace ocs {
+   /** @brief The objects a share tree report is computed from, copied out of a data store
+    *
+    * The report adds the users of the default nodes to the tree and computes proportions and, on request, the
+    * decayed usage in the objects it reports from. These are copies, so that the computation and the
+    * rendering need no data store lock and leave the data store untouched (CS-3515).
+    */
+   struct ShareTreeSnapshot {
+      ocs::tom::ListPtr<ocs::tom::STN> sharetree; ///< The share tree, an empty handle when there is none
+      ocs::tom::ListPtr<ocs::tom::UU> users;      ///< All users
+      ocs::tom::ListPtr<ocs::tom::PR> projects;   ///< All projects
+      ocs::tom::ListPtr<ocs::tom::US> usersets;   ///< All usersets, for the access lists of the projects
+      ocs::ShareTreeUsageConfig usage_config;     ///< halftime and usage weights of the scheduler configuration
+   };
+}
+
+ocs::ShareTreeSnapshot
+ocs_sharetree_snapshot(ocs::tom::ConstList<ocs::tom::STN> sharetree, ocs::tom::ConstList<ocs::tom::UU> users,
+                       ocs::tom::ConstList<ocs::tom::PR> projects, ocs::tom::ConstList<ocs::tom::US> usersets);
+
 std::string &
 ocs_sharetree_print_hdr_append(std::string &out, const format_t *format);
 
 std::string &
-ocs_sharetree_print_append(std::string &out, ocs::tom::ConstList<ocs::tom::STN> sharetree_in,
-                           ocs::tom::List<ocs::tom::UU> users, ocs::tom::List<ocs::tom::PR> projects,
-                           ocs::tom::ConstList<ocs::tom::US> usersets, bool group_nodes, bool decay_usage,
+ocs_sharetree_print_append(std::string &out, ocs::ShareTreeSnapshot &snapshot, bool group_nodes, bool decay_usage,
                            const char **names, const format_t *format);
 
 void
-ocs_sharetree_print_json(rapidjson::StringBuffer &jsonBuffer, ocs::tom::ConstList<ocs::tom::STN> sharetree_in,
-                         ocs::tom::List<ocs::tom::UU> users, ocs::tom::List<ocs::tom::PR> projects,
-                         ocs::tom::ConstList<ocs::tom::US> usersets, bool group_nodes, bool decay_usage,
-                         const char **names, const format_t *format);
+ocs_sharetree_print_json(rapidjson::StringBuffer &jsonBuffer, ocs::ShareTreeSnapshot &snapshot, bool group_nodes,
+                         bool decay_usage, const char **names, const format_t *format);

@@ -109,7 +109,8 @@ add_executable(sge_share_mon sge_share_mon.cc)
 target_include_directories(sge_share_mon PRIVATE ${SGE_INCLUDES})
 target_link_libraries(
       sge_share_mon
-      PRIVATE sched
+      PRIVATE procedure
+      sched
       gdi
       sgeobj
       tom

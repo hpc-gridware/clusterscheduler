@@ -54,6 +54,16 @@ typedef int (*sge_node_func_t) (ocs::tom::ElementData *node, void *ptr);
 namespace ocs {
    class ShareTreeIndex;
 
+   /** @brief The values of the scheduler configuration the usage computation of the share tree reads (CS-3515)
+    *
+    * Taken with usage_config() while the data store lock is held, so that calc_proportions() can run on copies
+    * of the lists after the lock was released: the scheduler configuration is read from the data store.
+    */
+   struct ShareTreeUsageConfig {
+      uint32_t halftime = 0;                                ///< halftime, in hours
+      ocs::tom::ListPtr<ocs::tom::UA> usage_weight_list;    ///< usage_weight_list, empty without configuration
+   };
+
    /// The share tree: the hierarchy of users and projects the fair share policy distributes tickets over
    class ShareTree {
       static constexpr auto DEFAULT_NODE_NAME = "default";
@@ -76,7 +86,8 @@ namespace ocs {
       static double
       calc_node_usage(ocs::tom::Element<ocs::tom::STN> node, ocs::tom::List<ocs::tom::UU> user_list,
                       ocs::tom::List<ocs::tom::PR> project_list, ocs::tom::ConstList<ocs::tom::UA> decay_list,
-                      uint64_t now, const char *project_name, u_long seqno);
+                      uint64_t now, const char *project_name, u_long seqno,
+                      const ShareTreeUsageConfig *config = nullptr);
 
       static void
       calc_node_proportion(ocs::tom::Element<ocs::tom::STN> node, double total_usage);
@@ -84,7 +95,10 @@ namespace ocs {
       static void
       calc_proportions(ocs::tom::List<ocs::tom::STN> share_tree, ocs::tom::List<ocs::tom::UU> user_list,
                        ocs::tom::List<ocs::tom::PR> project_list, ocs::tom::ConstList<ocs::tom::UA> decay_list,
-                       uint64_t now);
+                       uint64_t now, const ShareTreeUsageConfig *config = nullptr);
+
+      static ShareTreeUsageConfig
+      usage_config();
 
       static void
       set_node_project_flag(ocs::tom::Element<ocs::tom::STN> node, ocs::tom::ConstList<ocs::tom::PR> project_list);

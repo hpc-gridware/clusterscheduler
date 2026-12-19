@@ -41,6 +41,7 @@
 #include <cstring>
 #include <string>
 
+#include "uti/ocs_ProgName.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/sge_language.h"
 #include "uti/sge_rmon_macros.h"
@@ -49,167 +50,46 @@
 #include "uti/sge_unistd.h"
 
 #include "gdi/ocs_gdi_ClientBase.h"
-#include "gdi/ocs_gdi_Request.h"
 
 #include "sgeobj/sge_answer.h"
-#include "sgeobj/tom/ocs_tom_all.h"
-#include "sgeobj/sge_schedd_conf.h"
 
-#include "sched/sge_sharetree_printing.h"
-
-#include "tom/ocs_List.h"
-#include "tom/ocs_Select.h"
-#include "sgeobj/tom/ocs_tom_PR.h"
-#include "sgeobj/tom/ocs_tom_SC.h"
-#include "sgeobj/tom/ocs_tom_STN.h"
-#include "sgeobj/tom/ocs_tom_US.h"
-#include "sgeobj/tom/ocs_tom_UU.h"
+#include "procedure/ocs_ProcedureModel.h"
+#include "procedure/sharemon/ocs_ShareMonParameter.h"
 
 #include "msg_smon.h"
 
 /**
- * @brief Free the lists fetched from qmaster
+ * @brief Fetch one share tree report from qmaster, rendered there by the sge_share_mon procedure (CS-3515)
  *
- * @param sharetree the share tree
- * @param users the users
- * @param projects the projects
- * @param usersets the usersets
- * @param config the scheduler configuration
- * @return 0
+ * Exits the process with 2 if there is no share tree and with 3 if the request failed.
+ *
+ * @param parameter the switches that shape the report
+ * @param[out] output the report is appended here
+ * @return nothing
  */
-static int
-free_lists(ocs::tom::ListPtr<ocs::tom::STN> &sharetree, ocs::tom::ListPtr<ocs::tom::UU> &users,
-           ocs::tom::ListPtr<ocs::tom::PR> &projects, ocs::tom::ListPtr<ocs::tom::US> &usersets,
-           ocs::tom::ListPtr<ocs::tom::SC> &config) {
+static void
+fetch_report(ocs::ShareMonParameter &parameter, std::string &output) {
    DENTER(TOP_LAYER);
-   sharetree.reset();
-   users.reset();
-   projects.reset();
-   usersets.reset();
-   config.reset();
+   ocs::tom::ListPtr<ocs::tom::AN> alp;
+   ocs::ProcedureModel model;
 
-   DRETURN(0);
+   if (!model.make_snapshot(&alp, parameter)) {
+      if (answer_list_has_status(&alp, STATUS_EEXIST)) {
+         fprintf(stderr, "%s\n", MSG_SGESHAREMON_NOSHARETREE);
+         exit(2);
+      }
+      answer_list_output(&alp);
+      exit(3);
+   }
+   output.append(model.get_output_text());
+
+   DRETURN_VOID;
 }
 
 /**
- * @brief Fetch the share tree and the objects it refers to from qmaster with one multi GDI request
- *
- * Exits the process with 2 if there is no share tree and with 3 if a request failed.
- *
- * @param[out] sharetree receives the share tree
- * @param[out] users receives the users
- * @param[out] projects receives the projects
- * @param[out] usersets receives the usersets
- * @param[out] config receives the scheduler configuration
- * @return 0
+ * @brief Print the usage of sge_share_mon to stderr
+ * @return nothing
  */
-static int
-setup_lists(ocs::tom::ListPtr<ocs::tom::STN> &sharetree, ocs::tom::ListPtr<ocs::tom::UU> &users,
-            ocs::tom::ListPtr<ocs::tom::PR> &projects, ocs::tom::ListPtr<ocs::tom::US> &usersets,
-            ocs::tom::ListPtr<ocs::tom::SC> &config) {
-   DENTER(TOP_LAYER);
-   ocs::tom::ListPtr<ocs::tom::AN> alp;               /* answer list for individual gdi_multi */
-   ocs::gdi::Request gdi_multi{};
-   int sharetree_id = 0;
-   int sched_conf_id = 0;
-   int user_id = 0;
-   int project_id = 0;
-   int userset_id = 0;
-   bool error;
-
-   /* get share tree */
-   sharetree_id = gdi_multi.request(&alp, ocs::gdi::Mode::RECORD, ocs::gdi::Target::STN_LIST, ocs::gdi::Command::GET,
-                                    ocs::gdi::SubCommand::NONE, nullptr, ocs::tom::Where<ocs::tom::STN>(),
-                                    ocs::tom::what_all<ocs::tom::STN>());
-   error = answer_list_output(&alp);
-
-   /* get config list */
-   if (!error) {
-      sched_conf_id = gdi_multi.request(&alp, ocs::gdi::Mode::RECORD, ocs::gdi::Target::SC_LIST,
-                                        ocs::gdi::Command::GET, ocs::gdi::SubCommand::NONE, nullptr,
-                                        ocs::tom::Where<ocs::tom::SC>(), ocs::tom::what_all<ocs::tom::SC>());
-      error = answer_list_output(&alp);
-   }
-
-   /* get user list */
-   if (!error) {
-      user_id = gdi_multi.request(&alp, ocs::gdi::Mode::RECORD, ocs::gdi::Target::UU_LIST, ocs::gdi::Command::GET,
-                                  ocs::gdi::SubCommand::NONE, nullptr, ocs::tom::Where<ocs::tom::UU>(),
-                                  ocs::tom::what_all<ocs::tom::UU>());
-      error = answer_list_output(&alp);
-   }
-
-   /* get project list */
-   if (!error) {
-      project_id = gdi_multi.request(&alp, ocs::gdi::Mode::RECORD, ocs::gdi::Target::PR_LIST, ocs::gdi::Command::GET,
-                                     ocs::gdi::SubCommand::NONE, nullptr, ocs::tom::Where<ocs::tom::PR>(),
-                                     ocs::tom::what_all<ocs::tom::PR>());
-      error = answer_list_output(&alp);
-   }
-
-   /*
-    * get userset list
-    * send gdi multi request to qmaster
-    */
-   if (!error) {
-      userset_id = gdi_multi.request(&alp, ocs::gdi::Mode::SEND, ocs::gdi::Target::US_LIST, ocs::gdi::Command::GET,
-                                     ocs::gdi::SubCommand::NONE, nullptr, ocs::tom::Where<ocs::tom::US>(),
-                                     ocs::tom::what_all<ocs::tom::US>());
-      gdi_multi.wait();
-      error = answer_list_output(&alp);
-   }
-
-   /* if any of the above operations failed, exit */
-   if (error) {
-      exit(3);
-   }
-
-   /* extract the sharetree lists */
-   gdi_multi.get_response(&alp, ocs::gdi::Command::GET, ocs::gdi::SubCommand::NONE, ocs::gdi::Target::STN_LIST,
-                          sharetree_id, sharetree);
-   error = answer_list_output(&alp);
-
-   /* if we have no sharetree, output message and exit */
-   if (!error) {
-      if (sharetree->empty()) {
-         fprintf(stderr, "%s\n", MSG_SGESHAREMON_NOSHARETREE);
-         sharetree.reset();
-         exit(2);
-      }
-   }
-
-   /* extract sched_conf, users, projects, usersets */
-   if (!error) {
-      gdi_multi.get_response(&alp, ocs::gdi::Command::GET, ocs::gdi::SubCommand::NONE, ocs::gdi::Target::SC_LIST,
-                             sched_conf_id, config);
-      error = answer_list_output(&alp);
-   }
-   if (!error) {
-      gdi_multi.get_response(&alp, ocs::gdi::Command::GET, ocs::gdi::SubCommand::NONE, ocs::gdi::Target::UU_LIST,
-                             user_id, users);
-      error = answer_list_output(&alp);
-   }
-   if (!error) {
-      gdi_multi.get_response(&alp, ocs::gdi::Command::GET, ocs::gdi::SubCommand::NONE, ocs::gdi::Target::PR_LIST,
-                             project_id, projects);
-      error = answer_list_output(&alp);
-   }
-   if (!error) {
-      gdi_multi.get_response(&alp, ocs::gdi::Command::GET, ocs::gdi::SubCommand::NONE, ocs::gdi::Target::US_LIST,
-                             userset_id, usersets);
-      error = answer_list_output(&alp);
-   }
-
-   /* if any of the above operations failed, exit */
-   if (error) {
-      free_lists(sharetree, users, projects, usersets, config);
-      exit(3);
-   }
-
-   DRETURN(0);
-}
-
-
 static void
 usage() {
    fprintf(stderr, "%s sge_share_mon [-cdfhilmnorsux] [node_names ...]\n", MSG_USAGE);
@@ -231,6 +111,15 @@ usage() {
    fprintf(stderr, "\n");
 }
 
+/**
+ * @brief Open the output file
+ *
+ * Exits the process with 1 if the file cannot be opened.
+ *
+ * @param file_name the file, nullptr for stdout
+ * @param mode the fopen() mode
+ * @return the opened file, or stdout
+ */
 static FILE *
 open_output(const char *file_name, const char *mode) {
    FILE *file = stdout;
@@ -247,6 +136,11 @@ open_output(const char *file_name, const char *mode) {
    return file;
 }
 
+/**
+ * @brief Close the output file, unless it is stdout
+ * @param file the file
+ * @return nullptr if the file was closed, @p file if it is stdout or closing it failed
+ */
 static FILE *
 close_output(FILE *file) {
    if (file != stdout) {
@@ -266,21 +160,11 @@ FCLOSE_ERROR:
 int main(int argc, char **argv) {
    DENTER_MAIN(TOP_LAYER, "share_mon");
 
-   ocs::tom::ListPtr<ocs::tom::STN> sharetree;
-   ocs::tom::ListPtr<ocs::tom::UU> users;
-   ocs::tom::ListPtr<ocs::tom::PR> projects;
-   ocs::tom::ListPtr<ocs::tom::US> usersets;
-   ocs::tom::ListPtr<ocs::tom::SC> config;
-
    int interval=15;
    int err=0;
    int count=-1;
    int header=0;
-   format_t format;
    char *ofile=nullptr;
-   const char **names=nullptr;
-   bool group_nodes=true;
-   bool decay_usage=false;
    int c;
    extern char *optarg;
    extern int optind;
@@ -291,15 +175,9 @@ int main(int argc, char **argv) {
    std::string output;
 
    ocs::tom::ListPtr<ocs::tom::AN> alp;
-   
-   format.name_format  = false;
-   format.delim        = "\t";
-   format.line_delim   = "\n";
-   format.rec_delim    = "\n";
-   format.str_format   = "%s";
-   format.field_names  = nullptr;
-   format.format_times = false;
-   format.line_prefix  = nullptr;
+
+   // CS-3515: the formatting switches go to qmaster, which renders the report; the defaults are the parameter's
+   ocs::ShareMonParameter parameter(to_cstr(SGE_SHARE_MON));
 
 
 #ifdef __SGE_COMPILE_WITH_GETTEXT__  
@@ -328,13 +206,13 @@ int main(int argc, char **argv) {
 	    }
 	    break;
          case 'f':
-            format.field_names = optarg;
+            parameter.set_field_names(optarg);
             break;
 	 case 'o':
 	    ofile = optarg;
 	    break;
 	 case 'd':
-	    format.delim = optarg;
+	    parameter.set_delimiter(optarg);
 	    break;
          case 'h':
             header = 1;
@@ -343,25 +221,25 @@ int main(int argc, char **argv) {
 	    output_mode = optarg;
 	    break;
 	 case 'n':
-	    format.name_format = true;
+	    parameter.set_name_format(true);
 	    break;
 	 case 'l':
-	    format.line_delim = optarg;
+	    parameter.set_line_delimiter(optarg);
 	    break;
 	 case 'r':
-	    format.rec_delim = optarg;
+	    parameter.set_record_delimiter(optarg);
 	    break;
 	 case 's':
-	    format.str_format = optarg;
+	    parameter.set_string_format(optarg);
 	    break;
 	 case 't':
-	    format.format_times = true;
+	    parameter.set_format_times(true);
 	    break;
 	 case 'u':
-	    decay_usage = true;
+	    parameter.set_decay_usage(true);
 	    break;
 	 case 'x':
-	    group_nodes = false;
+	    parameter.set_group_nodes(false);
 	    break;
 	 case '?':
 	    err++;
@@ -373,8 +251,8 @@ int main(int argc, char **argv) {
       sge_exit(1);
    }
 
-   if ((argc - optind) > 0) {
-       names = (const char **)&argv[optind];
+   for (int i = optind; i < argc; i++) {
+      parameter.add_node_name(argv[i]);
    }
 
    if (ocs::gdi::ClientBase::setup_and_enroll(SGE_SHARE_MON, MAIN_THREAD, &alp) != ocs::gdi::ErrorValue::AE_OK) {
@@ -382,27 +260,21 @@ int main(int argc, char **argv) {
       sge_exit(1);
    }
 
-   if (header) {
-      ocs_sharetree_print_hdr_append(output, &format);
-   }
+   // the header comes once, in front of the first report
+   parameter.set_header(header != 0);
 
    while (count == -1 || count-- > 0) {
-      setup_lists(sharetree, users, projects, usersets, config);
+      fetch_report(parameter, output);
+      parameter.set_header(false);
 
-      sconf_set_config(config, nullptr);
-
-      ocs_sharetree_print_append(output, *sharetree, *users, *projects, *usersets, group_nodes, decay_usage, names,
-                                 &format);
-
-      if (count && strlen(format.rec_delim)) {
-	      output.append(format.rec_delim);
+      if (count && !parameter.get_record_delimiter().empty()) {
+         output.append(parameter.get_record_delimiter());
       }
 
       outfile = open_output(ofile, output_mode);
       fwrite(output.data(), output.size(), 1, outfile);
       outfile = close_output(outfile);
 
-      free_lists(sharetree, users, projects, usersets, config);
       output.clear();
 
       if (count) {

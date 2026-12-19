@@ -796,7 +796,9 @@ namespace ocs {
 
    /** @brief Render the share tree usage as JSON sharelog records
     *
-    * Takes `LOCK_GLOBAL` for reading, so it must be called without any writer mutex held (CS-3509).
+    * Takes `LOCK_GLOBAL` for reading, so it must be called without any writer mutex held (CS-3509). The lock is
+    * held only while the share tree, the users, the projects and the usersets are copied; the records are
+    * computed and rendered from the copies without it (CS-3515).
     *
     * @param monitor monitor of the calling thread; the time spent waiting for the global lock is booked in it
     * @return the sharelog records, newline terminated, as they go into the reporting file; empty when there is
@@ -808,19 +810,20 @@ namespace ocs {
 
       std::string ret;
 
-      // only create sharelog entries if we have a sharetree
-      ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_READ, monitor);
-      const auto master_stree_list = ocs::DataStore::master_list<SGE_TYPE_SHARETREE>();
-      if (master_stree_list.empty()) {
-         global_lock.unlock();
-      } else {
-         rapidjson::StringBuffer stringBuffer;
+      // only create sharelog entries if we have a sharetree; only the copy is taken under the lock
+      ocs::ShareTreeSnapshot snapshot;
+      {
+         const ocs::uti::ScopedLock global_lock(LOCK_GLOBAL, LOCK_READ, monitor);
+         const auto master_stree_list = ocs::DataStore::master_list<SGE_TYPE_SHARETREE>();
+         if (!master_stree_list.empty()) {
+            snapshot = ocs_sharetree_snapshot(master_stree_list, ocs::DataStore::master_list<SGE_TYPE_USER>(),
+                                              ocs::DataStore::master_list<SGE_TYPE_PROJECT>(),
+                                              ocs::DataStore::master_list<SGE_TYPE_USERSET>());
+         }
+      }
 
-         // read lock: ocs_sharetree_print_json() takes the lists writable for the usage decay, which it does not
-         // do here (decay_usage false)
-         const auto master_user_list = ocs::DataStore::master_list_rw<SGE_TYPE_USER>(true);
-         const auto master_userset_list = ocs::DataStore::master_list<SGE_TYPE_USERSET>();
-         const auto master_project_list = ocs::DataStore::master_list_rw<SGE_TYPE_PROJECT>(true);
+      if (snapshot.sharetree != nullptr) {
+         rapidjson::StringBuffer stringBuffer;
 
          /* define output format */
          format_t format;
@@ -834,10 +837,7 @@ namespace ocs {
          format.line_prefix = "sharelog";
 
          /* dump the sharetree data */
-         ocs_sharetree_print_json(stringBuffer, master_stree_list, master_user_list, master_project_list,
-                                  master_userset_list, true, false, nullptr, &format);
-
-         global_lock.unlock();
+         ocs_sharetree_print_json(stringBuffer, snapshot, true, false, nullptr, &format);
 
          // the same as create_record() appends
          stringBuffer.Put('\n');
