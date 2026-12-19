@@ -193,10 +193,12 @@ is refused. Several names are one request: if any of them is refused, none of th
 xxqs_name_sxx_hostgroup(5) and *MESSAGES AND QUOTING* below.
 
 ## -astnode *node_path*=*shares*, ...
-Adds the specified share tree node(s) to the share tree (see xxqs_name_sxx_share_tree(5)). The *node_path* is
-a hierarchical path (*\[/\]node_name\[\[/.\]node_name...\]*) specifying the location of the new node in the
-share tree. The base name of the node_path is the name of the new node. The node is initialized to the number
-of specified shares. Requires root/manager privileges.
+Adds the specified share tree node(s) to the share tree (see xxqs_name_sxx_share_tree(5)). The *node_path* is a
+hierarchical path (*\[/\]node_name\[\[/.\]node_name...\]*) specifying the location of the new node in the share
+tree. A *node_name* after `/` names a direct child of the node before it, a *node_name* after `.` a node at any
+depth below it, and `*` matches any node name; see *NODE PATHS* in xxqs_name_sxx_share_tree(5). The base name of
+the node_path is the name of the new node; it is added below the node the node_path without its base name names.
+The node is initialized to the number of specified shares. Requires root/manager privileges.
 
 ## -at *thread_name*
 Activates an additional thread in the xxqs_name_sxx_qmaster(8) process. *thread_name* might be only *'scheduler'*.
@@ -425,8 +427,10 @@ refusals exit non-zero. Several names are one request: if any of them is refused
 
 ## -dstnode *node_path*,...
 Deletes the specified share tree node(s). The *node_path* is a hierarchical path
-(\[/\]node_name\[\[/.\]node_name...\]) specifying the location of the node to be deleted in the share tree.
-Requires root/manager privileges.
+(\[/\]node_name\[\[/.\]node_name...\]) specifying the location of the node to be deleted in the share tree. A
+*node_name* after `/` names a direct child of the node before it, a *node_name* after `.` a node at any depth below
+it, and `*` matches any node name; see *NODE PATHS* in xxqs_name_sxx_share_tree(5). Requires root/manager
+privileges.
 
 ## -dstree
 Deletes the current share tree. Requires root/manager privileges.
@@ -621,9 +625,11 @@ Object-specific notes:
   list and no *hostlist* may reference a queue host group.
 
 ## -mstnode *node_path*=*shares*,...
-Modifies the specified share tree node(s) in the share tree (see xxqs_name_sxxshare_tree(5)). The *node_path*
-is a hierarchical path (*\[/\]node_name\[\[/.\]node_name...\])* specifying the location of an existing node in
-the share tree. The node is set to the number of specified *shares*. Requires root/manager privileges.
+Modifies the specified share tree node(s) in the share tree (see xxqs_name_sxx_share_tree(5)). The *node_path* is a
+hierarchical path (*\[/\]node_name\[\[/.\]node_name...\])* specifying the location of an existing node in the share
+tree. A *node_name* after `/` names a direct child of the node before it, a *node_name* after `.` a node at any
+depth below it, and `*` matches any node name; see *NODE PATHS* in xxqs_name_sxx_share_tree(5). The node is set to
+the number of specified *shares*. Requires root/manager privileges.
 
 ## -purge *queue* *attr_nm*,... *obj_spec*  
 
@@ -653,9 +659,11 @@ Their specification has to be enlisted in *fname* following the file format of t
 (see xxqs_name_sxx_queue_conf(5) for the queue, for example). Requires root/manager privileges.
 
 ## -rsstnode *node_path*,...  
-Recursively shows the name and shares of the specified share tree node(s) and the names and shares of its child nodes. 
-(see xxqs_name_sxx_share_tree(5)). The *node_path* is a hierarchical path (\[/\]node_name\[\[/.\]node_name...\]) 
-specifying the location of a node in the share tree.
+Recursively shows the name and shares of the specified share tree node(s) and the names and shares of its child
+nodes (see xxqs_name_sxx_share_tree(5)). The *node_path* is a hierarchical path
+(\[/\]node_name\[\[/.\]node_name...\]) specifying the location of a node in the share tree. A *node_name* after `/`
+names a direct child of the node before it, a *node_name* after `.` a node at any depth below it, and `*` matches
+any node name; see *NODE PATHS* in xxqs_name_sxx_share_tree(5).
 
 ## -sc
 Display the complex configuration.
@@ -853,8 +861,10 @@ of host names.
 Displays the current scheduler configuration in the format explained in xxqs_name_sxx_sched_conf(5).
 
 ## -sstnode *node_path*,...
-Shows the name and shares of the specified share tree node(s) (see xxqs_name_sxx_share_tree(5)). The *node_path* 
-is a hierarchical path (**\[/\]node_name\[\[/.\]node_name...\])** specifying the location of a node in the share tree.
+Shows the name and shares of the specified share tree node(s) (see xxqs_name_sxx_share_tree(5)). The *node_path* is
+a hierarchical path (**\[/\]node_name\[\[/.\]node_name...\])** specifying the location of a node in the share tree.
+A *node_name* after `/` names a direct child of the node before it, a *node_name* after `.` a node at any depth
+below it, and `*` matches any node name; see *NODE PATHS* in xxqs_name_sxx_share_tree(5).
 
 ## -sstree
 Shows the definition of the share tree (see xxqs_name_sxx_share_tree(5)).

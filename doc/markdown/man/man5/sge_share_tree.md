@@ -48,6 +48,30 @@ The format of a share tree file is defined as follows:
     user node or those which map to the 'default' user node must have a corresponding xxqs_name_sxx_user(5)) object defined in 
     order to get shares. Do not configure a xxqs_name_sxx_user(5) object named 'default'.
 
+# NODE PATHS
+
+The qconf(1) options `-astnode`, `-mstnode`, `-dstnode`, `-sstnode` and `-rsstnode` address a node by a path of
+node names, *\[/\]node_name\[\[/.\]node_name...\]*. The search starts at the root node, which itself is never
+matched by a name; `/` alone names the root node.
+
+-   A *node_name* after `/` names a direct child of the node the path has reached so far.
+
+-   A *node_name* after `.`, or a first *node_name* without a leading separator, names a node at any depth below
+    that node.
+
+-   The name `*` matches any node.
+
+Node names need not be unique in the tree, for example a user may appear below several projects. Where a
+component fits several nodes, they are tried in tree order - a node before the nodes below it, siblings in the
+order of the *childnodes* list of their parent - and the first one with which the rest of the path can be resolved
+is taken. A node
+that fits a component ends the search for that component on its branch: the nodes below it are not searched for
+the same component. For example, in the tree Root - P1 - U1 and Root - P2 - U1, `/P2/U1` names the user node
+below P2, `U1` and `.U1` name the one below P1, and `/U1` names no node.
+
+`-astnode` adds the new node below the node that the path without its base name names. The addition is refused
+if the full path then names a different node than the new one.
+
 # EXAMPLES
 
 Jobs of projects P1 and P2 get 50 shares, all other jobs get 10 shares.
