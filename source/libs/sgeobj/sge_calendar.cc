@@ -1171,7 +1171,17 @@ static int in_range(const lListElem *tm, const lListElem *r, cmp_func_t cmp_func
    DRETURN(0);
 }
 
-/* disabled_year_list := disabled_year_entry[<space>disabled_year_entry] */
+/**
+ * @brief Parses a year calendar
+ *
+ * disabled_year_list := disabled_year_entry[<space>disabled_year_entry]
+ *
+ * @param alpp receives the syntax error
+ * @param s the year calendar specification; nullptr or "none" for no calendar
+ * @param cal receives the parsed calendar (CA), may be nullptr to check the syntax only
+ * @param cal_name the name of the calendar, for the error message
+ * @return 0 on success, -1 on a syntax error
+ */
 static int disabled_year_list(lList **alpp, const char *s, lList **cal, const char *cal_name) { 
    lListElem *calep;
 
@@ -1231,7 +1241,7 @@ static int disabled_year_list(lList **alpp, const char *s, lList **cal, const ch
 
 ERROR:
    lFreeList(cal);
-   snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ANSWER_ERRORINDISABLYEAROFCALENDARXY_SS, save_error(), cal_name);
+   snprintf(SGE_EVENT, SGE_EVENT_SIZE, MSG_ANSWER_ERRORINDISABLYEAROFCALENDARXY_SS, cal_name, save_error());
    answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
    DRETURN(-1);
 }
@@ -1468,6 +1478,12 @@ static int range_number(int min, int max, int *ip, const char *name) {
 }
 
 
+/**
+ * @brief Parses a month, either as a number 1-12 or as a (shortened) month name
+ *
+ * @param[out] mp receives the month, 0-11
+ * @return 0 on success, -1 on a syntax error
+ */
 static int month(int *mp) {
    int m;
 
@@ -1492,6 +1508,7 @@ static int month(int *mp) {
    if (scan(nullptr, nullptr)==STRING) {
       char *s = get_string();
       if ((m = cheap_scan(s, monthv, 3, "month"))<0) {
+         snprintf(parse_error, sizeof(parse_error), MSG_PARSE_XISNOTAMONTH_S, s);
          DRETURN(-1);
       }
       eat_token();

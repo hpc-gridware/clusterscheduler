@@ -726,4 +726,7 @@
 #define MSG_AR_NOACCESS2PRJ4USER_SS                _MESSAGE(34017, _("advance reservation rejected: no access to project " SFQ " for user " SFQ))
 #define MSG_AR_PRJNOTALLOWED_S                     _MESSAGE(34018, _("advance reservation rejected: project " SFQ " is not allowed by the projects and xprojects of the global configuration"))
 
+// CS-3584: an unknown month name in a year calendar (same ID as in 9.2)
+#define MSG_PARSE_XISNOTAMONTH_S                   _MESSAGE(34044, _(SFQ " is not a month"))
+
 // clang-format on

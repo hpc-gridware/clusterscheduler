@@ -33,11 +33,13 @@
 /*___INFO__MARK_END__*/
 
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 
 #include "uti/sge_time.h"
 
 #include "sgeobj/cull/sge_all_listsL.h"
+#include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_calendar.h"
 #include "sgeobj/sge_qinstance_state.h"
 
@@ -305,6 +307,8 @@ static int test_state_change(lListElem *stateObject, u_long32 state, struct tm *
 static int test_time_frame(time_frame_entry_t *test, cal_entry_t *calendar, int test_nr);
 
 static int test_calendar_timer();
+
+static int test_error_messages();
 
 /* setup functions */
 static lListElem *createCalObject(cal_entry_t *calendar);
@@ -644,6 +648,11 @@ int main(int argc, char* argv[])
       failed++;
    }
    test_counter++;
+
+   if (test_error_messages() != 0) {
+      failed++;
+   }
+   test_counter++;
    
    if (failed == 0) {
       printf("\n==> All tests are okay <==\n");
@@ -760,6 +769,65 @@ static int test_calendar_timer() {
    if ((pending = te_delete_one_time_event(TYPE_CALENDAR_EVENT, 0, 0, "cal_b")) != 1) {
       printf("expected 1 pending event for \"cal_b\", got %d\n", pending);
       ret = 1;
+   }
+
+   if (ret == 0) {
+      printf("==> Test is okay\n");
+   }
+   printf("----------------\n");
+
+   return ret;
+}
+
+/**
+ * @brief A calendar with a syntax error gives the exact error message (CS-3584)
+ *
+ * The year message names the calendar first and then the reason, like the week message, and an unknown month name
+ * gives a reason naming the token. The week case guards the message the year message has to match in its form.
+ *
+ * @return 0 if every case gave exactly the expected message, 1 otherwise
+ */
+static int test_error_messages() {
+   struct MessageCase {
+      const char *year;     ///< the year calendar
+      const char *week;     ///< the week calendar
+      const char *expected; ///< the one message the parse must give
+   };
+   static const MessageCase cases[] = {
+      {"7.13.2004=off", "NONE",
+       "error in disabled_year of calendar \"msgtest\": \"13\" outside of range 1-12 of month"},
+      {"1.foo.2004=off", "NONE", "error in disabled_year of calendar \"msgtest\": \"foo\" is not a month"},
+      {"NONE", "Mon-Fri=06:00-18:00=off Sat=bogus",
+       "error in disabled_week of calendar \"msgtest\": \"bogus\" is not a state specifier"}};
+   int ret = 0;
+
+   printf("\n==> Calendar error message test <==\n");
+
+   for (const auto &c : cases) {
+      lListElem *cal = lCreateElem(CAL_Type);
+      lSetString(cal, CAL_name, "msgtest");
+      lSetString(cal, CAL_year_calendar, c.year);
+      lSetString(cal, CAL_week_calendar, c.week);
+
+      lList *answers = nullptr;
+      calendar_parse_year(cal, &answers);
+      calendar_parse_week(cal, &answers);
+
+      const char *got = "";
+      int count = 0;
+      const lListElem *an;
+      for_each_ep(an, answers) {
+         const char *text = lGetString(an, AN_text);
+         got = text != nullptr ? text : "";
+         count++;
+      }
+      if (count != 1 || strcmp(got, c.expected) != 0) {
+         printf("year=\"%s\" week=\"%s\"\n   expected: %s\n   got (%d message(s), last): %s\n",
+                c.year, c.week, c.expected, count, got);
+         ret = 1;
+      }
+      lFreeList(&answers);
+      lFreeElem(&cal);
    }
 
    if (ret == 0) {
