@@ -202,6 +202,17 @@ int do_job_slave(ocs::gdi::ClientServerBase::struct_msg_t *aMsg)
    DRETURN(0);
 }
 
+/**
+ * @brief Accept an array task of a job delivered by qmaster, as master or as slave host
+ *
+ * Checks the queues of the array task, writes the job script and spools the job, adds the job
+ * report and puts the job into the execd's job list.
+ *
+ * @param jelem the job; on success the job list takes it over, otherwise it stays with the caller
+ * @param jatep the array task of the job to start
+ * @param slave whether this host is a slave host of the job
+ * @return 0 on success, -1 if the job was rejected or ignored
+ */
 static int handle_job(lListElem *jelem, lListElem *jatep, int slave) {
    lListElem *jep;
    dstring err_str = DSTRING_INIT;
@@ -374,9 +385,9 @@ static int handle_job(lListElem *jelem, lListElem *jatep, int slave) {
 
    if (!mconf_get_simulate_jobs()) {
       lSetUlong(jelem, JB_script_size, 0);
-      if (job_write_spool_file(jelem, jataskid, nullptr, SPOOL_WITHIN_EXECD)) {
-         /* SGE_EVENT is written by job_write_spool_file() */
-         sge_dstring_copy_string(&err_str, SGE_EVENT);
+      // the reason of a failure comes back from the write itself: the log buffer was overwritten by a later log
+      // line or, for a failed rename, not written at all (CS-3596)
+      if (job_write_spool_file(jelem, jataskid, nullptr, SPOOL_WITHIN_EXECD, &err_str)) {
          goto Error;
       }
    }
@@ -686,6 +697,20 @@ handle_task_start_failure(lListElem *jep, lListElem *jatep, lListElem *petep, co
    DRETURN_VOID;
 }
 
+/**
+ * @brief Start a PE task of a tightly integrated parallel job, as qrsh -inherit requests it
+ *
+ * Creates the PE task in the array task of the job, selects a queue for it, spools the job and
+ * adds the job report, which acknowledges the request. The answer packed into @p apb is the id
+ * of the new PE task, or "none" if it was rejected.
+ *
+ * @param petrep the PE task request
+ * @param commproc the name of the sender of the request
+ * @param host the host of the sender
+ * @param id the id of the sender
+ * @param apb the buffer the answer is packed into
+ * @return 0 on success, -1 if the task was rejected
+ */
 static int handle_task(lListElem *petrep, char *commproc, char *host, u_short id, sge_pack_buffer *apb)
 {
    u_long32 jobid, jataskid;
@@ -808,13 +833,13 @@ static int handle_task(lListElem *petrep, char *commproc, char *host, u_short id
    lAppendElem(lGetListRW(jatep, JAT_task_list), petep);
 
    if (!mconf_get_simulate_jobs()) {
-      if (job_write_spool_file(jep, jataskid, nullptr, SPOOL_WITHIN_EXECD)) {
-         dstring err_str = DSTRING_INIT;
-         sge_dstring_copy_string(&err_str, SGE_EVENT);
+      dstring err_str = DSTRING_INIT;
+      if (job_write_spool_file(jep, jataskid, nullptr, SPOOL_WITHIN_EXECD, &err_str)) {
          handle_task_start_failure(jep, jatep, petep, sge_dstring_get_string(&err_str), 1);
          sge_dstring_free(&err_str);
          goto Error;
       }
+      sge_dstring_free(&err_str);
    }
 
    /*

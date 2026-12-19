@@ -509,7 +509,9 @@ ocs::gdi::ClientServerBase::sge_gdi_get_any_request(char *rhost, char *commproc,
    if (i != CL_RETVAL_OK) {
       if (i != CL_RETVAL_NO_MESSAGE) {
          /* This if for errors */
-         DPRINTF(SGE_EVENT, MSG_GDI_RECEIVEMESSAGEFROMCOMMPROCFAILED_SISS, (commproc[0] ? commproc : "any"), (int) usid, (commproc[0] ? commproc : "any"), cl_get_error_text(i));
+         // the message is the format, the log buffer is no argument of DPRINTF (CS-3596)
+         DPRINTF(MSG_GDI_RECEIVEMESSAGEFROMCOMMPROCFAILED_SISS, (commproc[0] ? commproc : "any"), (int) usid,
+                 (rhost[0] ? rhost : "any"), cl_get_error_text(i));
       }
       cl_com_free_message(&message);
       cl_com_free_endpoint(&sender);

@@ -1194,9 +1194,15 @@ master_kill_execds(ocs::gdi::Packet *packet, ocs::gdi::Task *task) {
 }
 
 
-/********************************************************************
- Notify sge_execd on a host to shutdown
- ********************************************************************/
+/**
+ * @brief Notify the execd on a host to shut down, optionally mark the jobs it is master host of as deleted
+ *
+ * @param lel the execution host
+ * @param packet the request packet
+ * @param task the request task, receives the answers
+ * @param kill_jobs whether the jobs of the host are killed as well
+ * @param force notify the execd also when qmaster has not heard from it
+ */
 static void
 notify(lListElem *lel, ocs::gdi::Packet *packet, ocs::gdi::Task *task, int kill_jobs, int force) {
    DENTER(TOP_LAYER);
@@ -1221,7 +1227,8 @@ notify(lListElem *lel, ocs::gdi::Packet *packet, ocs::gdi::Task *task, int kill_
          INFO(MSG_COM_NOTIFICATION_SSS, action_str, (execd_alive ? "" : MSG_OBJ_UNKNOWN), hostname);
          answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
       }
-      DPRINTF(SGE_EVENT);
+      // the log buffer is the argument, not the format (CS-3596)
+      DPRINTF(SFNMAX "\n", SGE_EVENT);
    }
 
    if (kill_jobs) {

@@ -43,6 +43,7 @@
 #include "uti/sge_spool.h"
 #include "uti/sge_time.h"
 #include "uti/sge_unistd.h"
+#include "uti/msg_utilib.h"
 
 #include "cull/cull_file.h"
 #include "cull/cull_list.h"
@@ -78,14 +79,14 @@ static lListElem *ja_task_create_from_file(u_long32 job_id,
 
 static int ja_task_write_to_disk(lListElem *ja_task, u_long32 job_id,
                                  const char *pe_task_id,
-                                 sge_spool_flags_t flags); 
+                                 sge_spool_flags_t flags, dstring *error_text);
 
 static int job_write_ja_task_part(lListElem *job, u_long32 ja_task_id,
                                   const char *pe_task_id,
-                                  sge_spool_flags_t flags);
+                                  sge_spool_flags_t flags, dstring *error_text);
 
 static int job_write_as_single_file(const lListElem *job, u_long32 ja_task_id,
-                                   sge_spool_flags_t flags);
+                                   sge_spool_flags_t flags, dstring *error_text);
 
 static lListElem *job_create_from_file(u_long32 job_id, u_long32 task_id,
                                        sge_spool_flags_t flags);    
@@ -103,6 +104,37 @@ static lListElem *pe_task_create_from_file(u_long32 job_id,
                                            sge_spool_flags_t flags);
 
 static int job_remove_script_file(u_long32 job_id);
+
+/**
+ * @brief Keep the reason of a failed lWriteElemToDisk() as the reason of a failed write
+ *
+ * Called right after lWriteElemToDisk() failed: the log buffer of the thread still holds the message it
+ * logged for the failure. Later log lines overwrite it (CS-3596).
+ *
+ * @param error_text if not nullptr, receives the message
+ */
+static void write_failed(dstring *error_text) {
+   if (error_text != nullptr) {
+      sge_dstring_copy_string(error_text, SGE_EVENT);
+   }
+}
+
+/**
+ * @brief Report a failed rename() of a temporary spool file as the reason of a failed write
+ *
+ * Called right after rename() failed, errno is still its error. rename() logs nothing, so the log buffer
+ * of the thread holds the text of an earlier log line (CS-3596).
+ *
+ * @param error_text if not nullptr, receives the message
+ * @param from the temporary file
+ * @param to the spool file
+ */
+static void rename_failed(dstring *error_text, const char *from, const char *to) {
+   const int error = errno;
+   if (error_text != nullptr) {
+      sge_dstring_sprintf(error_text, MSG_FILE_RENAMEFAILED_SSS, from, to, strerror(error));
+   }
+}
 
 /* Here we cache the path of the last task spool dir that has been created.
    In case a task spool dir is removed the cache is no longer a proof of the
@@ -288,58 +320,50 @@ static lListElem *pe_task_create_from_file(u_long32 job_id,
    
 }
 
-/****** spool/classic/job_write_spool_file() **********************************
-*  NAME
-*     job_write_spool_file() -- makes a job/task persistent 
-*
-*  SYNOPSIS
-*     int job_write_spool_file(lListElem *job, u_long32 ja_taskid, 
-*                              sge_spool_flags_t flags) 
-*
-*  FUNCTION
-*     This function writes a job or a task of an array job into the spool 
-*     area. It may be used within the qmaster or execd code.
-*   
-*     The result from this function looks like this within the spool area
-*     of the master for the job 10001, the array job 10002.1-3, 
-*     the tightly integrated job 20011 (two pe_tasks).
-*     
-*   
-*     $SGE_ROOT/default/spool/qmaster/jobs
-*     +---00
-*         +---0001
-*         |   +---0001                     (JB_Type file)
-*         |   +---0002 
-*         |       +---common               (JB_Type without JB_ja_tasks)
-*         |       +---1-4096
-*         |           +---1                (JAT_Type file) 
-*         |           +---2                (JAT_Type file)
-*         |           +---3                (JAT_Type file)
-*         +---0002
-*             +---0011
-*                 +---common               (JB_Type without JB_ja_tasks)
-*                 +---1-4096
-*                     +---1
-*                         +--- common      (JAT_Type file witout JAT_task_list)
-*                         +--- 1.speedy    (PET_Type file)
-*                         +--- 2.speedy    (PET_Type file)
-*                         +--- past_usage  (PET_Type file)
-*
-*  INPUTS
-*     lListElem *job          - full job (JB_Type) 
-*     u_long32 ja_taskid      - 0 or a allowed array job task id 
-*     const char *pe_task_id  - pe task id
-*     sge_spool_flags_t flags - where/how should we spool the object 
-*        SPOOL_HANDLE_AS_ZOMBIE   -> has to be used for zombie jobs 
-*        SPOOL_WITHIN_EXECD       -> has to be used within the execd 
-*        SPOOL_DEFAULT            -> if no other flags are needed
-*
-*  RESULT
-*     int - 0 on success otherwise != 0 
-******************************************************************************/
+/**
+ * @brief Make a job or an array task of a job persistent
+ *
+ * Writes a job or a task of an array job into the spool area. It may be used within the qmaster or
+ * the execd code.
+ *
+ * The result looks like this within the spool area of the master for the job 10001, the array job
+ * 10002.1-3 and the tightly integrated job 20011 (two pe_tasks):
+ *
+ * @code
+ * $SGE_ROOT/default/spool/qmaster/jobs
+ * +---00
+ *     +---0001
+ *     |   +---0001                     (JB_Type file)
+ *     |   +---0002
+ *     |       +---common               (JB_Type without JB_ja_tasks)
+ *     |       +---1-4096
+ *     |           +---1                (JAT_Type file)
+ *     |           +---2                (JAT_Type file)
+ *     |           +---3                (JAT_Type file)
+ *     +---0002
+ *         +---0011
+ *             +---common               (JB_Type without JB_ja_tasks)
+ *             +---1-4096
+ *                 +---1
+ *                     +--- common      (JAT_Type file without JAT_task_list)
+ *                     +--- 1.speedy    (PET_Type file)
+ *                     +--- 2.speedy    (PET_Type file)
+ *                     +--- past_usage  (PET_Type file)
+ * @endcode
+ *
+ * @param job the full job (JB_Type)
+ * @param ja_taskid 0 or an allowed array job task id
+ * @param pe_task_id the pe task id
+ * @param flags where/how the object is spooled: SPOOL_HANDLE_AS_ZOMBIE for zombie jobs,
+ *              SPOOL_WITHIN_EXECD within the execd, SPOOL_DEFAULT if no other flags are needed
+ * @param error_text if not nullptr, receives the reason of a failure (the message logged for it, or the
+ *                   failed rename); untouched on success
+ *
+ * @return 0 on success, otherwise != 0
+ */
 int job_write_spool_file(lListElem *job, u_long32 ja_taskid,
                          const char *pe_task_id,
-                         sge_spool_flags_t flags) 
+                         sge_spool_flags_t flags, dstring *error_text)
 {
    int ret = 0;
    int report_long_delays = flags & SPOOL_WITHIN_EXECD;
@@ -353,13 +377,13 @@ int job_write_spool_file(lListElem *job, u_long32 ja_taskid,
 
    if (job_is_spooled_as_one_file(job, lGetUlong(job, JB_job_number), ja_taskid,
                                   *ocs::DataStore::get_master_list(SGE_TYPE_PE), flags)) {
-      ret = job_write_as_single_file(job, ja_taskid, flags); 
+      ret = job_write_as_single_file(job, ja_taskid, flags, error_text);
    } else {
       if (!(flags & SPOOL_ONLY_JATASK) && !(flags & SPOOL_ONLY_PETASK)) {
-         ret = job_write_common_part(job, ja_taskid, flags);
+         ret = job_write_common_part(job, ja_taskid, flags, error_text);
       }
       if (!ret && !(flags & SPOOL_IGNORE_TASK_INSTANCES)) {
-         ret = job_write_ja_task_part(job, ja_taskid, pe_task_id, flags); 
+         ret = job_write_ja_task_part(job, ja_taskid, pe_task_id, flags, error_text);
       }
    }
 
@@ -427,8 +451,18 @@ static int job_is_spooled_as_one_file(const lListElem *job, u_long32 job_id, u_l
    DRETURN(job_has_to_spool_one_file(job, pe_list, flags));
 }
 
+/**
+ * @brief Write a job with its array tasks into one spool file, through a temporary file
+ *
+ * @param job the job
+ * @param ja_task_id the array task the path is built for
+ * @param flags spooling flags, see `sge_spool_flags_t`
+ * @param error_text if not nullptr, receives the reason of a failure
+ *
+ * @return 0 on success, else != 0
+ */
 static int job_write_as_single_file(const lListElem *job, u_long32 ja_task_id,
-                                   sge_spool_flags_t flags) 
+                                   sge_spool_flags_t flags, dstring *error_text)
 {
    int ret = 0;
    u_long32 job_id;
@@ -444,7 +478,10 @@ static int job_write_as_single_file(const lListElem *job, u_long32 ja_task_id,
    sge_get_file_path(spool_file, sizeof(spool_file), JOB_SPOOL_DIR_AS_FILE, FORMAT_DEFAULT, flags, job_id, ja_task_id, nullptr);
    sge_get_file_path(tmp_spool_file, sizeof(tmp_spool_file), JOB_SPOOL_DIR_AS_FILE, FORMAT_DOT_FILENAME, flags, job_id, ja_task_id, nullptr);
    ret = lWriteElemToDisk(job, tmp_spool_file, nullptr, "job");
-   if (!ret && (rename(tmp_spool_file, spool_file) == -1)) {
+   if (ret != 0) {
+      write_failed(error_text);
+   } else if (rename(tmp_spool_file, spool_file) == -1) {
+      rename_failed(error_text, tmp_spool_file, spool_file);
       ret = 1;
    }
    if (ret != 0) {
@@ -454,9 +491,20 @@ static int job_write_as_single_file(const lListElem *job, u_long32 ja_task_id,
    DRETURN(ret);
 }
 
+/**
+ * @brief Write the array tasks of a job, each into its own spool file
+ *
+ * @param job the job
+ * @param ja_task_id the array task to write, or 0 for all
+ * @param pe_task_id the parallel task to write, or nullptr for all
+ * @param flags spooling flags, see `sge_spool_flags_t`
+ * @param error_text if not nullptr, receives the reason of a failure
+ *
+ * @return 0 on success, else the error of the first array task that failed
+ */
 static int job_write_ja_task_part(lListElem *job, u_long32 ja_task_id,
                                   const char *pe_task_id,
-                                  sge_spool_flags_t flags)
+                                  sge_spool_flags_t flags, dstring *error_text)
 {
    lListElem *ja_task, *next_ja_task;
    u_long32 job_id;
@@ -482,7 +530,7 @@ static int job_write_ja_task_part(lListElem *job, u_long32 ja_task_id,
             flags = (sge_spool_flags_t)((int)flags | SPOOL_HANDLE_PARALLEL_TASKS);
          }
 
-         ret = ja_task_write_to_disk(ja_task, job_id, pe_task_id, flags);
+         ret = ja_task_write_to_disk(ja_task, job_id, pe_task_id, flags, error_text);
          if (ret) {
             DTRACE;
             break;
@@ -492,8 +540,18 @@ static int job_write_ja_task_part(lListElem *job, u_long32 ja_task_id,
    DRETURN(ret);
 }
 
+/**
+ * @brief Write the common part of a job, the job without its array tasks, through a temporary file
+ *
+ * @param job the job
+ * @param ja_task_id the array task the write was triggered by
+ * @param flags spooling flags, see `sge_spool_flags_t`
+ * @param error_text if not nullptr, receives the reason of a failure
+ *
+ * @return 0 on success, else 1
+ */
 int job_write_common_part(lListElem *job, u_long32 ja_task_id,
-                                 sge_spool_flags_t flags) 
+                          sge_spool_flags_t flags, dstring *error_text)
 {
    int ret = 0;
    u_long32 job_id;
@@ -512,9 +570,13 @@ int job_write_common_part(lListElem *job, u_long32 ja_task_id,
    ja_tasks = nullptr;
    lXchgList(job, JB_ja_tasks, &ja_tasks);
    ret = lWriteElemToDisk(job, tmp_spoolpath_common, nullptr, "job");
+   if (ret != 0) {
+      write_failed(error_text);
+   }
    lXchgList(job, JB_ja_tasks, &ja_tasks);
 
    if (!ret && (rename(tmp_spoolpath_common, spoolpath_common) == -1)) {
+      rename_failed(error_text, tmp_spoolpath_common, spoolpath_common);
       DTRACE;
       ret = 1;
    }
@@ -528,9 +590,21 @@ int job_write_common_part(lListElem *job, u_long32 ja_task_id,
 
 
 
+/**
+ * @brief Write an array task, and the parallel tasks of a tightly integrated job, through temporary files
+ *
+ * @param ja_task the array task
+ * @param job_id the job
+ * @param pe_task_id the parallel task to write, or nullptr for all
+ * @param flags spooling flags, see `sge_spool_flags_t`
+ * @param error_text if not nullptr, receives the reason of a failed write
+ *
+ * @return 0 on success, else != 0; a failed rename() of a temporary file returns 0 as well, and so does a
+ *         failed write of a pe task followed by a successful one (error_text is filled then)
+ */
 static int ja_task_write_to_disk(lListElem *ja_task, u_long32 job_id,
                                  const char *pe_task_id,
-                                 sge_spool_flags_t flags)
+                                 sge_spool_flags_t flags, dstring *error_text)
 {
    int handle_pe_tasks = flags & SPOOL_HANDLE_PARALLEL_TASKS;
    int ret = 0;
@@ -565,6 +639,9 @@ static int ja_task_write_to_disk(lListElem *ja_task, u_long32 job_id,
          lXchgList(ja_task, JAT_task_list, &tmp_task_list);
          /* spool ja_task to temporary file */
          ret = lWriteElemToDisk(ja_task, tmp_task_spool_file, nullptr, "ja_task");
+         if (ret != 0) {
+            write_failed(error_text);
+         }
          lXchgList(ja_task, JAT_task_list, &tmp_task_list);
          /* make spooling permanent = COMMIT */
          if (!ret && (rename(tmp_task_spool_file, task_spool_file) == -1)) {
@@ -598,6 +675,9 @@ static int ja_task_write_to_disk(lListElem *ja_task, u_long32 job_id,
 
             /* spool pe_task to temporary file */
             ret = lWriteElemToDisk(pe_task, tmp_pe_task_spool_file, nullptr, "pe_task");
+            if (ret != 0) {
+               write_failed(error_text);
+            }
             /* make spooling permanent = COMMIT */
             if (!ret && (rename(tmp_pe_task_spool_file, pe_task_spool_file) == -1)) {
                DTRACE;
@@ -628,6 +708,9 @@ static int ja_task_write_to_disk(lListElem *ja_task, u_long32 job_id,
 
       /* spool ja_task to temporary file */
       ret = lWriteElemToDisk(ja_task, tmp_task_spool_file, nullptr, "ja_task");
+      if (ret != 0) {
+         write_failed(error_text);
+      }
       /* make spooling permanent = COMMIT */
       if (!ret && (rename(tmp_task_spool_file, task_spool_file) == -1)) {
          DTRACE;

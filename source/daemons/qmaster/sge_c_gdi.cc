@@ -135,7 +135,7 @@ sge_gdi_tigger_thread_state_transition(ocs::gdi::Packet *packet, ocs::gdi::Task 
                                        monitoring_t *monitor);
 
 static int
-get_client_id(lListElem *, int *);
+get_client_id(lListElem *, int *, lList **);
 
 static void
 trigger_scheduler_monitoring(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *monitor);
@@ -1107,8 +1107,7 @@ sge_gdi_shutdown_event_client(const ocs::gdi::Packet *packet, ocs::gdi::Task *ta
       int client_id = EV_ID_ANY;
       int res = -1;
 
-      if (get_client_id(elem, &client_id) != 0) {
-         answer_list_add(&(task->answer_list), SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+      if (get_client_id(elem, &client_id, &(task->answer_list)) != 0) {
          continue;
       }
 
@@ -1156,38 +1155,28 @@ sge_gdi_shutdown_event_client(const ocs::gdi::Packet *packet, ocs::gdi::Task *ta
    DRETURN_VOID;
 } /* ocs::gdi::Client::sge_gdi_shutdown_event_client() */
 
-/****** qmaster/sge_c_gdi_process_in_worker/get_client_id() **************************************
-*  NAME
-*     get_client_id() -- get client id from ID_Type element.
-*
-*  SYNOPSIS
-*     static int get_client_id(lListElem *anElem, int *anID)
-*
-*  FUNCTION
-*     Get client id from ID_Type element. The client id is converted to an
-*     integer and stored in 'anID'.
-*
-*  INPUTS
-*     lListElem *anElem - ID_Type element
-*     int *anID         - will contain client id on return
-*
-*  RESULT
-*     EINVAL - failed to extract client id.
-*     0      - otherwise
-*
-*  NOTES
-*     MT-NOTE: get_client_id() is MT safe.
-*
-*     Using 'errno' to check for 'strtol' error situations is recommended
-*     by POSIX.
-*
-*******************************************************************************/
-static int get_client_id(lListElem *anElem, int *anID) {
+/**
+ * @brief Get the client id from an ID_Type element
+ *
+ * The client id is converted to an integer and stored in @p anID. Using errno to check for strtol() error
+ * situations is recommended by POSIX.
+ *
+ * @param anElem the ID_Type element
+ * @param anID receives the client id
+ * @param answer_list receives the error on a failure; a missing id was reported with the text of an earlier
+ *                    log line before (CS-3596)
+ * @return 0 on success, EINVAL if no client id could be extracted
+ *
+ * @note MT-NOTE: get_client_id() is MT safe.
+ */
+static int get_client_id(lListElem *anElem, int *anID, lList **answer_list) {
    const char *id = nullptr;
 
    DENTER(TOP_LAYER);
 
    if ((id = lGetString(anElem, ID_str)) == nullptr) {
+      ERROR(MSG_GDI_EVENTCLIENTIDFORMAT_S, "");
+      answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
       DRETURN(EINVAL);
    }
 
@@ -1197,6 +1186,7 @@ static int get_client_id(lListElem *anElem, int *anID) {
 
    if (errno != 0) {
       ERROR(MSG_GDI_EVENTCLIENTIDFORMAT_S, id);
+      answer_list_add(answer_list, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
       DRETURN(EINVAL);
    }
 
