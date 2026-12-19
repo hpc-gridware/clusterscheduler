@@ -111,10 +111,13 @@
 
 #ifdef COMPILE_DC
 #  include "ptf.h"
-static void unregister_from_ptf(u_long32 jobid, u_long32 jataskid, const char *pe_task_id, lListElem *jr);
+static void unregister_from_ptf(u_long32 jobid, u_long32 jataskid, const char *pe_task_id, lListElem *jr,
+                                bool registered_at_ptf);
 #endif
 
-static int clean_up_job(lListElem *jr, int failed, int signal, int is_array, const lListElem *ja_task, const char *job_owner);
+static bool ocs_task_registered_at_ptf(u_long32 task_status);
+static int clean_up_job(lListElem *jr, int failed, int signal, int is_array, const lListElem *ja_task,
+                        const char *job_owner, bool registered_at_ptf);
 static void convert_attribute(lList **cflpp, lListElem *jr, const char *name, u_long32 udefau);
 static int extract_ulong_attribute(lList **cflpp, const char *name, u_long32 *valuep);
 
@@ -288,13 +291,16 @@ int sge_reap_children_execd(int max_count, bool is_qmaster_down)
 
          lSetUlong(jr, JR_state, JEXITING);
 
+         // the state before it becomes JEXITING tells whether the PTF knows the task
+         const bool registered_at_ptf = ocs_task_registered_at_ptf(petep != nullptr ? lGetUlong(petep, PET_status)
+                                                                                    : lGetUlong(jatep, JAT_status));
          if(petep != nullptr) {
             lSetUlong(petep, PET_status, JEXITING);
          } else {
             lSetUlong(jatep, JAT_status, JEXITING);
          }
 
-         clean_up_job(jr, failed, exit_status, job_is_array(jep), jatep, lGetString(jep, JB_owner));
+         clean_up_job(jr, failed, exit_status, job_is_array(jep), jatep, lGetString(jep, JB_owner), registered_at_ptf);
 
          reaper_finish_job_scope(jr, jep, jatep, petep);
 
@@ -334,45 +340,56 @@ int sge_reap_children_execd(int max_count, bool is_qmaster_down)
    DRETURN(0);
 }
 
+/**
+ * @brief Tell whether a job or PE task in the given state has been registered at the PTF
+ *
+ * notify_ptf() registers a task once its shepherd has written the additional group id, and that
+ * is what moves it from JWAITING4OSJID to JRUNNING; at startup job_initialize_job() registers the
+ * tasks spooled as JRUNNING again before any of them is cleaned up. A task that is still JIDLE or
+ * JWAITING4OSJID has never been registered.
+ *
+ * @param task_status the JAT_status or PET_status of the task before it was marked as exiting
+ * @return true if the PTF has to know the task, false if it never registered it
+ */
+static bool
+ocs_task_registered_at_ptf(const u_long32 task_status) {
+   return task_status != JIDLE && task_status != JWAITING4OSJID;
+}
+
 #ifdef COMPILE_DC
-/* 
-
-DESC
-
-   unregisters job from ptf and fills usage values
-   into appropriate job report element
-
-*/
-static void unregister_from_ptf(u_long32 job_id, u_long32 ja_task_id,
-                               const char *pe_task_id, lListElem *jr) 
-{
-   lList* usage = nullptr;
-   int ptf_error;
-
+/**
+ * @brief Unregister a job from the PTF and put its final usage into the job report
+ *
+ * The PTF does not know a task that ended before notify_ptf() could register it: do_ck_to_do()
+ * polled for the additional group id file before the shepherd had written it, and the reaper,
+ * which runs later in the same do_ck_to_do(), found the task already ended. Such a task has no PTF
+ * usage, its usage comes from the usage file of the shepherd, so there is nothing to warn about.
+ * Under load the gap between the poll and the reaper can last long enough for a task of a second
+ * or more to fall into it, so the task's age (the warning used to be omitted for tasks younger than
+ * 2 seconds) cannot tell this case apart; the task state can. A task that was registered and is
+ * unknown to the PTF still gets the warning.
+ *
+ * @param job_id the job
+ * @param ja_task_id the array task
+ * @param pe_task_id the PE task, or nullptr for the array task itself
+ * @param jr the job report that receives the usage
+ * @param registered_at_ptf whether the task has been registered at the PTF, see ocs_task_registered_at_ptf()
+ */
+static void unregister_from_ptf(const u_long32 job_id, const u_long32 ja_task_id,
+                                const char *pe_task_id, lListElem *jr, const bool registered_at_ptf) {
    DENTER(TOP_LAYER);
 
-   ptf_error = ptf_job_complete(job_id, ja_task_id, pe_task_id, &usage);
+   lList *usage = nullptr;
+   const int ptf_error = ptf_job_complete(job_id, ja_task_id, pe_task_id, &usage);
    if (ptf_error) {
-      lListElem *ja_task = nullptr;
-      lListElem *job = nullptr;
-
-      /* if the job was a 'short-runner' omit the warning */
-      if (execd_get_job_ja_task(job_id, ja_task_id, &job, &ja_task, false)) {
-         // @todo what about short PE tasks?
-         // @todo and I doubt that the code is required at all,
-         //       might just have been a workaround for bug CS-1019
-         /* check if the job was a short-runner */  
-         u_long64 time_since_started = sge_get_gmt64() - lGetUlong64(ja_task, JAT_start_time);
-         if (time_since_started <= sge_gmt32_to_gmt64(2)) {
-            /* the job was started <= 2 seconds before and ended already 
-               hence no warning has to be printed because of bug CR 6326191 */ 
-            DRETURN_VOID;
-         }
-      }
-
       DSTRING_STATIC(dstr_error, MAX_STRING_SIZE);
-      WARNING(MSG_JOB_REAPINGJOBXPTFCOMPLAINSY_SS, job_get_id_string(job_id, ja_task_id, pe_task_id, &dstr_error),
-              ptf_errstr(ptf_error));
+      if (registered_at_ptf) {
+         WARNING(MSG_JOB_REAPINGJOBXPTFCOMPLAINSY_SS, job_get_id_string(job_id, ja_task_id, pe_task_id, &dstr_error),
+                 ptf_errstr(ptf_error));
+      } else {
+         DPRINTF("job %s ended before it was registered at the PTF: %s\n",
+                 job_get_id_string(job_id, ja_task_id, pe_task_id, &dstr_error), ptf_errstr(ptf_error));
+      }
    } else {
       if (usage) {
          lXchgList(jr, JR_usage, &usage);
@@ -479,8 +496,21 @@ reaper_finish_job_scope(lListElem *jr, const lListElem *jep, const lListElem *ja
    DRETURN_VOID;
 }
 
-static int clean_up_job(lListElem *jr, int failed, int shepherd_exit_status, 
-                        int is_array, const lListElem *ja_task, const char* job_owner) 
+/**
+ * @brief Clean up after a job or PE task has ended and put its exit state and usage into the job report
+ *
+ * @param jr the job report of the job or PE task
+ * @param failed the failure state of the job execution, see shepherd_states.h
+ * @param shepherd_exit_status the exit status of the shepherd
+ * @param is_array whether the job is an array job, for the administrator mail
+ * @param ja_task the array task, or nullptr
+ * @param job_owner the owner of the job, for the administrator mail
+ * @param registered_at_ptf whether the task has been registered at the PTF, see ocs_task_registered_at_ptf()
+ * @return 0 on success, -1 on invalid parameters
+ */
+static int clean_up_job(lListElem *jr, int failed, int shepherd_exit_status,
+                        int is_array, const lListElem *ja_task, const char* job_owner,
+                        [[maybe_unused]] const bool registered_at_ptf)
 {
    char* binding;
    dstring jobdir = DSTRING_INIT;
@@ -512,7 +542,7 @@ static int clean_up_job(lListElem *jr, int failed, int shepherd_exit_status,
    DPRINTF("cleanup for job %s\n", job_get_id_string(job_id, ja_task_id, pe_task_id, &id_dstring));
 
 #ifdef COMPILE_DC
-   unregister_from_ptf(job_id, ja_task_id, pe_task_id, jr);
+   unregister_from_ptf(job_id, ja_task_id, pe_task_id, jr, registered_at_ptf);
 #else
    lDelSubStr(jr, UA_name, USAGE_ATTR_WALLCLOCK, JR_usage);
    lDelSubStr(jr, UA_name, USAGE_ATTR_CPU, JR_usage);
@@ -1738,7 +1768,10 @@ examine_job_task_from_file(int startup, char *dir, lListElem *jep,
             jr = add_job_report(jobid, jataskid, pe_task_id_str, nullptr);
          }
          lSetUlong(jr, JR_state, JEXITING);
-         clean_up_job(jr, ESSTATE_NO_PID, 0, job_is_array(jep), jatep, lGetString(jep, JB_owner));  /* failed before execution */
+         /* failed before execution */
+         clean_up_job(jr, ESSTATE_NO_PID, 0, job_is_array(jep), jatep, lGetString(jep, JB_owner),
+                      ocs_task_registered_at_ptf(petep != nullptr ? lGetUlong(petep, PET_status)
+                                                                  : lGetUlong(jatep, JAT_status)));
       }
       DRETURN_VOID;
    }
@@ -1811,7 +1844,9 @@ examine_job_task_from_file(int startup, char *dir, lListElem *jep,
       DRETURN_VOID;
    }
 
-   clean_up_job(jr, 0, 0, job_is_array(jep), jatep, lGetString(jep, JB_owner));
+   clean_up_job(jr, 0, 0, job_is_array(jep), jatep, lGetString(jep, JB_owner),
+                ocs_task_registered_at_ptf(petep != nullptr ? lGetUlong(petep, PET_status)
+                                                            : lGetUlong(jatep, JAT_status)));
    reaper_finish_job_scope(jr, jep, jatep, petep);
    lSetUlong(jr, JR_state, JEXITING);
    
