@@ -75,7 +75,6 @@ int main(int argc, char **argv) {
    int wait;
    unsigned long status = 0;
    bool have_master_privileges;
-   cl_com_handle_t* handle = nullptr;
 
    ocs::TerminationManager::install_signal_handler();
    ocs::TerminationManager::install_terminate_handler();
@@ -117,12 +116,6 @@ int main(int argc, char **argv) {
          }
       }
    }
-
-   /* TODO: remove this code from client, should be hidden in gdi layer 
-   **       timeout value should be set in gdi_setup
-   */
-   handle=cl_com_get_handle(prognames[QDEL], 0);
-   cl_com_set_synchron_receive_timeout(handle, 10*60);
 
    /* Are there jobs which should be deleted? */
    if (!ref_list) {
