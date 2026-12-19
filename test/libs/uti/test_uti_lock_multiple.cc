@@ -40,6 +40,7 @@
 #include <cstdio>
 #include <pthread.h>
 #include <cstdlib>
+#include <cerrno>
 #include <cstring>
 
 #include "uti/sge_lock.h"
@@ -50,6 +51,14 @@
 #include "test_uti_lock_main.h"
 
 #define MAX_THREADS 6   ///< how many threads contend for the lock
+
+/** @brief Iterations of each measured loop
+ *
+ * The LOCK_GLOBAL write lock is a strict FIFO lock: with waiters present every unlock hands the lock to the next
+ * thread in the queue, so each iteration costs a thread wakeup. On a loaded test host one wakeup can take tens of
+ * microseconds, and 1000000 iterations per thread made the write lock part alone run for more than 500 seconds.
+ */
+static constexpr int LOOP_COUNT = 100000;
 
 /*-------------------------*/
 /* part for the mutex test */
@@ -103,16 +112,27 @@ static void state_init(state_t *state) {
  * took together and not the time the slowest one took to be joined.
  */
 struct sge_control_t {
-   pthread_mutex_t mutex;   ///< guards the other three
+   pthread_mutex_t mutex;   ///< guards the other members
    int working;             ///< threads not yet finished
    double time;             ///< the total time they spent
-   pthread_cond_t cond_var; ///< signalled as each thread finishes
+   pthread_cond_t cond_var; ///< broadcast when the last thread of a step has finished
+   unsigned generation;     ///< counts the completed steps, the predicate the waiting threads check
 };
 
 static int threads = MAX_THREADS;
 
-static sge_control_t Control = {PTHREAD_MUTEX_INITIALIZER, MAX_THREADS, 0.0, PTHREAD_COND_INITIALIZER};
+static sge_control_t Control = {PTHREAD_MUTEX_INITIALIZER, MAX_THREADS, 0.0, PTHREAD_COND_INITIALIZER, 0};
 
+/**
+ * @brief Barrier at the end of each measured step: add this thread's time and wait for the other threads
+ *
+ * The last thread to arrive prints the average time of the step, resets the counters for the next step and wakes
+ * the others. The waiting threads loop on the step generation, so that a spurious wakeup cannot let a thread run
+ * ahead into the next step and corrupt its count. The wait is bounded by 180 seconds so that a broken test ends.
+ *
+ * @param str name of the step, printed with the average time
+ * @param time_in time this thread spent in the step, in seconds
+ */
 static void has_finished(const char *str, double time_in) {
    DENTER(TOP_LAYER);
 
@@ -125,14 +145,17 @@ static void has_finished(const char *str, double time_in) {
       Control.time /= threads;
       printf("%s : %fs\n", str, Control.time);
       Control.time = 0.0;
+      Control.generation++;
       pthread_cond_broadcast(&Control.cond_var);
-
    } else {
+      const unsigned my_generation = Control.generation;
       struct timespec ts;
       ts.tv_sec = time(nullptr) + 180;
       ts.tv_nsec = 0;
-      pthread_cond_timedwait(&Control.cond_var,
-                             &Control.mutex, &ts);
+      int ret = 0;
+      while (Control.generation == my_generation && ret != ETIMEDOUT) {
+         ret = pthread_cond_timedwait(&Control.cond_var, &Control.mutex, &ts);
+      }
    }
 
    sge_mutex_unlock("has_finished", __func__, __LINE__, &Control.mutex);
@@ -186,7 +209,7 @@ static void *thread_function(void *anArg) {
    struct timeval after;
    double time_new;
    int i;
-   int max = 1000000;
+   const int max = LOOP_COUNT;
    int test = 257;
    int result;
 
