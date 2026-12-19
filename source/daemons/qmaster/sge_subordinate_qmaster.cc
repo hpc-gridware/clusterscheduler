@@ -1273,10 +1273,42 @@ qinstance_find_suspended_subordinates(const ocs::tom::ConstElement<ocs::tom::QU>
    DRETURN(resolved_so_list);
 }
 
+/** @brief Tell whether a cluster queue configures any subordinate queue
+ *
+ * Looks at the default and at every host or host group override of the
+ * subordinate_list attribute. The subordinate list of each queue instance is
+ * resolved from this attribute, so if no entry carries a subordinate, no
+ * instance of the cluster queue has one.
+ *
+ * @param cqueue the cluster queue (`CQ`)
+ * @return true if at least one entry of `CQ_subordinate_list` holds an `SO` element
+ */
+static bool
+ocs_cqueue_has_subordinates(const ocs::tom::ConstElement<ocs::tom::CQ> cqueue) {
+   const auto aso_list = cqueue.get<CQ_subordinate_list>();
+
+   if (aso_list != nullptr) {
+      for (const auto aso : aso_list) {
+         const auto so_list = aso.get<ASOLIST_value>();
+
+         if (so_list != nullptr && so_list.front() != nullptr) {
+            return true;
+         }
+      }
+   }
+   return false;
+}
+
 /** @brief Work out whether a queue instance starts life suspended by a superordinate
  *
  * A newly created or reconfigured instance may already be subordinate to a
  * queue that is full, in which case it must not accept jobs.
+ *
+ * Only cluster queues that configure subordinates are looked at. In the
+ * queue-wise case a subordinate list can only resolve to `full_name` if one of
+ * its entries names the cluster queue of `this_elem` (see so_list_resolve()),
+ * so other lists are not resolved at all. The slot-wise case is unchanged:
+ * every slot-wise superordinate on the host triggers the slot-wise check.
  *
  * @param this_elem the queue instance (`QU`)
  * @param monitor for monitoring qmaster threads
@@ -1300,12 +1332,18 @@ qinstance_initialize_sos_attr(const ocs::tom::Element<ocs::tom::QU> this_elem, m
    hostname = this_elem.get<QU_qhostname>();
 
    for (const auto cqueue : master_cqueue_list) {
+      // without any subordinate no instance of this cluster queue can suspend this_elem
+      if (!ocs_cqueue_has_subordinates(cqueue)) {
+         continue;
+      }
+
       ocs::tom::ConstElement<ocs::tom::QU> qinstance = cqueue.find_first_in<CQ_qinstances, QU_qhostname>(hostname);
 
       if (qinstance != nullptr) {
          if (get_slotwise_sos_threshold(qinstance) > 0) {
             do_slotwise_x_on_subordinate_check(this_elem, true, false, monitor);
-         } else {
+         } else if (qinstance.find_first_in<QU_subordinate_list, SO_name>(qinstance_name) != nullptr) {
+            // only an entry naming the cluster queue of this_elem can resolve to full_name
             uint32_t slots = 0;
             uint32_t slots_used = 0;
             ocs::tom::ListPtr<ocs::tom::SO> resolved_so_list;
