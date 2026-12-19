@@ -33,6 +33,7 @@
 /*___INFO__MARK_END__*/
 
 #include <climits>
+#include <string>
 
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -53,6 +54,7 @@
 #include "sched/msg_schedd.h"
 
 #include "sge_complex_schedd.h"
+#include "sge_resource_utilization.h"
 #include "sge_schedd_text.h"
 #include "sge_select_queue.h"
 #include "sge_select_queue_rqs.h"
@@ -341,6 +343,107 @@ static void rqs_exceeded_sort_out_par(sge_assignment_t *a, const lListElem *rule
    }
 }
 
+// A parallel job books a HOST consumable once on every host it runs on, and qmaster debits each
+// of these bookings in a resource quota limit (debit_job_from_rqs(), rqs_debit_consumable()). For
+// the resource quota layer, ri_slots_by_time() returns INT_MAX slots for a HOST consumable as soon
+// as the limit can be granted once, so the slot counting in a->limit_list alone does not see that
+// every further host of the job books the limit once more (CS-3608). Two kinds of helper entries
+// in a->limit_list (RQL_Type) count the bookings per host:
+//    H#<limit instance>          RQL_slots: how many more hosts may still book the limit instance
+//    HB#<limit instance>@<host>  RQL_slots: slots debited on that host (the host booked the limit)
+// A limit instance of a rule with a host filter (e.g. "hosts {*}") contains the host name, so only
+// one host ever books it, and the counting has no effect there.
+
+/**
+ * @brief Name of the helper entry holding the number of hosts that may still book a limit instance
+ *
+ * @param[in] limit_name the name of the limit instance, as used for its entry in a->limit_list
+ * @return the name of the helper entry
+ */
+static std::string
+rqs_host_budget_name(const char *limit_name) {
+   std::string name{"H#"};
+   name += limit_name;
+   return name;
+}
+
+/**
+ * @brief Name of the helper entry recording that a host has booked a limit instance
+ *
+ * @param[in] limit_name the name of the limit instance, as used for its entry in a->limit_list
+ * @param[in] host       the host name
+ * @return the name of the helper entry
+ */
+static std::string
+rqs_host_booking_name(const char *limit_name, const char *host) {
+   std::string name{"HB#"};
+   name += limit_name;
+   name += '@';
+   name += host;
+   return name;
+}
+
+/**
+ * @brief Number of hosts on which a parallel job can still book a HOST consumable limit
+ *
+ * Every host of the job books the amount the job requests once. The amount used is taken the
+ * same way ri_slots_by_time() takes it: the current utilization, or the maximum utilization over
+ * the time frame of the job for resource reservation and when reservations are scheduled. With
+ * different amounts for the master and the slave tasks (-scope) the larger one is used.
+ *
+ * @param[in] a          the assignment
+ * @param[in] raw_centry the complex definition of the limit (CE_Type)
+ * @param[in] limit      the limit (RQRL_Type), RQRL_dvalue is already evaluated
+ * @param[in] rue_name   name of the usage entry of the limit instance in RQRL_usage
+ * @return the number of hosts, INT_MAX if the job does not request the complex
+ */
+static int
+rqs_host_budget(sge_assignment_t *a, const lListElem *raw_centry, const lListElem *limit,
+                const char *rue_name) {
+   DENTER(TOP_LAYER);
+
+   const char *name = lGetString(raw_centry, CE_name);
+   double request = 0.0;
+   for (u_long32 scope : {JRS_SCOPE_GLOBAL, JRS_SCOPE_MASTER, JRS_SCOPE_SLAVE}) {
+      double value = 0.0;
+      if (job_get_contribution_by_scope(a->job, nullptr, name, &value, raw_centry, scope)) {
+         request = MAX(request, value);
+      }
+   }
+   if (request <= 0.0) {
+      DRETURN(INT_MAX);
+   }
+
+   double total = lGetDouble(limit, RQRL_dvalue);
+   double used = 0.0;
+   const lListElem *rue = lGetSubStr(limit, RUE_name, rue_name, RQRL_usage);
+   if (rue != nullptr) {
+      if (a->is_reservation || a->is_advance_reservation || a->is_schedule_based ||
+          lGetNumberOfElem(lGetList(rue, RUE_utilized)) > 0) {
+         u_long64 start = a->is_reservation ? a->start : a->now;
+         ocs::TopologyString binding_inuse;
+         used = utilization_max(a, nullptr, rue, start, a->duration, total, request, 1, false,
+                                binding_inuse);
+      } else {
+         used = lGetDouble(rue, RUE_utilized_now);
+      }
+   }
+
+   double hosts = (total - used) / request;
+   int ret;
+   if (hosts <= 0.0) {
+      ret = 0;
+   } else if (hosts >= INT_MAX) {
+      ret = INT_MAX;
+   } else {
+      ret = static_cast<int>(hosts);
+   }
+   DPRINTF("rqs_host_budget(%s, %s): limit %f, used %f, request %f -> %d hosts\n", name, rue_name,
+           total, used, request, ret);
+
+   DRETURN(ret);
+}
+
 /****** sge_resource_quota_schedd/parallel_rqs_slots_by_time() ******************
 *  NAME
 *     parallel_rqs_slots_by_time() -- Dertermine number of slots avail within
@@ -424,6 +527,8 @@ parallel_rqs_slots_by_time(sge_assignment_t *a, int *slots, lListElem *qep, bool
                        queue, host, result, tslots, limit_s);
             } else {
                int ttslots = INT_MAX;
+               // hosts that may still book the HOST consumable limits of the rule, -1: none
+               int host_budget = -1;
 
                u_long32 tagged_for_schedule_old = lGetUlong(qep, QU_tagged4schedule);  /* default value or set in match_static_queue() */
                lSetUlong(qep, QU_tagged4schedule, TAG4SCHED_ALL);
@@ -461,6 +566,16 @@ parallel_rqs_slots_by_time(sge_assignment_t *a, int *slots, lListElem *qep, bool
                            result = DISPATCH_OK;
                         } else if (result != DISPATCH_OK) {
                            break;
+                        }
+
+                        // every host of the job books a HOST consumable once (CS-3608)
+                        if (lGetUlong(raw_centry, CE_consumable) == CONSUMABLE_HOST &&
+                            lGetUlong(raw_centry, CE_relop) != CMPLXEXCL_OP) {
+                           int budget = rqs_host_budget(a, raw_centry, limit,
+                                                        sge_dstring_get_string(&dstr_rue_string));
+                           if (budget != INT_MAX) {
+                              host_budget = host_budget < 0 ? budget : MIN(host_budget, budget);
+                           }
                         }
                      } else {
                         result = DISPATCH_NEVER_CAT;
@@ -514,6 +629,14 @@ parallel_rqs_slots_by_time(sge_assignment_t *a, int *slots, lListElem *qep, bool
                lSetInt(rql, RQL_result, result);
                lSetInt(rql, RQL_slots, ttslots);
                lSetUlong(rql, RQL_tagged4schedule, lGetUlong(qep, QU_tagged4schedule));
+
+               // store how many hosts may still book the limit instance, see rqs_host_budget()
+               if (host_budget >= 0) {
+                  std::string budget_name = rqs_host_budget_name(limit_s);
+                  lListElem *budget_ep = lAddElemStr(&(a->limit_list), RQL_name,
+                                                     budget_name.c_str(), RQL_Type);
+                  lSetInt(budget_ep, RQL_slots, host_budget);
+               }
 
                /* reset QU_tagged4schedule if necessary */
                lAndUlongBitMask(qep, QU_tagged4schedule, tagged_for_schedule_old);
@@ -678,6 +801,19 @@ parallel_check_and_debit_rqs_slots(sge_assignment_t *a, const char *host, const 
          } else {
             *slots = 0;
          }
+
+         // a host which did not book a HOST consumable limit yet needs one of the remaining hosts
+         const char *lname = sge_dstring_get_string(limit_name);
+         std::string budget_name = rqs_host_budget_name(lname);
+         const lListElem *budget_ep = lGetElemStr(a->limit_list, RQL_name, budget_name.c_str());
+         if (budget_ep != nullptr && lGetInt(budget_ep, RQL_slots) <= 0) {
+            std::string booking_name = rqs_host_booking_name(lname, host);
+            if (lGetElemStr(a->limit_list, RQL_name, booking_name.c_str()) == nullptr) {
+               DPRINTF("check_and_debit_rqs_slots(%s@%s): no host left to book %s\n", queue, host,
+                       lname);
+               *slots = 0;
+            }
+         }
       }
 
       // The current rqs did not match - cannot use the given host / cqueue.
@@ -703,6 +839,21 @@ parallel_check_and_debit_rqs_slots(sge_assignment_t *a, const char *host, const 
             sge_dstring_sprintf(limit_name, "%s=%s", sge_dstring_get_string(rule_name), sge_dstring_get_string(rue_name));
             lListElem *rql = lGetElemStrRW(a->limit_list, RQL_name, sge_dstring_get_string(limit_name));
             lSetInt(rql, RQL_slots, lGetInt(rql, RQL_slots) - *slots);
+
+            // the first booking of a host takes one of the remaining hosts
+            const char *lname = sge_dstring_get_string(limit_name);
+            std::string budget_name = rqs_host_budget_name(lname);
+            lListElem *budget_ep = lGetElemStrRW(a->limit_list, RQL_name, budget_name.c_str());
+            if (budget_ep != nullptr) {
+               std::string booking_name = rqs_host_booking_name(lname, host);
+               lListElem *booking_ep = lGetElemStrRW(a->limit_list, RQL_name, booking_name.c_str());
+               if (booking_ep == nullptr) {
+                  booking_ep = lAddElemStr(&(a->limit_list), RQL_name, booking_name.c_str(),
+                                           RQL_Type);
+                  lSetInt(budget_ep, RQL_slots, lGetInt(budget_ep, RQL_slots) - 1);
+               }
+               lSetInt(booking_ep, RQL_slots, lGetInt(booking_ep, RQL_slots) + *slots);
+            }
          }
       }
    }
@@ -739,6 +890,22 @@ parallel_revert_rqs_slot_debitation(sge_assignment_t *a, const char *host, const
          lListElem *rql = lGetElemStrRW(a->limit_list, RQL_name, sge_dstring_get_string(limit_name));
          DPRINTF("limit: %s %d <--- %d\n", sge_dstring_get_string(limit_name), lGetInt(rql, RQL_slots), lGetInt(rql, RQL_slots)+slots);
          lSetInt(rql, RQL_slots, lGetInt(rql, RQL_slots) + slots);
+
+         // a host without any slots left gives its host booking back
+         const char *lname = sge_dstring_get_string(limit_name);
+         std::string budget_name = rqs_host_budget_name(lname);
+         lListElem *budget_ep = lGetElemStrRW(a->limit_list, RQL_name, budget_name.c_str());
+         if (budget_ep != nullptr) {
+            std::string booking_name = rqs_host_booking_name(lname, host);
+            lListElem *booking_ep = lGetElemStrRW(a->limit_list, RQL_name, booking_name.c_str());
+            if (booking_ep != nullptr) {
+               lSetInt(booking_ep, RQL_slots, lGetInt(booking_ep, RQL_slots) - slots);
+               if (lGetInt(booking_ep, RQL_slots) <= 0) {
+                  lRemoveElem(a->limit_list, &booking_ep);
+                  lSetInt(budget_ep, RQL_slots, lGetInt(budget_ep, RQL_slots) + 1);
+               }
+            }
+         }
       }
    }
 
