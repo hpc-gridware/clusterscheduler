@@ -176,6 +176,42 @@ do_stree_spooling() {
 }
 
 /**
+ * @brief Reset the tickets and the priority of an array task or of the template of a job.
+ *
+ * The modification is not spooled. The caller holds the follow_last_update_mutex if ja_pos points into
+ * Follow_Control.
+ *
+ * @param jatp   the task or the template (JAT_Type) whose values are set to 0
+ * @param ja_pos the cached positions of the ticket fields in JAT_Type, nullptr if they are not cached
+ * @return true if at least one of the values was not 0 before
+ */
+static bool
+ocs_clear_ja_task_pri_info(lListElem *jatp, const ja_task_pos_t *ja_pos) {
+   DENTER(TOP_LAYER);
+
+   bool changed = false;
+   if (ja_pos != nullptr) {
+      for (const int pos : {ja_pos->JAT_tix_pos, ja_pos->JAT_oticket_pos, ja_pos->JAT_fticket_pos,
+                            ja_pos->JAT_sticket_pos, ja_pos->JAT_share_pos, ja_pos->JAT_prio_pos,
+                            ja_pos->JAT_ntix_pos}) {
+         if (lGetPosDouble(jatp, pos) != 0) {
+            lSetPosDouble(jatp, pos, 0);
+            changed = true;
+         }
+      }
+   } else {
+      for (const int nm : {JAT_tix, JAT_oticket, JAT_fticket, JAT_sticket, JAT_share, JAT_prio, JAT_ntix}) {
+         if (lGetDouble(jatp, nm) != 0) {
+            lSetDouble(jatp, nm, 0);
+            changed = true;
+         }
+      }
+   }
+
+   DRETURN(changed);
+}
+
+/**
  * @brief Execute one order of the scheduler.
  *
  * @param ep          the order (OR_Type)
@@ -679,11 +715,8 @@ sge_follow_order(lListElem *ep, char *ruser, char *rhost, lList **topp, monitori
             * ----------------------------------------------------------------------- */
       case ORT_clear_pri_info:
 
-      DPRINTF("ORDER ORT_ptickets\n");
+      DPRINTF("ORDER ORT_clear_pri_info\n");
          {
-            ja_task_pos_t *ja_pos = nullptr;
-            job_pos_t *job_pos = nullptr;
-            lListElem *next_ja_task = nullptr;
             const lList *master_job_list = *ocs::DataStore::get_master_list(SGE_TYPE_JOB);
 
             job_number = lGetUlong(ep, OR_job_number);
@@ -700,8 +733,6 @@ sge_follow_order(lListElem *ep, char *ruser, char *rhost, lList **topp, monitori
                DRETURN(0); /* it's ok - job has exited - forget about him */
             }
 
-            next_ja_task = lFirstRW(lGetList(jep, JB_ja_tasks));
-
             /* we have to iterate over the ja-tasks and the template */
             jatp = job_get_ja_task_template_pending(jep, 0);
             if (jatp == nullptr) {
@@ -711,50 +742,45 @@ sge_follow_order(lListElem *ep, char *ruser, char *rhost, lList **topp, monitori
 
             sge_mutex_lock("follow_last_update_mutex", __func__, __LINE__, &Follow_Control.last_update_mutex);
 
-            if (Follow_Control.cull_order_pos != nullptr) { /* do we have the positions cached? */
+            // use the cached positions of the ticket fields if there are any
+            const ja_task_pos_t *ja_pos = nullptr;
+            const job_pos_t *job_pos = nullptr;
+            if (Follow_Control.cull_order_pos != nullptr) {
                ja_pos = &(Follow_Control.cull_order_pos->ja_task);
                job_pos = &(Follow_Control.cull_order_pos->job);
+            }
 
-               while (jatp != nullptr) {
-                  lSetPosDouble(jatp, ja_pos->JAT_tix_pos, 0);
-                  lSetPosDouble(jatp, ja_pos->JAT_oticket_pos, 0);
-                  lSetPosDouble(jatp, ja_pos->JAT_fticket_pos, 0);
-                  lSetPosDouble(jatp, ja_pos->JAT_sticket_pos, 0);
-                  lSetPosDouble(jatp, ja_pos->JAT_share_pos, 0);
-                  lSetPosDouble(jatp, ja_pos->JAT_prio_pos, 0);
-                  lSetPosDouble(jatp, ja_pos->JAT_ntix_pos, 0);
-                  if (task_number != 0) { /* if task_number == 0, we only change the */
-                     sge_add_event(now, sgeE_JATASK_MOD, job_number, task_number, nullptr, nullptr, nullptr, jatp, gdi_session);
-                     jatp = next_ja_task; /* pending tickets, otherwise all */
-                     next_ja_task = lNextRW(next_ja_task);
-                  } else {
-                     jatp = nullptr;
-                  }
+            // the template holds the pending tickets of the tasks that are not enrolled yet
+            ocs_clear_ja_task_pri_info(jatp, ja_pos);
+            if (task_number != 0) {
+               sge_add_event(now, sgeE_JATASK_MOD, job_number, task_number, nullptr, nullptr, nullptr, jatp,
+                             gdi_session);
+            }
+
+            // with task_number != 0 every enrolled task is reset, otherwise only the enrolled tasks that are not
+            // running: a task that ran and was rescheduled would keep the values of its last run (CS-3279).
+            // Event clients and the reader data store take the tasks of a job only from the task events, the job
+            // event does not carry them; a task whose values were 0 already gets no event.
+            lListElem *ja_task;
+            for_each_rw(ja_task, lGetList(jep, JB_ja_tasks)) {
+               if (task_number != 0) {
+                  ocs_clear_ja_task_pri_info(ja_task, ja_pos);
+                  sge_add_event(now, sgeE_JATASK_MOD, job_number, task_number, nullptr, nullptr, nullptr, ja_task,
+                                gdi_session);
+               } else if (lGetUlong(ja_task, JAT_status) == JIDLE && ocs_clear_ja_task_pri_info(ja_task, ja_pos)) {
+                  sge_add_event(now, sgeE_JATASK_MOD, job_number, lGetUlong(ja_task, JAT_task_number), nullptr,
+                                nullptr, nullptr, ja_task, gdi_session);
                }
+            }
 
+            // the urgency of the job
+            if (job_pos != nullptr) {
                lSetPosDouble(jep, job_pos->JB_nurg_pos, 0);
                lSetPosDouble(jep, job_pos->JB_urg_pos, 0);
                lSetPosDouble(jep, job_pos->JB_rrcontr_pos, 0);
                lSetPosDouble(jep, job_pos->JB_dlcontr_pos, 0);
                lSetPosDouble(jep, job_pos->JB_wtcontr_pos, 0);
-            } else {   /* we do not have the positions cached.... */
-               while (jatp != nullptr) {
-                  lSetDouble(jatp, JAT_tix, 0);
-                  lSetDouble(jatp, JAT_oticket, 0);
-                  lSetDouble(jatp, JAT_fticket, 0);
-                  lSetDouble(jatp, JAT_sticket, 0);
-                  lSetDouble(jatp, JAT_share, 0);
-                  lSetDouble(jatp, JAT_prio, 0);
-                  lSetDouble(jatp, JAT_ntix, 0);
-                  if (task_number != 0) {   /* if task_number == 0, we only change the */
-                     sge_add_event(now, sgeE_JATASK_MOD, job_number, task_number, nullptr, nullptr, nullptr, jatp, gdi_session);
-                     jatp = next_ja_task;   /* pending tickets, otherwise all */
-                     next_ja_task = lNextRW(next_ja_task);
-                  } else {
-                     jatp = nullptr;
-                  }
-               }
-
+            } else {
                lSetDouble(jep, JB_nurg, 0);
                lSetDouble(jep, JB_urg, 0);
                lSetDouble(jep, JB_rrcontr, 0);
