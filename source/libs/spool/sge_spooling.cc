@@ -54,6 +54,7 @@
 
 #include "spool/msg_spoollib.h"
 #include "spool/sge_spooling.h"
+#include "spool/ocs_spool_startup.h"
 
 // process-lifetime list of the default contexts (SPC); stays untyped, no owning handle for a static
 static ocs::tom::ListData *Default_Spool_Context_List;
@@ -476,6 +477,10 @@ bool spool_trigger_context(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const o
  *       still reports success, so the qmaster can bracket its modifications
  *       in transactions regardless of the configured spooling method. Only a
  *       transactional backend actually makes them atomic.
+ * @note While the writes on the context are blocked at the startup of the qmaster, see
+ *       ocs::spool::startup_block_writes(), no backend is called and the call reports success: a transaction then
+ *       cannot hold a write, and even an empty one is not started before the qmaster has verified that it may
+ *       start (CS-3623).
  */
 bool spool_transaction(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ElementData *context,
                        spooling_transaction_command cmd) {
@@ -491,6 +496,8 @@ bool spool_transaction(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::
                               ANSWER_QUALITY_ERROR, MSG_SPOOL_NOVALIDCONTEXT_S,
                               __func__);
       ret = false;
+   } else if (ocs::spool::writes_blocked(context)) {
+      DPRINTF("spool_transaction(): writes are blocked at startup, no transaction\n");
    } else {
       for (ocs::tom::ConstElement<ocs::tom::SPR> rule : ctx.get<SPC_rules>()) {
          auto func = (spooling_transaction_func)rule.get<SPR_transaction_func>();
@@ -1057,7 +1064,8 @@ spool_read_keys(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::El
  * @param key unique key
  * @param object_type type of the object
  *
- * @return true, if writing was successful, else false
+ * @return true, if writing was successful, else false; false also while the writes on the context are blocked,
+ *         see ocs::spool::startup_block_writes()
  */
 bool spool_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ElementData *context,
                         const ocs::tom::ElementData *object, const char *key, const sge_object_type object_type) {
@@ -1073,6 +1081,10 @@ bool spool_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs:
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
                               ANSWER_QUALITY_ERROR, MSG_SPOOL_NOVALIDCONTEXT_S,
                               __func__);
+   } else if (ocs::spool::writes_blocked(context)) {
+      // CS-3623: before sge_qmaster has verified that it may start, every write goes through the startup write list
+      answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_SPOOL_WRITEBLOCKED_SS,
+                              object_type_get_name(object_type), key != nullptr ? key : "");
    } else {
       const auto type = spool_context_search_type(ctx, object_type);
       if (!type) {
@@ -1139,7 +1151,8 @@ bool spool_write_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs:
  * @param object_type object type
  * @param key unique key
  *
- * @return true, if all rules reported success, else false
+ * @return true, if all rules reported success, else false; false also while the writes on the context are
+ *         blocked, see ocs::spool::startup_block_writes()
  */
 bool spool_delete_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::ElementData *context,
                          const sge_object_type object_type, const char *key) {
@@ -1155,6 +1168,10 @@ bool spool_delete_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, 
                               ANSWER_QUALITY_ERROR, MSG_SPOOL_NOVALIDCONTEXT_S,
                               __func__);
+   } else if (ocs::spool::writes_blocked(context)) {
+      // CS-3623: no delete either before sge_qmaster has verified that it may start
+      answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_SPOOL_WRITEBLOCKED_SS,
+                              object_type_get_name(object_type), key != nullptr ? key : "");
    } else {
       const auto type = spool_context_search_type(ctx, object_type);
       if (!type) {

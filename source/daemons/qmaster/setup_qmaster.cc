@@ -53,10 +53,12 @@
 #include "uti/ocs_OpenSSL.h"
 #include "uti/ocs_TerminationManager.h"
 #include "uti/config_file.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/ocs_string_format.h"
 #include "uti/ocs_Bits.h"
 #include "uti/sge_bootstrap_env.h"
 #include "uti/sge_bootstrap_files.h"
+#include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge.h"
@@ -70,6 +72,7 @@
 #include "evm/sge_event_master.h"
 
 #include "spool/ocs_spool_duplicates.h"
+#include "spool/ocs_spool_startup.h"
 #include "spool/sge_spooling.h"
 
 #include "sgeobj/parse.h"
@@ -129,6 +132,7 @@
 #include "sgeobj/tom/ocs_tom_HGRP.h"
 #include "sgeobj/tom/ocs_tom_US.h"
 
+#include "comm/cl_communication.h"
 #include "gdi/ocs_gdi_ClientBase.h"
 
 #include "sched/debit.h"
@@ -210,6 +214,9 @@ clear_deferred_starts(ocs::tom::Element<ocs::tom::JB> jep);
 static bool
 ocs_qmaster_check_unique_keys(ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
 
+static void
+ocs_qmaster_add_pseudo_host(const char *name);
+
 
 /**
  * @brief Setup qmaster
@@ -259,7 +266,8 @@ sge_setup_qmaster(char *anArgv[]) {
 
    qmaster_init();
 
-   sge_write_pid(QMASTER_PID_FILE);
+   // the pid file is written by ocs_qmaster_commit_startup(), once this qmaster has verified that it may start:
+   // a qmaster taken over while it loaded must not overwrite the pid file of the new master (CS-3623)
    DRETURN(0);
 }
 
@@ -819,6 +827,131 @@ ocs_qmaster_log_unspooled_objects(const uint64_t duration) {
 }
 
 /**
+ * @brief Create one of the pseudo hosts "template" and "global" in the exec host list, in memory only
+ *
+ * Does at startup what the GDI add of a host does for a host request that holds nothing but the name: the host
+ * gets the name and nothing else, and it is merged with the global host, as host_success() does. Neither the
+ * spool nor the event clients are told: the host is recorded in the startup write list instead (CS-3623), and no
+ * event client exists yet. The categories are created after the load anyway.
+ *
+ * @param name SGE_TEMPLATE_NAME or SGE_GLOBAL_NAME; the caller checked that the host does not exist yet
+ */
+static void
+ocs_qmaster_add_pseudo_host(const char *name) {
+   DENTER(TOP_LAYER);
+
+   auto ep = ocs::tom::ElementPtr<ocs::tom::EH>::create();
+   ep->set<EH_name>(ocs::tom::Host(name));
+
+   // an empty spool leaves no list
+   const auto master_ehost_list = ocs::DataStore::master_list_create<SGE_TYPE_EXECHOST>("");
+   const auto stored = master_ehost_list.push_back(std::move(ep));
+   if (strcmp(name, SGE_GLOBAL_NAME) == 0) {
+      host_list_merge(master_ehost_list);
+   } else {
+      host_merge(stored, master_ehost_list.find_first<EH_name>(ocs::tom::Host(SGE_GLOBAL_NAME)));
+   }
+   ocs::spool::startup_record(stored, SGE_TYPE_EXECHOST, name);
+
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Startup stage 3: verify that this qmaster may start, then write what the load repaired (CS-3623)
+ *
+ * Called by main() right after sge_setup_qmaster(), before any other thread that works on the objects is started:
+ * the timer, the worker and the event master threads write to the spool and send events as soon as they run.
+ *
+ * 1. `act_qmaster` is read again. If it names another host, a sge_shadowd or a second qmaster took over while this
+ *    one was loading. The qmaster then exits without writing to the spool and without ever having served a
+ *    request.
+ * 2. The queue instances whose internal state the load changed (tag SGE_QI_TAG_MOD) are added to the startup
+ *    write list. Then the list is written, every object once. A failure is critical and the qmaster exits, as the
+ *    seeding of the reserved objects did when it still wrote directly.
+ * 3. The tag of every queue instance is reset to SGE_QI_TAG_DEFAULT, without events: no event client exists yet,
+ *    and the mirrors get the full state when they subscribe. A tag left over from the load would make the next
+ *    modification of the queue or of an affected host group send a superfluous event for every such instance.
+ *
+ * 4. The pid file is written.
+ *
+ * Until this function the qmaster writes only its runtime files: the lock and `act_qmaster` before the load, the
+ * startup heartbeat. Not covered by the block, and documented as such: opening the spooling method (the spool
+ * directories of classic spooling, the environment recovery of berkeleydb); the classic job reader, which removes
+ * the files of a job it cannot read or whose number does not match its file name; and spool_transaction(), which
+ * host_sync_exec_hostgroup() opens and commits empty at startup, as no cluster queue is read yet.
+ *
+ * For the testsuite, `SGE_TEST_STARTUP_COMMIT_DELAY` holds the qmaster that many seconds before step 1, as a
+ * qmaster that hangs after its load.
+ *
+ * Exits the process on a failure.
+ */
+void
+ocs_qmaster_commit_startup() {
+   DENTER(TOP_LAYER);
+
+   // test hook: hold the qmaster between the load and the check, as a qmaster that hangs there; strict, a value
+   // that is no number is ignored with a warning
+   if (const char *delay_text = getenv("SGE_TEST_STARTUP_COMMIT_DELAY"); delay_text != nullptr) {
+      if (unsigned int delay = 0; ocs::uti::parse_number(delay_text, delay)) {
+         sleep(delay);
+      } else {
+         WARNING("SGE_TEST_STARTUP_COMMIT_DELAY \"%s\" is no number, it is ignored", delay_text);
+      }
+   }
+
+   const char *qualified_hostname = component_get_qualified_hostname();
+   const char *act_qmaster_file = bootstrap_get_act_qmaster_file();
+   char act_qmaster[CL_MAXHOSTNAMELEN + 1];
+   if (std::string err_str; ocs::gdi::ClientBase::get_qm_name(act_qmaster, act_qmaster_file, err_str) != 0) {
+      ocs::spool::startup_discard();
+      CRITICAL(MSG_QMASTER_STARTUP_NOACTQMASTER_S, err_str.c_str());
+      sge_exit(1);
+   }
+   if (sge_hostcmp(act_qmaster, qualified_hostname) != 0) {
+      ocs::spool::startup_discard();
+      CRITICAL(MSG_QMASTER_STARTUP_TAKENOVER_SS, act_qmaster, qualified_hostname);
+      sge_exit(1);
+   }
+
+   const auto master_cqueue_list = ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>();
+   std::string key;
+   for (const auto cqueue : master_cqueue_list) {
+      for (const auto qinstance : cqueue.get<CQ_qinstances>()) {
+         if (qinstance.get<QU_tag>() == SGE_QI_TAG_MOD) {
+            key.clear();
+            ocs::uti::sprintf_append(key, "%s/%s", cqueue.get<CQ_name>(), qinstance.get<QU_qhostname>().c_str());
+            ocs::spool::startup_record(qinstance, SGE_TYPE_QINSTANCE, key);
+         }
+      }
+   }
+
+   ocs::tom::ListPtr<ocs::tom::AN> answer_list;
+   std::size_t written = 0;
+   const bool committed = ocs::spool::startup_commit(&answer_list, spool_get_default_context(), &written);
+   answer_list_output(&answer_list);
+   if (!committed) {
+      CRITICAL(SFNMAX, MSG_QMASTER_STARTUP_COMMITFAILED);
+      sge_exit(1);
+   }
+
+   // logged like the line about the unspooled objects, also with a lower log level
+   const uint32_t saved_logginglevel = log_state_get_log_level();
+   log_state_set_log_level(LOG_INFO);
+   INFO(MSG_QMASTER_STARTUP_COMMITTED_U, static_cast<uint32_t>(written));
+   log_state_set_log_level(saved_logginglevel);
+
+   for (const auto cqueue : master_cqueue_list) {
+      for (const auto qinstance : cqueue.get<CQ_qinstances>()) {
+         qinstance.set<QU_tag>(SGE_QI_TAG_DEFAULT);
+      }
+   }
+
+   sge_write_pid(QMASTER_PID_FILE);
+
+   DRETURN_VOID;
+}
+
+/**
  * @brief Read the spool into the master lists and bring them into a consistent state
  *
  * Reads every spooled object type, checks the lists for duplicate keys in unique attributes (N-H-18) and the
@@ -859,6 +992,16 @@ setup_qmaster() {
       // the SPC context sge_initialize_persistence() has set as default
       spooling_context = ocs::tom::ConstElement<ocs::tom::SPC>::from_typed(spool_get_default_context());
    }
+
+   /*
+    * CS-3623, startup stage 1: from here on until ocs_qmaster_commit_startup() nothing is written to the spool.
+    * This qmaster has not yet verified that it may start: a sge_shadowd may take over while it loads, and a
+    * qmaster that hung and continues later must not overwrite what the new master wrote meanwhile. Repairs and
+    * additions change only memory and are recorded in the startup write list; a write path that is not converted
+    * fails, as spool_write_object() refuses every call on the blocked context. Opening the spooling method above
+    * (spool directories, berkeleydb environment recovery) is not covered: the load needs it.
+    */
+   ocs::spool::startup_block_writes(spool_get_default_context());
 
    // measure the time needed to read all spooled objects, see ocs_qmaster_log_unspooled_objects()
    const uint64_t unspool_start = sge_get_gmt64();
@@ -907,8 +1050,9 @@ setup_qmaster() {
       };
       int i;
 
+      // an empty spool leaves no list; it is created, so that the added entries are kept in memory, too
+      const auto centry_list = ocs::DataStore::master_list_create<SGE_TYPE_CENTRY>("");
       for (i = 0; new_complexes[i].name != nullptr; i++) {
-         const auto centry_list = ocs::DataStore::master_list_rw<SGE_TYPE_CENTRY>();
          const auto entry_long = centry_list.find_first<CE_name>(new_complexes[i].name);
          const auto entry_short = centry_list.find_first<CE_shortcut>(new_complexes[i].shortcut);
 
@@ -926,15 +1070,9 @@ setup_qmaster() {
             new_centry.set<CE_requestable>(new_complexes[i].requestable);
             ocs_centry_fill_default(new_centry);
 
-            /* append and spool the object */
-            if (centry_list) {
-               centry_list.push_back(std::move(new_centry_ptr));
-            }
-            // without a master list the element is only spooled and freed with its handle at the end of the
-            // block, as it was before when lAppendElem() refused it (and leaked it)
-            spool_write_object(nullptr, spool_get_default_context(), new_centry,
-                               new_centry.get<CE_name>(), SGE_TYPE_CENTRY);
-
+            // append the object; it is written by the startup commit (CS-3623)
+            const auto stored = centry_list.push_back(std::move(new_centry_ptr));
+            ocs::spool::startup_record(stored, SGE_TYPE_CENTRY, stored.get<CE_name>());
          }
       }
    }
@@ -944,23 +1082,12 @@ setup_qmaster() {
                    SGE_TYPE_EXECHOST);
    answer_list_output(&answer_list);
 
+   // the exec hosts "template" and "global" are created in memory and written by the startup commit (CS-3623)
    if (!host_list_locate(ocs::DataStore::master_list<SGE_TYPE_EXECHOST>(), SGE_TEMPLATE_NAME)) {
-      /* add an exec host "template" */
-      ocs::gdi::Packet packet;
-      ocs::gdi::Task task;
-      packet.gdi_session = ocs::SessionManager::GDI_SESSION_NONE;
-      if (sge_add_host_of_type(&packet, &task, SGE_TEMPLATE_NAME, ocs::gdi::Target::EH_LIST, &monitor))
-         ERROR(SFNMAX, MSG_CONFIG_ADDINGHOSTTEMPLATETOEXECHOSTLIST);
+      ocs_qmaster_add_pseudo_host(SGE_TEMPLATE_NAME);
    }
-
-   /* add host "global" to master exechost list as an exec host */
    if (!host_list_locate(ocs::DataStore::master_list<SGE_TYPE_EXECHOST>(), SGE_GLOBAL_NAME)) {
-      /* add an exec host "global" */
-      ocs::gdi::Packet packet;
-      ocs::gdi::Task task;
-      packet.gdi_session = ocs::SessionManager::GDI_SESSION_NONE;
-      if (sge_add_host_of_type(&packet, &task, SGE_GLOBAL_NAME, ocs::gdi::Target::EH_LIST, &monitor))
-         ERROR(SFNMAX, MSG_CONFIG_ADDINGHOSTGLOBALTOEXECHOSTLIST);
+      ocs_qmaster_add_pseudo_host(SGE_GLOBAL_NAME);
    }
 
    /*
@@ -1016,11 +1143,9 @@ setup_qmaster() {
             changed = true;
          }
 
-         if (changed &&
-             !spool_write_object(&answer_list, spooling_context, hgrp, hgrp_name, SGE_TYPE_HGROUP)) {
-            answer_list_output(&answer_list);
-            CRITICAL(MSG_HGRP_RESERVED_NOSEED_S, hgrp_name);
-            DRETURN(-1);
+         // written by the startup commit (CS-3623)
+         if (changed) {
+            ocs::spool::startup_record(hgrp, SGE_TYPE_HGROUP, hgrp_name);
          }
       }
    } catch (const std::bad_alloc &) {
@@ -1104,12 +1229,8 @@ setup_qmaster() {
             us.emplace_back_in<US_entries, UE_name>(admin_user_name);
          }
 
-         if (!spool_write_object(&answer_list, spooling_context, us, us_name, SGE_TYPE_USERSET)) {
-            answer_list_output(&answer_list);
-            CRITICAL(SFNMAX, strcmp(us_name, MANAGER_USERSET) == 0 ?
-                             MSG_CONFIG_CANTWRITEMANAGERLIST : MSG_CONFIG_CANTWRITEOPERATORLIST);
-            DRETURN(-1);
-         }
+         // written by the startup commit (CS-3623)
+         ocs::spool::startup_record(us, SGE_TYPE_USERSET, us_name);
       }
    } catch (const std::bad_alloc &) {
       // the seeding creates objects; the startup stops with the message it gave before the typed forms threw
@@ -1157,15 +1278,14 @@ setup_qmaster() {
          }
 
          auto hgrp = hgroup_create(&answer_list, group_name, ocs::tom::ListPtr<ocs::tom::HR>(), false);
-
-         // a group that cannot be spooled is freed by its handle now (it leaked before)
-         if (!hgrp ||
-             !spool_write_object(&answer_list, spooling_context, hgrp.get(), group_name, SGE_TYPE_HGROUP)) {
+         if (!hgrp) {
             answer_list_output(&answer_list);
             CRITICAL(MSG_HGRP_RESERVED_NOSEED_S, group_name);
             DRETURN(-1);
          }
-         master_hgroup_list.push_back(std::move(hgrp));
+         // written by the startup commit (CS-3623)
+         const auto stored = master_hgroup_list.push_back(std::move(hgrp));
+         ocs::spool::startup_record(stored, SGE_TYPE_HGROUP, group_name);
          INFO(MSG_SGETEXT_ADDEDTOLIST_SSSS, "qmaster", "local", group_name, "host group entry");
       }
 
@@ -1465,7 +1585,8 @@ ocs_qmaster_append_entry(std::string &text, const char *entry) {
 /**
  * @brief Repair the repeated keys inside one spooled object, and collect those that are not repaired
  *
- * A repaired object is logged with one warning and spooled again.
+ * A repaired object is logged with one warning and recorded in the startup write list, which writes it once
+ * sge_qmaster has verified that it may start (CS-3623).
  *
  * @param ep the object, not empty; a raw handle, the repair and the spooling are descriptor-generic
  * @param type its object type
@@ -1494,9 +1615,8 @@ ocs_qmaster_repair_spooled_object(const ocs::tom::RawElement ep, const sge_objec
    }
    if (!repairs.empty()) {
       WARNING(MSG_QMASTER_REPAIREDREPEATEDKEYS_SS, name.c_str(), repairs.c_str());
-      ocs::tom::ListPtr<ocs::tom::AN> spool_answers;
-      spool_write_object(&spool_answers, spool_get_default_context(), ep, spool_key.c_str(), type);
-      answer_list_output(&spool_answers);
+      // written by the startup commit (CS-3623)
+      ocs::spool::startup_record(ep, type, spool_key);
    }
    for (const auto error : *errors) {
       ocs_qmaster_append_entry(unrepaired, error.get<AN_text>());
@@ -1630,10 +1750,9 @@ remove_invalid_job_references(const char *object_name) {
          }
       }
 
+      // written by the startup commit (CS-3623)
       if (spool_me) {
-         ocs::tom::ListPtr<ocs::tom::AN> answer_list;
-         spool_write_object(&answer_list, spool_get_default_context(), up, up.template get<NameF>(), V);
-         answer_list_output(&answer_list);
+         ocs::spool::startup_record(up, V, up.template get<NameF>());
       }
    }
 
@@ -1648,7 +1767,7 @@ remove_invalid_job_references(const char *object_name) {
  * cleans up objects that were spooled by such older versions: it strips the
  * UU_usage/UU_long_term_usage (including the per-project UU_project
  * sub-lists) and PR_usage/PR_long_term_usage lists down to the attributes
- * relevant for share tree usage, and re-spools the objects that changed.
+ * relevant for share tree usage, and records the objects that changed in the startup write list (CS-3623).
  * Once cleaned, later startups find nothing to do. It changes the objects of
  * the master list, so it walks the list for writing.
  *
@@ -1672,11 +1791,9 @@ remove_irrelevant_userprj_usage(const bool user, const ocs::tom::ConstList<ocs::
             changed |= ocs::Usage::strip_irrelevant_usage(upp.get<UPP_long_term_usage>(), usage_weight_list);
          }
 
+         // written by the startup commit (CS-3623)
          if (changed) {
-            ocs::tom::ListPtr<ocs::tom::AN> answer_list;
-            spool_write_object(&answer_list, spool_get_default_context(), up, up.get<UU_name>(),
-                               SGE_TYPE_USER);
-            answer_list_output(&answer_list);
+            ocs::spool::startup_record(up, SGE_TYPE_USER, up.get<UU_name>());
          }
       }
    } else {
@@ -1686,11 +1803,9 @@ remove_irrelevant_userprj_usage(const bool user, const ocs::tom::ConstList<ocs::
          changed |= ocs::Usage::strip_irrelevant_usage(up.get<PR_usage>(), usage_weight_list);
          changed |= ocs::Usage::strip_irrelevant_usage(up.get<PR_long_term_usage>(), usage_weight_list);
 
+         // written by the startup commit (CS-3623)
          if (changed) {
-            ocs::tom::ListPtr<ocs::tom::AN> answer_list;
-            spool_write_object(&answer_list, spool_get_default_context(), up, up.get<PR_name>(),
-                               SGE_TYPE_PROJECT);
-            answer_list_output(&answer_list);
+            ocs::spool::startup_record(up, SGE_TYPE_PROJECT, up.get<PR_name>());
          }
       }
    }

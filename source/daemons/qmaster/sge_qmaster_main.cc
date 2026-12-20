@@ -383,7 +383,11 @@ int main(int argc, char *argv[]) {
     */
    sge_event_master_init();
 
+   // startup stages 1 and 2 (CS-3623): read the spool with writes blocked, repairs change only memory
    sge_setup_qmaster(argv);
+
+   // startup stage 3: verify that this qmaster may start, then write the repairs; before any thread that writes
+   ocs_qmaster_commit_startup();
 
    /* CS-2820: "qconf -stl" runs as a stored procedure, and its data is this
     * daemon's own thread state rather than a data store object. A library must

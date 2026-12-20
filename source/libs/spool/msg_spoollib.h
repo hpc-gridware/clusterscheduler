@@ -66,6 +66,8 @@
 #define MSG_SPOOL_TRIGGEROFRULEFAILED_SS  _MESSAGE(59023,_("trigger function of rule " SFQ " in context " SFQ " failed"))
 #define MSG_SPOOL_TRANSACTIONOFRULEFAILED_SS  _MESSAGE(59024,_("transaction function of rule " SFQ " in context " SFQ " failed"))
 #define MSG_SPOOL_SETOPTIONOFRULEFAILED_SS  _MESSAGE(59025,_("set_option function of rule " SFQ " in context " SFQ " failed"))
+// CS-3623: sge_qmaster writes nothing to its spool before it has verified that it may start
+#define MSG_SPOOL_WRITEBLOCKED_SS  _MESSAGE(59026,_("writing " SFN " " SFQ " is refused: sge_qmaster has not yet verified that it may start"))
 /*
  * libs/spool/sge_spooling_utilities.c
  */

@@ -45,6 +45,9 @@ sge_process_qmaster_cmdline(char **anArgv);
 int
 sge_setup_qmaster(char *anArgv[]);
 
+void
+ocs_qmaster_commit_startup();
+
 int
 sge_qmaster_thread_init(ProgName prog_id, ThreadName thread_id, bool switch_to_admin_user);
 

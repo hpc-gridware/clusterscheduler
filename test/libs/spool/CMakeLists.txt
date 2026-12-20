@@ -49,6 +49,12 @@ target_include_directories(test_spool_duplicates PRIVATE "./")
 target_link_libraries(test_spool_duplicates PRIVATE spool sgeobj tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_spool_duplicates COMMAND test_spool_duplicates)
 
+# CS-3623: the startup write list of sge_qmaster and the blocked spooling context
+add_executable(test_spool_startup test_spool_startup.cc)
+target_include_directories(test_spool_startup PRIVATE "./")
+target_link_libraries(test_spool_startup PRIVATE spool sgeobj tom comm commlists uti ${SGE_LIBS})
+add_test(NAME test_spool_startup COMMAND test_spool_startup)
+
 # CS-3120: a dot file left behind by a failed rename must not cost a job its tasks
 add_executable(test_spool_classic_job test_spool_classic_job.cc)
 target_include_directories(test_spool_classic_job PRIVATE "./")
@@ -103,6 +109,7 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_spool_performance DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_spool_utilities DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_spool_duplicates DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_spool_startup DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_spool_classic_job DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_spool_golden DESTINATION testbin/${SGE_ARCH})
 endif ()

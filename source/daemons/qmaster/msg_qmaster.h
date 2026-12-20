@@ -536,10 +536,6 @@
 
 #define MSG_SETUP_SETUPMAYBECALLEDONLYATSTARTUP       _MESSAGE(33615, _("setup may be called only at startup"))
 #define MSG_CONFIG_ERRORXMERGINGCONFIGURATIONY_IS     _MESSAGE(33618, _("Error %d merging configuration " SFQ))
-#define MSG_CONFIG_ADDINGHOSTTEMPLATETOEXECHOSTLIST   _MESSAGE(33619, _("adding host template to exechost_list"))
-#define MSG_CONFIG_ADDINGHOSTGLOBALTOEXECHOSTLIST     _MESSAGE(33620, _("adding host global to exechost_list"))
-#define MSG_CONFIG_CANTWRITEMANAGERLIST               _MESSAGE(33621, _("can't write manager list"))
-#define MSG_CONFIG_CANTWRITEOPERATORLIST              _MESSAGE(33622, _("can't write operator list"))
 #define MSG_CONFIG_NOLOCAL_S                          _MESSAGE(33623, _("local configuration " SFN " not defined - using global configuration"))
 #define MSG_CONFIG_NOGLOBAL                           _MESSAGE(33624, _("global configuration not defined"))
 
@@ -822,5 +818,11 @@
 
 // CS-3584: an unknown month name in a year calendar
 #define MSG_PARSE_XISNOTAMONTH_S               _MESSAGE(34044, _(SFQ " is not a month"))
+
+// CS-3623: staged startup, the spool is written only after qmaster has verified that it may start
+#define MSG_QMASTER_STARTUP_NOACTQMASTER_S     _MESSAGE(34045, _("cannot read the act_qmaster file before the startup commit: " SFNMAX))
+#define MSG_QMASTER_STARTUP_TAKENOVER_SS       _MESSAGE(34046, _("act_qmaster names " SFQ " instead of " SFQ ": another qmaster took over while this one was starting up, exiting without writing to the spool"))
+#define MSG_QMASTER_STARTUP_COMMITFAILED       _MESSAGE(34047, _("cannot write the objects repaired at startup to the spool"))
+#define MSG_QMASTER_STARTUP_COMMITTED_U        _MESSAGE(34048, _("objects repaired at startup: " sge_u32))
 
 // clang-format on

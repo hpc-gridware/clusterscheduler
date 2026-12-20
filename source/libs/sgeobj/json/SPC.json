@@ -63,6 +63,17 @@
          "subClassName": "SPT",
          "subFieldPrefix": "SPT",
          "flags": []
+      },
+      {
+         "name": "write_blocked",
+         "summary": "Writes Blocked",
+         "description": [
+            "While true, spool_write_object() and spool_delete_object() refuse every call.",
+            "sge_qmaster sets it before it reads its spooled data and clears it once it has verified",
+            "that it may start, so that no write path can change the spool before (CS-3623)."
+         ],
+         "type": "Bool",
+         "flags": []
       }
    ]
 }

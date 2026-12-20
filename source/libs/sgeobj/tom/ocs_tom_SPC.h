@@ -56,6 +56,14 @@ enum SPC_Field {
     * List of spoolable object types with references to rules.
     */
    SPC_types,
+   /**
+    * @brief Writes Blocked
+    *
+    * While true, spool_write_object() and spool_delete_object() refuse every call.
+    * sge_qmaster sets it before it reads its spooled data and clears it once it has verified
+    * that it may start, so that no write path can change the spool before (CS-3623).
+    */
+   SPC_write_blocked,
 };
 
 namespace ocs::tom {
@@ -98,6 +106,7 @@ namespace ocs::tom {
          {SPC_name, "SPC_name", FieldType::String, Flag::Unique | Flag::Hash},
          {SPC_rules, "SPC_rules", FieldType::List, Flag::None},
          {SPC_types, "SPC_types", FieldType::List, Flag::None},
+         {SPC_write_blocked, "SPC_write_blocked", FieldType::Bool, Flag::None},
       };
 
       /** @brief The descriptor of the list library, derived from the field table */

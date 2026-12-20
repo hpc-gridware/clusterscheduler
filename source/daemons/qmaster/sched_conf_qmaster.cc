@@ -50,6 +50,7 @@
 #include "sched/msg_schedd.h"
 
 #include "spool/sge_spooling.h"
+#include "spool/ocs_spool_startup.h"
 
 #include "sched_conf_qmaster.h"
 #include "configuration_qmaster.h"
@@ -57,6 +58,9 @@
 #include "msg_common.h"
 
 /** @brief Read the scheduler configuration from the spool at startup
+ *
+ * Without a spooled configuration the default is set; it is recorded in the startup write list, so that it is
+ * written once sge_qmaster has verified that it may start (CS-3623).
  *
  * @param aSpoolContext the spooling context to read through
  * @param anAnswer receives messages for the caller
@@ -73,19 +77,26 @@ sge_read_sched_configuration(const ocs::tom::ElementData *aSpoolContext, ocs::to
    spool_read_list(anAnswer, aSpoolContext, &spooled_conf, SGE_TYPE_SCHEDD_CONF);
    auto sched_conf = ocs::tom::ListPtr<ocs::tom::SC>::from_typed(spooled_conf);
 
-   if (sched_conf->empty()) {
+   const bool created_default = sched_conf->empty();
+   if (created_default) {
       auto default_conf = sconf_create_default();
 
       if (!sched_conf) {
          sched_conf = ocs::tom::ListPtr<ocs::tom::SC>::create("schedd_config_list");
       }
 
-      const auto ep = sched_conf->push_back(std::move(default_conf));
-      spool_write_object(anAnswer, spool_get_default_context(), ep, "schedd_conf", SGE_TYPE_SCHEDD_CONF);
+      sched_conf->push_back(std::move(default_conf));
    }
 
    if (!sconf_set_config(sched_conf, anAnswer)) {
       DRETURN(-1);
+   }
+
+   // the default configuration is written by the startup commit, from the master list that holds it now (CS-3623)
+   if (created_default) {
+      if (const auto ep = ocs::DataStore::master_list<SGE_TYPE_SCHEDD_CONF>().front()) {
+         ocs::spool::startup_record(ep, SGE_TYPE_SCHEDD_CONF, "schedd_conf");
+      }
    }
 
    DRETURN(0);

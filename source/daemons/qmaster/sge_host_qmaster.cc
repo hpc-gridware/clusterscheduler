@@ -113,6 +113,7 @@
 #include "sched/valid_queue_user.h"
 
 #include "spool/sge_spooling.h"
+#include "spool/ocs_spool_startup.h"
 
 #include "ocs_ReportingFileWriter.h"
 #include "symbols.h"
@@ -710,6 +711,8 @@ host_spool([[maybe_unused]] ocs::gdi::Packet *packet, [[maybe_unused]] ocs::gdi:
  * IS spooled, and it is rebuilt at every qmaster startup -- writing it to
  * disk on every exec host add would be I/O for state that is reconstructed
  * anyway. The group object itself was spooled once when chunk 1 seeded it.
+ * The queue instances the change creates or alters are spooled in one transaction; at the startup of the qmaster,
+ * while the writes are blocked, they are recorded for the startup commit instead (CS-3623).
  *
  * @param monitor likewise
  * @param send_events false during qmaster startup, where the event system is not serving yet and setup_qmaster.cc rebuilds every cache once afterwards anyway
@@ -909,8 +912,22 @@ host_sync_exec_hostgroup(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitor
     *
     * The group itself is deliberately NOT spooled here: its membership is
     * derived from the execution host list and rebuilt at every startup.
+    *
+    * At the startup of the qmaster the writes are blocked until it has verified that it may start (CS-3623): the
+    * queue instances are then recorded for the startup commit, and no transaction is opened.
     */
-   {
+   if (ocs::spool::writes_blocked(spool_get_default_context())) {
+      std::string key;
+      for (const auto cq : hgrp.get<HGRP_cqueue_list>()) {
+         for (const auto qinstance : cq.get<CQ_qinstances>()) {
+            if (const uint32_t tag = qinstance.get<QU_tag>(); tag == SGE_QI_TAG_ADD || tag == SGE_QI_TAG_MOD) {
+               key.clear();
+               ocs::uti::sprintf_append(key, "%s/%s", cq.get<CQ_name>(), qinstance.get<QU_qhostname>().c_str());
+               ocs::spool::startup_record(qinstance, SGE_TYPE_QINSTANCE, key);
+            }
+         }
+      }
+   } else {
       ocs::tom::ConstList<ocs::tom::CQ> pending_queues = hgrp.get<HGRP_cqueue_list>();
       std::string key;
       ocs::tom::ListPtr<ocs::tom::AN> spool_answer_list;

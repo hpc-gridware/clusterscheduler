@@ -72,6 +72,7 @@
 #include "sgeobj/tom/ocs_tom_SU.h"
 
 #include "spool/sge_dirent.h"
+#include "spool/ocs_spool_startup.h"
 
 #include <cinttypes>
 #include "msg_common.h"
@@ -127,6 +128,9 @@ static ocs::tom::ElementPtr<ocs::tom::PET> pe_task_create_from_file(uint32_t job
                                                                     const char *pe_task_id, sge_spool_flags_t flags);
 
 static int job_remove_script_file(uint32_t job_id);
+
+static void
+ocs_job_remove_spool_dir(uint32_t jobid, uint32_t ja_taskid, sge_spool_flags_t flags, bool one_file);
 
 /* Here we cache the path of the last task spool dir that has been created.
    In case a task spool dir is removed the cache is no longer a proof of the
@@ -742,7 +746,6 @@ int job_remove_spool_file(uint32_t jobid, uint32_t ja_taskid,
    int one_file;
    const auto job = ocs::DataStore::master_list<SGE_TYPE_JOB>()
                        .find_first<JB_job_number>(jobid);
-   int try_to_remove_sub_dirs = 0;
    std::string error_msg;
 
    const auto master_pe_list = ocs::DataStore::master_list<SGE_TYPE_PE>();
@@ -802,12 +805,34 @@ int job_remove_spool_file(uint32_t jobid, uint32_t ja_taskid,
       }
    }
 
+   ocs_job_remove_spool_dir(jobid, ja_taskid, flags, one_file != 0);
+
+   DRETURN(0);
+}
+
+/**
+ * @brief Remove the spool file or the spool directory of a job or an array task, and the empty directories above
+ *
+ * The part of job_remove_spool_file() that does not need the job itself: whether the job is spooled as one file is
+ * given, so that the removal can be deferred while the job is not in the master job list (CS-3623).
+ *
+ * @param jobid the job
+ * @param ja_taskid the array task, or 0 for the whole job
+ * @param flags spooling flags, see `sge_spool_flags_t`
+ * @param one_file whether the job is spooled as one file, see job_is_spooled_as_one_file()
+ */
+static void
+ocs_job_remove_spool_dir(const uint32_t jobid, const uint32_t ja_taskid, const sge_spool_flags_t flags,
+                         const bool one_file) {
+   DENTER(TOP_LAYER);
+
+   std::string error_msg;
+   int try_to_remove_sub_dirs = 0;
    const auto spool_dir = sge_get_file_path(JOB_SPOOL_DIR, FORMAT_DEFAULT, flags, jobid, ja_taskid, nullptr);
    const auto spool_dir_third = sge_get_file_path(JOB_SPOOL_DIR, FORMAT_THIRD_PART, flags, jobid, ja_taskid, nullptr);
    const auto spool_dir_second = sge_get_file_path(JOB_SPOOL_DIR, FORMAT_SECOND_PART, flags, jobid, ja_taskid,
                                                    nullptr);
    const auto spoolpath_common = sge_get_file_path(JOB_SPOOL_FILE, FORMAT_DEFAULT, flags, jobid, ja_taskid, nullptr);
-   try_to_remove_sub_dirs = 0;
    if (!one_file) {
       if (ja_taskid == 0) { 
          DPRINTF("removing " SFN "\n", spoolpath_common.c_str());
@@ -846,7 +871,7 @@ int job_remove_spool_file(uint32_t jobid, uint32_t ja_taskid,
       }
    }
 
-   DRETURN(0);
+   DRETURN_VOID;
 }
 
 /**
@@ -884,6 +909,10 @@ static int job_remove_script_file(const uint32_t job_id) {
  * The job list and the callback stay untyped: the list is the caller's job
  * list (JB), created through the pointer if it does not exist yet, and
  * the callback is a function pointer.
+ *
+ * The files of a job that cannot be used - unreadable, without its script, or under a name that is not its number -
+ * are removed. At the startup of sge_qmaster, while it has not verified that it may start, the removal is handed to
+ * ocs::spool::startup_defer() and runs only with the startup commit (CS-3623).
  *
  * @param job_list receives the jobs
  * @param list_name the name to give the list
@@ -974,7 +1003,10 @@ int job_list_read_from_disk(ocs::tom::ListData **job_list, const char *list_name
             /* read job; it is handed over to a job list below */
             auto job = job_create_from_file(job_id, ja_task_id, flags);
             if (!job) {
-               job_remove_script_file(job_id);
+               // at the startup of sge_qmaster the removal waits until it has verified that it may start (CS-3623)
+               if (!ocs::spool::startup_defer([job_id] { job_remove_script_file(job_id); })) {
+                  job_remove_script_file(job_id);
+               }
                continue;
             }
 
@@ -992,12 +1024,16 @@ int job_list_read_from_disk(ocs::tom::ListData **job_list, const char *list_name
                const auto script_file = sge_get_file_path(JOB_SCRIPT_FILE, FORMAT_DEFAULT, flags, job_id, 0, nullptr);
                if (SGE_STAT(script_file.c_str(), &stat_buffer)) {
                   ERROR(MSG_CONFIG_CANTFINDSCRIPTFILE_U, job->get<JB_job_number>());
-                  // job_remove_spool_file() looks the job up in the master job list, so it is put there for the call
-                  const auto added_job = job.get();
-                  // created with this job if the slot holds none, as job_list_add_job() did
-                  ocs::DataStore::master_list_create<SGE_TYPE_JOB>("job list").push_back(std::move(job));
-                  job_remove_spool_file(job_id, 0, nullptr, SPOOL_DEFAULT);
-                  ocs::DataStore::master_list_rw<SGE_TYPE_JOB>().erase(added_job);
+                  // whether the job is spooled as one file needs the job, the removal itself does not; at the startup
+                  // of sge_qmaster it waits until the qmaster has verified that it may start (CS-3623)
+                  const bool one_file = job_is_spooled_as_one_file(job.get(), job_id, 0,
+                                                                   ocs::DataStore::master_list<SGE_TYPE_PE>(),
+                                                                   SPOOL_DEFAULT) != 0;
+                  if (!ocs::spool::startup_defer([job_id, one_file] {
+                         ocs_job_remove_spool_dir(job_id, 0, SPOOL_DEFAULT, one_file);
+                      })) {
+                     ocs_job_remove_spool_dir(job_id, 0, SPOOL_DEFAULT, one_file);
+                  }
                   continue;
                }
             }  
@@ -1005,7 +1041,16 @@ int job_list_read_from_disk(ocs::tom::ListData **job_list, const char *list_name
             /* check if filename has same name which is stored job id */
             if (job->get<JB_job_number>() != job_id) {
                ERROR(MSG_CONFIG_JOBFILEXHASWRONGFILENAMEDELETING_U, job_id);
-               job_remove_spool_file(job_id, 0, nullptr, flags);
+               // no job with this number is in the master job list, as job_remove_spool_file() would find; at the
+               // startup of sge_qmaster the removal waits until it has verified that it may start (CS-3623)
+               const bool one_file = job_is_spooled_as_one_file(ocs::tom::ConstElement<ocs::tom::JB>{}, job_id, 0,
+                                                                ocs::DataStore::master_list<SGE_TYPE_PE>(),
+                                                                flags) != 0;
+               if (!ocs::spool::startup_defer([job_id, one_file, flags] {
+                      ocs_job_remove_spool_dir(job_id, 0, flags, one_file);
+                   })) {
+                  ocs_job_remove_spool_dir(job_id, 0, flags, one_file);
+               }
                /* 
                 * script is not deleted here, 
                 * since it may belong to a valid job 
