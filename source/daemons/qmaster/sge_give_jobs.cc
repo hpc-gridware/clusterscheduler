@@ -1303,19 +1303,45 @@ sge_commit_job(ocs::tom::ElementData *raw_jep, ocs::tom::ElementData *raw_jatep,
          {
             if (pe_name != nullptr) {
                if (pe != nullptr && pe.get<PE_control_slaves>()) {
-                  bool is_master = true;
+                  const auto gdil = jatep.get<JAT_granted_destin_identifier_list>();
+                  const auto master_gdil_ep = gdil.front();
+                  const char *master_host = nullptr;
+                  if (master_gdil_ep != nullptr) {
+                     master_host = master_gdil_ep.get<JG_qhostname>();
+                  }
 
-                  for (const auto granted_queue : jatep.get<JAT_granted_destin_identifier_list>()) {
-                     if (!is_master) {
-                        const ocs::tom::Element<ocs::tom::EH> host(
-                           host_list_locate(master_exechost_list, granted_queue.get<JG_qhostname>()));
+                  // When the master task ended, the qmaster tagged the first entry of every host
+                  // and untagged the entry of a slave host when the final report of its slave
+                  // container arrived (CS-1157). The job exits only after all slave hosts reported,
+                  // so a reschedule at the end of the master task (exit 99, migration, failure)
+                  // finds the slave containers gone. No report would remove an entry for them, and
+                  // the job could never run on these hosts again. If the master task did not end,
+                  // e.g. with qmod -r, the slave containers may still exist on all slave hosts.
+                  const bool master_task_ended = master_gdil_ep != nullptr &&
+                                                 master_gdil_ep.get<JG_tag_slave_job>() != 0;
 
-                        add_to_reschedule_unknown_list(host, jobid, jataskid, RESCHEDULE_HANDLE_JR_WAIT, gdi_session);
+                  for (const auto granted_queue : gdil) {
+                     const char *qhost = granted_queue.get<JG_qhostname>();
 
-                        DPRINTF("RU: sge_commit_job: granted_queue %s job " sge_u32 "." sge_u32 "\n",
-                                granted_queue.get<JG_qname>(), jobid, jataskid);
+                     // only the first entry of a host stands for its slave container,
+                     // the master host has none
+                     if (granted_queue == master_gdil_ep || sge_hostcmp(qhost, master_host) == 0 ||
+                         gdil.find_first<JG_qhostname>(ocs::tom::Host(qhost)) != granted_queue) {
+                        continue;
                      }
-                     is_master = false;
+                     if (master_task_ended && granted_queue.get<JG_tag_slave_job>() == 0) {
+                        DPRINTF("RU: sge_commit_job: slave container of job " sge_u32 "." sge_u32
+                                " on host %s is gone\n", jobid, jataskid, qhost);
+                        continue;
+                     }
+
+                     const ocs::tom::Element<ocs::tom::EH> host(
+                        host_list_locate(master_exechost_list, qhost));
+                     add_to_reschedule_unknown_list(host, jobid, jataskid,
+                                                    RESCHEDULE_HANDLE_JR_WAIT, gdi_session);
+
+                     DPRINTF("RU: sge_commit_job: granted_queue %s job " sge_u32 "." sge_u32 "\n",
+                             granted_queue.get<JG_qname>(), jobid, jataskid);
                   }
                }
             } else {
