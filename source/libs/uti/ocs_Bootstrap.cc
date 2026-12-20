@@ -416,8 +416,8 @@ ocs::Bootstrap::set_thread_count(int &thread_count, int new_thread_count, int de
    }
 }
 
-// IMPORTANT NOTE: The maximum thread count must not exceed MAX_TOTAL_COMPONENT_THREADS in sge_lock_fifo.h, the
-// length of the queue of a FIFO lock; threads beyond it wait unordered for a free queue position
+// IMPORTANT NOTE: The total thread count of a component should stay within MAX_TOTAL_COMPONENT_THREADS in
+// sge_lock_fifo.h, the length of the queue of a FIFO lock; threads beyond it wait unordered for a free position
 
 void
 ocs::Bootstrap::set_listener_thread_count(int new_thread_count) {
