@@ -131,10 +131,10 @@ sge_job_exit(const ocs::tom::Element<ocs::tom::JR> jr, const ocs::tom::Element<o
    /* This only has a meaning for Hibernator jobs. The job pid must
     * be saved accross restarts, since jobs get their old pid
     */
-   jatep.set<JAT_pvm_ckpt_pid>(jr.get<JR_job_pid>());
+   jatep.set<JAT_ckpt_pid>(jr.get<JR_job_pid>());
 
    DPRINTF("reaping job " sge_u32 "." sge_u32 " in queue >%s< job_pid " sge_u32 "\n",
-           jobid, jataskid, qname, jatep.get<JAT_pvm_ckpt_pid>());
+           jobid, jataskid, qname, jatep.get<JAT_ckpt_pid>());
 
    const auto queueep = cqueue_list_locate_qinstance(master_cqueue_list, qname);
    if (!queueep) {

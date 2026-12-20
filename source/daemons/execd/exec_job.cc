@@ -1606,7 +1606,7 @@ int sge_exec_job(const ocs::tom::Element<ocs::tom::JB> jep, const ocs::tom::Elem
        (ep = jep.get<JB_checkpoint_object>())) {
       ocs_config_printf(cfg, "ckpt_job=1\n");
       ocs_config_printf(cfg, "ckpt_restarted=%d\n", petep != nullptr ? 0 : (int) jatep.get<JAT_job_restarted>());
-      ocs_config_printf(cfg, "ckpt_pid=%d\n", (int) jatep.get<JAT_pvm_ckpt_pid>());
+      ocs_config_printf(cfg, "ckpt_pid=%d\n", (int) jatep.get<JAT_ckpt_pid>());
       ocs_config_printf(cfg, "ckpt_osjobid=%s\n", jatep.get<JAT_osjobid>() ? jatep.get<JAT_osjobid>() : "0");
       ocs_config_printf(cfg, "ckpt_interface=%s\n", ep.get<CK_interface>());
       ocs_config_printf(cfg, "ckpt_command=%s\n", ep.get<CK_ckpt_command>());

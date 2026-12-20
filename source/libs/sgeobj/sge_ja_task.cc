@@ -430,7 +430,7 @@ bool ja_task_verify(const ocs::tom::ConstElement<ocs::tom::JAT> ja_task, ocs::to
     * TODO: JAT_job_restarted,
     * TODO: JAT_master_queue,
     * TODO: JAT_state,
-    * TODO: JAT_pvm_ckpt_pid,
+    * TODO: JAT_ckpt_pid,
 
     * TODO: JAT_pending_signal,
     * TODO: JAT_pending_signal_delivery_time,

@@ -630,8 +630,8 @@ static int do_pe_stop(int timeout, int ckpt_type, pid_t *pe_pid, bool is_interac
 
       /* send a kill to pe_start process
        *
-       * For now, don't do it !!!! This murders the PVMD, and if
-       * another job uses it ...
+       * For now, don't do it: a daemon started by pe_start may
+       * serve other jobs as well.
        * shepherd_signal_job(-*pe_pid, SIGKILL);
        */
 

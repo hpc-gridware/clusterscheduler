@@ -112,12 +112,13 @@ enum JAT_Field {
     */
    JAT_state,
    /**
-    * @brief PVM Checkpoint Pid
+    * @brief Checkpoint Pid
     *
-    * Pid of a previous, checkpointed run of the job/ja_task.
-    * @todo was apparently required for checkpointing/restart of PVM jobs - still needed?
+    * Pid of the job in the previous run of the ja_task, taken from the job report when the run ends.
+    * On a restart of a kernel level checkpointing job execd passes it to the shepherd as ckpt_pid,
+    * and the shepherd restores it as job_pid, since such a job keeps its pid across restarts.
     */
-   JAT_pvm_ckpt_pid,
+   JAT_ckpt_pid,
    /**
     * @brief Pending Signal
     *
@@ -341,7 +342,7 @@ namespace ocs::tom {
          {JAT_granted_resources_list, "JAT_granted_resources_list", FieldType::List, Flag::Spool},
          {JAT_master_queue, "JAT_master_queue", FieldType::String, Flag::SpoolSublist},
          {JAT_state, "JAT_state", FieldType::Uint32, Flag::SpoolSublist},
-         {JAT_pvm_ckpt_pid, "JAT_pvm_ckpt_pid", FieldType::Uint32, Flag::SpoolSublist},
+         {JAT_ckpt_pid, "JAT_ckpt_pid", FieldType::Uint32, Flag::SpoolSublist},
          {JAT_pending_signal, "JAT_pending_signal", FieldType::Uint32, Flag::SpoolSublist},
          {JAT_pending_signal_delivery_time, "JAT_pending_signal_delivery_time", FieldType::Uint64, Flag::SpoolSublist},
          {JAT_pid, "JAT_pid", FieldType::Uint32, Flag::SpoolSublist},
