@@ -46,6 +46,36 @@
 
 static constexpr int FIFO_LOCK_QUEUE_LENGTH = MAX_TOTAL_COMPONENT_THREADS;
 
+namespace {
+   /**
+    * @brief Disables the cancellation of the calling thread for its lifetime
+    *
+    * The waits in sge_fifo_lock_internal() are cancellation points. A thread cancelled in one of
+    * them would end holding the mutex of the lock, and as a signaled member of a batch it would leave
+    * `signaled` above zero; either way the lock would hang for every other thread. The qmaster threads
+    * have cancellation disabled outside of their cancellation points anyway; this guard makes the lock
+    * safe for any thread. A pending cancel request takes effect at the next cancellation point after
+    * the old state was restored.
+    */
+   class FifoCancelDisabler {
+      int old_state_{PTHREAD_CANCEL_DISABLE}; ///< the cancel state before the guard
+
+   public:
+      /** @brief Disables the cancellation of the calling thread and remembers the old state */
+      FifoCancelDisabler() {
+         pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &old_state_);
+      }
+
+      /** @brief Restores the cancel state found by the constructor */
+      ~FifoCancelDisabler() {
+         pthread_setcancelstate(old_state_, nullptr);
+      }
+
+      FifoCancelDisabler(const FifoCancelDisabler &) = delete;
+      FifoCancelDisabler &operator=(const FifoCancelDisabler &) = delete;
+   };
+}
+
 /**
  * @brief Initializes a FIFO read/write lock
  *
@@ -133,6 +163,8 @@ sge_fifo_must_queue(const sge_fifo_rw_lock_t *lock, const bool is_reader) {
  * the batch and frees its positions; before that the positions stay occupied, so a new waiter can
  * never take the position of a signaled thread that is not awake yet.
  *
+ * Cancellation of the calling thread is disabled while it is in here, see FifoCancelDisabler.
+ *
  * A thread may hold several read locks at once and has to release each of them. A thread that
  * holds a read lock and asks for another one while a writer waits deadlocks, as before.
  *
@@ -144,6 +176,7 @@ sge_fifo_must_queue(const sge_fifo_rw_lock_t *lock, const bool is_reader) {
  */
 static bool
 sge_fifo_lock_internal(sge_fifo_rw_lock_t *lock, const bool is_reader) {
+   const FifoCancelDisabler no_cancel;
    if (pthread_mutex_lock(&lock->mutex) != 0) {
       return false;
    }
