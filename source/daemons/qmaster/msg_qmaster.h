@@ -811,7 +811,8 @@
 
 // CS-3522: qmaster refuses clients until it has read its spooled data and started its threads
 #define MSG_QMASTER_STARTING_UP_REFUSED        _MESSAGE(34041, _("sge_qmaster is still starting up and reading its spooled data, try again later"))
-#define MSG_QMASTER_STARTING_UP_STATUS         _MESSAGE(34042, _("STARTING: sge_qmaster is reading its spooled data and does not accept requests yet"))
+// CS-3623: the startup progress, as ocs_startup_progress_text() writes it, e.g. "phase 8/17 (...) 123456"
+#define MSG_QMASTER_STARTING_UP_STATUS_S       _MESSAGE(34042, _("STARTING: " SFN))
 
 // CS-3606: one line per run of the qmaster_params AUTO_REMOVE_HOSTS_AFTER check, only while it is switched on
 #define MSG_AUTOREMOVEHOSTS_RUN_UU             _MESSAGE(34043, _("AUTO_REMOVE_HOSTS_AFTER: checked " sge_u32 " exec host(s) which added themselves, removed " sge_u32))
@@ -824,5 +825,6 @@
 #define MSG_QMASTER_STARTUP_TAKENOVER_SS       _MESSAGE(34046, _("act_qmaster names " SFQ " instead of " SFQ ": another qmaster took over while this one was starting up, exiting without writing to the spool"))
 #define MSG_QMASTER_STARTUP_COMMITFAILED       _MESSAGE(34047, _("cannot write the objects repaired at startup to the spool"))
 #define MSG_QMASTER_STARTUP_COMMITTED_U        _MESSAGE(34048, _("objects repaired at startup: " sge_u32))
+#define MSG_QMASTER_STARTUP_PHASES_LS          _MESSAGE(34049, _("startup progress " sge_u64 " units, phases in s: " SFNMAX))
 
 // clang-format on

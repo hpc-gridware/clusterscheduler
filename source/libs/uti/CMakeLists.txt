@@ -33,6 +33,7 @@ set(LIBRARY_SOURCES
         ocs_OpenSSL.cc
         ocs_OutputBuffer.cc
         ocs_parse_number.cc
+        ocs_startup_progress.cc
         ocs_ScopedLock.cc
         ocs_strerror.cc
         ocs_string_format.cc

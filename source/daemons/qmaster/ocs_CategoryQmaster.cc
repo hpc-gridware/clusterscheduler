@@ -22,6 +22,7 @@
  * @brief Scheduling categories: deciding once for every job that looks alike
  */
 
+#include "uti/ocs_startup_progress.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_time.h"
@@ -401,6 +402,8 @@ ocs::CategoryQmaster::attach_all_jobs(const ocs::tom::List<ocs::tom::JB> master_
    // add all jobs to the category list, create categories if they do not exist
    for (const auto job : master_job_list) {
       attach_job(job, master_userset_list, master_project_list, master_rqs_list, send_events, gdi_session);
+      // at startup the categories are created here, one unit of the startup progress per job (CS-3623)
+      ocs_startup_progress_tick();
    }
    DRETURN_VOID;
 }

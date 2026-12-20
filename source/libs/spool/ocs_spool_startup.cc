@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "uti/ocs_startup_progress.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "sgeobj/tom/ocs_tom_SPC.h"
@@ -181,6 +182,8 @@ namespace ocs::spool {
       }
       deferred.clear();
       for (const StartupEntry &entry : recorded) {
+         // the startup progress of sge_qmaster counts every object written (CS-3623)
+         ocs_startup_progress_tick();
          if (spool_write_object(answer_list, context, entry.object, entry.key.c_str(), entry.type)) {
             count++;
          } else {

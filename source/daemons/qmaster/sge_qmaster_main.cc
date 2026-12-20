@@ -50,6 +50,8 @@
 #endif
 
 #include "uti/ocs_TerminationManager.h"
+#include "uti/ocs_startup_progress.h"
+#include "uti/ocs_string_format.h"
 #include "uti/sge_arch.h"
 #include "uti/sge_log.h"
 #include "uti/sge_monitor.h"
@@ -111,11 +113,8 @@
 static void init_sig_action_and_mask();
 
 /// Set once the spooled data is read and the threads answering requests run; until then clients are refused and
-/// qping reports #QMASTER_STATUS_STARTING_UP (CS-3522)
+/// qping reports #OCS_QMASTER_STATUS_STARTING_UP (CS-3522)
 static std::atomic<bool> qmaster_startup_done{false};
-
-/// The application status a SIRM carries while qmaster is still starting up, see sge_qmaster_application_status()
-static constexpr unsigned long QMASTER_STATUS_STARTING_UP = 4;
 
 static bool
 ocs_qmaster_admit_endpoint(const char *comp_host, const char *comp_name, unsigned long comp_id,
@@ -139,7 +138,11 @@ ocs_qmaster_admit_endpoint(const char *comp_host, const char *comp_name, unsigne
  *  status 3:  thread alive timeout struct not initalized
  *  status 4:  qmaster is still starting up, it reads its spooled data and
  *             refuses clients (CS-3522); the endpoint answers nevertheless, so
- *             sge_shadowd and a second sge_qmaster see it as running
+ *             sge_shadowd and a second sge_qmaster see it as running; the info
+ *             reports the startup progress, e.g.
+ *             "STARTING: phase 8/17 (jobs: debit ...) 123456" (CS-3623), whose
+ *             last word, a counter that grows while qmaster loads, sge_shadowd
+ *             evaluates
  *  With monitoring on, the phase timing of the stored procedures (CS-3331) and
  *  of the job submissions (CS-3368) is appended to the info message; it only
  *  reads atomic counters.
@@ -154,10 +157,13 @@ unsigned long
 sge_qmaster_application_status(std::string *info_message) {
    if (!qmaster_startup_done.load(std::memory_order_acquire)) {
       if (info_message != nullptr) {
-         *info_message = MSG_QMASTER_STARTING_UP_STATUS;
+         // the startup progress: sge_shadowd reads the counter, the last word, to tell loading from hanging
+         info_message->clear();
+         ocs::uti::sprintf_append(*info_message, MSG_QMASTER_STARTING_UP_STATUS_S,
+                                  ocs_startup_progress_text().c_str());
          info_message->append("\n");
       }
-      return QMASTER_STATUS_STARTING_UP;
+      return OCS_QMASTER_STATUS_STARTING_UP;
    }
    const uint32_t monitor_time = mconf_get_monitor_time();
    // CS-3331: with monitoring on, the phase timing of the stored procedures follows the thread lines
@@ -316,6 +322,8 @@ int main(int argc, char *argv[]) {
     * sge_shadowd and a second qmaster see this one as running. The hooks refusing clients and reporting the
     * startup to qping are set before, so no client gets through before qmaster can answer it (CS-3522).
     */
+   // the status reports the startup progress from now on, phase 0 until the spool is opened (CS-3623)
+   ocs_startup_progress_begin(static_cast<uint32_t>(OcsQmasterStartupPhase::COUNT));
    cl_com_set_admission_func(ocs_qmaster_admit_endpoint);
    ret_val = cl_com_set_status_func(sge_qmaster_application_status);
    if (ret_val != CL_RETVAL_OK) {
@@ -388,6 +396,8 @@ int main(int argc, char *argv[]) {
 
    // startup stage 3: verify that this qmaster may start, then write the repairs; before any thread that writes
    ocs_qmaster_commit_startup();
+   ocs_qmaster_log_startup_phases();
+   ocs_qmaster_startup_phase(OcsQmasterStartupPhase::START_THREADS);
 
    /* CS-2820: "qconf -stl" runs as a stored procedure, and its data is this
     * daemon's own thread state rather than a data store object. A library must
@@ -431,6 +441,7 @@ int main(int argc, char *argv[]) {
       // the listener threads run, clients are admitted from now on and qping reports the threads (CS-3522)
       qmaster_startup_done.store(true, std::memory_order_release);
       cl_com_set_admission_func(nullptr);
+      ocs_startup_progress_end();
 
       INFO("qmaster startup took %f seconds", sge_gmt64_to_gmt32_double(sge_get_gmt64() - start_time));
    } else {

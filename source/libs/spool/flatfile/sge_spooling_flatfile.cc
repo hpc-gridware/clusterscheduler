@@ -45,6 +45,7 @@
 
 #include "tom/ocs_Types.h"
 
+#include "uti/ocs_startup_progress.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_Bootstrap.h"
@@ -508,6 +509,8 @@ static bool read_validate_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
    bool ret = true;
 
    DPRINTF("reading " SFN " " SFQ "\n", object_type_get_name(object_type), key);
+   // the startup progress of sge_qmaster counts every object read (CS-3623)
+   ocs_startup_progress_tick();
 
    ocs::tom::RawElementPtr ep(spool_classic_default_read_func(answer_list, type, rule, key, object_type));
    if (!ep) {

@@ -54,6 +54,7 @@
 #include "uti/ocs_TerminationManager.h"
 #include "uti/config_file.h"
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_startup_progress.h"
 #include "uti/ocs_string_format.h"
 #include "uti/ocs_Bits.h"
 #include "uti/sge_bootstrap_env.h"
@@ -154,6 +155,7 @@
 #include "usage.h"
 #include "shutdown.h"
 #include "sge_give_jobs.h"
+#include "setup_qmaster.h"
 
 #include "msg_daemons_common.h"
 #include "msg_qmaster.h"
@@ -826,6 +828,99 @@ ocs_qmaster_log_unspooled_objects(const uint64_t duration) {
    DRETURN_VOID;
 }
 
+namespace {
+   /// the names of the startup phases, in the order of OcsQmasterStartupPhase
+   constexpr const char *startup_phase_names[] = {
+      "spool: open",
+      "read configuration, complexes, hosts",
+      "exec hosts: ensure slots",
+      "read host groups, user sets, calendars, quotas, queues",
+      "queues: subordinates, queue instance state",
+      "read parallel environments, roles, checkpoints, reservations, jobs",
+      "jobs: priority, dependencies, requests, suspension",
+      "jobs: debit in queues and parallel environments",
+      "queue instance caches",
+      "read users, projects, scheduler configuration",
+      "strip irrelevant usage",
+      "share tree: read and check",
+      "create categories",
+      "check unique keys",
+      "verify that qmaster may start",
+      "commit startup repairs",
+      "start threads",
+   };
+   static_assert(std::size(startup_phase_names) == static_cast<std::size_t>(OcsQmasterStartupPhase::COUNT),
+                 "one name per startup phase");
+   static_assert(static_cast<uint32_t>(OcsQmasterStartupPhase::COUNT) -
+                 static_cast<uint32_t>(OcsQmasterStartupPhase::COMMIT) == OCS_QMASTER_STARTUP_WRITING_PHASES,
+                 "sge_shadowd takes the phases from COMMIT on as those in which qmaster writes");
+
+   /// when each startup phase began, in microseconds; 0 for a phase not entered; main thread only
+   uint64_t startup_phase_begin[static_cast<std::size_t>(OcsQmasterStartupPhase::COUNT)] = {};
+} // namespace
+
+/**
+ * @brief Enter a phase of the qmaster startup (CS-3623)
+ *
+ * Reports the phase to the startup progress, which the status of the starting qmaster shows, and records when it
+ * began for ocs_qmaster_log_startup_phases(). Called by the main thread only.
+ *
+ * @param phase the phase
+ */
+void
+ocs_qmaster_startup_phase(const OcsQmasterStartupPhase phase) {
+   const auto index = static_cast<std::size_t>(phase);
+   if (index >= std::size(startup_phase_names)) {
+      return;
+   }
+   if (index == 0) {
+      ocs_startup_progress_begin(static_cast<uint32_t>(OcsQmasterStartupPhase::COUNT));
+   }
+   startup_phase_begin[index] = sge_get_gmt64();
+   ocs_startup_progress_phase(static_cast<uint32_t>(index + 1), startup_phase_names[index]);
+}
+
+/**
+ * @brief Log how long each phase of the qmaster startup took, and the units the startup progress counted
+ *
+ * One line in the style of the line about the unspooled objects, logged with level INFO even if the configured
+ * log level is lower. A phase lasts until the next phase that was entered; the last one until now. Called by
+ * the main thread after the startup commit, before any other thread that logs runs, as it changes the log level
+ * for the line.
+ */
+void
+ocs_qmaster_log_startup_phases() {
+   DENTER(TOP_LAYER);
+
+   const uint64_t now = sge_get_gmt64();
+   std::string text;
+   constexpr std::size_t count = std::size(startup_phase_names);
+   for (std::size_t i = 0; i < count; i++) {
+      if (startup_phase_begin[i] == 0) {
+         continue;
+      }
+      uint64_t end = now;
+      for (std::size_t j = i + 1; j < count; j++) {
+         if (startup_phase_begin[j] != 0) {
+            end = startup_phase_begin[j];
+            break;
+         }
+      }
+      if (!text.empty()) {
+         text += ", ";
+      }
+      ocs::uti::sprintf_append(text, "%s %.3f", startup_phase_names[i],
+                               sge_gmt64_to_gmt32_double(end - startup_phase_begin[i]));
+   }
+
+   const uint32_t saved_logginglevel = log_state_get_log_level();
+   log_state_set_log_level(LOG_INFO);
+   INFO(MSG_QMASTER_STARTUP_PHASES_LS, ocs_startup_progress_get().counter, text.c_str());
+   log_state_set_log_level(saved_logginglevel);
+
+   DRETURN_VOID;
+}
+
 /**
  * @brief Create one of the pseudo hosts "template" and "global" in the exec host list, in memory only
  *
@@ -889,6 +984,8 @@ void
 ocs_qmaster_commit_startup() {
    DENTER(TOP_LAYER);
 
+   ocs_qmaster_startup_phase(OcsQmasterStartupPhase::VERIFY);
+
    // test hook: hold the qmaster between the load and the check, as a qmaster that hangs there; strict, a value
    // that is no number is ignored with a warning
    if (const char *delay_text = getenv("SGE_TEST_STARTUP_COMMIT_DELAY"); delay_text != nullptr) {
@@ -913,6 +1010,8 @@ ocs_qmaster_commit_startup() {
       sge_exit(1);
    }
 
+   // from here on this qmaster writes to its spool, sge_shadowd does not take it over for a standing counter
+   ocs_qmaster_startup_phase(OcsQmasterStartupPhase::COMMIT);
    const auto master_cqueue_list = ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>();
    std::string key;
    for (const auto cqueue : master_cqueue_list) {
@@ -984,6 +1083,8 @@ setup_qmaster() {
    // a master list: the data store owns it
    ocs::DataStore::master_list_create<SGE_TYPE_SUSER>("master submit user list");
 
+   // a single step without units: the environment recovery of berkeleydb can take long, it is a possible stall
+   ocs_qmaster_startup_phase(OcsQmasterStartupPhase::OPEN_SPOOL);
    if (!sge_initialize_persistence(&answer_list)) {
       answer_list_output(&answer_list);
       DRETURN(-1);
@@ -1005,6 +1106,7 @@ setup_qmaster() {
 
    // measure the time needed to read all spooled objects, see ocs_qmaster_log_unspooled_objects()
    const uint64_t unspool_start = sge_get_gmt64();
+   ocs_qmaster_startup_phase(OcsQmasterStartupPhase::READ_HOSTS);
    if (sge_read_configuration(spooling_context, ocs::DataStore::master_list_slot(SGE_TYPE_CONFIG),
                               &answer_list) != 0) {
       DRETURN(-1);
@@ -1097,12 +1199,16 @@ setup_qmaster() {
     */
 
    // ensure that all exec hosts have defined slots
+   ocs_qmaster_startup_phase(OcsQmasterStartupPhase::ENSURE_SLOTS);
    for (const auto ehost : ocs::DataStore::master_list_rw<SGE_TYPE_EXECHOST>()) {
       uint32_t processors = ehost.get<EH_processors>();
 
       host_ensure_slots_are_defined(ehost, processors);
+      ocs_startup_progress_tick();
    }
 
+   // the host group caches are built in single calls without units below, they are possible stalls
+   ocs_qmaster_startup_phase(OcsQmasterStartupPhase::READ_QUEUES);
    DPRINTF("host group definitions-----------\n");
    spool_read_list(&answer_list, spooling_context, ocs::DataStore::master_list_slot(SGE_TYPE_HGROUP), SGE_TYPE_HGROUP);
    answer_list_output(&answer_list);
@@ -1301,6 +1407,7 @@ setup_qmaster() {
     *    - fullname
     *    - suspend_on_subordinate
     */
+   ocs_qmaster_startup_phase(OcsQmasterStartupPhase::QUEUES);
    for (const auto tmpqep : ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>()) {
       /*
        * Update cluster queue configuration from pre-6.2u5 to 6.2u5, i.e. from
@@ -1352,9 +1459,11 @@ setup_qmaster() {
       for (const auto qinstance : tmpqep.get<CQ_qinstances>()) {
          qinstance_set_full_name(qinstance);
          sge_qmaster_qinstance_state_set_susp_on_sub(qinstance, false, ocs::SessionManager::GDI_SESSION_NONE);
+         ocs_startup_progress_tick();
       }
    }
 
+   ocs_qmaster_startup_phase(OcsQmasterStartupPhase::READ_JOBS);
    DPRINTF("pe_list---------------------------------\n");
    spool_read_list(&answer_list, spooling_context, ocs::DataStore::master_list_slot(SGE_TYPE_PE), SGE_TYPE_PE);
    answer_list_output(&answer_list);
@@ -1389,7 +1498,9 @@ setup_qmaster() {
 
       const auto master_centry_list = ocs::DataStore::master_list<SGE_TYPE_CENTRY>();
       const auto master_suser_list = ocs::DataStore::master_list_rw<SGE_TYPE_SUSER>();
+      ocs_qmaster_startup_phase(OcsQmasterStartupPhase::JOBS);
       for (const auto jep : ocs::DataStore::master_list_rw<SGE_TYPE_JOB>()) {
+         ocs_startup_progress_tick();
 
          DPRINTF("JOB " sge_u32 " PRIORITY" sge_u32 "\n", jep.get<JB_job_number>(),
                  jep.get<JB_priority>() - BASE_PRIORITY);
@@ -1429,6 +1540,7 @@ setup_qmaster() {
       environment if the job is a
       parallel one
    */
+   ocs_qmaster_startup_phase(OcsQmasterStartupPhase::DEBIT);
    debit_all_jobs_from_qs();
    debit_all_jobs_from_pes(ocs::DataStore::master_list_rw<SGE_TYPE_PE>());
 
@@ -1439,17 +1551,21 @@ setup_qmaster() {
     */
    const auto master_hgroup_list = ocs::DataStore::master_list<SGE_TYPE_HGROUP>();
    const auto master_cqueue_list = ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>();
+   ocs_qmaster_startup_phase(OcsQmasterStartupPhase::QINSTANCE_CACHES);
    for (const auto tmpqep : master_cqueue_list) {
       ocs::gdi::Packet packet;
       ocs::gdi::Task task;
       packet.gdi_session = ocs::SessionManager::GDI_SESSION_NONE;
-      cqueue_mod_qinstances(&packet, &task, tmpqep, nullptr, tmpqep, true, false, &monitor, master_hgroup_list, master_cqueue_list);
+      cqueue_mod_qinstances(&packet, &task, tmpqep, nullptr, tmpqep, true, false, &monitor, master_hgroup_list,
+                            master_cqueue_list);
+      ocs_startup_progress_tick(tmpqep.get<CQ_qinstances>().size());
    }
 
    /* rebuild signal resend events */
    rebuild_signal_events();
 
 
+   ocs_qmaster_startup_phase(OcsQmasterStartupPhase::READ_USERS);
    DPRINTF("user list-----------------------------------\n");
    spool_read_list(&answer_list, spooling_context, ocs::DataStore::master_list_slot(SGE_TYPE_USER), SGE_TYPE_USER);
    answer_list_output(&answer_list);
@@ -1474,12 +1590,14 @@ setup_qmaster() {
     * with it the usage weights) is available, strip the irrelevant ones
     * from objects that were spooled by such older versions.
     */
+   ocs_qmaster_startup_phase(OcsQmasterStartupPhase::STRIP_USAGE);
    {
       const auto usage_weight_list = sconf_get_usage_weight_list();
       remove_irrelevant_userprj_usage(true, usage_weight_list.get());
       remove_irrelevant_userprj_usage(false, usage_weight_list.get());
    }
 
+   ocs_qmaster_startup_phase(OcsQmasterStartupPhase::SHARETREE);
    DPRINTF("share tree list-----------------------------------\n");
    spool_read_list(&answer_list, spooling_context, ocs::DataStore::master_list_slot(SGE_TYPE_SHARETREE),
                    SGE_TYPE_SHARETREE);
@@ -1497,6 +1615,7 @@ setup_qmaster() {
    // the share tree is the last object type read from the spool
    ocs_qmaster_log_unspooled_objects(sge_get_gmt64() - unspool_start);
 
+   ocs_qmaster_startup_phase(OcsQmasterStartupPhase::CATEGORIES);
    DPRINTF("post init of prj/uset and create of categories--------------------\n");
    const auto master_job_list = ocs::DataStore::master_list_rw<SGE_TYPE_JOB>();
    const auto master_userset_list = ocs::DataStore::master_list_rw<SGE_TYPE_USERSET>();
@@ -1512,6 +1631,7 @@ setup_qmaster() {
 
    // duplicate keys in unique attributes, written by earlier versions: repair what the input paths repair, stop on
    // the rest (N-H-18)
+   ocs_qmaster_startup_phase(OcsQmasterStartupPhase::UNIQUE_KEYS);
    {
       ocs::tom::ListPtr<ocs::tom::AN> unique_answers;
       const bool unique = ocs_qmaster_check_unique_keys(&unique_answers);
@@ -1641,6 +1761,7 @@ ocs_qmaster_repair_master_list(std::string &unrepaired) {
    DENTER(TOP_LAYER);
    using T = typename E::type;
    for (const auto ep : ocs::DataStore::master_list_rw<E::value>()) {
+      ocs_startup_progress_tick();
       int skip_nm = NoName;
       if constexpr (std::is_same_v<T, ocs::tom::CQ>) {
          for (const auto qinstance : ep.template get<CQ_qinstances>()) {
@@ -1780,6 +1901,7 @@ remove_irrelevant_userprj_usage(const bool user, const ocs::tom::ConstList<ocs::
 
    if (user) {
       for (const auto up : ocs::DataStore::master_list_rw<SGE_TYPE_USER>()) {
+         ocs_startup_progress_tick();
          bool changed = false;
 
          changed |= ocs::Usage::strip_irrelevant_usage(up.get<UU_usage>(), usage_weight_list);
@@ -1798,6 +1920,7 @@ remove_irrelevant_userprj_usage(const bool user, const ocs::tom::ConstList<ocs::
       }
    } else {
       for (const auto up : ocs::DataStore::master_list_rw<SGE_TYPE_PROJECT>()) {
+         ocs_startup_progress_tick();
          bool changed = false;
 
          changed |= ocs::Usage::strip_irrelevant_usage(up.get<PR_usage>(), usage_weight_list);
@@ -1836,6 +1959,7 @@ debit_all_jobs_from_qs() {
    while (const auto jep = next_jep) {
       /* maybe we have to delete this job */
       next_jep = jep.next();
+      ocs_startup_progress_tick();
 
       uint32_t ar_id = jep.get<JB_ar>();
       ocs::tom::Element<ocs::tom::AR> ar = nullptr;

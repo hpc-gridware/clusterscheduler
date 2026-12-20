@@ -37,6 +37,8 @@
  * @brief Bringing qmaster up: spool, master lists, built-in complexes and threads
  */
 
+#include <cstdint>
+
 #include "sgeobj/sge_daemonize.h"
 
 void
@@ -47,6 +49,40 @@ sge_setup_qmaster(char *anArgv[]);
 
 void
 ocs_qmaster_commit_startup();
+
+/**
+ * @brief The phases of the sge_qmaster startup, in the order they run (CS-3623)
+ *
+ * The status of a starting qmaster reports the current phase with its number, the number of phases and its
+ * name; the names are in ocs_qmaster_startup_phase(). The last #OCS_QMASTER_STARTUP_WRITING_PHASES phases are
+ * those in which qmaster writes to its spool already; sge_shadowd relies on that.
+ */
+enum class OcsQmasterStartupPhase : uint32_t {
+   OPEN_SPOOL,         ///< open the spooling method; berkeleydb recovers its environment
+   READ_HOSTS,         ///< read the configuration, the complexes and the exec hosts
+   ENSURE_SLOTS,       ///< exec hosts: ensure the slots are defined; ticks per host
+   READ_QUEUES,        ///< read host groups, user sets, calendars, quotas and queues, seed the reserved objects
+   QUEUES,             ///< queues: subordinates and queue instance state; ticks per queue instance
+   READ_JOBS,          ///< read parallel environments, roles, checkpoints, reservations and jobs
+   JOBS,               ///< jobs: priority, dependencies, requests, suspension; ticks per job
+   DEBIT,              ///< debit the jobs in queues and parallel environments; ticks per job
+   QINSTANCE_CACHES,   ///< queue instance caches; ticks per queue instance
+   READ_USERS,         ///< read users, projects and the scheduler configuration
+   STRIP_USAGE,        ///< strip irrelevant usage; ticks per user and project
+   SHARETREE,          ///< read and check the share tree; no units, a possible stall with a huge share tree
+   CATEGORIES,         ///< create the categories; ticks per job
+   UNIQUE_KEYS,        ///< check the unique keys; ticks per object
+   VERIFY,             ///< read act_qmaster again: has another qmaster taken over?
+   COMMIT,             ///< write the startup repairs; ticks per object; from here on qmaster writes to its spool
+   START_THREADS,      ///< start the threads, wait for the mirrors
+   COUNT               ///< the number of phases, not a phase
+};
+
+void
+ocs_qmaster_startup_phase(OcsQmasterStartupPhase phase);
+
+void
+ocs_qmaster_log_startup_phases();
 
 int
 sge_qmaster_thread_init(ProgName prog_id, ThreadName thread_id, bool switch_to_admin_user);

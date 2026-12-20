@@ -46,6 +46,7 @@
 
 #include "uti/ocs_Bits.h"
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_startup_progress.h"
 #include "uti/ocs_string_format.h"
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_string.h"
@@ -972,6 +973,8 @@ int job_list_read_from_disk(ocs::tom::ListData **job_list, const char *list_name
             int all_finished;
 
             sge_status_next_turn();
+            // the startup progress of sge_qmaster counts every job directory (CS-3623)
+            ocs_startup_progress_tick();
             ocs::uti::sprintf_assign(fourth_dir, SFN "/" SFN, third_dir.c_str(), third_direntry.get<ST_name>());
             ocs::uti::sprintf_assign(job_id_string, SFN SFN SFN, first_direntry.get<ST_name>(),
                                      second_direntry.get<ST_name>(), third_direntry.get<ST_name>());

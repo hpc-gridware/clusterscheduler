@@ -61,6 +61,7 @@
 
 #include "uti/ocs_strerror.h"
 #include "uti/ocs_string_format.h"
+#include "uti/ocs_startup_progress.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_log.h"
 #include "uti/sge_profiling.h"
@@ -772,6 +773,8 @@ bool spool_berkeleydb_read_list(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, bd
                   break;
                }
                ocs::tom::clear_buffer(&pb);
+               // the startup progress of sge_qmaster counts every record read (CS-3623)
+               ocs_startup_progress_tick();
                if (object) {
                   if (!list) {
                      list = ocs::tom::create_raw_list(descr, ocs::tom::Hashing::On, key);

@@ -39,6 +39,7 @@
 #include <cstring>
 #include <initializer_list>
 
+#include "uti/ocs_startup_progress.h"
 #include "uti/config_file.h"
 #include "uti/ocs_Bits.h"
 #include "uti/sge_log.h"
@@ -378,6 +379,8 @@ debit_all_jobs_from_pes(const ocs::tom::List<ocs::tom::PE> pe_list) {
       DPRINTF("debiting from pe %s:\n", pe_name);
 
       for (const auto jep : master_job_list) {
+         // called at startup only, one unit of the startup progress per job and parallel environment (CS-3623)
+         ocs_startup_progress_tick();
          if (jep.get<JB_pe>() != nullptr) { /* is job  parallel */
             int slots = 0;
             for (const auto jatep : jep.get<JB_ja_tasks>()) {
