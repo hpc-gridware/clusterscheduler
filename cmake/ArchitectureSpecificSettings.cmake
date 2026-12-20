@@ -140,7 +140,18 @@ function(architecture_specific_settings)
             check_ipo_supported(RESULT _gcs_ipo OUTPUT _gcs_ipo_output LANGUAGES C CXX)
             if (_gcs_ipo)
                set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON PARENT_SCOPE)
-               message(STATUS "Link time optimization: on (CMake IPO)")
+               # Every LTO link runs its own ltrans jobs. CMake passes -flto=auto, which starts
+               # as many of them as the host has cores, because the Makefile generator runs the
+               # link outside make's jobserver. Under make -j <cores> the links at the end of a
+               # build then start up to cores x cores lto1 processes (390 on a 48-core build
+               # host, load 564). A small fixed number per link keeps the link phase close to
+               # the jobs make already runs. CMake uses the same flags for compiling, where the
+               # number has no effect.
+               foreach (_gcs_lang C CXX)
+                  string(REPLACE "-flto=auto" "-flto=4" _gcs_ipo_options "${CMAKE_${_gcs_lang}_COMPILE_OPTIONS_IPO}")
+                  set(CMAKE_${_gcs_lang}_COMPILE_OPTIONS_IPO "${_gcs_ipo_options}" PARENT_SCOPE)
+               endforeach ()
+               message(STATUS "Link time optimization: on (CMake IPO, at most 4 ltrans jobs per link)")
             else ()
                message(WARNING "ENABLE_LTO is on, but the tool chain does not support link time optimization; building without it: ${_gcs_ipo_output}")
             endif ()
