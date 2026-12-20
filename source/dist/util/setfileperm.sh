@@ -144,18 +144,15 @@ else
    clear
    $ECHO "                    WARNING WARNING WARNING"
    $ECHO "                    -----------------------"
-   $ECHO "We will set the the file ownership and permission to"
+   $ECHO "We will set the file ownership and permission to"
    $ECHO
    $ECHO "   UserID:         0"
    $ECHO "   GroupID:        0"
    $ECHO "   In directory:   $1"
    $ECHO
-   $ECHO "We will also install the following binaries as SUID-root:"
+   $ECHO "We will also install the following binary as SUID-root:"
    $ECHO
-   $ECHO "   \$SGE_ROOT/utilbin/<arch>/rlogin"
-   $ECHO "   \$SGE_ROOT/utilbin/<arch>/rsh"
    $ECHO "   \$SGE_ROOT/utilbin/<arch>/testsuidroot"
-   $ECHO "   \$SGE_ROOT/bin/<arch>/sgepasswd"
    $ECHO
 
    TEXT="Do you want to set the file permissions (yes/no) [NO] >> \c"
