@@ -34,9 +34,17 @@
 
 /** @file
  * @brief Implementation of the FIFO reader/writer lock
+ *
+ * The algorithm is model-checked by the testsuite check module_tests/module_test_fifo_lock_model, which
+ * explores every interleaving of a few threads. Its model describes the algorithm, not this code: a
+ * change of the algorithm here needs the same change in the variant 'final' of that model.
  */
 
 #include <pthread.h>
+
+#if defined(ENABLE_DEBUG_CHECKS)
+#include <cassert>
+#endif
 
 #include "uti/sge_lock_fifo.h"
 
@@ -77,10 +85,41 @@ namespace {
 }
 
 /**
+ * @brief Checks the invariants of a FIFO lock (Debug builds only)
+ *
+ * Called at the end of every mutex hold that releases the mutex with pthread_mutex_unlock(). An
+ * unbalanced unlock, for example, drives a counter negative or lets a writer hold the lock together
+ * with readers; that aborts a Debug build here instead of corrupting data silently. Without
+ * `ENABLE_DEBUG_CHECKS` the function does nothing.
+ *
+ * - the occupied queue positions are exactly `[head, head + queued)`
+ * - a pending batch: `signaled == 0` exactly when `batch_count == 0`, and `signaled <= batch_count <= queued`
+ * - the threads still in the queue are the occupied positions minus the batch members already awake
+ * - at most one writer, and an active writer excludes readers and a pending batch
+ *
+ * @param lock FIFO lock object; the caller holds its mutex
+ * @return nothing
+ */
+static void
+sge_fifo_check_invariants([[maybe_unused]] const sge_fifo_rw_lock_t *lock) {
+#if defined(ENABLE_DEBUG_CHECKS)
+   assert(lock->queued >= 0 && lock->queued <= lock->size);
+   assert(lock->tail == (lock->head + lock->queued) % lock->size);
+   assert((lock->signaled == 0) == (lock->batch_count == 0));
+   assert(lock->signaled >= 0 && lock->signaled <= lock->batch_count && lock->batch_count <= lock->queued);
+   assert(lock->reader_waiting >= 0 && lock->writer_waiting >= 0 && lock->waiting >= 0);
+   assert(lock->reader_waiting + lock->writer_waiting == lock->queued - (lock->batch_count - lock->signaled));
+   assert(lock->reader_active >= 0);
+   assert(lock->writer_active == 0 || lock->writer_active == 1);
+   assert(lock->writer_active == 0 || (lock->reader_active == 0 && lock->signaled == 0));
+#endif
+}
+
+/**
  * @brief Initializes a FIFO read/write lock
  *
- * Allocates the queue of FIFO_LOCK_QUEUE_LENGTH positions with one condition each and sets all
- * counters to zero.
+ * Allocates the queue of FIFO_LOCK_QUEUE_LENGTH positions with one condition each and, if every
+ * condition could be initialized, sets all counters to zero.
  *
  * @param lock FIFO lock object
  * @return true on success, false if the mutex or a condition could not be initialized
@@ -137,7 +176,8 @@ sge_fifo_lock_init(sge_fifo_rw_lock_t *lock) {
  * it. Readers of a batch that is still waking up do not hold a new reader back: no writer is
  * between them.
  *
- * A writer waits for every holder and for every signaled thread that is not awake yet.
+ * A writer waits for every holder and for every signaled thread that is not awake yet. It need not
+ * look at the queue itself: while threads are queued, someone holds the lock or a batch is pending.
  *
  * @param lock FIFO lock object; the caller holds its mutex
  * @param is_reader true for a read lock
@@ -172,7 +212,8 @@ sge_fifo_must_queue(const sge_fifo_rw_lock_t *lock, const bool is_reader) {
  *
  * @param lock FIFO lock object
  * @param is_reader true for a read lock, false for the write lock
- * @return true if the lock was acquired, false if the mutex of the lock could not be taken or released
+ * @return true if the lock was acquired, false if the mutex of the lock could not be taken (the lock is not
+ *         acquired then) or not released (the lock is acquired nevertheless)
  */
 static bool
 sge_fifo_lock_internal(sge_fifo_rw_lock_t *lock, const bool is_reader) {
@@ -232,6 +273,7 @@ sge_fifo_lock_internal(sge_fifo_rw_lock_t *lock, const bool is_reader) {
       lock->writer_active++;
    }
 
+   sge_fifo_check_invariants(lock);
    return pthread_mutex_unlock(&lock->mutex) == 0;
 }
 
@@ -257,7 +299,8 @@ sge_fifo_lock(sge_fifo_rw_lock_t *lock, bool is_reader) {
  *
  * @param lock FIFO lock object
  * @param is_reader true for a read lock, false for the write lock
- * @return true if the lock was acquired, false if it is not free now or the mutex failed
+ * @return true if the lock was acquired, false if it is not free now or the mutex of the lock could not be
+ *         taken; also false if the mutex could not be released after the lock was acquired
  */
 bool
 sge_fifo_try_lock(sge_fifo_rw_lock_t *lock, bool is_reader) {
@@ -273,6 +316,7 @@ sge_fifo_try_lock(sge_fifo_rw_lock_t *lock, bool is_reader) {
       }
       ret = true;
    }
+   sge_fifo_check_invariants(lock);
    if (pthread_mutex_unlock(&lock->mutex) != 0) {
       ret = false;
    }
@@ -324,6 +368,7 @@ sge_fifo_ulock(sge_fifo_rw_lock_t *lock, bool is_reader) {
       lock->batch_count = count;
    }
 
+   sge_fifo_check_invariants(lock);
    const bool ret = pthread_mutex_unlock(&lock->mutex) == 0;
 
    // signal even if the unlock failed, or the signaled threads would never wake up
@@ -333,27 +378,28 @@ sge_fifo_ulock(sge_fifo_rw_lock_t *lock, bool is_reader) {
    return ret;
 }
 
-/** @brief Returns the number of threads currently waiting for a lock.
+/**
+ * @brief Copies the counters of a FIFO lock
+ *
+ * Meant for tests and diagnosis. The values are a consistent snapshot taken under the mutex of the
+ * lock; they may be outdated as soon as the function returns. If the mutex cannot be taken,
+ * @p details is left unchanged.
  *
  * @param lock FIFO lock object
- * @param reader_active number of threads currently holding a read lock
- * @param reader_waiting number of threads currently waiting for a read lock
- * @param writer_active number of threads currently holding a write lock (max 1)
- * @param writer_waiting number of threads currently waiting for a write lock
- * @param waiting number of threads currently waiting for a lock (outside the queue)
- * @param signaled number of threads currently waiting for a lock and which have been signaled
+ * @param details receives the counters
+ * @return nothing
  */
 void
-sge_fifo_get_details(sge_fifo_rw_lock_t *lock, int *reader_active, int *reader_waiting, int *writer_active, int *writer_waiting, int *waiting, int *signaled) {
-   int lret = pthread_mutex_lock(&lock->mutex);
-   if (lret == 0) {
-      *reader_active = lock->reader_active;
-      *reader_waiting = lock->reader_waiting;
-      *writer_active = lock->writer_active;
-      *writer_waiting = lock->writer_waiting;
-      *waiting = lock->waiting;
-      *signaled = lock->signaled;
+sge_fifo_get_details(sge_fifo_rw_lock_t *lock, sge_fifo_details_t *details) {
+   if (pthread_mutex_lock(&lock->mutex) == 0) {
+      details->reader_active = lock->reader_active;
+      details->reader_waiting = lock->reader_waiting;
+      details->writer_active = lock->writer_active;
+      details->writer_waiting = lock->writer_waiting;
+      details->waiting = lock->waiting;
+      details->signaled = lock->signaled;
+      details->queued = lock->queued;
+      details->batch_count = lock->batch_count;
       pthread_mutex_unlock(&lock->mutex);
    }
 }
-

@@ -81,13 +81,20 @@ sge_fifo_try_lock(sge_fifo_rw_lock_t *lock, bool is_reader);
 bool
 sge_fifo_ulock(sge_fifo_rw_lock_t *lock, bool is_reader);
 
-/**
- * @brief Log the current state of one lock
- *
- * @param aType which lock to report on
- */
+/// Snapshot of the counters of a @ref sge_fifo_rw_lock_t, see sge_fifo_get_details()
+struct sge_fifo_details_t {
+   int reader_active;  ///< threads holding a read lock
+   int reader_waiting; ///< readers in the queue, including signaled ones not awake yet
+   int writer_active;  ///< threads holding the write lock (0 or 1)
+   int writer_waiting; ///< writers in the queue, including a signaled one not awake yet
+   int waiting;        ///< threads waiting for a free queue position
+   int signaled;       ///< signaled threads of the pending batch not awake yet
+   int queued;         ///< occupied queue positions
+   int batch_count;    ///< size of the pending batch, 0 if none
+};
+
 void
-sge_fifo_debug(sge_locktype_t aType);
+sge_fifo_get_details(sge_fifo_rw_lock_t *lock, sge_fifo_details_t *details);
 
 /**
  * @brief Log how long one lock has been held and waited for

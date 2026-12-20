@@ -416,8 +416,8 @@ ocs::Bootstrap::set_thread_count(int &thread_count, int new_thread_count, int de
    }
 }
 
-// IMPORTANT NOTE: The maximum thread count must not exceed FIFO_LOCK_QUEUE_LENGTH in sge_lock.h, otherwise the
-// locking mechanism for the thread pools will break down and cause deadlocks
+// IMPORTANT NOTE: The maximum thread count must not exceed MAX_TOTAL_COMPONENT_THREADS in sge_lock_fifo.h, the
+// length of the queue of a FIFO lock; threads beyond it wait unordered for a free queue position
 
 void
 ocs::Bootstrap::set_listener_thread_count(int new_thread_count) {
@@ -822,7 +822,7 @@ ocs::Bootstrap::is_reader_thread_count_auto() {
  * Half the CPUs, at least 4 and at most 32. Measured on 16 CPUs with server context queries, 8 reader
  * threads gave about 1.6 times the throughput of 4, while 12 gave less than 8: each concurrent request
  * builds its own snapshot, and with more threads the page faults and TLB shootdowns of those allocations
- * cost more than the extra threads gain. 32 is the cap of every thread pool (FIFO_LOCK_QUEUE_LENGTH in sge_lock_fifo.cc).
+ * cost more than the extra threads gain. 32 is the cap of every thread pool.
  *
  * @param cpus the CPUs the qmaster may use
  * @return the number of reader threads
