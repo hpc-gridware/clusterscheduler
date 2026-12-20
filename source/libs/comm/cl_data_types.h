@@ -585,6 +585,17 @@ struct cl_com_handle_t {
     * @warning Entries reference connections and must be cleaned up when one is destroyed - the service thread does
     *          this periodically */
    ocs::comm::ReceivedMessageQueuePtr received_message_queue;
+   /** @brief Carriers of the messages that connections had ready for the application when they were closed (CS-3627)
+    *
+    * A carrier is a #cl_com_connection_t without socket: the peer, the message ids and the received message list
+    * of the closed connection, which holds only ready messages; the entries of #received_message_queue name the
+    * carrier instead of the closed connection, at their old places. Guarded by #messages_ready_mutex.
+    * cl_connection_list_destroy_connections_to_close() frees a carrier once the application took its messages or
+    * the message timeout discarded them, ocs_comm_discard_parked_connections() frees all of them at handle shutdown.
+    */
+   std::vector<cl_com_connection_t *> parked_connections;
+   /** @brief The size of #parked_connections, written under #messages_ready_mutex, read without it as a hint */
+   std::atomic<std::size_t> parked_connection_count{0};
 
    /** @name Limits
     * @{ */
@@ -600,7 +611,7 @@ struct cl_com_handle_t {
    int select_sec_timeout;         ///< How long one `poll()` waits
    int select_usec_timeout;        ///< Microseconds added to that
    int connection_timeout;         ///< Drop a connected client that sends nothing for this long
-   int close_connection_timeout;   ///< How long unread messages survive after a connection closed
+   int close_connection_timeout;   ///< How long a closing connection waits for the close handshake (CS-3627)
    int read_timeout;               ///< Give up on a read that makes no progress
    int write_timeout;              ///< Give up on a write that makes no progress
    int open_connection_timeout;    ///< Give up on a connect
@@ -823,6 +834,12 @@ struct cl_com_connection_t {
 
    bool was_accepted;    ///< Came in through `accept()`
    bool was_opened;      ///< Went out through `connect()`
+   /** @brief The application closed the connection discarding its unread messages: they are deleted with the
+    *         connection, not kept for the application (CS-3627); set under the connection list lock */
+   bool discard_unread_on_close;
+   /** @brief This is the carrier of the messages a closed connection had ready for the application, not a
+    *         connection (CS-3627): no socket, not in the connection list, see ocs_comm_park_ready_messages() */
+   bool is_carrier;
    std::string client_host_name;           ///< The peer's resolved host name, empty if its address did not resolve
    cl_xml_connection_status_t crm_state;   ///< What we answered, or were answered, in the CRM
    std::string crm_state_error;            ///< Why, when #crm_state is a denial - the text a rejected client is told

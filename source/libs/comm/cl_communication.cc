@@ -698,6 +698,8 @@ int cl_com_create_connection(cl_com_connection_t **connection) {
    (*connection)->data_flow_type = CL_CM_CT_UNDEFINED;
    (*connection)->was_accepted = false;
    (*connection)->was_opened = false;
+   (*connection)->discard_unread_on_close = false;
+   (*connection)->is_carrier = false;
    (*connection)->data_format_type = CL_CM_DF_UNDEFINED;
 
    gettimeofday(&((*connection)->last_transfer_time), nullptr);
@@ -1353,6 +1355,178 @@ int cl_com_close_connection(cl_com_connection_t **connection) {
    return CL_RETVAL_PARAMS;
 }
 
+/** @brief Free the carriers of a handle whose ready messages are all gone (CS-3627)
+ *
+ * The application took the messages of such a carrier, or the message timeout sweep discarded them, so no entry
+ * of the received message queue should name it any more. An entry that still does is removed with the carrier,
+ * so that the queue never names a freed connection.
+ *
+ * @param handle the handle; the caller holds its messages ready mutex
+ * @param received_queue_lock the token of the received message queue lock of the handle
+ * @return nothing
+ */
+static void
+ocs_comm_free_drained_carriers(cl_com_handle_t *handle,
+                               const ocs::comm::ReceivedMessageQueue::Lock &received_queue_lock) {
+   std::erase_if(handle->parked_connections, [handle, &received_queue_lock](cl_com_connection_t *carrier) {
+      if (carrier->received_message_list->size() != 0) {
+         return false;
+      }
+      while (handle->received_message_queue->remove_first(received_queue_lock, carrier)) {
+         DPRINTF_LAYER(COMMD_LAYER, "removing a queue entry without message of a closed connection");
+         handle->messages_ready_for_read = handle->messages_ready_for_read - 1;
+      }
+      DPRINTF_LAYER(COMMD_LAYER, "all unread messages of a closed connection are gone, freeing their carrier");
+      ocs::uti::destroy(carrier);
+      return true;
+   });
+   handle->parked_connection_count.store(handle->parked_connections.size(), std::memory_order_relaxed);
+}
+
+/** @brief Keep the ready messages of a connection that is closed for the application (CS-3627)
+ *
+ * The messages the connection received completely stay ready, in their order: they move with the received message
+ * list into a carrier, a connection object without socket that also takes the peer and the message ids, and the
+ * entries of the received message queue name the carrier instead of the connection, at their old places, so they
+ * keep their order also relative to the messages of a new connection of the same endpoint. Deleted are: messages
+ * which were not received completely; responses (a message response id is set), because message ids count per
+ * connection, so a waiter on a new connection of the same endpoint would take one for the answer to its own request,
+ * or get a protocol error; messages that ask for an acknowledge (#CL_MIH_MAT_ACK, #CL_MIH_MAT_SYNC): the commlib
+ * acknowledged them on arrival (CL_DO_SEND_ACK_AT_COMMLIB_LAYER), so their sender considers them delivered and
+ * handles the outcome itself, e.g. qrsh -inherit in sge_qexec.cc, and a late processing would start a task without
+ * its qrsh; and all messages of a connection the application closed with
+ * cl_commlib_close_connection() without returning for messages. Kept are the messages without acknowledge, e.g.
+ * the deregistration of an event client.
+ *
+ * cl_commlib_receive_message() finds the messages of a carrier like those of an open connection, except when it
+ * waits for a response (a carrier holds none); it sends no acknowledge for them, because the carrier is not in the
+ * connection list, and hands them out with the message id #CL_DEFINE_PARKED_MESSAGE_ID, so that an answer is
+ * dropped instead of reaching a new connection of the same endpoint. Like every ready message, a kept one
+ * lives until the application takes it or the message timeout of the handle discards it (see
+ * cl_commlib_app_message_queue_cleanup()); carriers do not count against the connection limit of the handle.
+ * The message timeout (#CL_DEFINE_MESSAGE_TIMEOUT, 3600 s) is deliberately the only bound: there is no limit on
+ * the number or size of the kept messages, as there is none on the ready messages of an open connection.
+ *
+ * @param handle the handle; the caller holds its messages ready mutex
+ * @param connection the connection, taken out of the connection list; it keeps no received message list if a
+ *        carrier took it
+ * @param received_queue_lock the token of the received message queue lock of the handle
+ * @return nothing
+ */
+static void
+ocs_comm_park_ready_messages(cl_com_handle_t *handle, cl_com_connection_t *connection,
+                             const ocs::comm::ReceivedMessageQueue::Lock &received_queue_lock) {
+   if (connection->received_message_list == nullptr) {
+      return;
+   }
+
+   // keep the ready requests without acknowledge, delete the other messages: those not received completely; the
+   // responses, whose message ids belong to the closed connection and would be taken for answers on a new one; those
+   // whose sender waits for an acknowledge it cannot get any more; all of them if the application closed the
+   // connection discarding its messages
+   std::size_t ready = 0;
+   {
+      const ocs::comm::MessageList::Lock received_list_lock = connection->received_message_list->lock();
+      const ocs::comm::MessageList::Messages &received =
+         connection->received_message_list->messages(received_list_lock);
+      // the iterator moves on before its message is removed; removing a message leaves the others in place
+      for (auto it = received.begin(); it != received.end();) {
+         cl_com_message_t *message = *it;
+         ++it;
+         const bool is_ready = message->message_state == CL_MS_READY;
+         const bool wants_ack = message->message_mat == CL_MIH_MAT_ACK || message->message_mat == CL_MIH_MAT_SYNC;
+         if (is_ready && message->message_response_id == 0 && !wants_ack && !connection->discard_unread_on_close) {
+            ready++;
+         } else {
+            if (is_ready) {
+               const char *what = message->message_response_id != 0 ? "response"
+                                  : wants_ack ? "message awaiting acknowledge" : "message";
+               DPRINTF_LAYER(COMMD_LAYER, "deleting unread %s of closed connection", what);
+               handle->messages_ready_for_read = handle->messages_ready_for_read - 1;
+               handle->received_message_queue->remove_first(received_queue_lock, connection);
+            } else {
+               DPRINTF_LAYER(COMMD_LAYER, "deleting incompletely received message of closed connection");
+            }
+            connection->received_message_list->remove(received_list_lock, message);
+            cl_com_free_message(&message);
+         }
+      }
+   }
+   if (ready == 0) {
+      return;
+   }
+
+   // the carrier is value-initialised like a new connection: no socket, no buffers, serial 0 (none)
+   cl_com_connection_t *carrier = ocs::uti::create<cl_com_connection_t>();
+   carrier->is_carrier = true;
+   carrier->handler = handle;
+   carrier->framework_type = CL_CT_UNDEFINED;
+   carrier->connection_type = CL_COM_UNDEFINED;
+   carrier->data_flow_type = connection->data_flow_type;
+   carrier->connection_state = CL_CLOSING;
+   carrier->connection_sub_state = CL_COM_SHUTDOWN_DONE;
+   carrier->last_send_message_id = connection->last_send_message_id;
+   carrier->last_received_message_id = connection->last_received_message_id;
+   carrier->remote = std::move(connection->remote);
+   carrier->received_message_list = std::move(connection->received_message_list);
+   carrier->send_message_list.reset(ocs::uti::create<ocs::comm::MessageList>());
+
+   const std::size_t moved = handle->received_message_queue->replace(received_queue_lock, connection, carrier);
+   if (moved != ready) {
+      // not expected: a message without queue entry would never be taken and never leave the carrier, an entry
+      // without message is removed when the carrier is freed
+      DPRINTF_LAYER(COMMD_LAYER, "closed connection has %d ready messages but %d queue entries", (int) ready,
+                    (int) moved);
+      const ocs::comm::MessageList::Lock received_list_lock = carrier->received_message_list->lock();
+      while (carrier->received_message_list->size(received_list_lock) > moved) {
+         cl_com_message_t *message = carrier->received_message_list->last(received_list_lock);
+         carrier->received_message_list->remove(received_list_lock, message);
+         cl_com_free_message(&message);
+      }
+   }
+   handle->parked_connections.push_back(carrier);
+   handle->parked_connection_count.store(handle->parked_connections.size(), std::memory_order_relaxed);
+   if (carrier->remote != nullptr) {
+      DPRINTF_LAYER(COMMD_LAYER, "keeping %d unread message(s) of closed connection to \"%s/%s/%d\"", (int) ready,
+                    carrier->remote->comp_host.c_str(), carrier->remote->comp_name.c_str(),
+                    (int) carrier->remote->comp_id);
+   }
+}
+
+/** @brief Delete the unread messages of the closed connections of a handle and free their carriers (CS-3627)
+ *
+ * Called by cl_commlib_shutdown_handle() after the last connection was closed: the handle goes, and with it the
+ * messages nobody took.
+ *
+ * @param handle the handle, may be nullptr
+ * @return nothing
+ */
+void
+ocs_comm_discard_parked_connections(cl_com_handle_t *handle) {
+   if (handle == nullptr || handle->received_message_queue == nullptr) {
+      return;
+   }
+   // lock order: messages ready mutex, received message queue, received message list (@ref commlib_lock_order)
+   ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", &handle->messages_ready_mutex);
+   const ocs::comm::ReceivedMessageQueue::Lock received_queue_lock = handle->received_message_queue->lock();
+   for (cl_com_connection_t *carrier : handle->parked_connections) {
+      {
+         const ocs::comm::MessageList::Lock received_list_lock = carrier->received_message_list->lock();
+         cl_com_message_t *message = nullptr;
+         while ((message = carrier->received_message_list->take_first(received_list_lock)) != nullptr) {
+            DPRINTF_LAYER(COMMD_LAYER, "deleting unread message of closed connection at handle shutdown");
+            cl_com_free_message(&message);
+         }
+      }
+      while (handle->received_message_queue->remove_first(received_queue_lock, carrier)) {
+         handle->messages_ready_for_read = handle->messages_ready_for_read - 1;
+      }
+      ocs::uti::destroy(carrier);
+   }
+   handle->parked_connections.clear();
+   handle->parked_connection_count.store(0, std::memory_order_relaxed);
+}
+
 /** @brief Release every connection that has finished closing
  *
  * A connection is not freed the moment it closes - it may still be referenced
@@ -1362,6 +1536,9 @@ int cl_com_close_connection(cl_com_connection_t **connection) {
  * ocs::comm::ConnectionList::take_if() and takes the connections that are shut down and not polled at the moment
  * out of the list and its index. They are closed after the list is unlocked, under the messages ready mutex and the
  * received message queue lock, so that cl_commlib_receive_message() never meets a freed connection in the queue.
+ * The messages a connection had ready for the application are not deleted with it but kept in a carrier until the
+ * application takes them (CS-3627, see ocs_comm_park_ready_messages()); carriers whose messages are gone are freed
+ * here as well.
  *
  * @param handle the handle
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code; when connections were taken out, the result of
@@ -1530,23 +1707,16 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
    connection_list_lock.unlock();
 
    /* ATTENTION: This code is executed without having the connection list lock !!! */
-   if (!to_close.empty()) {
+   if (!to_close.empty() || handle->parked_connection_count.load(std::memory_order_relaxed) != 0) {
       // lock order: messages ready mutex, received message queue, received message list (@ref commlib_lock_order)
       ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", &handle->messages_ready_mutex);
       ocs::comm::ReceivedMessageQueue::Lock received_queue_lock = handle->received_message_queue->lock();
+      ocs_comm_free_drained_carriers(handle, received_queue_lock);
       for (cl_com_connection_t *connection : to_close) {
          cl_com_message_t *message = nullptr;
-         ocs::comm::MessageList::Lock received_list_lock = connection->received_message_list->lock();
-         while ((message = connection->received_message_list->take_first(received_list_lock)) != nullptr) {
-            if (message->message_state == CL_MS_READY) {
-               /* decrease counter for ready messages */
-               handle->messages_ready_for_read = handle->messages_ready_for_read - 1;
-               handle->received_message_queue->remove_first(received_queue_lock, connection);
-            }
-            DPRINTF_LAYER(COMMD_LAYER, "deleting unread message for connection");
-            cl_com_free_message(&message);
-         }
-         received_list_lock.unlock();
+
+         // the ready messages stay for the application, the others are deleted (CS-3627)
+         ocs_comm_park_ready_messages(handle, connection, received_queue_lock);
 
          /* remove all messages from send_message_list */
          ocs::comm::MessageList::Lock send_list_lock = connection->send_message_list->lock();

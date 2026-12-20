@@ -137,8 +137,9 @@ namespace ocs::comm {
     * Replaces the receive half of the application message queue on top of the raw list; first in, first out.
     * An entry names the connection the message arrived on. The connection stays valid as long as the caller
     * holds the messages ready mutex of the handle, because cl_connection_list_destroy_connections_to_close()
-    * takes it to remove the entries of a connection before it frees the connection. The lock is handed out
-    * with lock() and the members take the guard as a token. The mutex is not recursive.
+    * takes it before it frees a connection: the entries of a closed connection are moved to the carrier of its
+    * ready messages (CS-3627), a carrier is freed only when it has no entry left. The lock is handed out with lock()
+    * and the members take the guard as a token. The mutex is not recursive.
     */
    class ReceivedMessageQueue {
    public:
@@ -183,6 +184,15 @@ namespace ocs::comm {
        * @return true if the connection had an entry
        */
       bool remove_first(const Lock &lock, const cl_com_connection_t *connection);
+
+      /**
+       * @brief Let every entry of a connection name another connection instead, at its place (CS-3627)
+       * @param lock the token of lock()
+       * @param from the connection whose entries change
+       * @param to the connection they name afterwards
+       * @return the number of entries changed
+       */
+      std::size_t replace(const Lock &lock, const cl_com_connection_t *from, cl_com_connection_t *to);
 
       /**
        * @brief The entries

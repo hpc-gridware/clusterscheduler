@@ -28,7 +28,8 @@
  * has taken every message of the connection; a handle that waits for the CCRM also when timeouts are ignored
  * (cl_com_set_wait_for_ccrm_ignored_timeouts()) keeps the connection until then. The wait is bounded
  * (CL_DEFINE_CCM_WRITE_IGNORED_TIMEOUTS), so a peer that does not answer delays the end of the client by a few
- * seconds at most; a peer that takes the message only later than that still loses it.
+ * seconds at most. Since CS-3627 the peer keeps the message also when it takes it only later than that, see
+ * test_comm_close_unread.
  *
  * Every scenario runs with both thread modes of the client side: CL_NO_THREAD, which most clients use, and
  * CL_RW_THREAD, which DRMAA uses.
@@ -169,7 +170,8 @@ namespace {
       ServerCommand command{};
       while (ocs_test_read_all(commands, &command, sizeof(command)) && command.what != 'Q') {
          std::this_thread::sleep_for(std::chrono::milliseconds(command.delay_ms));
-         // 'N': the connection is gone by now, a late receive must not find the message any more
+         // 'N': the connection is gone by now; since CS-3627 a late receive still finds the message, which no CHECK
+         // of this test looks at
          const char received = ocs_test_receive(server, command.what == 'T' ? RECEIVE_MS : 100) ? '1' : '0';
          ocs_test_write_all(answers, &received, 1);
       }

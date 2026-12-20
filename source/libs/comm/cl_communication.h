@@ -71,7 +71,7 @@ namespace ocs::comm {
 #define CL_DEFINE_ACK_TIMEOUT                        60     ///< Give up waiting for an acknowledgement
 #define CL_DEFINE_MESSAGE_TIMEOUT                    3600   ///< Discard a received message the application never took - an hour, because taking it is the application's business
 #define CL_DEFINE_GET_CLIENT_CONNECTION_DATA_TIMEOUT 60     ///< Give up on a client that connected but never sent its CM
-#define CL_DEFINE_DELETE_MESSAGES_TIMEOUT_AFTER_CCRM 60     ///< How long unread messages survive after the connection closed
+#define CL_DEFINE_DELETE_MESSAGES_TIMEOUT_AFTER_CCRM 60     ///< How long a closing connection waits for the handshake
 /// Time to write a queued CCM when timeouts are ignored, e.g. after SIGTERM
 #define CL_DEFINE_CCM_WRITE_IGNORED_TIMEOUTS         2
 #define CL_DEFINE_SYNCHRON_RECEIVE_TIMEOUT           60     ///< How long a synchronous receive waits
@@ -90,6 +90,12 @@ namespace ocs::comm {
  *          is fixed - a busy qmaster wraps a 16 bit counter quickly.
  */
 #define CL_DEFINE_MAX_MESSAGE_ID                     65535
+/** @brief Message id the application gets for a message kept from a closed connection (CS-3627)
+ *
+ * Above every real message id: an answer to such a message has no connection to go to, cl_commlib_send_message()
+ * drops it instead of sending it over a new connection of the same endpoint, where the old id could match another
+ * request. */
+#define CL_DEFINE_PARKED_MESSAGE_ID                  (CL_DEFINE_MAX_MESSAGE_ID + 1)
 
 /** @brief Longest host name the commlib handles
  *
@@ -243,6 +249,8 @@ int cl_com_open_connection(cl_com_connection_t *connection,
 int cl_com_close_connection(cl_com_connection_t **connection);  /* CR check */
 
 int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle);
+
+void ocs_comm_discard_parked_connections(cl_com_handle_t *handle);
 
 int cl_com_read_GMSH(cl_com_connection_t *connection, unsigned long *only_one_read);
 

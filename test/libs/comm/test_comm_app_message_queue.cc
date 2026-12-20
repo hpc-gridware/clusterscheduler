@@ -138,6 +138,14 @@ namespace {
       CHECK(16, "of two entries of a connection the oldest goes, the newer stays behind the others",
             queue.size(lock) == 2 && queue.entries(lock)[0] == &connections[2] &&
             queue.entries(lock)[1] == &connections[1]);
+
+      // CS-3627: the entries of a closed connection name the carrier of its messages, at their places
+      queue.push(lock, &connections[1]);
+      const std::size_t changed = queue.replace(lock, &connections[1], &connections[0]);
+      CHECK(17, "replace() changes every entry of a connection at its place and only those",
+            changed == 2 && queue.size(lock) == 3 && queue.entries(lock)[0] == &connections[2] &&
+            queue.entries(lock)[1] == &connections[0] && queue.entries(lock)[2] == &connections[0] &&
+            queue.replace(lock, &connections[1], &connections[2]) == 0);
    }
 
    /**
@@ -184,9 +192,10 @@ main(int argc, char *argv[]) {
        {}, {1, 2, 3, 4, 5}, test_send_queue},
       {"AMQ-02", "received queue of a handle (CS-3262)",
        "ocs::comm::ReceivedMessageQueue removes the oldest entry of a connection, a snapshot survives removals",
-       {"push four entries of three connections", "remove the entries of one connection along a snapshot"},
-       "one entry per message in order; removal takes the oldest of the connection only",
-       {}, {11, 12, 13, 14, 15, 16}, test_received_queue},
+       {"push four entries of three connections", "remove the entries of one connection along a snapshot",
+        "replace the entries of one connection by another one"},
+       "one entry per message in order; removal takes the oldest of the connection only; replace() keeps the places",
+       {}, {11, 12, 13, 14, 15, 16, 17}, test_received_queue},
       {"AMQ-03", "concurrent use of the received queue (CS-3262)",
        "pushes from several threads under lock() all arrive",
        {"push from four threads"},

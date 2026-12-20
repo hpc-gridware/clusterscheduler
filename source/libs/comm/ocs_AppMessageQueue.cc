@@ -113,6 +113,19 @@ namespace ocs::comm {
       return true;
    }
 
+   std::size_t
+   ReceivedMessageQueue::replace(const Lock &lock, const cl_com_connection_t *from, cl_com_connection_t *to) {
+      check_held(lock);
+      std::size_t changed = 0;
+      for (cl_com_connection_t *&entry : entries_) {
+         if (entry == from) {
+            entry = to;
+            changed++;
+         }
+      }
+      return changed;
+   }
+
    const std::deque<cl_com_connection_t *> &
    ReceivedMessageQueue::entries(const Lock &lock) const {
       check_held(lock);

@@ -1825,6 +1825,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
             }
          }
          cl_connection_list_destroy_connections_to_close(new_handle);
+         ocs_comm_discard_parked_connections(new_handle);
       }
       if (new_handle->service_handler != nullptr) {
          cl_com_connection_request_handler_cleanup(new_handle->service_handler);
@@ -2339,6 +2340,8 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
       connection_list_lock.unlock();
 
       cl_connection_list_destroy_connections_to_close(handle);
+      // the handle goes, and with it the messages of closed connections nobody took (CS-3627)
+      ocs_comm_discard_parked_connections(handle);
 
       /* shutdown of service */
       if (handle->service_provider) {
@@ -5582,6 +5585,12 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
          for (cl_com_connection_t *queued : handle->received_message_queue->entries(received_queue_lock)) {
             connection = queued;
 
+            // a carrier of a closed connection holds no responses, and its message ids are not those of the
+            // connection the response is awaited on (CS-3627)
+            if (response_mid != 0 && connection->is_carrier) {
+               continue;
+            }
+
             /* TODO: filter messages for endpoint, if specified and open connection if necessary  (use cl_commlib_open_connection()) */
 
             /* try to find complete received message in received message list of this connection */
@@ -5638,6 +5647,10 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
 
                      if (sender != nullptr) {
                         *sender = cl_com_dup_endpoint(connection->remote.get());
+                     }
+                     // the id of a message of a closed connection must not be answered (CS-3627)
+                     if (connection->is_carrier) {
+                        (*message)->message_id = CL_DEFINE_PARKED_MESSAGE_ID;
                      }
 
                      // the connection is alive while the messages ready mutex is held, so the mark read here is
@@ -6474,6 +6487,9 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, const char *un_resolved
    found = handle->connection_list->find(connection_list_lock, receiver);
    if (found != nullptr) {
       connection = found;
+      // the messages that become ready until the connection is gone are deleted with it, whatever state the
+      // connection is in (CS-3627)
+      connection->discard_unread_on_close = !return_for_messages;
       if (connection->data_flow_type == CL_CM_CT_MESSAGE) {
          if (connection->connection_state == CL_CONNECTED &&
              connection->connection_sub_state == CL_COM_WORK) {
@@ -7042,7 +7058,8 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
  * @param ack_type    whether and when the peer acknowledges
  * @param payload     the payload, not empty; see the note below
  * @param mid         receives the id given to this message, may be nullptr
- * @param response_mid the message id this one answers, or 0
+ * @param response_mid the message id this one answers, or 0; an answer to #CL_DEFINE_PARKED_MESSAGE_ID, a message
+ *                    of a closed connection, is dropped and #CL_RETVAL_OK returned (CS-3627)
  * @param tag         the application's own tag, passed through untouched
  * @param wait_for_ack block until the acknowledgement arrives
  * @param[out] connection_serial receives the serial of the connection the message was queued on; when the message
@@ -7109,6 +7126,17 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
 
    // from here on the payload is ours, also on an error: it is freed when help_data goes out of scope
    ocs::ByteBuffer help_data = std::move(payload);
+
+   // an answer to a message the application took from a closed connection has nobody to go to: its message id
+   // belongs to that connection and could match another request on a new connection of the same endpoint (CS-3627)
+   if (response_mid == CL_DEFINE_PARKED_MESSAGE_ID) {
+      DPRINTF_LAYER(COMMD_LAYER, "dropping the answer to a message of a closed connection to \"%s/%s/%d\"",
+                    un_resolved_hostname, component_name, (int) component_id);
+      if (mid != nullptr) {
+         *mid = 0;
+      }
+      DRETURN(CL_RETVAL_OK);
+   }
 
    /* resolve hostname */
    return_value = cl_com_cached_gethostbyname(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
