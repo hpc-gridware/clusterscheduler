@@ -219,6 +219,19 @@
          "flags": [
             "NO_TRANSFER"
          ]
+      },
+      {
+         "name": "closing_time",
+         "summary": "closing time",
+         "description": [
+            "Timestamp (microseconds since epoch) when sge_qmaster set the event client to the closing state, 0 before.",
+            "The shutdown grace period of an event client without connection is measured from it. Used in event",
+            "master only."
+         ],
+         "type": "Uint64",
+         "flags": [
+            "NO_TRANSFER"
+         ]
       }
    ]
 }

@@ -37,7 +37,7 @@
       "@see gdi/range/range_list_insert_id()",
       "@see gdi/range/range_list_is_id_within()",
       "@see gdi/range/range_list_move_first_n_ids()",
-      "@see gdi/range/range_list_print_to_string()",
+      "@see ocs_range_list_append()",
       "@see gdi/range/range_list_remove_id()",
       "@see gdi/range/range_correct_end()",
       "@see gdi/range/range_get_all_ids()",
