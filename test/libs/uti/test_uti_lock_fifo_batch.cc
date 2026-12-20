@@ -205,6 +205,7 @@ namespace {
    /**
     * @brief Polls a condition until it holds or a time limit is reached
     *
+    * @tparam P a callable without arguments that returns bool
     * @param pred the condition
     * @param timeout_ms the time limit in milliseconds
     * @return true if the condition held in time
@@ -228,7 +229,8 @@ namespace {
    /**
     * @brief Signal handler that keeps the receiving thread from running until hold_sem is posted
     *
-    * Uses only async-signal-safe operations: lock-free atomics and sem_wait().
+    * Uses lock-free atomics and sem_wait(). POSIX lists only sem_post() as async-signal-safe; sem_wait()
+    * works in a handler on glibc and on FreeBSD, the platforms this test runs on.
     *
     * @param sig the signal number, unused
     * @return nothing
@@ -244,19 +246,18 @@ namespace {
    /**
     * @brief Installs hold_handler() for SIGUSR1 once
     *
-    * @return nothing
+    * @return true if the semaphore and the handler are in place
     */
-   void
+   bool
    install_hold_handler() {
       static bool installed = false;
       if (!installed) {
-         sem_init(&hold_sem, 0, 0);
          struct sigaction sa{};
          sa.sa_handler = hold_handler;
          sigemptyset(&sa.sa_mask);
-         sigaction(SIGUSR1, &sa, nullptr);
-         installed = true;
+         installed = sem_init(&hold_sem, 0, 0) == 0 && sigaction(SIGUSR1, &sa, nullptr) == 0;
       }
+      return installed;
    }
 
    /**
@@ -267,7 +268,9 @@ namespace {
     */
    bool
    hold(std::thread &t) {
-      install_hold_handler();
+      if (!install_hold_handler()) {
+         return false;
+      }
       const int before = held_threads.load();
       pthread_kill(t.native_handle(), SIGUSR1);
       return wait_until([&] { return held_threads.load() > before; });
@@ -276,11 +279,17 @@ namespace {
    /**
     * @brief Lets one held thread run again
     *
+    * Posts the semaphore only if the thread really was held, so a failed hold() leaves no count behind
+    * that would let the next scenario's thread pass the handler.
+    *
+    * @param held what hold() returned for the thread
     * @return nothing
     */
    void
-   release_held() {
-      sem_post(&hold_sem);
+   release_held(const bool held) {
+      if (held) {
+         sem_post(&hold_sem);
+      }
    }
 
    /**
@@ -401,7 +410,6 @@ namespace {
          sge_fifo_ulock(&lock, true);
       });
       const bool r2_admitted = wait_until([&] { return r2_in.load(); });
-      r2.join();
 
       // a writer must not pass it
       const bool try_writer = sge_fifo_try_lock(&lock, false);
@@ -409,7 +417,9 @@ namespace {
          sge_fifo_ulock(&lock, false);
       }
 
-      release_held();
+      // release before joining r2: if r2 wrongly queued behind r1, joining first would hang
+      release_held(held);
+      r2.join();
       r1.join();
       const sge_fifo_details_t after = details(lock);
       CHECK(7, "the reader was queued and is held asleep after being signaled", queued && held &&
@@ -457,7 +467,7 @@ namespace {
       const bool r_queued = wait_until([&] { return details(lock).reader_waiting == 1; });
       const sge_fifo_details_t blocked = details(lock);
 
-      release_held();
+      release_held(held);
       w.join();
       r.join();
       CHECK(11, "the writer is signaled and held asleep", queued && held && pending.signaled == 1 &&
@@ -531,6 +541,7 @@ namespace {
       std::atomic<int> done{0};
       std::vector<std::thread> readers;
       std::vector<std::thread> threads;
+      bool in_order = true;
 
       sge_fifo_lock(&lock, false);
       for (int i = 0; i < batch; ++i) {
@@ -539,7 +550,7 @@ namespace {
             sge_fifo_ulock(&lock, true);
             done.fetch_add(1);
          });
-         wait_until([&] { return details(lock).reader_waiting == i + 1; });
+         in_order = wait_until([&] { return details(lock).reader_waiting == i + 1; }) && in_order;
       }
       const bool held = hold(readers[0]);
       sge_fifo_ulock(&lock, false);
@@ -559,7 +570,7 @@ namespace {
       }, 30000);
       const sge_fifo_details_t during = details(lock);
 
-      release_held();
+      release_held(held);
       const bool all_done = wait_until([&] { return done.load() == batch + writers; }, 60000);
       for (auto &t : readers) {
          t.join();
@@ -568,11 +579,70 @@ namespace {
          t.join();
       }
       const sge_fifo_details_t after = details(lock);
-      CHECK(17, "the first batch member sleeps, the other members got the lock", held && others_done);
+      CHECK(17, "the first batch member sleeps, the other members got the lock",
+            in_order && held && others_done);
       CHECK(18, "the batch keeps its positions: the queue is full and the remaining writers wait",
             wrapped && during.signaled == 1 && during.batch_count == batch);
       CHECK(19, "every thread got the lock once the sleeping member ran again",
             all_done && after.queued == 0 && after.waiting == 0 && after.writer_active == 0);
+   }
+
+   /**
+    * @brief A reader that needs no queue position is admitted even while the queue is full
+    *
+    * The queue is filled with readers, the first of them is kept from running and the writer releases:
+    * the whole queue is one pending batch and stays full until that reader runs. A new reader has no
+    * writer before it, so it gets the lock at once instead of waiting for a free position.
+    *
+    * @return nothing; CHECK records the results
+    */
+   void
+   test_full_ring_admits_reader() {
+      constexpr int size = MAX_TOTAL_COMPONENT_THREADS;
+      sge_fifo_rw_lock_t lock{};
+      sge_fifo_lock_init(&lock);
+      std::atomic<int> done{0};
+      std::vector<std::thread> readers;
+      readers.reserve(size);
+
+      auto reader = [&] {
+         sge_fifo_lock(&lock, true);
+         sge_fifo_ulock(&lock, true);
+         done.fetch_add(1);
+      };
+
+      sge_fifo_lock(&lock, false);
+      readers.emplace_back(reader);
+      bool full = wait_until([&] { return details(lock).reader_waiting == 1; });
+      for (int i = 1; i < size; ++i) {
+         readers.emplace_back(reader);
+      }
+      full = wait_until([&] { return details(lock).queued == size; }, 30000) && full;
+      const bool held = hold(readers[0]);
+      sge_fifo_ulock(&lock, false);
+      const bool others_done = wait_until([&] { return done.load() == size - 1; }, 30000);
+      const sge_fifo_details_t pending = details(lock);
+
+      std::atomic<bool> extra_in{false};
+      std::thread extra([&] {
+         sge_fifo_lock(&lock, true);
+         extra_in.store(true);
+         sge_fifo_ulock(&lock, true);
+      });
+      const bool admitted = wait_until([&] { return extra_in.load(); });
+      const sge_fifo_details_t during = details(lock);
+
+      release_held(held);
+      extra.join();
+      for (auto &t : readers) {
+         t.join();
+      }
+      const sge_fifo_details_t after = details(lock);
+      CHECK(25, "the queue is one pending batch that stays full while its first member sleeps",
+            full && held && others_done && pending.queued == size && pending.signaled == 1);
+      CHECK(26, "a new reader is admitted at once without waiting for a free position",
+            admitted && during.waiting == 0);
+      CHECK(27, "the queue is empty afterwards", after.queued == 0 && after.reader_active == 0);
    }
 
    /// argument of cancel_waiter()
@@ -721,7 +791,7 @@ int main(int argc, char *argv[]) {
        {}, {24}, test_latency},
       {"FIFOBATCH-02", "arrival order",
        "writers and the readers between them get the lock in the order they queued",
-       {"hold the write lock", "queue W R W R W one after another", "release"},
+       {"hold the write lock", "queue W W R W R W one after another", "release"},
        "each thread queued in turn and got the lock in arrival order; the queue is empty afterwards",
        {}, {1, 2, 3}, test_fifo_order},
       {"FIFOBATCH-03", "batch of readers",
@@ -763,5 +833,12 @@ int main(int argc, char *argv[]) {
        {"run 8 readers and 3 writers with random pauses and try locks for 2 seconds"},
        "no writer ever shares the lock; the lock is free afterwards",
        {}, {22, 23}, test_stress},
+      {"FIFOBATCH-10", "reader admitted while the queue is full",
+       "a reader that needs no queue position does not wait for one, even when every position is taken",
+       {"fill the queue with readers behind a writer", "keep the first reader from running and release",
+        "let a new reader ask for the lock", "let the sleeping reader run"},
+       "the queue stays full as one pending batch, the new reader gets the lock at once, nobody waits for "
+       "a position",
+       {}, {25, 26, 27}, test_full_ring_admits_reader},
    });
 }

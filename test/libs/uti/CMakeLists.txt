@@ -69,6 +69,8 @@ add_executable(test_uti_lock_fifo_batch test_uti_lock_fifo_batch.cc)
 target_include_directories(test_uti_lock_fifo_batch PRIVATE "./")
 target_link_libraries(test_uti_lock_fifo_batch PRIVATE uti ${SGE_LIBS})
 add_test(NAME test_uti_lock_fifo_batch COMMAND test_uti_lock_fifo_batch)
+# a regression of the lock tends to hang a scenario rather than fail it
+set_tests_properties(test_uti_lock_fifo_batch PROPERTIES TIMEOUT 120)
 
 add_executable(test_uti_lock_held test_uti_lock_held.cc)
 target_include_directories(test_uti_lock_held PRIVATE "./")
