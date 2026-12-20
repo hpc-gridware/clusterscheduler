@@ -47,15 +47,13 @@
 static constexpr int FIFO_LOCK_QUEUE_LENGTH = MAX_TOTAL_COMPONENT_THREADS;
 
 /**
- * initialize a fifo read/write lock.
+ * @brief Initializes a FIFO read/write lock
  *
- * This function is used to initialize a fifo read/write lock.
+ * Allocates the queue of FIFO_LOCK_QUEUE_LENGTH positions with one condition each and sets all
+ * counters to zero.
  *
- * On success the function returns true. If the lock object can't be initialized then the function will return with
- * false.
- *
- * @param lock fifo lock object
- * @return true on success false in case of error
+ * @param lock FIFO lock object
+ * @return true on success, false if the mutex or a condition could not be initialized
  */
 bool
 sge_fifo_lock_init(sge_fifo_rw_lock_t *lock) {
@@ -81,6 +79,8 @@ sge_fifo_lock_init(sge_fifo_rw_lock_t *lock) {
             lock->head = 0;
             lock->tail = 0;
             lock->size = FIFO_LOCK_QUEUE_LENGTH;
+            lock->queued = 0;
+            lock->batch_count = 0;
             lock->reader_active = 0;
             lock->reader_waiting = 0;
             lock->writer_active = 0;
@@ -100,181 +100,116 @@ sge_fifo_lock_init(sge_fifo_rw_lock_t *lock) {
 }
 
 /**
- * Acquire a read/write lock.
+ * @brief Decides whether a thread asking for the lock has to wait in the queue
  *
- * A call to this function acquires either a read or a write lock depending on the value of "is_reader".
- * If the value of "is_reader" is "true" the function returns as soon as it gets the read lock. This is the case if
- * there is noone currently holding the write lock and if there was noone previously trying to get the write lock.
+ * A reader waits only for writers, active or queued. A signaled writer stays counted in
+ * writer_waiting until it becomes writer_active in the same mutex hold, so a reader can never pass
+ * it. Readers of a batch that is still waking up do not hold a new reader back: no writer is
+ * between them.
  *
- * If the value of "is_reader" is "false" then the function returns as soon as it gets the write lock. This is only
- * the case if there is noone holding a read or write lock and only if there was noone else who tried to get the read
- * or write lock.
+ * A writer waits for every holder and for every signaled thread that is not awake yet.
  *
- * A thread my hold multiple concurrent read locks. If so the corresponding sge_fifo_unlock() function has to be
- * called once for each lock obtained.
- *
- * Multiple threads might obtain a read lock whereas only one thread can have the write lock at the same time.
- *
- * Threads which can't acquire a read or write lock block till the lock is available. A certain number of blocking
- * threads (defined by the define FIFO_LOCK_QUEUE_LENGTH) wait in a queue so that each of those threads has a chance
- * to get the lock.
- *
- * If more than FIFO_LOCK_QUEUE_LENGTH threads try to get the lock it might happen that then there are threads which
- * will never get the lock (This behaviour depends on the implementation of the pthread library).
- *
- * A read/write lock has to be initialized with sge_fifo_lock_init() before it can be used with this function.
- *
- * @param lock FIFO lock object
- * @param is_reader true if a read lock should be acquired
- * @param do_mutex_lock true (default) if the internal lock was not already acquired before this function call.
- * @return true if the requested lock could be acquired.
+ * @param lock FIFO lock object; the caller holds its mutex
+ * @param is_reader true for a read lock
+ * @return true if the thread has to queue, false if it gets the lock at once
  */
 static bool
-sge_fifo_lock_internal(sge_fifo_rw_lock_t *lock, bool is_reader, bool do_mutex_lock = true) {
-   bool ret = true;
-
-   // lock the lock-structure
-   int lret = 0;
-   if (do_mutex_lock) {
-      lret = pthread_mutex_lock(&(lock->mutex));
+sge_fifo_must_queue(const sge_fifo_rw_lock_t *lock, const bool is_reader) {
+   if (is_reader) {
+      return lock->writer_active + lock->writer_waiting > 0;
    }
-   if (lret == 0) {
-      bool do_wait = false;
-      bool do_wait_in_queue = false;
-
-      // If the current thread has to wait later on and if there is no place available in the list of waiting threads
-      // then wait till there is space in the queue.
-      //
-      // read lock:
-      //    if the queue is full and this readers can't get the lock because a writer has it already then this thread
-      //    will wait either:
-      //       - till there is a place in the queue or
-      //       - till the writer released the lock so that this reader can have it
-      //
-      // write lock:
-      //    if the queue is full then wait till there is space available
-      do {
-         do_wait = (bool) ((lock->reader_waiting + lock->writer_waiting) == FIFO_LOCK_QUEUE_LENGTH);
-         if (do_wait) {
-            lock->waiting++;
-            pthread_cond_wait(&(lock->cond), &(lock->mutex));
-            lock->waiting--;
-         }
-      } while (do_wait);
-
-      // Append the thread to the queue if it is necessary
-      //
-      // read lock:
-      //    if there is currently a writer active or waiting or another thread is currently waking up (because it
-      //    was signaled) then this reader has to wait in queue. If there are other readers active or none is active
-      //    then this reader can continue.
-      //
-      // write lock:
-      //    the writer has to wait in queue if there is an active reader or writer or if someone is currently waking up
-      if (is_reader) {
-         do_wait_in_queue = (bool) (lock->writer_active + lock->writer_waiting + lock->signaled > 0);
-      } else {
-         do_wait_in_queue = (bool) ((lock->writer_active + lock->reader_active + lock->signaled > 0));
-      }
-      if (do_wait_in_queue) {
-         int index;
-
-         // position the tail pointer behind the element which will be filled now. This will be the place where the
-         // next waiting thread will be stored.
-         index = lock->tail;
-         lock->tail++;
-
-         // check if the new tail is behind the position of the allocated array. Move then to the first array element.
-         if (lock->tail == lock->size) {
-            lock->tail = 0;
-         }
-
-         // store information about the thread which will wait
-         lock->array[index].is_reader = is_reader;
-         lock->array[index].is_signaled = false;
-
-         // block this thread now till it gets a signal to continue. The signal will be sent by an unlock call of
-         // another reader or writer which hat the lock before.
-         while (!lock->array[index].is_signaled) {
-            if (is_reader) {
-               lock->reader_waiting++;
-            } else {
-               lock->writer_waiting++;
-            }
-            pthread_cond_wait(&(lock->array[index].cond), &(lock->mutex));
-            if (is_reader) {
-               lock->reader_waiting--;
-            } else {
-               lock->writer_waiting--;
-            }
-         }
-
-         // remove this thread from the signaled threads counter
-         if (lock->array[index].is_signaled) {
-            lock->signaled--;
-         }
-
-         // This thread will get the lock because it is the first in the queue. Remove the information about this
-         // thread from the queue.
-         index = lock->head;
-         lock->head++;
-
-         // check if the new head is behind the position of the allocated array. Move then to the first array element.
-         if (lock->head == lock->size) {
-            lock->head = 0;
-         }
-
-         // if this thread is a reader and if there is at least one additional thread in the queue and if that thread
-         // is also a reader then wake it so that they can do work simultaneously
-
-         if (lock->array[index].is_reader && lock->reader_waiting > 0 && lock->array[lock->head].is_reader) {
-            lock->array[lock->head].is_signaled = true;
-            lock->signaled++;
-            pthread_cond_signal(&(lock->array[lock->head].cond));
-         }
-
-         // there is now space in the queue available. if ther are threads waiting outside the queue then notify
-         // one so that it can append at the end.
-         if (lock->waiting > 0) {
-            pthread_cond_signal(&(lock->cond));
-         }
-
-         // this is not necessary, but it might make debugging easier. pre-initialize the array element with
-         // predefined values which indicate that this entry is 'empty'
-         lock->array[index].is_reader = false;
-         lock->array[index].is_signaled = false;
-      }
-
-      // now the thread has the lock. increase the counter.
-      if (is_reader) {
-         lock->reader_active++;
-      } else {
-         lock->writer_active++;
-      }
-
-      // unlock the lock-structure
-      lret = 0;
-      if (do_mutex_lock) {
-         lret = pthread_mutex_unlock(&(lock->mutex));
-      }
-      if (lret != 0) {
-         ret = false;
-      }
-   } else {
-      ret = false;
-   }
-   return ret;
+   return lock->writer_active + lock->reader_active + lock->signaled > 0;
 }
 
 /**
- * Blocks the calling thread till it can acquire the requested lock.
+ * @brief Acquires a read or write lock, waiting in arrival order if it is not free
  *
- * If is_reader is true then the function tries to acquire a read lock otherwise a write lock
- * For details see sge_fifo_lock_internal()
+ * A thread that has to wait takes the position at the tail of the queue and sleeps on the
+ * condition of that position until sge_fifo_ulock() marks it signaled. If the queue is full it first
+ * waits on sge_fifo_rw_lock_t::cond for a free position; a thread that does not have to wait gets
+ * the lock even then.
+ *
+ * Every woken thread clears only its own position. The last member of a batch moves `head` behind
+ * the batch and frees its positions; before that the positions stay occupied, so a new waiter can
+ * never take the position of a signaled thread that is not awake yet.
+ *
+ * A thread may hold several read locks at once and has to release each of them. A thread that
+ * holds a read lock and asks for another one while a writer waits deadlocks, as before.
+ *
+ * The lock has to be initialized with sge_fifo_lock_init() first.
  *
  * @param lock FIFO lock object
- * @param is_reader true if a read lock should be acquired
- * @return true if the requested lock could be acquired.
+ * @param is_reader true for a read lock, false for the write lock
+ * @return true if the lock was acquired, false if the mutex of the lock could not be taken or released
+ */
+static bool
+sge_fifo_lock_internal(sge_fifo_rw_lock_t *lock, const bool is_reader) {
+   if (pthread_mutex_lock(&lock->mutex) != 0) {
+      return false;
+   }
+
+   bool must_queue = sge_fifo_must_queue(lock, is_reader);
+   while (must_queue && lock->queued == lock->size) {
+      lock->waiting++;
+      pthread_cond_wait(&lock->cond, &lock->mutex);
+      lock->waiting--;
+      must_queue = sge_fifo_must_queue(lock, is_reader);
+   }
+
+   if (must_queue) {
+      const int index = lock->tail;
+      lock->tail = (lock->tail + 1) % lock->size;
+      lock->queued++;
+      lock->array[index].is_reader = is_reader;
+      lock->array[index].is_signaled = false;
+      if (is_reader) {
+         lock->reader_waiting++;
+      } else {
+         lock->writer_waiting++;
+      }
+
+      // the flag decides, not the wake-up: a spurious or late wake-up finds it unset and waits again
+      while (!lock->array[index].is_signaled) {
+         pthread_cond_wait(&lock->array[index].cond, &lock->mutex);
+      }
+
+      if (is_reader) {
+         lock->reader_waiting--;
+      } else {
+         lock->writer_waiting--;
+      }
+      lock->array[index].is_reader = false;
+      lock->array[index].is_signaled = false;
+      lock->signaled--;
+
+      // the last member of the batch frees the positions of the whole batch
+      if (lock->signaled == 0) {
+         lock->head = (lock->head + lock->batch_count) % lock->size;
+         lock->queued -= lock->batch_count;
+         lock->batch_count = 0;
+         if (lock->waiting > 0) {
+            pthread_cond_broadcast(&lock->cond);
+         }
+      }
+   }
+
+   if (is_reader) {
+      lock->reader_active++;
+   } else {
+      lock->writer_active++;
+   }
+
+   return pthread_mutex_unlock(&lock->mutex) == 0;
+}
+
+/**
+ * @brief Blocks the calling thread till it gets the requested lock
+ *
+ * See sge_fifo_lock_internal() for the order in which waiting threads get the lock.
+ *
+ * @param lock FIFO lock object
+ * @param is_reader true for a read lock, false for the write lock
+ * @return true if the lock was acquired
  */
 bool
 sge_fifo_lock(sge_fifo_rw_lock_t *lock, bool is_reader) {
@@ -282,78 +217,85 @@ sge_fifo_lock(sge_fifo_rw_lock_t *lock, bool is_reader) {
 }
 
 /**
- * Trys to acquire the lock but does not block the calling thread if the lock cannot be acquired now.
+ * @brief Acquires the lock only if that is possible without waiting
+ *
+ * Takes the lock under the same condition under which sge_fifo_lock() would not queue, and never
+ * takes a queue position.
  *
  * @param lock FIFO lock object
- * @param is_reader true if a read lock should be acquired
- * @return true if the requested lock could be acquired. Returns immediately with false if lock cannot be granted.
+ * @param is_reader true for a read lock, false for the write lock
+ * @return true if the lock was acquired, false if it is not free now or the mutex failed
  */
 bool
 sge_fifo_try_lock(sge_fifo_rw_lock_t *lock, bool is_reader) {
+   if (pthread_mutex_lock(&lock->mutex) != 0) {
+      return false;
+   }
    bool ret = false;
-
-   int lret = pthread_mutex_lock(&(lock->mutex));
-   if (lret == 0) {
-      bool queue_already_full = ((lock->reader_waiting + lock->writer_waiting) == FIFO_LOCK_QUEUE_LENGTH);
-
-      bool someone_blocks_us = false;
+   if (!sge_fifo_must_queue(lock, is_reader)) {
       if (is_reader) {
-         someone_blocks_us = (lock->writer_active + lock->writer_waiting > 0);
+         lock->reader_active++;
       } else {
-         someone_blocks_us = (lock->writer_active + lock->reader_active + lock->signaled > 0);
+         lock->writer_active++;
       }
-
-      if (queue_already_full || someone_blocks_us) {
-         // we can't get the lock immediately
-         ret = false;
-      } else {
-         // we can be sure that we can get the lock
-         ret = sge_fifo_lock_internal(lock, is_reader, false);
-      }
-      pthread_mutex_unlock(&(lock->mutex));
+      ret = true;
+   }
+   if (pthread_mutex_unlock(&lock->mutex) != 0) {
+      ret = false;
    }
    return ret;
 }
 
 /**
- * Release a read or write lock.
+ * @brief Releases a read or write lock and hands it to the next waiters
  *
- * Releases a read or write lock previously obtained with sge_fifo_lock() or sge_fifo_unlock().
+ * If the lock becomes free and threads are queued, the thread at `head` is signaled; if it is a
+ * reader, all readers that follow it up to the first writer are signaled with it, as one batch. The
+ * positions are chosen and marked under the mutex; the condition variables are signaled after the
+ * mutex has been released, so a woken thread does not run into the still held mutex. A late signal
+ * can only cause a spurious wake-up: the woken thread checks its flag.
  *
- * @param lock lock object
- * @param is_reader true for a read lock
- * @return true on success false otherwise
+ * @param lock FIFO lock object
+ * @param is_reader true for a read lock, false for the write lock
+ * @return true on success, false if the mutex of the lock could not be taken or released
  */
 bool
 sge_fifo_ulock(sge_fifo_rw_lock_t *lock, bool is_reader) {
-   bool ret = true;
+   if (pthread_mutex_lock(&lock->mutex) != 0) {
+      return false;
+   }
 
-   // lock the lock-structure
-   int lret = pthread_mutex_lock(&(lock->mutex));
-   if (lret == 0) {
-
-      // decrease the counter.
-      if (is_reader) {
-         lock->reader_active--;
-      } else {
-         lock->writer_active--;
-      }
-
-      // notify the next waiting thread if there is one
-      if ((lock->reader_active + lock->writer_active + lock->signaled) == 0 &&
-          (lock->reader_waiting + lock->writer_waiting > 0)) {
-         lock->array[lock->head].is_signaled = true;
-         lock->signaled++;
-         pthread_cond_signal(&(lock->array[lock->head].cond));
-      }
-
-      // unlock the lock-structure
-      lret = pthread_mutex_unlock(&(lock->mutex));
-      if (lret != 0) {
-         ret = false;
-      }
+   if (is_reader) {
+      lock->reader_active--;
    } else {
-      ret = false;
+      lock->writer_active--;
+   }
+
+   // with no batch pending all queued positions belong to waiting, not yet signaled threads
+   const int first = lock->head;
+   int count = 0;
+   if (lock->reader_active + lock->writer_active + lock->signaled == 0 && lock->queued > 0) {
+      if (!lock->array[first].is_reader) {
+         count = 1;
+      } else {
+         int index = first;
+         while (count < lock->queued && lock->array[index].is_reader) {
+            count++;
+            index = (index + 1) % lock->size;
+         }
+      }
+      for (int i = 0; i < count; i++) {
+         lock->array[(first + i) % lock->size].is_signaled = true;
+      }
+      lock->signaled = count;
+      lock->batch_count = count;
+   }
+
+   const bool ret = pthread_mutex_unlock(&lock->mutex) == 0;
+
+   // signal even if the unlock failed, or the signaled threads would never wake up
+   for (int i = 0; i < count; i++) {
+      pthread_cond_signal(&lock->array[(first + i) % lock->size].cond);
    }
    return ret;
 }

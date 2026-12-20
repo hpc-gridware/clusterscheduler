@@ -40,22 +40,30 @@ struct sge_fifo_elem_t {
  * @brief A reader/writer lock that hands the lock out in arrival order
  *
  * Unlike `pthread_rwlock_t`, waiters are queued, so a steady stream of readers
- * cannot starve a waiting writer. Threads that arrive when the queue is full
- * wait on sge_fifo_rw_lock_t::cond instead and take a position as one frees up.
+ * cannot starve a waiting writer. Threads that have to queue while the queue is
+ * full wait on sge_fifo_rw_lock_t::cond instead and take a position as one frees up.
+ *
+ * The queue is a ring of `size` positions; the occupied ones are exactly
+ * `[head, head + queued)`. A release hands the lock to the thread at `head` or,
+ * if that is a reader, to all readers that follow each other from `head` on: a
+ * batch of `batch_count` positions. The positions of a batch stay occupied until
+ * its last member is awake; only then does `head` move behind the batch.
  */
 struct sge_fifo_rw_lock_t {
    pthread_mutex_t mutex; ///< mutex to guard this structure
    pthread_cond_t cond; ///< condition to wake up a waiting thread which got no position in the queue of waiting threads
    sge_fifo_elem_t *array; ///< fifo array where information about waiting threads is stored.
-   int head; ///< position of the next thread which gets the lock
+   int head; ///< position of the first occupied queue position (the oldest waiting or signaled thread)
    int tail; ///< position in the array where the next thread will be placed which has to wait
    int size; ///< maximum array size
+   int queued; ///< number of occupied queue positions, including those of signaled threads not awake yet
+   int batch_count; ///< number of positions from head on that were signaled together; 0 if no batch is pending
    int reader_active; ///< number of reader threads currently active
-   int reader_waiting; ///< number of waiting threads in the queue which try to get a read lock
+   int reader_waiting; ///< number of reader threads in the queue, including signaled ones not awake yet
    int writer_active; ///< number of writer threads currently active (maximum is 1)
-   int writer_waiting; ///< number of waiting threads in the queue which try to get the write lock
+   int writer_waiting; ///< number of writer threads in the queue, including a signaled one not awake yet
    int waiting; ///< number of threads which do neither get a lock nor get a free position in the array
-   int signaled; ///< number of waiting threads which have been signaled so that they wake up (maximum is 1)
+   int signaled; ///< number of signaled threads of the pending batch which are not awake yet
 };
 
 /// Largest thread count of any OCS component (e.g. qmaster); sizes the waiting queue
