@@ -51,5 +51,7 @@
 #define MSG_SHADOWD_CANTREADACTQMASTERFILEX_S                  _MESSAGE(35007, _("can't read act_qmaster file " PFQMAX))
 #define MSG_SHADOWD_CANTRESOLVEHOSTNAMEFROMACTQMASTERFILE_SS   _MESSAGE(35008, _("can't resolve hostname from act_qmaster file " PFQMAX ": " SFQ))
 #define MSG_SHADOWD_NOTASHADOWMASTERFILE_S                     _MESSAGE(35009, _("this is not in shadow master file " PFQMAX))
+// CS-1577: when the status request cannot even be sent, the state of qmaster is unknown and it is not taken over
+#define MSG_SHADOWD_STATUSUNKNOWN_SS                           _MESSAGE(35010, _("cannot ask the qmaster on " SFQ " whether it still runs, it is not taken over: " SFNMAX))
 
 // clang-format on

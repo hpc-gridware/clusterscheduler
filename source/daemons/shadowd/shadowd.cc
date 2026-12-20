@@ -71,6 +71,9 @@
 #include "uti/sge_string.h"
 #include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
+#if defined(OCS_WITH_OPENSSL)
+#   include "uti/ocs_OpenSSL.h"
+#endif
 #include "uti/sge.h"
 #include "uti/sge_stdlib.h"
 
@@ -148,15 +151,86 @@ parse_cmdline_shadowd(int argc, char **argv);
 static int
 shadowd_is_old_master_enrolled(int sge_test_heartbeat, int sge_qmaster_port, char *oldqmaster);
 
+/**
+ * @brief Log that the state of the previous qmaster is unknown, at most every ten minutes (CS-1577)
+ *
+ * The shadowd asks the qmaster every check interval; one ERROR per check would flood the log.
+ *
+ * @param qmaster_host the host of the qmaster that could not be asked
+ * @param reason why the status request could not be sent
+ */
+static void
+ocs_shadowd_log_status_unknown(const char *qmaster_host, const char *reason) {
+   DENTER(TOP_LAYER);
+
+   static time_t last_logged = 0;
+   const time_t now = time(nullptr);
+   if (last_logged == 0 || now - last_logged >= 600) {
+      ERROR(MSG_SHADOWD_STATUSUNKNOWN_SS, qmaster_host, reason);
+      last_logged = now;
+   }
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Choose the commlib framework for the status request to a qmaster, as the bootstrap file demands (CS-1577)
+ *
+ * With security mode `tls` the qmaster accepts TLS connections only, so the status request has to be sent
+ * through a TLS handle that verifies the qmaster with the certificate of the qmaster on @p qmaster_host. The
+ * certificate is configured anew for every request, as the master host changes with every takeover. Without
+ * `tls` the request goes through a plain TCP handle, as before. A missing certificate of the qmaster is a failure:
+ * without it the qmaster cannot be verified, and a request that fails for that reason says nothing about the
+ * qmaster. So is a shadowd built without OpenSSL in a cluster with `tls`.
+ *
+ * @param qmaster_host the host of the qmaster to be asked, as the `act_qmaster` file names it
+ * @param sge_qmaster_port port of the qmaster
+ * @param[out] framework the framework the handle for the request has to use
+ * @param[out] reason why the TLS configuration failed, if it failed
+ * @return true if the handle can be created, false if the TLS configuration failed
+ */
+static bool
+ocs_shadowd_status_framework(const char *qmaster_host, const int sge_qmaster_port, cl_framework_t &framework,
+                             std::string &reason) {
+   DENTER(TOP_LAYER);
+
+   framework = CL_CT_TCP;
+   if (ocs::Bootstrap::has_security_mode(ocs::Bootstrap::BS_SEC_MODE_TLS)) {
+#if defined(OCS_WITH_OPENSSL)
+      std::string cert_path;
+      ocs::uti::OpenSSL::build_cert_path(cert_path, nullptr, qmaster_host, to_cstr(QMASTER));
+      if (cert_path.empty() || !sge_is_file(cert_path.c_str())) {
+         reason = "the certificate " + cert_path + " of the qmaster does not exist";
+         DRETURN(false);
+      }
+      ocs::tom::ListPtr<ocs::tom::AN> alp;
+      if (ocs::gdi::ClientServerBase::gdi_setup_tls_config(true, false, &alp, component_get_qualified_hostname(), 0,
+                                                           qmaster_host, static_cast<uint32_t>(sge_qmaster_port),
+                                                           to_cstr(QMASTER)) != CL_RETVAL_OK) {
+         reason = "the TLS setup failed";
+         answer_list_output(&alp);
+         DRETURN(false);
+      }
+      framework = CL_CT_SSL_TLS;
+#else
+      // a request through TCP would fail and look like a qmaster that does not answer: the state is unknown
+      reason = "TLS is not built in";
+      DRETURN(false);
+#endif
+   }
+   DRETURN(true);
+}
+
 /** @brief Ask the previous master host whether its qmaster still answers
  *
  * Sends a status request (SIM) to the qmaster on @p oldqmaster through a handle of its own; the shadowd takes
- * over only if it gets no answer.
+ * over only if it gets no answer. The handle uses TLS if the bootstrap file demands it (CS-1577), before it
+ * was always a TCP handle, and a qmaster with TLS never answered it. When the request cannot be sent at all, the
+ * state of the qmaster is unknown: it counts as running and is not taken over, a later check asks again.
  *
  * @param sge_test_heartbeat value of SGE_TEST_HEARTBEAT_TIMEOUT; above 0 the qmaster counts as not running (tests)
  * @param sge_qmaster_port   port of the qmaster
  * @param oldqmaster         the previous master host
- * @return 1 if the qmaster answered, 0 otherwise
+ * @return 1 if the qmaster answered or could not be asked, 0 if it did not answer
  */
 static int
 shadowd_is_old_master_enrolled(int sge_test_heartbeat, int sge_qmaster_port, char *oldqmaster) {
@@ -177,12 +251,17 @@ shadowd_is_old_master_enrolled(int sge_test_heartbeat, int sge_qmaster_port, cha
       DRETURN(is_up_and_running);
    }
 
-   // @todo CS-1577 need do check bootstrap security_mode
-   handle = cl_com_create_handle(&commlib_error, CL_CT_TCP, CL_CM_CT_MESSAGE, false, sge_qmaster_port, CL_TCP_DEFAULT,
+   // when in doubt, no takeover: a request that cannot be sent says nothing about the qmaster
+   cl_framework_t framework = CL_CT_TCP;
+   if (std::string reason; !ocs_shadowd_status_framework(oldqmaster, sge_qmaster_port, framework, reason)) {
+      ocs_shadowd_log_status_unknown(oldqmaster, reason.c_str());
+      DRETURN(1);
+   }
+   handle = cl_com_create_handle(&commlib_error, framework, CL_CM_CT_MESSAGE, false, sge_qmaster_port, CL_TCP_DEFAULT,
                                  to_cstr(SHADOWD), 0, 1, 0);
    if (handle == nullptr) {
-      CRITICAL(SFNMAX, cl_get_error_text(commlib_error));
-      DRETURN(is_up_and_running);
+      ocs_shadowd_log_status_unknown(oldqmaster, cl_get_error_text(commlib_error));
+      DRETURN(1);
    }
 
    DPRINTF("Try to send status information message to previous master host " SFQ " to port %d\n", oldqmaster,
