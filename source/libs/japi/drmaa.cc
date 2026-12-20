@@ -1980,12 +1980,16 @@ int drmaa_version(unsigned int *major, unsigned int *minor,
  * The $drmaa_incr_ph$ substitutions are performed only for bulk jobs
  * otherwise submission fails.
  *
+ * An empty working directory is rejected, as qsub rejects an empty -wd: it
+ * would reach qmaster as no working directory at all and the job would run
+ * in the home directory (CS-3580).
+ *
  * @param attrs the DRMAA job attribute list (drmaa_jt->strings)
  * @param args the list to which to append the switch
  * @param is_bulk 1 for bulk jobs 0 otherwise path
- * @param diag diagnosis inforation
+ * @param diag diagnosis information
  *
- * @return DRMAA error codes
+ * @return DRMAA error codes, DRMAA_ERRNO_INVALID_ATTRIBUTE_VALUE for an empty working directory
  *
  * @note MT-NOTE: drmaa_path2wd_opt() is MT safe
  */
@@ -1995,6 +1999,13 @@ static int drmaa_path2wd_opt(const ocs::tom::ConstList<ocs::tom::VA> attrs, ocs:
 
    std::optional<std::string> new_path;
    int drmaa_errno;
+
+   if (const auto wd_attr = attrs.find_first<VA_variable>(DRMAA_WD)) {
+      if (const char *value = wd_attr.get<VA_value>(); value == nullptr || *value == '\0') {
+         ocs::uti::sprintf_assign(diag, "attribute " SFQ " must not be an empty string\n", DRMAA_WD);
+         DRETURN(DRMAA_ERRNO_INVALID_ATTRIBUTE_VALUE);
+      }
+   }
 
    if ((drmaa_errno = drmaa_path2sge_path(attrs, is_bulk,
                                            DRMAA_WD, 0, new_path,

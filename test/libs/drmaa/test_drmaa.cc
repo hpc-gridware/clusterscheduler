@@ -475,6 +475,15 @@ enum {
          The test suite checks the output of the job, and configures a
          server JSV that requests the environment (GS-107). */
 
+   ST_EMPTY_WD,
+      /**< - drmaa_init() is called
+         - a job in hold state with an empty DRMAA_WD is submitted with
+           drmaa_run_job(), then as a bulk job with drmaa_run_bulk_jobs()
+         - both must fail with DRMAA_ERRNO_INVALID_ATTRIBUTE_VALUE, as qsub
+           rejects an empty -wd (CS-3580); a job id that was given out
+           anyway is printed for the test suite to inspect
+         - then drmaa_exit() is called */
+
    ST_ERROR_CODES
       /**< - Test that each error code has the right value. */
 };
@@ -554,6 +563,7 @@ const struct test_name2number_map {
    { "ST_ATTRIBUTE_CHECK",                       ST_ATTRIBUTE_CHECK,                         2, "<exit_arg_job> <email_addr>" },
    { "ST_SUBMIT_SUSPEND_RESUME_WAIT",            ST_SUBMIT_SUSPEND_RESUME_WAIT,              1, "<sleeper_job>" },
    { "ST_LONG_ENV",                              ST_LONG_ENV,                                3, "<env_job> <output_path> <length>" },
+   { "ST_EMPTY_WD",                              ST_EMPTY_WD,                                1, "<sleeper_job>" },
 
    /* tests that test_drmaa can't test in an automated fashion (so far) */
    { "ST_DRMAA_JOB_PS",                          ST_DRMAA_JOB_PS,                            1, "<jobid> ..."   },
@@ -5087,6 +5097,72 @@ static int test(int *argc, char **argv[], int parse_args) {
          if (drmaa_exit(diagnosis, sizeof(diagnosis)-1) != DRMAA_ERRNO_SUCCESS) {
             fprintf(stderr, "drmaa_exit() failed: %s\n", diagnosis);
             return 1;
+         }
+      }
+      break;
+
+   case ST_EMPTY_WD:
+      {
+         int result = 0;
+
+         if (parse_args) {
+            sleeper_job = NEXT_ARGV(argc, argv);
+         }
+
+         if (drmaa_init(nullptr, diagnosis, sizeof(diagnosis)-1) != DRMAA_ERRNO_SUCCESS) {
+            fprintf(stderr, "drmaa_init() failed: %s\n", diagnosis);
+            return 1;
+         }
+
+         for (const bool bulk : {false, true}) {
+            const char *function = bulk ? "drmaa_run_bulk_jobs()" : "drmaa_run_job()";
+
+            // in hold state, so that a job accepted by mistake does not run before the test suite looks at it
+            if (!(jt = create_sleeper_job_template(5, bulk ? 1 : 0, 1))) {
+               fprintf(stderr, "create_sleeper_job_template() failed\n");
+               return 1;
+            }
+            if (drmaa_set_attribute(jt, DRMAA_WD, "", diagnosis, sizeof(diagnosis)-1) != DRMAA_ERRNO_SUCCESS) {
+               fprintf(stderr, "drmaa_set_attribute(%s, \"\") failed: %s\n", DRMAA_WD, diagnosis);
+               return 1;
+            }
+
+            char jobid[1024];
+            drmaa_job_ids_t *jobids = nullptr;
+            if (bulk) {
+               drmaa_errno = drmaa_run_bulk_jobs(&jobids, jt, 1, 2, 1, diagnosis, sizeof(diagnosis)-1);
+            } else {
+               drmaa_errno = drmaa_run_job(jobid, sizeof(jobid)-1, jt, diagnosis, sizeof(diagnosis)-1);
+            }
+            drmaa_delete_job_template(jt, nullptr, 0);
+            jt = nullptr;
+
+            if (drmaa_errno == DRMAA_ERRNO_INVALID_ATTRIBUTE_VALUE) {
+               printf("%s rejected the empty working directory: %s\n", function, diagnosis);
+               continue;
+            }
+            fprintf(stderr, "%s returned %s instead of DRMAA_ERRNO_INVALID_ATTRIBUTE_VALUE for an empty %s: %s\n",
+                    function, drmaa_errno2str(drmaa_errno), DRMAA_WD,
+                    drmaa_errno == DRMAA_ERRNO_SUCCESS ? "" : diagnosis);
+            if (drmaa_errno == DRMAA_ERRNO_SUCCESS) {
+               if (bulk) {
+                  while (drmaa_get_next_job_id(jobids, jobid, sizeof(jobid)-1) == DRMAA_ERRNO_SUCCESS) {
+                     printf("submitted job with empty working directory \"%s\"\n", jobid);
+                  }
+                  drmaa_release_job_ids(jobids);
+               } else {
+                  printf("submitted job with empty working directory \"%s\"\n", jobid);
+               }
+            }
+            result = 1;
+         }
+
+         if (drmaa_exit(diagnosis, sizeof(diagnosis)-1) != DRMAA_ERRNO_SUCCESS) {
+            fprintf(stderr, "drmaa_exit() failed: %s\n", diagnosis);
+            return 1;
+         }
+         if (result != 0) {
+            return result;
          }
       }
       break;

@@ -70,7 +70,7 @@ namespace ocs::tom {
     * @brief Path Alias
     *
     * Object holding information necessary to realize path aliasing.
-    * Path aliasing is configured in $SGE_ROOT/$SGE_CELL/sge_aliases and/or $HOME/.sge_aliases
+    * Path aliasing is configured in $SGE_ROOT/$SGE_CELL/common/sge_aliases and/or $HOME/.sge_aliases
     * See man page sge_aliases.5
     */
    struct PA {
