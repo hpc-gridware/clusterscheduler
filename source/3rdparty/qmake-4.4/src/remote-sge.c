@@ -205,7 +205,7 @@ struct finished_job {
 *                            individual qrsh jobs?
 *     program_name         - argv[0] that was used to start the actual process
 *     remote_description   - string that is output with --version text from
-*                            gmake
+*                            gmake and appended to MAKE_VERSION, one line
 *     localhost            - fully qualified host name of the host,
 *                            where qmake is executing
 *     remote_enabled       - flag that indicates, if remote execution of
@@ -244,7 +244,9 @@ int dynamic_mode;
 
 static char *program_name = 0;
 
-const char *remote_description = "distributed make\nload balancing by Cluster Scheduler\n";
+/* a single line: make appends it to MAKE_VERSION, which recipes use, e.g. in Makefiles generated
+ * by automake, a newline would cut them */
+const char *remote_description = "distributed make - load balancing by Cluster Scheduler";
 
 static char *localhost;
 
