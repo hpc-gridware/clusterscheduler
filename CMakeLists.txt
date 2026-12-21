@@ -418,6 +418,10 @@ endif()
 include(cmake/Sbom.cmake)
 sbom_generate()
 
+# CS-3664: the build information, installed as util/build-info/<arch>.json
+include(cmake/BuildInfo.cmake)
+build_info_generate()
+
 if (INSTALL_SGE_DOC)
    include(cmake/BuildMarkdownMan.cmake)
    include(cmake/BuildMarkdownManual.cmake)

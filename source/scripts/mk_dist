@@ -95,6 +95,13 @@ ReplaceRpmPlaceholder()
    Execute mv $RPMSPECFILE.$$ $RPMSPECFILE
 }
 
+## @brief Write the RPM spec file of a package and build the package
+#
+# @param $1 the package name, e.g. common or bin
+# @param $2 the RPM architecture, e.g. noarch or x86_64
+# @param $3... the files and directories of the package, relative to $VDIR;
+#        an argument "%exclude:<path>" leaves <path> out of a listed directory
+# @return the exit status of rpmbuild
 CreateRpm() # Arguments: package arch files
 {
    PACKAGE=$1; shift
@@ -116,7 +123,11 @@ CreateRpm() # Arguments: package arch files
    echo "%files $PACKAGE" >> $RPMSPECFILE
    echo "%defattr(-,root,root)" >> $RPMSPECFILE
    for i in $*; do
-       echo "$VDIR/$i" >> $RPMSPECFILE
+       case "$i" in
+          # CS-3664: "%exclude:<path>" leaves <path> out of a listed directory
+          %exclude:*) echo "%exclude $VDIR/${i#%exclude:}" >> $RPMSPECFILE ;;
+          *)          echo "$VDIR/$i" >> $RPMSPECFILE ;;
+       esac
    done
    
    rpmbuild -bb $RPMSPECFILE
@@ -292,6 +303,9 @@ COMMON_PACKAGE="3rd_party ckpt dtrace examples/jobs \
 ARCO_PACKAGE="dbwriter"
 DRMAAJ_PACKAGE="lib/jdrmaa-1.0.jar lib/drmaa.jar"
 SLURM_SHIM_PACKAGE="slurm-shim"
+# CS-3664: the build information of an architecture, util/build-info/<arch>.json, belongs to the
+# binaries it describes - it goes into the bin package of its architecture, not into common
+BUILD_INFO_DIR="util/build-info"
 
 if [ "$VERSION" = "" -o "$VDIR" = "" ]; then
    ErrUsage
@@ -311,14 +325,20 @@ if [ $makecommon = true ]; then
    fi
 
    if [ $makerpm = true ]; then
-      CreateRpm common noarch $COMMON_PACKAGE
+      # rpmbuild fails on an %exclude of a path that does not exist (an
+      # installation from before CS-3664)
+      if [ -d "$VDIR/$BUILD_INFO_DIR" ]; then
+         CreateRpm common noarch $COMMON_PACKAGE "%exclude:$BUILD_INFO_DIR"
+      else
+         CreateRpm common noarch $COMMON_PACKAGE
+      fi
    else
      cd $VDIR
      filename=$BASEDIR/${PRODUCT}-${VERSION}-common.tar.gz
-     echo Command: $TAR cvzf $filename $COMMON_PACKAGE
-                   $TAR cvzf $filename $COMMON_PACKAGE
+     echo Command: $TAR cvzf $filename --exclude=$BUILD_INFO_DIR $COMMON_PACKAGE
+                   $TAR cvzf $filename --exclude=$BUILD_INFO_DIR $COMMON_PACKAGE
      if [ $? -ne 0 ]; then
-        echo $TAR cvzf $filename $COMMON_PACKAGE failed
+        echo $TAR cvzf $filename --exclude=$BUILD_INFO_DIR $COMMON_PACKAGE failed
         exit 1
      fi
      cd ..
@@ -424,6 +444,9 @@ if [ $makebin = true ]; then
       ARCH=`$VDIR/util/arch`
       if [ "`echo "$SELECTED_ARCHS" | grep $ARCH`" != "" ]; then
          ADIR="bin/$ARCH utilbin/$ARCH examples/jobsbin/$ARCH lib/$ARCH"
+         if [ -f "$VDIR/$BUILD_INFO_DIR/$ARCH.json" ]; then
+            ADIR="$ADIR $BUILD_INFO_DIR/$ARCH.json"
+         fi
          if [ $ARCH = lx-amd64 ]; then
             CreateRpm bin x86_64 $ADIR
          else
@@ -447,6 +470,10 @@ if [ $makebin = true ]; then
       echo creating tar.gz files for $SELECTED_ARCHS
       for i in $SELECTED_ARCHS; do
          ADIR="bin/$i utilbin/$i examples/jobsbin/$i lib/$i"
+         # older builds have no build information
+         if [ -f "$BUILD_INFO_DIR/$i.json" ]; then
+            ADIR="$ADIR $BUILD_INFO_DIR/$i.json"
+         fi
          filename=$BASEDIR/${PRODUCT}-${VERSION}-bin-${i}.tar.gz
          echo Command: $TAR cvzf $filename $ADIR
                        $TAR cvzf $filename $ADIR
