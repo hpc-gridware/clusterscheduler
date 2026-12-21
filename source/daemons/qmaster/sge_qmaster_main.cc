@@ -140,7 +140,7 @@ ocs_qmaster_admit_endpoint(const char *comp_host, const char *comp_name, unsigne
  *             refuses clients (CS-3522); the endpoint answers nevertheless, so
  *             sge_shadowd and a second sge_qmaster see it as running; the info
  *             reports the startup progress, e.g.
- *             "STARTING: phase 8/17 (jobs: debit ...) 123456" (CS-3623), whose
+ *             "STARTING: phase 8/17 (jobs: debit ...) takeable 123456" (CS-3623), whose
  *             last word, a counter that grows while qmaster loads, sge_shadowd
  *             evaluates
  *  With monitoring on, the phase timing of the stored procedures (CS-3331) and
@@ -377,7 +377,11 @@ int main(int argc, char *argv[]) {
     * handler is after about HEARTBEAT_INTERVAL seconds. The hardbeat event handler
     * is setup during the initialisazion of the timer thread.
     */
-   inc_qmaster_heartbeat(QMASTER_HEARTBEAT_FILE, HEARTBEAT_INTERVAL, nullptr);
+   // a qmaster started to take over from a stalled one writes it only once the takeover is verified, see
+   // sge_setup_qmaster(): if it retreats, the heartbeat must not have moved (CS-3623)
+   if (uint64_t stalled_counter = 0; !ocs_startup_progress_takeover_counter(&stalled_counter)) {
+      inc_qmaster_heartbeat(QMASTER_HEARTBEAT_FILE, HEARTBEAT_INTERVAL, nullptr);
+   }
 
    /*
     * Event master module has to be initialized already here because

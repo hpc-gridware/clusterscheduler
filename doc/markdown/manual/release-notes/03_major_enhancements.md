@@ -572,5 +572,36 @@ See `sge_hostgroup(5)`, `sge_types(1)`, `qconf(1)` and `sge_conf(5)` — the las
 
 (Available in Gridware Cluster Scheduler.)
 
+### qmaster Reports Its Startup and Writes Only When It May Start
+
+A large cluster can take xxqs_name_sxx_qmaster minutes to read its spooled data. Up to now, the qmaster did not
+listen on its port during that time, so clients, xxqs_name_sxx_execd and xxqs_name_sxx_shadowd could not tell a
+qmaster that was loading from one that was gone.
+
+* **The qmaster listens at once and reports the status STARTING.** While it reads its spooled data, it refuses
+  clients with a "service not ready" that says so, and the clients send their request again until their timeout is
+  used up. `qping -info` shows the status *4* and the startup progress, for example
+  `STARTING: phase 8/17 (jobs: debit in queues and parallel environments) takeable 123456`: the current phase,
+  the number of phases, the name of the phase, whether the phase may be taken over, and a counter of the units of
+  work done so far, which grows as long as the qmaster makes progress. At the end of the startup the qmaster logs
+  how long each phase took.
+* **The startup is staged.** While the qmaster loads, it does not write to its spool; objects it repairs on the
+  way are changed in memory only. Right before it starts its threads, it reads the `act_qmaster` file again. If
+  another host took over in the meantime, the qmaster exits without having written anything. Otherwise it writes
+  the repaired objects, each once, and logs how many there were.
+* **xxqs_name_sxx_shadowd follows the startup progress.** A shadow daemon asks the qmaster for its status
+  before it takes over. A qmaster that reports STARTING is not taken over as long as its counter grows, however
+  long its startup takes. Only when the counter has stood still for xxQS_NAME_Sxx_STARTUP_STALL_TIME seconds
+  (new, default 300, at least 60) does the shadow daemon take over, and only in a phase in which the qmaster writes
+  nothing outside its process; with Berkeley DB spooling it does not take over a starting qmaster at all. The
+  qmaster it starts goes on only if the counter still stands at the same value; when in doubt, it exits and leaves
+  the takeover to a later attempt. Keep the time generous: with the spool on NFS, a pause of the file server must
+  not lead to a takeover. The shadow daemon now also reaches the qmaster in a cluster with TLS encryption; up to now
+  its status request failed there, and it started a second qmaster for every qmaster whose heartbeat stood still.
+
+See `qping(1)` and `sge_shadowd(8)`.
+
+(Available in Open and Gridware Cluster Scheduler.)
+
 [//]: # (Each file has to end with two empty lines)
 

@@ -72,6 +72,9 @@
 #include "uti/sge_mtutil.h"
 #include "uti/sge.h"
 #include "uti/ocs_strerror.h"
+#include "uti/ocs_startup_progress.h"
+
+#include "lock.h"
 
 #include "gdi/ocs_gdi_ClientBase.h"
 #include "gdi/ocs_gdi_ClientServerBase.h"
@@ -372,10 +375,37 @@ bool ocs::gdi::ClientBase::connection_refused_not_ready(const uint64_t connectio
 }
 
 /**
+ * @brief Refuse the takeover of a stalled qmaster and exit (CS-3623)
+ *
+ * For a qmaster that sge_shadowd started to take over from a qmaster whose startup stood still, when the
+ * takeover cannot be verified. The lock file the shadowd created before it started this qmaster is released, so
+ * that a shadowd can try again later; the working directory is not the spool directory yet.
+ *
+ * @param master the host act_qmaster names, "" if it cannot be read
+ * @param stalled_counter the counter the shadowd found standing
+ */
+static void
+ocs_gdi_refuse_stalled_takeover(const char *master, const uint64_t stalled_counter) {
+   DENTER(TOP_LAYER);
+
+   CRITICAL(MSG_GDI_TAKEOVER_STALLED_REFUSED_SU, master, stalled_counter);
+   if (const char *spool_dir = ocs::Bootstrap::get_qmaster_spool_dir(); spool_dir != nullptr) {
+      unlink((std::string(spool_dir) + "/" + QMASTER_LOCK_FILE).c_str());
+   }
+   sge_exit(1);
+   DRETURN_VOID;
+}
+
+/**
  * @brief Register this component with the commlib
  *
  * For the testsuite, a qmaster started with `SGE_TEST_SOCKET_BIND` waits after it created its listening handle,
  * before it reads its spooled data: 60 seconds, or as many as `SGE_TEST_SOCKET_BIND_TIME` says (CS-3522).
+ *
+ * A qmaster exits if the qmaster that act_qmaster names on another host still answers, unless sge_shadowd started
+ * it to take over from a qmaster whose startup stood still and that qmaster still reports the counter the shadowd
+ * found, in a takeable phase (#OCS_SHADOWD_STALLED_COUNTER_ENV, CS-3623). Started that way, it exits also when the
+ * other qmaster cannot be asked, and releases the lock file the shadowd created, so that it can try again later.
  *
  * @param[out] answer_list receives the reason on failure
  * @return CL_RETVAL_OK on success
@@ -642,23 +672,42 @@ int ocs::gdi::ClientBase::prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer
 
                      cl_com_set_error_func(nullptr);
 
-                     int alive_back = ocs::gdi::ClientBase::gdi_is_alive(answer_list);
+                     unsigned long application_status = 0;
+                     std::string info;
+                     int alive_back = ocs::gdi::ClientBase::gdi_is_alive(answer_list, nullptr, &application_status,
+                                                                        &info);
 
                      cl_ret = cl_com_set_error_func(general_communication_error);
                      if (cl_ret != CL_RETVAL_OK) {
                         ERROR(SFNMAX, cl_get_error_text(cl_ret));
                      }
 
-                     if (alive_back == CL_RETVAL_OK && getenv("SGE_TEST_HEARTBEAT_TIMEOUT") == nullptr) {
+                     // sge_shadowd takes over a qmaster that still answers only if its startup stood still; the
+                     // takeover goes on only if the counter still stands where the shadowd found it. When in
+                     // doubt - no answer, another status, another counter - no takeover (CS-3623)
+                     if (uint64_t stalled_counter = 0; ocs_startup_progress_takeover_counter(&stalled_counter)) {
+                        if (alive_back == CL_RETVAL_OK &&
+                            ocs_startup_progress_may_take_over(application_status, info.c_str(), &stalled_counter)) {
+                           WARNING(MSG_GDI_TAKEOVER_STALLED_MASTER_SU, master, stalled_counter);
+                        } else {
+                           ocs_gdi_refuse_stalled_takeover(master, stalled_counter);
+                        }
+                     } else if (alive_back == CL_RETVAL_OK && getenv("SGE_TEST_HEARTBEAT_TIMEOUT") == nullptr) {
                         CRITICAL(MSG_GDI_MASTER_ON_HOST_X_RUNINNG_TERMINATE_S, master);
                         /* TODO: remove !!! */
                         sge_exit(1);
                      } else {
                         DPRINTF("qmaster on host " SFQ " is down\n", master);
                      }
+                  } else if (uint64_t stalled_counter = 0; ocs_startup_progress_takeover_counter(&stalled_counter)) {
+                     // started to take over, but the host cannot be resolved or is this one: no takeover (CS-3623)
+                     ocs_gdi_refuse_stalled_takeover(master, stalled_counter);
                   } else {
                      DPRINTF("act_qmaster file contains local host name\n");
                   }
+               } else if (uint64_t stalled_counter = 0; ocs_startup_progress_takeover_counter(&stalled_counter)) {
+                  // started to take over, but act_qmaster cannot be read: no takeover (CS-3623)
+                  ocs_gdi_refuse_stalled_takeover("", stalled_counter);
                } else {
                   DPRINTF("skipping qmaster alive check because act_qmaster is not availabe\n");
                }
@@ -1071,11 +1120,15 @@ ocs::gdi::ClientBase::gdi_get_act_master_host(bool reread) {
  * @param[out] answer_list not used, the reason is not reported
  * @param[out] not_ready_reason receives the reason qmaster gave when it refused the connection for now, may be
  *             nullptr
+ * @param[out] application_status receives the application status qmaster answered with, untouched without an
+ *             answer; may be nullptr
+ * @param[out] info receives the status info qmaster answered with, untouched without one; may be nullptr
  * @return CL_RETVAL_OK when qmaster answered, #CL_RETVAL_SERVICE_NOT_READY when it refused the connection for now,
  *         another `CL_RETVAL_*` code when it could not be reached
  */
 int
-ocs::gdi::ClientBase::gdi_is_alive(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, std::string *not_ready_reason) {
+ocs::gdi::ClientBase::gdi_is_alive(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, std::string *not_ready_reason,
+                                   unsigned long *application_status, std::string *info) {
    DENTER(TOP_LAYER);
 
    cl_com_handle_t *handle = cl_com_get_handle(component_get_component_name(), 0);
@@ -1109,6 +1162,12 @@ ocs::gdi::ClientBase::gdi_is_alive(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
 
    if (status != nullptr) {
       DEBUG(MSG_GDI_ENDPOINT_UPTIME_UU, static_cast<uint32_t>(status->runtime), static_cast<uint32_t>(status->application_status));
+      if (application_status != nullptr) {
+         *application_status = status->application_status;
+      }
+      if (info != nullptr && status->info) {
+         *info = *status->info;
+      }
       status.reset();
    }
 

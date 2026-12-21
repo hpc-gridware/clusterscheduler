@@ -82,7 +82,8 @@ namespace ocs::gdi {
       static int write_qm_name(const char *master_host, const char *master_file, std::string &err_str);
       static int write_qm_name(const char *master_host, const char *master_file);
       static const char *gdi_get_act_master_host(bool reread);
-      static int gdi_is_alive(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, std::string *not_ready_reason = nullptr);
+      static int gdi_is_alive(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, std::string *not_ready_reason = nullptr,
+                              unsigned long *application_status = nullptr, std::string *info = nullptr);
 
       // connect to qmaster
       static int prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer_list);

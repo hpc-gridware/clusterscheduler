@@ -16,6 +16,8 @@ source/clients/qconf/ocs_qconf_common.cc  readdir                # each caller r
 source/clients/qrsh_starter/ocs_qrsh_starter.cc  sge_putenv      # single-threaded tool, starts no thread
 source/daemons/common/pdc.cc  ctime                              # PDC_STANDALONE debug main, single-threaded
 source/daemons/common/startprog.cc  putenv                       # child after fork(), before exec()
+source/daemons/shadowd/shadowd.cc  setenv                        # CS-3623: single-threaded daemon, CL_NO_THREAD
+source/daemons/shadowd/shadowd.cc  unsetenv                      # CS-3623: single-threaded daemon, CL_NO_THREAD
 source/daemons/shepherd/builtin_starter.cc  getlogin             # child after fork(), before exec() (son())
 source/daemons/shepherd/builtin_starter.cc  sge_setenv           # child after fork() (son(), sge_set_environment())
 source/libs/comm/test_cl_hostname_list.cc  inet_ntoa             # single-threaded test program, starts no thread
@@ -51,6 +53,8 @@ test/libs/sgeobj/test_sgeobj_performance.cc  srand               # single-thread
 test/libs/sgeobj/test_sgeobj_qref.cc  setenv                     # single-threaded module test, starts no thread
 test/libs/sgeobj/test_sgeobj_unique_keys.cc  setenv              # single-threaded module test, starts no thread
 test/libs/sgeobj/test_sgeobj_unique_keys.cc  unsetenv            # single-threaded module test, starts no thread
+test/libs/uti/test_uti_startup_progress.cc  setenv             # STP-04 runs after the thread of STP-03 is joined
+test/libs/uti/test_uti_startup_progress.cc  unsetenv           # STP-04 runs after the thread of STP-03 is joined
 test/libs/spool/test_spool_bdb_roundtrip.cc  setenv              # single-threaded module test, starts no thread
 test/libs/spool/test_spool_bdb_list.cc  setenv                   # single-threaded module test, starts no thread
 test/libs/spool/test_spool_classic_job.cc  setenv                # single-threaded module test, starts no thread

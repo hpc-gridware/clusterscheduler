@@ -24,6 +24,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 #include <thread>
 
@@ -85,6 +86,58 @@ test_parse() {
 }
 
 /**
+ * @brief Whether a qmaster may be taken over for a standing counter, as sge_shadowd and sge_qmaster decide it
+ * @return nothing; CHECK records the results
+ */
+static void
+test_may_take_over() {
+   const uint64_t expected = 4711;
+   const uint64_t other = 4712;
+   uint64_t counter = 0;
+   CHECK(30, "a starting qmaster in a takeable phase",
+         ocs_startup_progress_may_take_over(OCS_QMASTER_STATUS_STARTING_UP,
+                                            "STARTING: phase 14/17 (keys) takeable 4711", nullptr, &counter) &&
+         counter == 4711);
+   CHECK(31, "the counter the shadowd found",
+         ocs_startup_progress_may_take_over(OCS_QMASTER_STATUS_STARTING_UP,
+                                            "STARTING: phase 8/17 (debit) takeable 4711", &expected));
+   CHECK(32, "a counter that moved",
+         !ocs_startup_progress_may_take_over(OCS_QMASTER_STATUS_STARTING_UP,
+                                             "STARTING: phase 8/17 (debit) takeable 4711", &other));
+   CHECK(33, "a phase that is not marked takeable, whatever its number",
+         !ocs_startup_progress_may_take_over(OCS_QMASTER_STATUS_STARTING_UP, "STARTING: phase 8/17 (debit) 4711",
+                                             nullptr) &&
+         !ocs_startup_progress_may_take_over(OCS_QMASTER_STATUS_STARTING_UP, "STARTING: phase 15/17 (v) 4711",
+                                             nullptr) &&
+         !ocs_startup_progress_may_take_over(OCS_QMASTER_STATUS_STARTING_UP,
+                                             "STARTING: phase 0/17 (initializing) takeable 4711", nullptr));
+   CHECK(34, "a running qmaster, an info without progress",
+         !ocs_startup_progress_may_take_over(0, "STARTING: phase 8/17 (debit) takeable 4711", nullptr) &&
+         !ocs_startup_progress_may_take_over(OCS_QMASTER_STATUS_STARTING_UP, "MAIN: R (1.0) | OK", nullptr) &&
+         !ocs_startup_progress_may_take_over(OCS_QMASTER_STATUS_STARTING_UP, nullptr, nullptr));
+   bool takeable = false;
+   uint32_t phase = 0;
+   CHECK(38, "the takeable mark is parsed, the counter stays the last word",
+         ocs_startup_progress_parse("STARTING: phase 8/17 (a (b) c) takeable 99\n", &counter, &phase, nullptr,
+                                    &takeable) && takeable && counter == 99 && phase == 8 &&
+         ocs_startup_progress_parse("STARTING: phase 8/17 (takeable) 98", &counter, nullptr, nullptr, &takeable) &&
+         !takeable && counter == 98);
+   ocs_startup_progress_phase(3, "takeable phase", true);
+   const std::string text = ocs_startup_progress_text();
+   ocs_startup_progress_phase(4, "phase that is not takeable");
+   CHECK(39, "the text marks a takeable phase, the next phase is not takeable",
+         text.find(") takeable ") != std::string::npos && !ocs_startup_progress_get().takeable &&
+         ocs_startup_progress_text().find("takeable ") == std::string::npos);
+   unsetenv(OCS_SHADOWD_STALLED_COUNTER_ENV);
+   CHECK(35, "no counter handed over", !ocs_startup_progress_takeover_counter(&counter));
+   setenv(OCS_SHADOWD_STALLED_COUNTER_ENV, "4711", 1);
+   CHECK(36, "the counter handed over", ocs_startup_progress_takeover_counter(&counter) && counter == 4711);
+   setenv(OCS_SHADOWD_STALLED_COUNTER_ENV, "47x", 1);
+   CHECK(37, "a handed over value that is no number", !ocs_startup_progress_takeover_counter(&counter));
+   unsetenv(OCS_SHADOWD_STALLED_COUNTER_ENV);
+}
+
+/**
  * @brief The counter read by another thread while one thread ticks never decreases
  * @return nothing; CHECK records the results
  */
@@ -129,5 +182,10 @@ int main(int argc, char *argv[]) {
        {"tick 1,000,000 times while another thread reads"},
        "the counter read never decreases and every tick is counted",
        {}, {20, 21}, test_concurrent_read},
+      {"STP-04", "take over",
+       "whether a qmaster may be taken over because its startup stands still",
+       {"evaluate status answers", "read the counter sge_shadowd hands over"},
+       "only a starting qmaster before its final phases, with the counter the shadowd found, may be taken over",
+       {}, {30, 31, 32, 33, 34, 35, 36, 37, 38, 39}, test_may_take_over},
    });
 }

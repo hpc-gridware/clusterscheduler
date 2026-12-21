@@ -54,8 +54,8 @@ ocs_qmaster_commit_startup();
  * @brief The phases of the sge_qmaster startup, in the order they run (CS-3623)
  *
  * The status of a starting qmaster reports the current phase with its number, the number of phases and its
- * name; the names are in ocs_qmaster_startup_phase(). The last #OCS_QMASTER_STARTUP_WRITING_PHASES phases are
- * those in which qmaster writes to its spool already; sge_shadowd relies on that.
+ * name; the names are in ocs_qmaster_startup_phase(). Which phases may be taken over by sge_shadowd for a standing
+ * counter is in startup_phase_takeable in setup_qmaster.cc; from COMMIT on qmaster writes to its spool.
  */
 enum class OcsQmasterStartupPhase : uint32_t {
    OPEN_SPOOL,         ///< open the spooling method; berkeleydb recovers its environment

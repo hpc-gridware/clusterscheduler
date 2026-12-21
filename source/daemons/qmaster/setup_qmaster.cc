@@ -46,6 +46,7 @@
 #include <sys/resource.h>
 
 #include <optional>
+#include <memory>
 #include <string>
 #include <utility>
 
@@ -134,6 +135,7 @@
 #include "sgeobj/tom/ocs_tom_US.h"
 
 #include "comm/cl_communication.h"
+#include "comm/commlib.h"
 #include "gdi/ocs_gdi_ClientBase.h"
 
 #include "sched/debit.h"
@@ -152,6 +154,8 @@
 #include "sched_conf_qmaster.h"
 #include "configuration_qmaster.h"
 #include "lock.h"
+#include "qmaster_heartbeat.h"
+#include "sge_qmaster_heartbeat.h"
 #include "usage.h"
 #include "shutdown.h"
 #include "sge_give_jobs.h"
@@ -221,11 +225,89 @@ ocs_qmaster_add_pseudo_host(const char *name);
 
 
 /**
+ * @brief After the takeover from a stalled qmaster: make sure that it has not decided to start meanwhile (CS-3623)
+ *
+ * sge_shadowd takes over from a qmaster that still answers only if its startup stood still, and this qmaster
+ * checked in prepare_enroll() that the counter still stands where the shadowd found it. The stalled qmaster may
+ * go on any time after that check. It reads act_qmaster in its phase VERIFY and exits if another host is named
+ * there; that is safe only if it reads after this qmaster has written its name. So it is asked once more, after the
+ * write:
+ *
+ * - still in a takeable phase, i.e. before VERIFY: it reads act_qmaster only later and finds this host there, the
+ *   takeover goes on;
+ * - any other answer (VERIFY or later, running) and no answer at all: it may have read act_qmaster before the
+ *   write and decided to start. When in doubt, no takeover: its name is written back into act_qmaster and this
+ *   qmaster exits before it has read the spool. If the stalled qmaster had read this host's name instead, it exits
+ *   as well, and sge_shadowd takes over again later, as from any qmaster that does not answer.
+ *
+ * The request goes through the handle of this qmaster; with TLS its client side verifies the qmaster on
+ * @p old_master with the certificate prepare_enroll() configured for the act_qmaster host, which is that host.
+ *
+ * The write back is a compare and write: it is done only if act_qmaster still names this host. The lock file that
+ * sge_shadowd created before it started this qmaster is still held, see sge_setup_qmaster(), so no other
+ * sge_shadowd can start a qmaster meanwhile; a qmaster that another shadowd started earlier has written its host
+ * into act_qmaster before that qmaster released the lock, and its name is not overwritten. The lock is released
+ * before the exit, so that a sge_shadowd can try again later.
+ *
+ * For the testsuite, `SGE_TEST_TAKEOVER_VERIFY_DELAY` waits that many seconds between the write and the request,
+ * so that the stalled qmaster can go on into VERIFY meanwhile.
+ *
+ * @param old_master the host act_qmaster named before this qmaster wrote its own name
+ * @param act_qmaster_file the act_qmaster file
+ */
+static void
+ocs_qmaster_verify_takeover(const std::string &old_master, const char *act_qmaster_file) {
+   DENTER(TOP_LAYER);
+
+   if (const char *delay_text = getenv("SGE_TEST_TAKEOVER_VERIFY_DELAY"); delay_text != nullptr) {
+      if (unsigned int delay = 0; ocs::uti::parse_number(delay_text, delay)) {
+         sleep(delay);
+      }
+   }
+
+   cl_com_handle_t *handle = cl_com_get_handle(to_cstr(QMASTER), 1);
+   if (handle != nullptr) {
+      cl_com_append_known_endpoint_from_name(const_cast<char *>(old_master.c_str()), to_cstr(QMASTER), 1,
+                                             static_cast<int>(bootstrap_get_sge_qmaster_port()), CL_CM_AC_DISABLED,
+                                             true);
+      std::unique_ptr<cl_com_SIRM_t> status;
+      const int ret = cl_commlib_get_endpoint_status(handle, const_cast<char *>(old_master.c_str()), to_cstr(QMASTER),
+                                                     1, status);
+      if (ret == CL_RETVAL_OK && status != nullptr && status->info &&
+          ocs_startup_progress_may_take_over(status->application_status, status->info->c_str(), nullptr)) {
+         DPRINTF("the qmaster taken over on " SFQ " has not reached its phase VERIFY\n", old_master.c_str());
+         DRETURN_VOID;
+      }
+   }
+   // compare and write: only a host this qmaster wrote itself is replaced
+   const char *qualified_hostname = component_get_qualified_hostname();
+   // a short file server error must not leave act_qmaster naming this host, which exits: a few tries
+   for (int attempt = 0; attempt < 3; attempt++) {
+      char act_master[CL_MAXHOSTNAMELEN + 1];
+      if (std::string err_str; ocs::gdi::ClientBase::get_qm_name(act_master, act_qmaster_file, err_str) != 0) {
+         ERROR("%s\n", err_str.c_str());
+      } else if (sge_hostcmp(act_master, qualified_hostname) != 0) {
+         break;
+      } else if (std::string write_err; ocs::gdi::ClientBase::write_qm_name(old_master.c_str(), act_qmaster_file,
+                                                                            write_err) == 0) {
+         break;
+      } else {
+         ERROR("%s\n", write_err.c_str());
+      }
+      sleep(1);
+   }
+   CRITICAL(MSG_QMASTER_TAKEOVER_LOST_S, old_master.c_str());
+   qmaster_unlock(QMASTER_LOCK_FILE);
+   sge_exit(1);
+}
+
+/**
  * @brief Setup qmaster
  *
- * Process commandline arguments. Remove qmaster lock file. Write qmaster
- * host to the 'act_qmaster' file. Initialize qmaster and reporting. Write
- * qmaster PID file.
+ * Process commandline arguments. Write the qmaster host to the 'act_qmaster'
+ * file, verify a takeover from a stalled qmaster (CS-3623), then remove the
+ * qmaster lock file. Initialize qmaster and reporting. The PID file is written
+ * by ocs_qmaster_commit_startup().
  * NOTE: Before this function is invoked, qmaster must become admin user.
  *
  * @param anArgv the qmaster command line arguments, as passed to `main()`
@@ -259,12 +341,34 @@ sge_setup_qmaster(char *anArgv[]) {
 
    INFO(SFNMAX, MSG_STARTUP_BEGINWITHSTARTUP);
 
-   qmaster_unlock(QMASTER_LOCK_FILE);
+   // Started by sge_shadowd to take over from a qmaster whose startup stood still (CS-3623): act_qmaster must still
+   // name the host that prepare_enroll() checked. When in doubt - unreadable, this host, another host - no takeover.
+   std::string stalled_master;
+   if (uint64_t stalled_counter = 0; ocs_startup_progress_takeover_counter(&stalled_counter)) {
+      const char *checked_master = ocs::gdi::ClientBase::gdi_get_act_master_host(false);
+      char old_master[CL_MAXHOSTNAMELEN + 1];
+      if (ocs::gdi::ClientBase::get_qm_name(old_master, act_qmaster_file) != 0 || checked_master == nullptr ||
+          sge_hostcmp(old_master, qualified_hostname) == 0 || sge_hostcmp(old_master, checked_master) != 0) {
+         CRITICAL(MSG_QMASTER_TAKEOVER_NOACTQMASTER_S, checked_master != nullptr ? checked_master : "");
+         qmaster_unlock(QMASTER_LOCK_FILE);
+         sge_exit(1);
+      }
+      stalled_master = old_master;
+   }
 
+   // The lock file is released only after act_qmaster names this host, and after the takeover was verified: while
+   // it exists, no sge_shadowd starts a qmaster, so the write and a retreat cannot cross another takeover (CS-3623).
    if (std::string err_str; ocs::gdi::ClientBase::write_qm_name(qualified_hostname, act_qmaster_file, err_str)) {
       ERROR("%s\n", err_str.c_str());
+      qmaster_unlock(QMASTER_LOCK_FILE);
       sge_exit(1);
    }
+   if (!stalled_master.empty()) {
+      ocs_qmaster_verify_takeover(stalled_master, act_qmaster_file);
+      // the startup heartbeat, which main() leaves out for a takeover until it is verified
+      inc_qmaster_heartbeat(QMASTER_HEARTBEAT_FILE, HEARTBEAT_INTERVAL, nullptr);
+   }
+   qmaster_unlock(QMASTER_LOCK_FILE);
 
    qmaster_init();
 
@@ -851,19 +955,130 @@ namespace {
    };
    static_assert(std::size(startup_phase_names) == static_cast<std::size_t>(OcsQmasterStartupPhase::COUNT),
                  "one name per startup phase");
-   static_assert(static_cast<uint32_t>(OcsQmasterStartupPhase::COUNT) -
-                 static_cast<uint32_t>(OcsQmasterStartupPhase::COMMIT) == OCS_QMASTER_STARTUP_WRITING_PHASES,
-                 "sge_shadowd takes the phases from COMMIT on as those in which qmaster writes");
+
+   /**
+    * Whether a qmaster that hangs in a phase may be taken over by sge_shadowd for a standing counter (CS-3623).
+    *
+    * The rule: a phase is takeable only if neither it nor any later phase before VERIFY writes to the spool or to
+    * other state shared with a second qmaster. Not the phase alone counts: a qmaster taken over in a phase goes on
+    * later through all the following phases until VERIFY, where it finds the new master in act_qmaster and exits.
+    * So the takeable phases are one run that ends right before VERIFY; ocs_startup_takeable_table_is_valid()
+    * enforces that at compile time. When in doubt a phase is not takeable: sge_shadowd asks again later, while two
+    * masters would write the spool concurrently.
+    *
+    * What keeps the phases from READ_HOSTS to UNIQUE_KEYS free of writes: spool_write_object() and
+    * spool_delete_object() are refused while the writes are blocked, repairs go to the startup write list, the
+    * classic job reader defers its removals with ocs::spool::startup_defer(), and spool_transaction() calls no
+    * backend (see ocs_spool_startup.h); the startup heartbeat and act_qmaster are written and the lock file is
+    * removed before OPEN_SPOOL, the pid file after VERIFY.
+    *
+    * - spool: open - not takeable, it may write: berkeleydb recovers its environment; it is not taken as read only
+    *   for any spooling method
+    * - read configuration ... check unique keys - takeable
+    * - verify that qmaster may start - not takeable: it reads act_qmaster and decides to write
+    * - commit startup repairs, start threads - not takeable, they write the spool
+    *
+    * Phase 0, before the spool is opened and before act_qmaster names this host, is never takeable, and with
+    * berkeleydb spooling no phase is, see ocs_qmaster_startup_phase().
+    */
+   constexpr bool startup_phase_takeable[] = {
+      false, // OPEN_SPOOL
+      true,  // READ_HOSTS
+      true,  // ENSURE_SLOTS
+      true,  // READ_QUEUES
+      true,  // QUEUES
+      true,  // READ_JOBS
+      true,  // JOBS
+      true,  // DEBIT
+      true,  // QINSTANCE_CACHES
+      true,  // READ_USERS
+      true,  // STRIP_USAGE
+      true,  // SHARETREE
+      true,  // CATEGORIES
+      true,  // UNIQUE_KEYS
+      false, // VERIFY
+      false, // COMMIT
+      false, // START_THREADS
+   };
+   static_assert(std::size(startup_phase_takeable) == static_cast<std::size_t>(OcsQmasterStartupPhase::COUNT),
+                 "one takeable flag per startup phase");
+
+   /**
+    * @brief Do the takeable phases follow the rule of startup_phase_takeable?
+    *
+    * Before VERIFY, a takeable phase must be followed only by takeable phases: a phase that is not takeable, i.e.
+    * that may write, makes every earlier phase not takeable as well. From VERIFY on no phase is takeable.
+    *
+    * @return true if the table follows the rule
+    */
+   constexpr bool
+   ocs_startup_takeable_table_is_valid() {
+      constexpr auto verify = static_cast<std::size_t>(OcsQmasterStartupPhase::VERIFY);
+      bool takeable_seen = false;
+      for (std::size_t i = 0; i < std::size(startup_phase_takeable); i++) {
+         if (i >= verify) {
+            if (startup_phase_takeable[i]) {
+               return false;
+            }
+         } else if (startup_phase_takeable[i]) {
+            takeable_seen = true;
+         } else if (takeable_seen) {
+            return false;
+         }
+      }
+      return true;
+   }
+   static_assert(ocs_startup_takeable_table_is_valid(),
+                 "a takeable phase may only be followed by takeable phases until VERIFY, see startup_phase_takeable");
+
 
    /// when each startup phase began, in microseconds; 0 for a phase not entered; main thread only
    uint64_t startup_phase_begin[static_cast<std::size_t>(OcsQmasterStartupPhase::COUNT)] = {};
 } // namespace
 
 /**
+ * @brief The test hook `SGE_TEST_STARTUP_STALL`: how long, and in which phase, the startup is held (CS-3623)
+ *
+ * The value is `<seconds>` to hold the qmaster at the end of its last load phase, right before VERIFY, or
+ * `<seconds>:<phase>` to hold it right after it entered the phase with that number (1 based, as the status shows
+ * it). A value that does not parse is ignored with a warning. Read once, by the main thread.
+ *
+ * @return the seconds, 0 for no hold, and the phase, 0 for the end of the last load phase
+ */
+static std::pair<unsigned int, uint32_t>
+ocs_qmaster_test_stall() {
+   static const std::pair<unsigned int, uint32_t> hook = []() -> std::pair<unsigned int, uint32_t> {
+      const char *text = getenv("SGE_TEST_STARTUP_STALL");
+      if (text == nullptr) {
+         return {0, 0};
+      }
+      const std::string_view value{text};
+      const std::size_t colon = value.find(':');
+      unsigned int seconds = 0;
+      uint32_t phase = 0;
+      if (!ocs::uti::parse_number(value.substr(0, colon), seconds) ||
+          (colon != std::string_view::npos && !ocs::uti::parse_number(value.substr(colon + 1), phase))) {
+         WARNING("SGE_TEST_STARTUP_STALL \"%s\" is no number or <number>:<phase>, it is ignored", text);
+         return {0, 0};
+      }
+      return {seconds, phase};
+   }();
+   return hook;
+}
+
+/**
  * @brief Enter a phase of the qmaster startup (CS-3623)
  *
- * Reports the phase to the startup progress, which the status of the starting qmaster shows, and records when it
- * began for ocs_qmaster_log_startup_phases(). Called by the main thread only.
+ * Reports the phase to the startup progress, which the status of the starting qmaster shows, together with whether
+ * the phase may be taken over (startup_phase_takeable), and records when it began for
+ * ocs_qmaster_log_startup_phases(). Called by the main thread only.
+ *
+ * With berkeleydb spooling no phase is takeable: the qmaster that takes over recovers the environment, which
+ * berkeleydb allows only while no other process uses it, and the qmaster taken over still has it open - its lock
+ * and buffer regions are shared files in the spool directory, and it goes on using them until it exits at VERIFY.
+ *
+ * For the testsuite, `SGE_TEST_STARTUP_STALL` with a phase holds the qmaster right after it entered that phase,
+ * see ocs_qmaster_test_stall().
  *
  * @param phase the phase
  */
@@ -877,7 +1092,15 @@ ocs_qmaster_startup_phase(const OcsQmasterStartupPhase phase) {
       ocs_startup_progress_begin(static_cast<uint32_t>(OcsQmasterStartupPhase::COUNT));
    }
    startup_phase_begin[index] = sge_get_gmt64();
-   ocs_startup_progress_phase(static_cast<uint32_t>(index + 1), startup_phase_names[index]);
+   // the spooling method is known from the bootstrap file before the first phase
+   static const bool berkeleydb = sge_strnullcmp(ocs::Bootstrap::get_spooling_method(), "berkeleydb") == 0;
+   ocs_startup_progress_phase(static_cast<uint32_t>(index + 1), startup_phase_names[index],
+                              startup_phase_takeable[index] && !berkeleydb);
+
+   // test hook: hold the qmaster right after it entered a phase, with a standing counter
+   if (const auto [stall, stall_phase] = ocs_qmaster_test_stall(); stall > 0 && stall_phase == index + 1) {
+      sleep(stall);
+   }
 }
 
 /**
@@ -969,20 +1192,40 @@ ocs_qmaster_add_pseudo_host(const char *name) {
  *
  * 4. The pid file is written.
  *
- * Until this function the qmaster writes only its runtime files: the lock and `act_qmaster` before the load, the
- * startup heartbeat. Not covered by the block, and documented as such: opening the spooling method (the spool
- * directories of classic spooling, the environment recovery of berkeleydb); the classic job reader, which removes
- * the files of a job it cannot read or whose number does not match its file name; and spool_transaction(), which
- * host_sync_exec_hostgroup() opens and commits empty at startup, as no cluster queue is read yet.
+ * Until this function the qmaster writes only its runtime files: the startup heartbeat and `act_qmaster` before the
+ * load, and its messages file; it removes the lock file before the load. Writes that bypass spool_write_object() wait as well: the removals of the classic
+ * job reader are deferred and run with the commit in step 2, and spool_transaction() calls no backend while the
+ * writes are blocked. Not covered, and therefore not takeable: opening the spooling method (the environment
+ * recovery of berkeleydb), see startup_phase_takeable.
  *
  * For the testsuite, `SGE_TEST_STARTUP_COMMIT_DELAY` holds the qmaster that many seconds before step 1, as a
- * qmaster that hangs after its load.
+ * qmaster that hangs after its load; it reports the phase VERIFY meanwhile. `SGE_TEST_STARTUP_STALL` holds it that
+ * many seconds before the phase VERIFY begins, as a qmaster that hangs in its last load phase, which sge_shadowd
+ * may take over; with a phase it holds it in that phase instead, see ocs_qmaster_test_stall().
+ * `SGE_TEST_STARTUP_GROW` makes it work that many seconds before VERIFY, one unit per second, as a qmaster whose
+ * long load makes progress.
  *
  * Exits the process on a failure.
  */
 void
 ocs_qmaster_commit_startup() {
    DENTER(TOP_LAYER);
+
+   // test hook: keep the qmaster in its last load phase with a growing counter, as a qmaster with a long load
+   if (const char *grow_text = getenv("SGE_TEST_STARTUP_GROW"); grow_text != nullptr) {
+      if (unsigned int grow = 0; ocs::uti::parse_number(grow_text, grow)) {
+         for (unsigned int i = 0; i < grow; i++) {
+            sleep(1);
+            ocs_startup_progress_tick();
+         }
+      } else {
+         WARNING("SGE_TEST_STARTUP_GROW \"%s\" is no number, it is ignored", grow_text);
+      }
+   }
+   // test hook: hold the qmaster in its last load phase, with a standing counter, as a qmaster that hangs there
+   if (const auto [stall, stall_phase] = ocs_qmaster_test_stall(); stall > 0 && stall_phase == 0) {
+      sleep(stall);
+   }
 
    ocs_qmaster_startup_phase(OcsQmasterStartupPhase::VERIFY);
 

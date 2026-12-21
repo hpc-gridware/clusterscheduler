@@ -63,8 +63,13 @@ Show full status information on each ping interval.
   * *3* The time measurement is not initialized.
   * *4* The qmaster is still starting up: it reads its spooled data and refuses clients for now with a
     "service not ready" that says so. Clients send their request again until their timeout is used up. The info
-    message then is the line `STARTING: ...` instead of the thread information. `qping` exits with 0 in this state,
-    the qmaster is running; *xxqs_name_sxx_shadowd(8)* does not take over from it.
+    message then is the startup progress instead of the thread information, for example
+    `STARTING: phase 8/17 (jobs: debit in queues and parallel environments) takeable 123456`: the current phase of
+    the startup, the number of phases, the name of the phase, the word `takeable` for a phase in which the qmaster
+    writes nothing outside its process, and, as the last word, a counter of the units of work done so far
+    (objects read, jobs debited, ...), which grows as long as the qmaster makes progress. `qping` exits with 0 in
+    this state, the qmaster is running; *xxqs_name_sxx_shadowd(8)* takes over from it only when the counter stands
+    still for xxQS_NAME_Sxx_STARTUP_STALL_TIME seconds in a takeable phase.
 
   **execd**:
   * *0* There is no unusual timing situation.

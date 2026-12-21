@@ -4007,9 +4007,12 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                   cl_com_handle_t *handle = connection->handler;
                   const char *application_info = "not available";
 
-                  /* we force a statistic update for qping client */
+                  /* we force a statistic update for qping client; sge_shadowd and a second sge_qmaster need the
+                   * current status and info as well, they evaluate the startup progress of a starting qmaster
+                   * (CS-3623); other components get the status of the last update and no info, as before */
                   if (connection->remote != nullptr) {
-                     if (connection->remote->comp_name == "qping") {
+                     if (connection->remote->comp_name == "qping" || connection->remote->comp_name == "shadowd" ||
+                         connection->remote->comp_name == "qmaster") {
                         cl_commlib_calculate_statistic(handle, true, &connection_list_lock);
                         if (!handle->statistic->application_info.empty()) {
                            application_info = handle->statistic->application_info.c_str();

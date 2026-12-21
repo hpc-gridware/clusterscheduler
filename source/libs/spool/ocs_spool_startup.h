@@ -46,6 +46,11 @@
  *
  * The list is used by the main thread of sge_qmaster only, before any other thread that reads or writes objects
  * runs. It is not thread safe.
+ *
+ * The classic job reader runs inside the dynamically loaded spooling library, which has its own copy of these
+ * functions. It reaches the state of sge_qmaster only because the executable exports its symbols (`-rdynamic` on
+ * Linux, where the spooling is loaded dynamically) and the library's calls bind to them, as its accesses to the
+ * master lists do; FreeBSD and macOS link the classic spooling statically.
  */
 
 #include <cstddef>

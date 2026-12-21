@@ -131,5 +131,9 @@
 #define MSG_GDI_QMASTER_NOT_READY_SUSUS         _MESSAGE(55026, _(SFN " using port " sge_u32 " on host " SFQ " did not accept the request within " sge_u32 " seconds: " SFNMAX))
 // CS-3522: the answer was lost and qmaster is starting up again; the request may have been executed, not resent
 #define MSG_GDI_QMASTER_RESTARTING_SUSS         _MESSAGE(55027, _(SFN " using port " sge_u32 " on host " SFQ " is starting up again and the answer to the request was lost, it may have been executed already and is not sent again: " SFNMAX))
+// CS-3623: sge_shadowd found the startup of the running qmaster stalled, and it still stands at the same counter
+// CS-3623: the qmaster sge_shadowd found stalled went on, or cannot be asked: when in doubt, no takeover
+#define MSG_GDI_TAKEOVER_STALLED_REFUSED_SU     _MESSAGE(55029, _("qmaster on host " SFQ " does not report its startup progress standing at " sge_u64 " any more, or cannot be asked: not taking over - terminating"))
+#define MSG_GDI_TAKEOVER_STALLED_MASTER_SU      _MESSAGE(55028, _("qmaster on host " SFQ " is still starting up, but its startup progress stands at " sge_u64 " as sge_shadowd found it: taking over"))
 
 // clang-format on

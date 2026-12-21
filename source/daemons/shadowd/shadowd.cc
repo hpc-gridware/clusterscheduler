@@ -45,6 +45,7 @@
  * `act_qmaster` file and probes whether the old qmaster is still listening -
  * so a qmaster that was merely slow does not get a second instance.
  */
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -62,6 +63,7 @@
 #include "uti/sge_bootstrap_files.h"
 #include "uti/sge_hostname.h"
 #include "uti/ocs_parse_number.h"
+#include "uti/ocs_startup_progress.h"
 #include "uti/sge_io.h"
 #include "uti/sge_log.h"
 #include "uti/sge_os.h"
@@ -126,9 +128,41 @@
  *
  * Added to #GET_ACTIVE_INTERVAL for the next round, so a qmaster that is
  * merely busy gets a second chance before its host is declared dead.
- * Overridable with `SGE_DELAY_TIME`.
+ * Overridable with `SGE_DELAY_TIME`. It does not have to cover the startup
+ * time of sge_qmaster: a qmaster that is starting up is watched through its
+ * startup progress (CS-3623).
  */
 #define DELAY_TIME          600
+
+/** @brief Seconds the startup progress of a starting qmaster may stand still before it is taken over (CS-3623)
+ *
+ * Counted from the first status request that found the counter at its value. Generous, as the spool is usually
+ * on NFS and a pause of the file server must never lead to a takeover. Overridable with
+ * `SGE_STARTUP_STALL_TIME`.
+ */
+#define STARTUP_STALL_TIME  300
+
+/** @brief What the status request to the previous master host found */
+struct ocs_shadowd_probe_t {
+   bool answered;     ///< the qmaster answered the status request
+   bool stallable;    ///< it is starting up, before its final phases: a standing counter means it hangs
+   uint64_t counter;  ///< the startup progress counter, if stallable
+   long runtime;      ///< seconds the qmaster runs, if it answered; a smaller value means another instance
+};
+
+/** @brief The startup progress of a starting qmaster, as the status requests found it (CS-3623) */
+struct ocs_shadowd_startup_watch_t {
+   bool watching;          ///< a starting qmaster is followed
+   std::string host;       ///< its host
+   uint64_t counter;       ///< the counter seen last
+   time_t since;           ///< when the counter was first seen at its value
+   time_t last_request;    ///< when the counter was seen last
+   int requests;           ///< how many requests in a row found the counter at its value
+   long runtime;           ///< the runtime it reported last
+};
+
+/// how many status requests in a row must find the counter of a starting qmaster at the same value (CS-3623)
+constexpr int OCS_SHADOWD_STALL_REQUESTS = 3;
 
 int main(int argc, char **argv);
 
@@ -148,7 +182,7 @@ host_in_file(const char *, const char *);
 static int
 parse_cmdline_shadowd(int argc, char **argv);
 
-static int
+static ocs_shadowd_probe_t
 shadowd_is_old_master_enrolled(int sge_test_heartbeat, int sge_qmaster_port, char *oldqmaster);
 
 /**
@@ -220,26 +254,29 @@ ocs_shadowd_status_framework(const char *qmaster_host, const int sge_qmaster_por
    DRETURN(true);
 }
 
-/** @brief Ask the previous master host whether its qmaster still answers
+/** @brief Ask the previous master host whether its qmaster still answers, and whether it is starting up
  *
- * Sends a status request (SIM) to the qmaster on @p oldqmaster through a handle of its own; the shadowd takes
- * over only if it gets no answer. The handle uses TLS if the bootstrap file demands it (CS-1577), before it
- * was always a TCP handle, and a qmaster with TLS never answered it. When the request cannot be sent at all, the
+ * Sends a status request (SIM) to the qmaster on @p oldqmaster through a handle of its own. A qmaster that does
+ * not answer is taken over. A qmaster that answers with status STARTING reports its startup progress counter
+ * in the info (CS-3623); the caller takes it over only when the counter stands still, and only in a phase the
+ * qmaster reports as takeable, see ocs_startup_progress_may_take_over().
+ * The handle uses TLS if the bootstrap file demands it (CS-1577). When the request cannot be sent at all, the
  * state of the qmaster is unknown: it counts as running and is not taken over, a later check asks again.
  *
  * @param sge_test_heartbeat value of SGE_TEST_HEARTBEAT_TIMEOUT; above 0 the qmaster counts as not running (tests)
  * @param sge_qmaster_port   port of the qmaster
  * @param oldqmaster         the previous master host
- * @return 1 if the qmaster answered or could not be asked, 0 if it did not answer
+ * @return whether the qmaster answered (or could not be asked), whether it may be taken over for a standing
+ *         counter, and its startup progress counter
  */
-static int
+static ocs_shadowd_probe_t
 shadowd_is_old_master_enrolled(int sge_test_heartbeat, int sge_qmaster_port, char *oldqmaster) {
    DENTER(TOP_LAYER);
 
    cl_com_handle_t *handle = nullptr;
    std::unique_ptr<cl_com_SIRM_t> status;
    int ret;
-   int is_up_and_running = 0;
+   ocs_shadowd_probe_t probe{false, false, 0, 0};
    int commlib_error = CL_RETVAL_OK;
 
    /*
@@ -248,20 +285,22 @@ shadowd_is_old_master_enrolled(int sge_test_heartbeat, int sge_qmaster_port, cha
     * has to be set!
     */
    if (sge_test_heartbeat > 0) {
-      DRETURN(is_up_and_running);
+      DRETURN(probe);
    }
 
    // when in doubt, no takeover: a request that cannot be sent says nothing about the qmaster
    cl_framework_t framework = CL_CT_TCP;
    if (std::string reason; !ocs_shadowd_status_framework(oldqmaster, sge_qmaster_port, framework, reason)) {
       ocs_shadowd_log_status_unknown(oldqmaster, reason.c_str());
-      DRETURN(1);
+      probe.answered = true;
+      DRETURN(probe);
    }
    handle = cl_com_create_handle(&commlib_error, framework, CL_CM_CT_MESSAGE, false, sge_qmaster_port, CL_TCP_DEFAULT,
                                  to_cstr(SHADOWD), 0, 1, 0);
    if (handle == nullptr) {
       ocs_shadowd_log_status_unknown(oldqmaster, cl_get_error_text(commlib_error));
-      DRETURN(1);
+      probe.answered = true;
+      DRETURN(probe);
    }
 
    DPRINTF("Try to send status information message to previous master host " SFQ " to port %d\n", oldqmaster,
@@ -269,21 +308,88 @@ shadowd_is_old_master_enrolled(int sge_test_heartbeat, int sge_qmaster_port, cha
    ret = cl_commlib_get_endpoint_status(handle, oldqmaster, to_cstr(QMASTER), 1, status);
    if (ret != CL_RETVAL_OK) {
       DPRINTF("cl_commlib_get_endpoint_status() returned " SFN4 "\n", cl_get_error_text(ret));
-      is_up_and_running = 0;
       DPRINTF("old qmaster not responding - No master found\n");
    } else {
       DPRINTF("old qmaster is still running\n");
-      is_up_and_running = 1;
+      probe.answered = true;
    }
 
    if (status != nullptr) {
       DPRINTF("endpoint is up since %ld seconds and has status %ld\n", status->runtime, status->application_status);
+      // a starting qmaster whose progress cannot be read counts as running, as before CS-3623
+      probe.runtime = status->runtime;
+      if (probe.answered && status->info &&
+          ocs_startup_progress_may_take_over(status->application_status, status->info->c_str(), nullptr,
+                                             &probe.counter)) {
+         probe.stallable = true;
+         DPRINTF("old qmaster is starting up, startup progress " SFN "\n", status->info->c_str());
+      }
       status.reset();
    }
 
    cl_commlib_shutdown_handle(handle, false);
 
-   DRETURN(is_up_and_running);
+   DRETURN(probe);
+}
+
+/**
+ * @brief Decide from a status request whether the previous qmaster is alive (CS-3623)
+ *
+ * - A qmaster that did not answer is dead and is taken over, as before.
+ * - A qmaster that answered with status STARTING is alive as long as its startup progress counter moves. When
+ *   the counter stood still for @p stall_time seconds, the qmaster hangs while it loads and is taken over. The
+ *   time is counted from the first status request that found the counter at its value, so a loading qmaster is
+ *   never taken over, however long its startup takes. The qmaster that is started then takes over only if the
+ *   counter still stands at that value (#OCS_SHADOWD_STALLED_COUNTER_ENV).
+ *   The counter must also have been found at its value by at least #OCS_SHADOWD_STALL_REQUESTS requests in a row.
+ * - A starting qmaster in a phase it does not mark as takeable writes to its spool or may just have decided to;
+ *   it is alive whatever its counter does, because a second master would write concurrently.
+ * - Any other answer, and a request that could not be sent, means alive.
+ *
+ * The watch starts anew for another host, for another instance of qmaster, which reports a smaller runtime, and
+ * after a gap of more than two check intervals between two requests: the shadowd itself was held up, e.g. by the
+ * file server, and the time without requests says nothing about the qmaster.
+ *
+ * @param probe what the status request found
+ * @param now the time of the request
+ * @param check_interval seconds between two requests while a starting qmaster is followed
+ * @param stall_time seconds the counter may stand still
+ * @param oldqmaster the previous master host
+ * @param[in,out] watch the startup progress found by the earlier requests
+ * @return true if the qmaster is alive, false if it is to be taken over
+ */
+static bool
+ocs_shadowd_old_master_is_alive(const ocs_shadowd_probe_t &probe, const time_t now, const int check_interval,
+                                const int stall_time, const char *oldqmaster, ocs_shadowd_startup_watch_t &watch) {
+   DENTER(TOP_LAYER);
+
+   if (!probe.answered) {
+      watch.watching = false;
+      DRETURN(false);
+   }
+   if (!probe.stallable) {
+      watch.watching = false;
+      DRETURN(true);
+   }
+   if (!watch.watching || probe.counter != watch.counter || probe.runtime < watch.runtime ||
+       watch.host != oldqmaster || now - watch.last_request > 2 * check_interval) {
+      watch.watching = true;
+      watch.host = oldqmaster;
+      watch.counter = probe.counter;
+      watch.since = now;
+      watch.last_request = now;
+      watch.requests = 1;
+      watch.runtime = probe.runtime;
+      DRETURN(true);
+   }
+   watch.runtime = probe.runtime;
+   watch.last_request = now;
+   watch.requests++;
+   if (now - watch.since < stall_time || watch.requests < OCS_SHADOWD_STALL_REQUESTS) {
+      DRETURN(true);
+   }
+   WARNING(MSG_SHADOWD_STARTUPSTALLED_SLI, oldqmaster, watch.counter, static_cast<int>(now - watch.since));
+   DRETURN(false);
 }
 
 /*----------------------------------------------------------------------------*/
@@ -306,6 +412,8 @@ main(int argc, char **argv) {
    int latest_heartbeat = 0;
    int ret = 0;
    int delay = 0;
+   // CS-3623: the startup progress of a previous qmaster that answered with status STARTING
+   ocs_shadowd_startup_watch_t startup_watch{false, "", 0, 0, 0, 0, 0};
 /*    const char *cp; */
    char shadowd_pidfile[SGE_PATH_MAX];
    pid_t shadowd_pid;
@@ -315,6 +423,7 @@ main(int argc, char **argv) {
    static int check_interval = CHECK_INTERVAL;
    static int get_active_interval = GET_ACTIVE_INTERVAL;
    static int delay_time = DELAY_TIME;
+   static int startup_stall_time = STARTUP_STALL_TIME;
    static int sge_test_heartbeat = 0;
 
    char binpath[SGE_PATH_MAX];
@@ -339,6 +448,13 @@ main(int argc, char **argv) {
       from_env("SGE_CHECK_INTERVAL", check_interval);
       from_env("SGE_GET_ACTIVE_INTERVAL", get_active_interval);
       from_env("SGE_DELAY_TIME", delay_time);
+      from_env("SGE_STARTUP_STALL_TIME", startup_stall_time);
+      // a stall time of 0 would take over a starting qmaster at the second request; at least two check intervals
+      // and at least a minute (CS-3623)
+      if (const int lower_bound = std::max(2 * check_interval, 60); startup_stall_time < lower_bound) {
+         WARNING(MSG_SHADOWD_STALLTIMETOOSMALL_II, startup_stall_time, lower_bound);
+         startup_stall_time = lower_bound;
+      }
       from_env("SGE_TEST_HEARTBEAT_TIMEOUT", sge_test_heartbeat);
    }
 
@@ -479,9 +595,14 @@ main(int argc, char **argv) {
           * now  = current time
           * last = last check time
           */
-         if ((now - last) >= (get_active_interval + delay)) {
+         // a starting qmaster is asked again after every check interval, so that its counter is followed closely
+         if ((now - last) >= (startup_watch.watching ? check_interval : get_active_interval + delay)) {
 
             delay = 0;
+            if (last_heartbeat != heartbeat) {
+               // the heartbeat moves: the qmaster has finished its startup
+               startup_watch.watching = false;
+            }
             if (last_heartbeat == heartbeat) {
                DPRINTF("heartbeat not changed since seconds: " sge_u32 "\n", static_cast<uint32_t>(now - last));
                delay = delay_time; /* set delay time */
@@ -506,9 +627,18 @@ main(int argc, char **argv) {
                      latest_heartbeat = get_qmaster_heartbeat(QMASTER_HEARTBEAT_FILE, 30);
                      /* TODO: what do we when there is a timeout ??? */
                      DPRINTF("old qmaster name in act_qmaster and old heartbeat\n");
-                     if (!compare_qmaster_names(bootstrap_get_act_qmaster_file(), oldqmaster) &&
-                         !shadowd_is_old_master_enrolled(sge_test_heartbeat, sge_get_qmaster_port(nullptr), oldqmaster) &&
-                         (latest_heartbeat == heartbeat)) {
+                     bool take_over = false;
+                     ocs_shadowd_probe_t probe{false, false, 0, 0};
+                     if (!compare_qmaster_names(bootstrap_get_act_qmaster_file(), oldqmaster)) {
+                        probe = shadowd_is_old_master_enrolled(sge_test_heartbeat, sge_get_qmaster_port(nullptr),
+                                                               oldqmaster);
+                        // the time of the request, not of the start of the round: the round may have waited
+                        take_over = !ocs_shadowd_old_master_is_alive(probe, time(nullptr), check_interval,
+                                                                     startup_stall_time, oldqmaster, startup_watch) &&
+                                    latest_heartbeat == heartbeat;
+                     }
+                     if (take_over) {
+                        startup_watch.watching = false;
                         // SGE_PREFIX and the program name are constants, no fixed buffer needed
                         std::string qmaster_name = std::string(SGE_PREFIX) + to_cstr(QMASTER);
                         DPRINTF("qmaster_name: " SFN "\n", qmaster_name.c_str());
@@ -529,11 +659,19 @@ main(int argc, char **argv) {
                            err = 2;
                         }
 
+                        // a qmaster that still answers is taken over only for a standing counter: the new qmaster
+                        // gets the counter and takes over only if it still stands there (CS-3623)
+                        if (probe.answered) {
+                           setenv(OCS_SHADOWD_STALLED_COUNTER_ENV, std::to_string(probe.counter).c_str(), 1);
+                        }
                         sge_switch2start_user();
                         ret = startprog(out, err, nullptr, binpath, qmaster_name.data(), nullptr);
                         sge_switch2admin_user();
+                        unsetenv(OCS_SHADOWD_STALLED_COUNTER_ENV);
                         if (ret) {
                            ERROR(SFNMAX, MSG_SHADOWD_CANTSTARTQMASTER);
+                           // no qmaster releases the lock: release it, so that this or another shadowd can try again
+                           qmaster_unlock(QMASTER_LOCK_FILE);
                         }
                         close(out);
                      } else {
@@ -546,6 +684,10 @@ main(int argc, char **argv) {
                      WARNING(MSG_SHADOWD_DELAYINGSHADOWFUNCFORXSECONDS_I, delay);
                   }
                }
+            }
+            // a starting qmaster is followed without the delay, see above
+            if (startup_watch.watching) {
+               delay = 0;
             }
             /* Begin a new interval, set timers and hearbeat to current values */
             last = now;

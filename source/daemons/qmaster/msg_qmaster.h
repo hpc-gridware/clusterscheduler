@@ -826,5 +826,9 @@
 #define MSG_QMASTER_STARTUP_COMMITFAILED       _MESSAGE(34047, _("cannot write the objects repaired at startup to the spool"))
 #define MSG_QMASTER_STARTUP_COMMITTED_U        _MESSAGE(34048, _("objects repaired at startup: " sge_u32))
 #define MSG_QMASTER_STARTUP_PHASES_LS          _MESSAGE(34049, _("startup progress " sge_u64 " units, phases in s: " SFNMAX))
+// CS-3623: the stalled qmaster went on while this one took over, it may have verified its own name already
+#define MSG_QMASTER_TAKEOVER_LOST_S            _MESSAGE(34050, _("the qmaster on " SFQ " went on with its startup or cannot be asked while this one took over, act_qmaster names it again, exiting"))
+// CS-3623: started to take over, but act_qmaster does not name the qmaster that prepare_enroll() checked
+#define MSG_QMASTER_TAKEOVER_NOACTQMASTER_S    _MESSAGE(34051, _("act_qmaster cannot be read or does not name the qmaster on " SFQ " that sge_shadowd found stalled any more: not taking over, exiting"))
 
 // clang-format on

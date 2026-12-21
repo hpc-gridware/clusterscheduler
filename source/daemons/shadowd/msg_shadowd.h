@@ -53,5 +53,9 @@
 #define MSG_SHADOWD_NOTASHADOWMASTERFILE_S                     _MESSAGE(35009, _("this is not in shadow master file " PFQMAX))
 // CS-1577: when the status request cannot even be sent, the state of qmaster is unknown and it is not taken over
 #define MSG_SHADOWD_STATUSUNKNOWN_SS                           _MESSAGE(35010, _("cannot ask the qmaster on " SFQ " whether it still runs, it is not taken over: " SFNMAX))
+// CS-3623: a qmaster that is starting up is taken over only when its startup progress stands still
+#define MSG_SHADOWD_STARTUPSTALLED_SLI                         _MESSAGE(35011, _("qmaster on " SFQ " is starting up, but its startup progress stood still at " sge_u64 " for %d seconds"))
+// CS-3623: a stall time below the lower bound would take over a qmaster at its second status request
+#define MSG_SHADOWD_STALLTIMETOOSMALL_II                       _MESSAGE(35012, _("SGE_STARTUP_STALL_TIME %d is below the lower bound, using %d seconds"))
 
 // clang-format on
