@@ -1521,12 +1521,9 @@ int main(int argc, const char **argv) {
          JOB_TYPE_SET_BINARY(jb_type);
          job->set<JB_type>(jb_type);
 
-         /* CS-2153 / Bug 1255: qrsh_starter's join_command() decides quoting
-          * heuristically — single-arg invocations (`qrsh 'echo $VAR'`) are
-          * plain-joined so $VAR expands; multi-arg invocations
-          * (`qrsh -b y /bin/sh -c "echo a; echo b"`) are shell-quoted so the
-          * argv boundaries survive bash's re-tokenisation.  No client-side
-          * signal needed.
+         /* A binary command still runs in the user's shell, which parses the
+          * joined command line again, like rsh and ssh do (CS-3631); only
+          * -noshell keeps the argument boundaries.
           */
       } else {
          DPRINTF("handling script submission\n");

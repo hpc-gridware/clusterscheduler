@@ -459,91 +459,29 @@ static std::vector<char *> split_command(char *command) {
 }
 
 /**
- * @brief Wrap @p arg in POSIX-shell single quotes so it survives `bash -c`
- *        re-tokenization as exactly one token.
+ * @brief Join @p argv into a single command line for `<shell> -c`
  *
- * Single-quoting is fully literal in POSIX shells — every character (including
- * space, dollar, backtick, semicolon, ampersand, star, double quote and
- * backslash) is taken verbatim — except for the single quote
- * itself, which cannot appear inside single quotes. We split the quoted run at
- * each literal single quote and splice in `'\''` (close-quote, escaped-quote,
- * re-open-quote), the standard idiom used by GNU `shquote`, Python's
- * `shlex.quote`, etc.
+ * The arguments are joined with a single blank in between and are not quoted,
+ * so the shell parses the resulting command line again, like rsh and ssh do
+ * with the command they run on the remote host. Callers rely on this:
+ * `qrsh echo '$HOSTNAME'` expands the variable on the execution host, and
+ * MPI launchers pass quoted paths and shell command lines, split over several
+ * arguments, to `qrsh -inherit`.
  *
- * Worst-case length: every input char becomes `'\''` (4 chars), plus the
- * outer opening/closing `'` → 4n + 2.
- *
- * CS-2153: required so that `qrsh -b y` invocations whose argv contains spaces
- * or shell metacharacters (e.g. `qrsh -b y /bin/sh -c "echo a; echo b"`)
- * preserve the original word boundaries when join_command rebuilds the command
- * string for `bash -c`.
- *
- * @param arg the argument to quote, nullptr is quoted like an empty string
- * @return the quoted argument
- */
-static std::string shell_quote(const char *arg) {
-   if (arg == nullptr) {
-      arg = "";
-   }
-   std::string quoted;
-   quoted.reserve(4 * strlen(arg) + 2);
-   quoted += '\'';
-   for (const char *s = arg; *s != '\0'; s++) {
-      if (*s == '\'') {
-         /* end run, escape literal quote, restart run */
-         quoted += "'\\''";
-      } else {
-         quoted += *s;
-      }
-   }
-   quoted += '\'';
-   return quoted;
-}
-
-/**
- * @brief Join @p argv into a single command string suitable for `bash -c`.
- *
- * Two competing requirements that cannot both be satisfied by a single
- * quoting scheme:
- *
- *  - CS-2153: when @p argc > 1 the user typically did
- *    `qrsh -b y /bin/sh -c "echo a; echo b"`; the third argv element contains
- *    shell metacharacters that must NOT be re-tokenised by bash.  We wrap
- *    each element in POSIX-shell single quotes via shell_quote() so the
- *    boundaries survive `bash -c`.
- *
- *  - Bug 1255: when @p argc == 1 the user typically wrote a single string
- *    such as `qrsh 'echo $VAR'` and expects bash to expand `$VAR` on the
- *    remote.  Wrapping the single argument in literal single quotes would
- *    kill that expansion (bash would treat the whole thing as one literal
- *    command name).  We plain-pass the single element so bash parses it
- *    normally — the long-standing pre-CS-2153 behaviour.
- *
- * The argc==1 / argc>1 split is a heuristic, not a perfect signal: a single
- * binary path containing a literal space (`qrsh "/path/with spaces.sh"`)
- * still tokenises wrong under bash.  That edge case was also broken
- * pre-CS-2153 and is far rarer than the shell-line case.
+ * Whoever needs the argument boundaries kept uses `qrsh -noshell`, which
+ * calls execvp() with the arguments as they are and never gets here.
  *
  * @param argc number of arguments in @p argv, at least 1 (the caller exits before on 0)
  * @param argv the arguments, a nullptr element is joined like an empty string
- * @return the command string, empty when @p argc is not positive
+ * @return the command line, empty when @p argc is not positive
  */
 static std::string join_command(const int argc, char **argv) {
    std::string buffer;
-   if (argc <= 0) {
-      return buffer;
-   }
-
-   const bool quote_args = (argc > 1);
    for (int i = 0; i < argc; i++) {
       if (i > 0) {
          buffer += ' ';
       }
-      if (quote_args) {
-         buffer += shell_quote(argv[i]);
-      } else {
-         buffer += argv[i] != nullptr ? argv[i] : "";
-      }
+      buffer += argv[i] != nullptr ? argv[i] : "";
    }
 
    return buffer;

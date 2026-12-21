@@ -59,6 +59,12 @@ by default. The two cases are configured separately: *rsh_daemon* and *rsh_comma
 *rlogin_daemon* and *rlogin_command* when none is, both in the global and local configuration settings of 
 xxqs_name_sxx_conf(5). See INTERACTIVE JOBS OVER SSH under EXAMPLES below.
 
+As rsh(1) and ssh(1) do, `qrsh` joins the command and its arguments with blanks into one command
+line and runs it with `-c` in the user's login shell on the execution host. The shell parses this
+command line again: quotes are removed, variables and wildcards are expanded on the execution host,
+and characters like `;`, `&&` or `>` take effect there. This also applies to tasks started with
+`qrsh -inherit`. To pass the arguments to the command unchanged, use the `-noshell` option.
+
 `qrsh` jobs can only run in INTERACTIVE queues unless the option `-now no` is used (see below). They can also only be 
 run if the xxqs_name_sxx_execd(8) is running under the root account.
 
@@ -1223,6 +1229,11 @@ This option can only be used if no shell-specific command line parsing is requir
 shell syntax like environment variable substitution or (back) quoting, a shell must be started. In this case, either 
 do not use the *-noshell* option or include the shell call in the command line.
 
+`-noshell` is also the way to keep the boundaries of the arguments: the command is started with
+exactly the arguments given to `qrsh`, even if an argument contains blanks or shell syntax. Without
+`-noshell`, the arguments are joined into one command line that the shell parses again, so such an
+argument is split up or interpreted.
+
 Example:
 
     qrsh echo '$HOSTNAME'  
@@ -1230,6 +1241,13 @@ Example:
 Alternative call with the `-noshell` option  
 
     qrsh -noshell /bin/tcsh -f -c 'echo $HOSTNAME'
+
+Running a shell command line that is passed as a single argument:
+
+    qrsh -noshell /bin/sh -c 'sleep 60; echo done'
+
+Without `-noshell`, the shell on the execution host gets the command line
+`/bin/sh -c sleep 60; echo done` and runs `sleep` without an argument.
 
 ## -nostdin 
 
