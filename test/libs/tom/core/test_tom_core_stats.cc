@@ -523,7 +523,7 @@ int main(int argc, char *argv[]) {
         "free it, then create and free a second list without searching it"},
        "no table before the first lookup; then one table per searched field built lazily, one insert per "
        "element, one lookup per search; the first list frees its tables as used, the second frees none",
-       {{"MSR-03", "covers"}, {"LZY-01", "covers"}}, {1, 2, 3, 4}, test_hash_tables},
+       {{"MSR-03", "prepares"}, {"LZY-01", "covers"}}, {1, 2, 3, 4}, test_hash_tables},
       {"STATS-02", "descriptor copies, the registry and positional lookups",
        "the statistics build counts descriptor copies, registry misses and hits, and the field reads that "
        "need the linear search of a reduced descriptor",
@@ -531,7 +531,7 @@ int main(int argc, char *argv[]) {
         "read a field of a reduced element", "read the same field of a full element"},
        "the full type copies and registers nothing; the reduction is one miss with its bytes and one hit, both "
        "selections share it, and the peak covers it; neither the reduced nor the full read searches the entries",
-       {{"MSR-03", "covers"}, {"PRF-03", "prepares"}, {"PRF-04", "unit level"}}, {5, 6, 19}, test_descriptors},
+       {{"MSR-03", "prepares"}, {"PRF-03", "prepares"}, {"PRF-04", "unit level"}}, {5, 6, 19}, test_descriptors},
       {"STATS-03", "packing and unpacking",
        "the statistics build counts packed descriptors, elements and value bytes, and unpacked lists with "
        "their time, but nothing in counting mode",
@@ -540,7 +540,7 @@ int main(int argc, char *argv[]) {
        "counting adds nothing; packing adds one type reference of three words, the elements and the value "
        "bytes of each field; unpacking adds the list, its elements and its time and builds no descriptor; the "
        "reduction is defined once and referenced once in the buffer",
-       {{"MSR-03", "covers"}, {"PRF-03", "prepares"}}, {9, 10, 11, 12, 20}, test_packing},
+       {{"MSR-03", "prepares"}, {"PRF-03", "prepares"}}, {9, 10, 11, 12, 20}, test_packing},
       {"STATS-05", "lookups below the threshold",
        "a lookup on a list shorter than the threshold is counted as a linear search, with the list length",
        {"raise the threshold above the list length", "look an element up"},
@@ -553,6 +553,6 @@ int main(int argc, char *argv[]) {
         "write them a second time"},
        "one JSON document with the counters per class, type and field, both threads in it and no counter of 0; "
        "a second dump does not overwrite the first",
-       {{"MSR-03", "covers"}}, {13, 14, 15, 16}, test_merge_and_write},
+       {{"MSR-03", "prepares"}}, {13, 14, 15, 16}, test_merge_and_write},
    });
 }
