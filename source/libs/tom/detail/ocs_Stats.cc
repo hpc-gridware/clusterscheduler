@@ -73,7 +73,8 @@ namespace {
       "hash_build_lazy", "lookup_linear", "lookup_len_lt4", "lookup_len_lt8", "lookup_len_lt16",
       "lookup_len_lt32", "lookup_len_lt64", "lookup_len_lt128", "lookup_len_ge128",
       "descr_intern_hit", "descr_intern_new", "descr_intern_new_b", "descr_private", "descr_private_b",
-      "descr_pack_type_ref", "descr_pack_table_def", "descr_pack_table_ref"
+      "descr_pack_type_ref", "descr_pack_table_def", "descr_pack_table_ref",
+      "hash_build_check"
    };
 
    using Counters = std::array<uint64_t, NUM_COUNTERS>;
@@ -119,6 +120,7 @@ namespace {
    thread_local Table *own_table = nullptr;  ///< the calling thread's table, created on first use
    thread_local bool own_retired = false;    ///< the calling thread's table was merged already
    thread_local char own_class[64] = "";     ///< the calling thread's class, set when merged
+   thread_local int check_depth = 0;         ///< nesting depth of the calling thread's check scopes
 
    /**
     * @brief Merge a table into another one
@@ -347,6 +349,18 @@ namespace ocs::tom::stats {
       }
       const auto it = own_table->find(make_key(type, nm));
       return it == own_table->end() ? 0 : it->second[c];
+   }
+
+   CheckScope::CheckScope() noexcept {
+      check_depth++;
+   }
+
+   CheckScope::~CheckScope() {
+      check_depth--;
+   }
+
+   bool in_check() {
+      return check_depth != 0;
    }
 
    uint64_t now_ns() {

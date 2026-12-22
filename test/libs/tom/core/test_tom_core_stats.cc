@@ -33,6 +33,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -118,14 +119,18 @@ static uint64_t field_count(const int nm, const Counter c) {
  * @brief Build the test list: LIST_SIZE elements, names e0..., groups 0 to 2
  *
  * The duplicate key checks of a debug build look up the unique field on every
- * insert, which would build its table and count those lookups. They are
- * suspended while the list is filled, so the counters show only what a
- * scenario does, as in a release build.
+ * insert, which builds its table. Unless @p checked, they are suspended while
+ * the list is filled, so the counters show only what a scenario does, as in a
+ * release build.
  *
+ * @param checked true to fill the list with the duplicate key checks of a debug build running
  * @return the list
  */
-static ocs::tom::RawListPtr make_list() {
-   const ocs::tom::UniqueCheckSuspension no_unique_check;
+static ocs::tom::RawListPtr make_list(const bool checked = false) {
+   std::optional<ocs::tom::UniqueCheckSuspension> no_unique_check;
+   if (!checked) {
+      no_unique_check.emplace();
+   }
    auto lp = ocs::tom::RawListPtr::create(ST_Type, ocs::tom::Hashing::On, "stats");
    for (int i = 0; i < LIST_SIZE; i++) {
       auto ep = ocs::tom::RawElementPtr::create(ST_Type);
@@ -322,6 +327,72 @@ static void test_threshold() {
          field_count(ST_name, ocs::tom::stats::HASH_CREATE) == create);
    CHECK(18, "the lookup is counted in the bucket of the list length",
          field_count(ST_name, ocs::tom::stats::LOOKUP_LEN_LT16) == len + 1);
+   ocs::tom::detail::hash_set_min_elems(0);
+}
+
+/**
+ * @brief The lookups on a field counted in all length buckets
+ * @param nm the field
+ * @return the sum of its lookup_len_* counters
+ */
+static uint64_t len_count(const int nm) {
+   uint64_t sum = 0;
+   for (int c = ocs::tom::stats::LOOKUP_LEN_LT4; c <= ocs::tom::stats::LOOKUP_LEN_GE128; c++) {
+      sum += field_count(nm, static_cast<Counter>(c));
+   }
+   return sum;
+}
+
+/**
+ * @brief STATS-06: the duplicate key checks of a debug build are not counted as the program's lookups
+ *
+ * In a release build the checks do not exist; the scenario then expects no table before the first
+ * lookup, as STATS-01 does.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void test_debug_checks() {
+#ifdef ENABLE_DEBUG_CHECKS
+   constexpr uint64_t checks = 1;
+#else
+   constexpr uint64_t checks = 0;
+#endif
+   const uint64_t create = field_count(ST_name, ocs::tom::stats::HASH_CREATE);
+   const uint64_t lazy = field_count(ST_name, ocs::tom::stats::HASH_BUILD_LAZY);
+   const uint64_t by_check = field_count(ST_name, ocs::tom::stats::HASH_BUILD_CHECK);
+   const uint64_t lookup = field_count(ST_name, ocs::tom::stats::HASH_LOOKUP);
+   const uint64_t linear = field_count(ST_name, ocs::tom::stats::LOOKUP_LINEAR);
+   const uint64_t len = len_count(ST_name);
+   const uint64_t used = field_count(ST_name, ocs::tom::stats::HASH_FREE_USED);
+   const uint64_t unused = field_count(ST_name, ocs::tom::stats::HASH_FREE_UNUSED);
+
+   auto lp = make_list(true);
+   CHECK(21, "the checks count no lookup and no list length; a table they build counts as built by a check",
+         field_count(ST_name, ocs::tom::stats::HASH_LOOKUP) == lookup &&
+         field_count(ST_name, ocs::tom::stats::LOOKUP_LINEAR) == linear && len_count(ST_name) == len &&
+         field_count(ST_name, ocs::tom::stats::HASH_BUILD_LAZY) == lazy &&
+         field_count(ST_name, ocs::tom::stats::HASH_BUILD_CHECK) == by_check + checks &&
+         field_count(ST_name, ocs::tom::stats::HASH_CREATE) == create + checks);
+
+   const ocs::tom::ConstRawElement found = lp->find_first(ST_name, "e3");
+   CHECK(22, "the program's first lookup is counted; it builds the table only where no check built it",
+         found && field_count(ST_name, ocs::tom::stats::HASH_LOOKUP) == lookup + 1 &&
+         len_count(ST_name) == len + 1 &&
+         field_count(ST_name, ocs::tom::stats::HASH_BUILD_LAZY) == lazy + 1 - checks &&
+         field_count(ST_name, ocs::tom::stats::HASH_CREATE) == create + 1);
+
+   lp.reset();
+   lp = make_list(true);
+   lp.reset();
+   CHECK(23, "a table the program looked up is freed as used, one only a check looked up as unused",
+         field_count(ST_name, ocs::tom::stats::HASH_FREE_USED) == used + 1 &&
+         field_count(ST_name, ocs::tom::stats::HASH_FREE_UNUSED) == unused + checks);
+
+   ocs::tom::detail::hash_set_min_elems(LIST_SIZE + 1);
+   lp = make_list(true);
+   CHECK(24, "below the threshold the checks count no linear search and no list length",
+         field_count(ST_name, ocs::tom::stats::LOOKUP_LINEAR) == linear && len_count(ST_name) == len + 1);
+   lp.reset();
    ocs::tom::detail::hash_set_min_elems(0);
 }
 
@@ -554,6 +625,15 @@ int main(int argc, char *argv[]) {
        "the element is found, one linear search and one lookup in the length bucket are counted, no table "
        "is built",
        {{"LZY-04", "covers"}}, {17, 18}, test_threshold},
+      {"STATS-06", "the duplicate key checks of a debug build",
+       "the lookups the duplicate key checks of a debug build make on every insert are not counted as the "
+       "program's; a table they build is counted apart from the tables built by a first lookup",
+       {"fill a list with the checks running", "look an element up", "free it, then fill and free a second list "
+        "without looking anything up", "fill a list below the threshold"},
+       "no lookup, list length or linear search from the checks; in a debug build one table built by a check "
+       "and freed as unused when only the check used it; the program's lookup counted once, and in a release "
+       "build it builds the table",
+       {{"MSR-03", "prepares"}}, {21, 22, 23, 24}, test_debug_checks},
       {"STATS-04", "threads are merged by class and written out",
        "the counters of ended threads add up per thread class and are written as one JSON document per dump",
        {"create, search and pack the same list in two threads of one class", "write the counters into a new directory",

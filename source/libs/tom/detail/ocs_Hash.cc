@@ -673,6 +673,10 @@ tom_htable ocs::tom::detail::hash_build(const ocs::tom::ListData *lp, const int 
  * use the winner's. A table that exists is kept when the list shrinks below
  * the threshold.
  *
+ * In a statistics build a lookup made inside a duplicate key check
+ * (ocs::tom::stats::CheckScope) books no lookup length and no linear search,
+ * and a table it builds counts as `hash_build_check`, not as `hash_build_lazy`.
+ *
  * @param lp the list, not nullptr
  * @param pos position of the field in the list's descriptor
  * @return the table, or nullptr when the list is to be searched linearly
@@ -688,14 +692,18 @@ tom_htable ocs::tom::detail::hash_lookup_table(const ocs::tom::ListData *lp, con
    const uint32_t nelem = lp->nelem;
    TOM_STATS_CODE(
       const int nm = lp->descr[pos].nm;
+      // the lookups of a duplicate key check are not the program's
+      const bool check = ocs::tom::stats::in_check();
       // the list length at lookup time, for choosing the threshold
-      ocs::tom::stats::add_field(nm, nelem < 4 ? ocs::tom::stats::LOOKUP_LEN_LT4 :
-                                     nelem < 8 ? ocs::tom::stats::LOOKUP_LEN_LT8 :
-                                     nelem < 16 ? ocs::tom::stats::LOOKUP_LEN_LT16 :
-                                     nelem < 32 ? ocs::tom::stats::LOOKUP_LEN_LT32 :
-                                     nelem < 64 ? ocs::tom::stats::LOOKUP_LEN_LT64 :
-                                     nelem < 128 ? ocs::tom::stats::LOOKUP_LEN_LT128 :
-                                     ocs::tom::stats::LOOKUP_LEN_GE128, 1);
+      if (!check) {
+         ocs::tom::stats::add_field(nm, nelem < 4 ? ocs::tom::stats::LOOKUP_LEN_LT4 :
+                                        nelem < 8 ? ocs::tom::stats::LOOKUP_LEN_LT8 :
+                                        nelem < 16 ? ocs::tom::stats::LOOKUP_LEN_LT16 :
+                                        nelem < 32 ? ocs::tom::stats::LOOKUP_LEN_LT32 :
+                                        nelem < 64 ? ocs::tom::stats::LOOKUP_LEN_LT64 :
+                                        nelem < 128 ? ocs::tom::stats::LOOKUP_LEN_LT128 :
+                                        ocs::tom::stats::LOOKUP_LEN_GE128, 1);
+      }
    )
 
    tom_hash_slot *slot = list_hash_slot(lp, pos);
@@ -708,7 +716,7 @@ tom_htable ocs::tom::detail::hash_lookup_table(const ocs::tom::ListData *lp, con
                             : type == MT_STRING ? ocs::tom::detail::string_min_elems()
                                                : ocs::tom::detail::hash_min_elems;
    if (nelem < min_elems) {
-      TOM_STATS_FIELD(nm, LOOKUP_LINEAR, 1);
+      TOM_STATS_FIELD(nm, LOOKUP_LINEAR, check ? 0 : 1);
       return nullptr;
    }
 
@@ -728,7 +736,8 @@ tom_htable ocs::tom::detail::hash_lookup_table(const ocs::tom::ListData *lp, con
       return nullptr;
    }
    if (slot->ht.compare_exchange_strong(ht, fresh, std::memory_order_acq_rel, std::memory_order_acquire)) {
-      TOM_STATS_FIELD(nm, HASH_BUILD_LAZY, 1);
+      TOM_STATS_FIELD(nm, HASH_BUILD_LAZY, check ? 0 : 1);
+      TOM_STATS_FIELD(nm, HASH_BUILD_CHECK, check ? 1 : 0);
       return fresh;
    }
    // another reader published its table first; ht now holds that one
@@ -1061,6 +1070,9 @@ void ocs::tom::detail::hash_remove_elem(const ocs::tom::ElementData *ep) {
  * necessary data for consecutive calls of ocs::tom::detail::hash_next() returning
  * objects with the same hash key.
  *
+ * In a statistics build the lookup is counted on the table's field, unless it
+ * is made inside a duplicate key check (ocs::tom::stats::CheckScope).
+ *
  * @param ht the table to search
  * @param key the key to use for the search
  * @param unique true when the table holds unique keys
@@ -1080,8 +1092,13 @@ ocs::tom::ElementData *ocs::tom::detail::hash_first(tom_htable ht, const HashKey
       *iterator = nullptr;
       return nullptr;
    }
-   TOM_STATS_CODE(ht->looked_up = true;)
-   TOM_STATS_FIELD(ht->nm, HASH_LOOKUP, 1);
+   // a duplicate key check's lookup is not counted and leaves the table unused for the statistics
+   TOM_STATS_CODE(
+      if (!ocs::tom::stats::in_check()) {
+         ht->looked_up = true;
+         ocs::tom::stats::add_field(ht->nm, ocs::tom::stats::HASH_LOOKUP, 1);
+      }
+   )
 
    const void *found = ocs::tom::detail::key_find(ht, key);
    if (unique) {

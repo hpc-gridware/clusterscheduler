@@ -41,6 +41,7 @@
 #include "tom/detail/ocs_Hash.h"
 #include "tom/detail/ocs_ListP.h"
 #include "tom/detail/ocs_MultitypeP.h"
+#include "tom/detail/ocs_Stats.h"
 
 #include "tom/ocs_ListCore.h"
 
@@ -98,6 +99,10 @@ namespace ocs::tom {
        * linear; by a linear search below the threshold and in a list created
        * without hashing.
        *
+       * Used only by the duplicate key checks of a debug build; in a
+       * statistics build its lookups are booked as the check's
+       * (ocs::tom::stats::CheckScope), not as the program's.
+       *
        * @param lp the list
        * @param pos the field's position
        * @param self the element the key belongs to, which is not counted
@@ -106,6 +111,7 @@ namespace ocs::tom {
        */
       const ocs::tom::ElementData *find_other(const ocs::tom::ListData *lp, const int pos,
                                               const ocs::tom::ElementData *self, const ocs::tom::detail::HashKey key) {
+         TOM_STATS_CODE(const ocs::tom::stats::CheckScope check_scope;)
          if (const tom_htable ht = ocs::tom::detail::hash_lookup_table(lp, pos); ht != nullptr) {
             const void *iterator = nullptr;
             const ocs::tom::ElementData *found = ocs::tom::detail::hash_first(ht, key, true, &iterator);

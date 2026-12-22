@@ -46,6 +46,15 @@
  * A descriptor copy is every descriptor the library allocates, the same before
  * and after shared descriptors (CS-2997): the `dcopy_*` counters, which are
  * temporary or plain copies, plus `descr_intern_new` and `descr_private`.
+ *
+ * The duplicate key checks of a debug build (`ENABLE_DEBUG_CHECKS`) look up
+ * the unique fields on every insert and set. Those lookups run inside a
+ * #CheckScope and are not counted as lookups, linear searches or lookup
+ * lengths, nor do they mark a table as looked up. A table such a check builds
+ * is counted as `hash_build_check` instead of `hash_build_lazy`; its
+ * `hash_create`, `hash_bucket_b` and `hash_insert` stay counted, since they
+ * are real cost of the debug build. A release build has no checks; its
+ * `hash_build_check` stays 0.
  */
 
 #ifdef OCS_TOM_STATS
@@ -90,8 +99,33 @@ namespace ocs::tom::stats {
       DESCR_PACK_TYPE_REF,  ///< full descriptors packed as a reference to their type (type)
       DESCR_PACK_TABLE_DEF, ///< reduced descriptors entered into the descriptor table of a pack buffer (type)
       DESCR_PACK_TABLE_REF, ///< reduced descriptors packed as an index into that table (type)
+      HASH_BUILD_CHECK, ///< hash tables built and published by a duplicate key check of a debug build (field)
       NUM_COUNTERS
    };
+
+   /**
+    * @brief Mark the list lookups of the calling thread as made by a duplicate key check, for a scope
+    *
+    * Taken by the debug checks around their lookup, so that the counters show
+    * the lookups of the program, not those of the checks. Nests.
+    */
+   class CheckScope {
+   public:
+      /** @brief Enter the scope */
+      CheckScope() noexcept;
+
+      /** @brief Leave the scope */
+      ~CheckScope();
+
+      CheckScope(const CheckScope &) = delete;
+      CheckScope &operator=(const CheckScope &) = delete;
+   };
+
+   /**
+    * @brief Whether the calling thread is inside a #CheckScope
+    * @return true while a duplicate key check looks a key up
+    */
+   bool in_check();
 
    /**
     * @brief Add to a counter of an object type, for the calling thread
