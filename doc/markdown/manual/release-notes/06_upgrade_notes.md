@@ -5,21 +5,28 @@
 ### dbwriter: Update of the Database Schema
 
 xxQS_NAMExx 9.1.10 comes with version 13 (`GCS-9.1.10`) of the dbwriter database schema. It
-changes views of MySQL and PostgreSQL databases
-([CS-3665](https://hpc-gridware.atlassian.net/browse/CS-3665)):
+changes the following views:
 
-- **MySQL: times in view_job_times and view_ar_time_usage.** `view_job_times` computed
+- **MySQL: times in view_job_times and view_ar_time_usage
+  ([CS-3665](https://hpc-gridware.atlassian.net/browse/CS-3665)).** `view_job_times` computed
   `wait_time`, `turnaround_time` and `job_duration` wrong if a minute boundary lay between the two
   times, e.g. a job which ran from 23:04:58 to 23:05:03 had a `job_duration` of 45 instead of 5.
   The columns are seconds now. `view_ar_time_usage` sums up `job_duration`, so its `job_duration`
   was wrong as well; its `ar_duration` was capped at 838:59:59 for advance reservations longer than
   about 35 days.
-- **PostgreSQL: column groupname instead of group.** In `view_accounting` and `view_job_log`, the
-  column with the UNIX group of the job owner is named `groupname` now, as in the other views and
-  in MySQL and Oracle databases. It was named `group` before. Queries and reports which use the
-  column `"group"` of these views have to be changed to use `groupname`.
-
-The schema of Oracle databases does not change, it only gets the new version number.
+- **PostgreSQL: column groupname instead of group
+  ([CS-3665](https://hpc-gridware.atlassian.net/browse/CS-3665)).** In `view_accounting` and
+  `view_job_log`, the column with the UNIX group of the job owner is named `groupname` now, as in
+  the other views and in MySQL and Oracle databases. It was named `group` before. Queries and
+  reports which use the column `"group"` of these views have to be changed to use `groupname`.
+- **All databases: jobs missing in view_accounting and view_job_times
+  ([CS-3672](https://hpc-gridware.atlassian.net/browse/CS-3672)).** The views only listed
+  accounting records whose start time was not before the submission time of the job. The
+  submission time is taken on the master host, the start time on the execution host. A job which
+  started right after its submission on a host whose clock was slightly behind the clock of the
+  master host was missing in the views. A start time up to one hour before the submission time is
+  accepted now; the `wait_time` of such a job in `view_job_times` can be negative. Accounting
+  records of jobs which never started are still not listed.
 
 The dbwriter of 9.1.10 does not start with an older version of the database schema. Update the
 schema after the binary update of the dbwriter and before starting it again, as described in the
