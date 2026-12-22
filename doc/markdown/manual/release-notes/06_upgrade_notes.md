@@ -27,6 +27,12 @@ changes the following views:
   master host was missing in the views. A start time up to one hour before the submission time is
   accepted now; the `wait_time` of such a job in `view_job_times` can be negative. Accounting
   records of jobs which never started are still not listed.
+- **MySQL and PostgreSQL: advance reservations not deleted
+  ([CS-3667](https://hpc-gridware.atlassian.net/browse/CS-3667)).** Deleting an advance reservation
+  deletes its rows in `sge_ar_attribute` again (foreign key `ara_parent` with `ON DELETE CASCADE`).
+  Since schema version 10 the foreign key had no `ON DELETE CASCADE`, and the deletion rule of the
+  scope `ar_values` failed for advance reservations older than the retention period. Oracle
+  databases were not affected.
 
 The dbwriter of 9.1.10 does not start with an older version of the database schema. Update the
 schema after the binary update of the dbwriter and before starting it again, as described in the
@@ -46,6 +52,20 @@ Installation Guide, chapter *Update DBWriter*:
     ```
 
 4. Start the dbwriter. Its log file shows `Found database model version 13`.
+
+### dbwriter: Deletion Rules and Row Count Statistic
+
+The deletion rule of the scope `job` failed for jobs with custom usage values in
+`sge_job_usage_values` ([CS-3667](https://hpc-gridware.atlassian.net/browse/CS-3667)). The dbwriter
+of 9.1.10 deletes these rows together with the job. Jobs and advance reservations which could not
+be deleted before the update are deleted by the first run of the deletion rules after the update.
+With many such rows this run takes longer than usual.
+
+The statistic rule `row_count` in `dbwriter.xml` counts the rows of `sge_job_usage_values` and
+`sge_job_online_usage` now. The value `sge_ar_resource_usage` counts the rows of
+`sge_ar_resource_usage`; it counted the rows of `sge_ar` before. The binary update replaces the
+`dbwriter.xml` files in `$SGE_ROOT/dbwriter/database`. A site which uses its own copy of
+`dbwriter.xml` can take over the changed `row_count` rule from there.
 
 ### Reporting File: State in job_log Records
 
