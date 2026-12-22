@@ -31,11 +31,13 @@
 
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/tom/ocs_tom_model.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_cqueue.h"
+#include "sgeobj/ocs_DetachedSetting.h"
 #include "sgeobj/sge_cqueue_verify.h"
 #include "sgeobj/sge_qinstance.h"
 #include "sgeobj/ocs_cqueue_attributes.h"
@@ -45,6 +47,7 @@
 #include "sgeobj/tom/ocs_tom_AULNG.h"
 #include "sgeobj/tom/ocs_tom_CQ.h"
 #include "sgeobj/tom/ocs_tom_HGRP.h"
+#include "sgeobj/tom/ocs_tom_HR.h"
 #include "sgeobj/tom/ocs_tom_QU.h"
 #include "sgeobj/tom/ocs_tom_US.h"
 #include "tom/ocs_Element.h"
@@ -185,11 +188,33 @@ test_slots_limit() {
 }
 
 /**
- * @brief The sick report of a queue goes to the report, its errors to the caller's answer list (CS-3537)
+ * @brief Find the first finding of a type in a report
+ * @param settings the report
+ * @param finding the finding type
+ * @return the finding, nullptr if the report holds none of that type
+ */
+static const ocs::DetachedSetting *
+find_finding(const ocs::DetachedSettingList &settings, const ocs::DetachedFinding finding) {
+   for (const auto &setting : settings) {
+      if (setting.finding == finding) {
+         return &setting;
+      }
+   }
+   return nullptr;
+}
+
+/**
+ * @brief The detached settings of a queue become findings, its errors go to the caller's answer list
  *
- * A local answer list shadowed the parameter, so errors of resolving the host lists were lost. Those errors
- * (out of memory, an invalid name) cannot be provoked here; the check pins that the caller's answer list is
- * used and stays free of errors for a queue that can be resolved, while the report holds the warning.
+ * CS-3537: a local answer list shadowed the parameter, so errors of resolving the host lists were lost. Those
+ * errors (out of memory, an invalid name) cannot be provoked here; the check pins that the caller's answer list
+ * is used and stays free of errors for a queue that can be resolved.
+ *
+ * CS-3680: the findings are records. A host entry for a host outside the (empty) host list carries the host,
+ * a host group entry carries the group and the hosts of the group the queue lacks, sorted; the plain sentence
+ * is rendered from the record.
+ *
+ * @return nothing
  */
 static void
 test_sick_report() {
@@ -202,16 +227,52 @@ test_sick_report() {
    }
    // a host setting for a host that is not in the (empty) host list is never used
    cqueue->get<CQ_seq_no>().emplace_back<AULNG_href>(ocs::tom::Host("unused.example.com"));
+   // neither is a host group setting for a group whose hosts the queue does not have
+   cqueue->get<CQ_seq_no>().emplace_back<AULNG_href>(ocs::tom::Host("@sick_grp"));
+
    auto hgroups = ocs::tom::ListPtr<ocs::tom::HGRP>::create("hgroups");
+   auto members = ocs::tom::ListPtr<ocs::tom::HR>::create("members");
+   members->emplace_back<HR_name>(ocs::tom::Host("h2.example.com"));
+   members->emplace_back<HR_name>(ocs::tom::Host("h1.example.com"));
+   hgroups->emplace_back<HGRP_name>(ocs::tom::Host("@sick_grp")).set<HGRP_host_list>(std::move(members));
+
+   ocs::DetachedSettingList settings;
+   ocs::tom::ListPtr<ocs::tom::AN> alp;
+   const bool ok = ocs_cqueue_sick_append(settings, *cqueue, &alp, *hgroups);
+   CHECK(29, "two findings", ok && settings.size() == 2);
+
+   const auto *host = find_finding(settings, ocs::DetachedFinding::HOST_NOT_IN_HOSTLIST);
+   CHECK(32, "the unused host setting is a host_not_in_hostlist finding",
+         host != nullptr && host->object_type == "cqueue" && host->object == "sick.q" &&
+            host->attribute == "seq_no" && host->host == "unused.example.com" && !host->hostgroup.has_value() &&
+            !host->uncovered_hosts.has_value());
+
+   const auto *group = find_finding(settings, ocs::DetachedFinding::HOSTGROUP_NOT_COVERED);
+   const std::vector<std::string> uncovered{"h1.example.com", "h2.example.com"};
+   CHECK(33, "the host group setting is a hostgroup_not_covered finding with the sorted uncovered hosts",
+         group != nullptr && group->object == "sick.q" && group->attribute == "seq_no" &&
+            group->hostgroup == "@sick_grp" && group->uncovered_hosts == uncovered && !group->host.has_value());
+
+   CHECK(34, "the finding names are those of the schema",
+         std::string(ocs_detached_finding_name(ocs::DetachedFinding::HOST_NOT_IN_HOSTLIST)) ==
+               "host_not_in_hostlist" &&
+            std::string(ocs_detached_finding_name(ocs::DetachedFinding::HOSTGROUP_NOT_COVERED)) ==
+               "hostgroup_not_covered");
 
    std::string report;
-   ocs::tom::ListPtr<ocs::tom::AN> alp;
-   const bool ok = ocs_cqueue_sick_append(report, *cqueue, &alp, *hgroups);
+   for (const auto &setting : settings) {
+      ocs_detached_setting_append_plain(report, setting);
+      report.push_back('\n');
+   }
    printf("      report: %s", report.c_str());
-   CHECK(29, "the unused host setting is reported", ok && report.find("unused.example.com") != std::string::npos &&
-                                                       report.find("sick.q") != std::string::npos);
+   CHECK(35, "the plain report names the host, the group and the queue",
+         report.find("unused.example.com") != std::string::npos && report.find("@sick_grp") != std::string::npos &&
+            report.find("sick.q") != std::string::npos);
+
    CHECK(30, "the caller's answer list holds no error", !answer_list_has_error(&alp));
-   CHECK(31, "a nullptr answer list is accepted", ocs_cqueue_sick_append(report, *cqueue, nullptr, *hgroups));
+   ocs::DetachedSettingList again;
+   CHECK(31, "a nullptr answer list is accepted",
+         ocs_cqueue_sick_append(again, *cqueue, nullptr, *hgroups) && again.size() == settings.size());
 }
 
 /**

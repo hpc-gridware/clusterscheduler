@@ -20,14 +20,14 @@
 /*___INFO__MARK_END_NEW__*/
 
 /** @file
- * @brief Driving the rendering of `qconf -sds` (CS-2819)
+ * @brief Driving the rendering of `qconf -sds` (CS-2819, CS-3680)
  */
 
 #include "../ocs_QConfModelBase.h"
 #include "ocs_QConfSickView.h"
 
 namespace ocs {
-   /** @brief `qconf -sds`: hand the report to the view
+   /** @brief `qconf -sds`: hand the findings to the view
     * @ingroup libprocedure
     */
    class QConfSickController {
@@ -37,14 +37,15 @@ namespace ocs {
    public:
       explicit QConfSickController(OutputBuffer &out) : out_(out) {}
 
-      /** @brief Write the report the model built
+      /** @brief Write the findings the model collected
        * @param parameter the invocation; unused, everything is in the model
-       * @param model     the snapshot, holding the report
+       * @param model     the snapshot, holding the findings
        * @param view      the rendering
+       * @return none
        */
       void process_request([[maybe_unused]] QConfParameter &parameter, QConfModelBase &model,
                            QConfSickView &view) {
-         view.show_report(out_, model.get_sick_report());
+         view.show_report(out_, model.get_detached_settings());
       }
    };
 }

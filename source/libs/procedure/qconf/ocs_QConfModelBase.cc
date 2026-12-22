@@ -1297,11 +1297,16 @@ ocs::QConfModelBase::make_eventclient_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *
    DRETURN(true);
 }
 
-/** @brief Run the sick check over every cluster queue (CS-2819)
+/** @brief Run every detached settings checker (CS-2819, CS-3680)
  *
- * `qconf -sds` reports queues whose configuration is accepted but cannot take
+ * `qconf -sds` reports settings the qmaster accepts but that can never take
  * effect - most often an attribute overridden for a host or host group the queue
  * does not actually contain, so the override reads as if it applied.
+ *
+ * The findings are collected as records by a list of checkers, each appending to
+ * the same list; the view renders them in the requested format. Only the cluster
+ * queue checker exists so far; a checker for another object type is one more
+ * entry in the list.
  *
  * The report is built here rather than in the view for the same reason the
  * cluster queue references are resolved here: this is where the answer list is,
@@ -1309,10 +1314,11 @@ ocs::QConfModelBase::make_eventclient_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *
  * being printed. That status travels in an ANSWER_QUALITY_END answer, which
  * show_answer() counts without printing - the mechanism -shgrp_why introduced in
  * CS-2816. Output and a status together is exactly what this switch means, unlike
- * a reference that matched nothing, which is an error and prints nothing.
+ * a reference that matched nothing, which is an error and prints nothing. The
+ * status does not depend on the output format.
  *
  * @param answer_list used to return error messages
- * @return true unless the queues could not be read
+ * @return true unless an object a checker needs could not be read
  */
 bool
 ocs::QConfModelBase::make_sick_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
@@ -1323,13 +1329,44 @@ ocs::QConfModelBase::make_sick_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *answer_
    desc_ = &qconf_desc(object_);
    key_nm_ = desc_->name_nm;
 
+   using DetachedSettingsChecker = bool (QConfModelBase::*)(ocs::tom::ListPtr<ocs::tom::AN> *);
+   static constexpr DetachedSettingsChecker checkers[] = {
+      &QConfModelBase::append_cqueue_detached_settings,
+   };
+
+   detached_settings_.clear();
+   for (const auto checker : checkers) {
+      if (!(this->*checker)(answer_list)) {
+         DRETURN(false);
+      }
+   }
+
+   if (!detached_settings_.empty()) {
+      answer_list_add_sprintf(answer_list, STATUS_EEXIST, ANSWER_QUALITY_END, "%s", "");
+   }
+
+   DRETURN(true);
+}
+
+/** @brief The detached settings checker of the cluster queues (CS-3680)
+ *
+ * Reads the host groups and every cluster queue and appends the findings of
+ * ocs_cqueue_sick_append() for each queue to the report.
+ *
+ * @param answer_list used to return error messages
+ * @return true unless the host groups or the queues could not be read
+ */
+bool
+ocs::QConfModelBase::append_cqueue_detached_settings(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+   DENTER(TOP_LAYER);
+
    if (!fetch_hgroups(answer_list)) {
       DRETURN(false);
    }
 
    /* every attribute, for the reason spelled out in make_cqueue_snapshot(): a
     * reduced descriptor and lSelect() do not go together */
-   const bool ok = fetch(answer_list, desc_->target, ocs::tom::Where<ocs::tom::CQ>(),
+   const bool ok = fetch(answer_list, qconf_desc(QConfObj::CQ).target, ocs::tom::Where<ocs::tom::CQ>(),
                          ocs::tom::what_all<ocs::tom::CQ>());
    if (!ok) {
       DRETURN(false);
@@ -1342,13 +1379,8 @@ ocs::QConfModelBase::make_sick_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *answer_
    const auto cqueues = ocs::tom::List<ocs::tom::CQ>(object_list_.get().raw());
    cqueue_list_fill_hostlist(cqueues, *hgroup_list_);
 
-   sick_report_.clear();
    for (const auto cqueue : cqueues) {
-      ocs_cqueue_sick_append(sick_report_, cqueue, answer_list, *hgroup_list_);
-   }
-
-   if (!sick_report_.empty()) {
-      answer_list_add_sprintf(answer_list, STATUS_EEXIST, ANSWER_QUALITY_END, "%s", "");
+      ocs_cqueue_sick_append(detached_settings_, cqueue, answer_list, *hgroup_list_);
    }
 
    DRETURN(true);

@@ -58,6 +58,7 @@
 #include "sgeobj/tom/ocs_tom_US.h"
 
 #include "sgeobj/sge_answer.h"
+#include "sgeobj/ocs_DetachedSetting.h"
 
 /**
  * @brief What has to happen to a queue instance after a cluster queue change
@@ -157,6 +158,6 @@ ocs::tom::Element<ocs::tom::QU> cqueue_list_locate_qinstance(ocs::tom::List<ocs:
 bool cqueue_purge_host(ocs::tom::Element<ocs::tom::CQ> this_elem, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                        ocs::tom::ConstList<ocs::tom::US> attr_list, const char *hgroup_or_hostname);
 
-bool ocs_cqueue_sick_append(std::string &report, ocs::tom::ConstElement<ocs::tom::CQ> cqueue,
+bool ocs_cqueue_sick_append(ocs::DetachedSettingList &settings, ocs::tom::ConstElement<ocs::tom::CQ> cqueue,
                             ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                             ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list);

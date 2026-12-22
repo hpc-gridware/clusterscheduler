@@ -31,6 +31,7 @@
 
 #include <string>
 
+#include "sgeobj/ocs_DetachedSetting.h"
 #include "sgeobj/ocs_Matcher.h"
 
 #include "tom/ocs_Element.h"
@@ -156,17 +157,17 @@ namespace ocs {
        */
       [[nodiscard]] const std::vector<CQueueOutput> &get_cqueue_output() const { return cqueue_output_; }
 
-      /** @brief What `-sds` found (CS-2819)
+      /** @brief What `-sds` found (CS-2819, CS-3680)
        *
-       * The whole report as one piece of text, built while taking the snapshot
-       * because that is where the answer list is: a queue whose configuration
-       * cannot take effect is reported *and* sets a non-zero exit status, and the
-       * status travels in an ANSWER_QUALITY_END answer, which show_answer() counts
-       * without printing. Empty when every queue is sound.
+       * The findings as records, built while taking the snapshot because that is
+       * where the answer list is: a report that is not empty also sets a non-zero
+       * exit status, and the status travels in an ANSWER_QUALITY_END answer, which
+       * show_answer() counts without printing. The view renders the records in the
+       * requested format. Empty when no setting is detached.
        *
-       * @return the report
+       * @return the findings, in the order the checkers found them
        */
-      [[nodiscard]] const std::string &get_sick_report() const { return sick_report_; }
+      [[nodiscard]] const DetachedSettingList &get_detached_settings() const { return detached_settings_; }
 
       /** @brief The object names `-sobjl` matched (CS-2819)
        *
@@ -253,7 +254,7 @@ namespace ocs {
    protected:
       HGroupWhy hgroup_why_;   ///< filled by the -shgrp_why sub-procedure only
       std::vector<CQueueOutput> cqueue_output_;   ///< filled by the cluster queue sub-procedure only
-      std::string sick_report_;                  ///< filled by the -sds sub-procedure only
+      DetachedSettingList detached_settings_;    ///< filled by the -sds sub-procedure only
       std::vector<std::string> filtered_names_;  ///< filled by the -sobjl sub-procedure only
       std::vector<std::string> sharetree_paths_; ///< filled by the -sstnode/-rsstnode sub-procedure only
 
@@ -324,6 +325,7 @@ namespace ocs {
       bool make_hgroup_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, QConfParameter &parameter);
       bool make_cqueue_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, QConfParameter &parameter);
       bool make_sick_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
+      bool append_cqueue_detached_settings(ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
       bool make_sobjl_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, QConfParameter &parameter);
       bool make_eventclient_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
       bool make_processor_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *answer_list);

@@ -44,6 +44,7 @@
  * @see sge_cqueue.h
  */
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <tuple>
@@ -79,6 +80,7 @@
 #include "sgeobj/sge_subordinate.h"
 #include "sgeobj/sge_eval_expression.h"
 #include "sgeobj/msg_sgeobjlib.h"
+#include "sgeobj/ocs_DetachedSetting.h"
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
 #include "sgeobj/tom/ocs_tom_HGRP.h"
@@ -1312,26 +1314,28 @@ bool cqueue_purge_host(const ocs::tom::Element<ocs::tom::CQ> this_elem, ocs::tom
 
 
 /**
- * @brief Report the settings of one attribute list of a cluster queue that can never take effect
+ * @brief Collect the settings of one attribute list of a cluster queue that can never take effect
  *
  * A host group setting that does not cover a host of the queue's host list, and a host setting for a host
- * that is not in it, are reported.
+ * that is not in it, are appended as findings (CS-3680). The hosts a host group setting does not cover are
+ * part of the finding, sorted by name.
  *
  * @tparam A the attribute type of the list
  * @param attr_list the attribute list, may be an empty handle
- * @param attr_name the attribute's name, for the report
- * @param cqueue_name the cluster queue's name, for the report
+ * @param attr_name the attribute's name, for the finding
+ * @param cqueue_name the cluster queue's name, for the finding
  * @param used_hosts the hosts of the queue's host list, resolved
  * @param answer_list receives error messages, may be nullptr
  * @param master_hgroup_list the host groups
- * @param[out] report receives the human readable report, appended
+ * @param[out] settings receives the findings, appended
  * @return nothing
  */
 template <OcsHostAttr A>
 static void
 ocs_cqueue_sick_attr(const ocs::tom::ConstList<A> attr_list, const char *attr_name, const char *cqueue_name,
                      const ocs::tom::ConstList<ocs::tom::HR> used_hosts, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
-                     const ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list, std::string &report) {
+                     const ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list,
+                     ocs::DetachedSettingList &settings) {
    DENTER(TOP_LAYER);
 
    /*
@@ -1362,9 +1366,19 @@ ocs_cqueue_sick_attr(const ocs::tom::ConstList<A> attr_list, const char *attr_na
 
             if (!add_hosts->empty()) {
                DTRACE;
-               ocs::uti::sprintf_append(report, MSG_CQUEUE_DEFOVERWRITTEN_SSSSS, attr_name, name, cqueue_name, name,
-                                        cqueue_name);
-               report.push_back('\n');
+               std::vector<std::string> uncovered;
+               for (const auto href : *add_hosts) {
+                  uncovered.emplace_back(href.get<HR_name>());
+               }
+               std::ranges::sort(uncovered);
+
+               auto &setting = settings.emplace_back();
+               setting.object_type = ocs::DETACHED_OBJECT_CQUEUE;
+               setting.object = cqueue_name;
+               setting.attribute = attr_name;
+               setting.finding = ocs::DetachedFinding::HOSTGROUP_NOT_COVERED;
+               setting.hostgroup = name;
+               setting.uncovered_hosts = std::move(uncovered);
             }
          } else {
             DTRACE;
@@ -1376,8 +1390,12 @@ ocs_cqueue_sick_attr(const ocs::tom::ConstList<A> attr_list, const char *attr_na
           */ 
          if (!href_list_has_member(used_hosts, name)) {
             DTRACE;
-            ocs::uti::sprintf_append(report, MSG_CQUEUE_UNUSEDATTRSETTING_SS, attr_name, name, cqueue_name);
-            report.push_back('\n');
+            auto &setting = settings.emplace_back();
+            setting.object_type = ocs::DETACHED_OBJECT_CQUEUE;
+            setting.object = cqueue_name;
+            setting.attribute = attr_name;
+            setting.finding = ocs::DetachedFinding::HOST_NOT_IN_HOSTLIST;
+            setting.host = name;
          } else {
             DTRACE;
          }
@@ -1387,53 +1405,40 @@ ocs_cqueue_sick_attr(const ocs::tom::ConstList<A> attr_list, const char *attr_na
 }
 
 /**
- * @brief Report configuration settings that look wrong but are not errors
+ * @brief Collect the settings of a cluster queue that are accepted but can never take effect
  *
- * Backs `qconf -sick`. Warns about attribute settings that can never take
- * effect and about host group settings that do not cover every host in the
- * queue's host list.
+ * Backs `qconf -sds`: attribute settings for a host the queue's host list does not contain, and host group
+ * settings that do not cover every host of the group. Each is appended as a finding (CS-3680), in the order
+ * of #ocs_cqueue_attributes and, within an attribute, of its entries.
  *
- * The attribute lists are walked through #ocs_cqueue_attributes.
  * CS-3537: the errors of resolving the host lists reach the caller's answer list, a local one shadowed it.
  *
+ * @param[out] settings receives the findings, appended
  * @param cqueue the cluster queue to inspect (CQ)
  * @param[out] answer_list receives error messages, may be nullptr
  * @param master_hgroup_list the host groups, needed to resolve the host list
- * @param[out] report receives the human readable report, appended
- * @return true when the queue could be inspected
+ * @return true; errors of resolving the host lists are reported in @p answer_list
  *
  * @note MT-NOTE: ocs_cqueue_sick_append() is MT safe
  */
-bool ocs_cqueue_sick_append(std::string &report, const ocs::tom::ConstElement<ocs::tom::CQ> cqueue,
+bool ocs_cqueue_sick_append(ocs::DetachedSettingList &settings, const ocs::tom::ConstElement<ocs::tom::CQ> cqueue,
                             ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                             const ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list) {
    DENTER(TOP_LAYER);
 
-   bool ret = true;
+   const char *cqueue_name = cqueue.get<CQ_name>();
+   ocs::tom::ListPtr<ocs::tom::HR> used_hosts;
+   ocs::tom::ListPtr<ocs::tom::HR> used_groups;
 
-   /*
-    * Warn about:
-    *    - unused setting for attributes
-    *    - hgroup settings were not all hosts are contained in hostlist
-    */
-   {
-      const char *cqueue_name = cqueue.get<CQ_name>();
-      ocs::tom::ListPtr<ocs::tom::HR> used_hosts;
-      ocs::tom::ListPtr<ocs::tom::HR> used_groups;
+   // resolve href list of cqueue
+   href_list_find_all_references(cqueue.get<CQ_hostlist>(), answer_list, master_hgroup_list, &used_hosts,
+                                 &used_groups);
 
-      /*
-       * resolve href list of cqueue
-       */
-      href_list_find_all_references(cqueue.get<CQ_hostlist>(), answer_list,
-                                    master_hgroup_list, &used_hosts,
-                                    &used_groups);
+   const ocs::tom::ConstList<ocs::tom::HR> resolved_hosts = *used_hosts;
+   ocs_for_each_cqueue_attr([&](const auto &attr) {
+      ocs_cqueue_sick_attr(cqueue.get<ocs_cqueue_attr_t<decltype(attr)>::cqueue_field>(), attr.name, cqueue_name,
+                           resolved_hosts, answer_list, master_hgroup_list, settings);
+   });
 
-      const ocs::tom::ConstList<ocs::tom::HR> resolved_hosts = *used_hosts;
-      ocs_for_each_cqueue_attr([&](const auto &attr) {
-         ocs_cqueue_sick_attr(cqueue.get<ocs_cqueue_attr_t<decltype(attr)>::cqueue_field>(), attr.name,
-                              cqueue_name, resolved_hosts, answer_list, master_hgroup_list, report);
-      });
-   }
-   
-   DRETURN(ret);
+   DRETURN(true);
 }

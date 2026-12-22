@@ -729,7 +729,18 @@ Display a list of hosts for which configurations are available. The special host
 global configuration.
 
 ## -sds 
-Displays detached settings in the cluster configuration.
+Displays detached settings in the cluster configuration: settings the xxQS_NAMExx qmaster accepts but that can never
+take effect. Currently these are cluster queue attributes overridden for a host that is not in the queue's host list,
+and attributes overridden for a host group of which not every host is in the queue's host list. If any such
+setting exists, `qconf` exits non-zero, in both output formats.
+
+With `-fmt json` the report is a JSON document with the array `detached_settings`, one object per finding, described
+by the schema `ocs-qconf-detached_settings-list.schema.json` in
+`$xxQS_NAME_Sxx_ROOT/util/resources/json-schemas/v9.2`. Every finding has the members `object_type` (e.g. `cqueue`),
+`object`, `attribute` and `finding`; the value of `finding` decides which further members it has:
+`host_not_in_hostlist` names the `host`, `hostgroup_not_covered` names the `hostgroup` and lists the hosts of the
+group missing from the queue's host list as `uncovered_hosts`. Later versions may add finding types; a consumer
+skips findings whose `finding` value it does not know. An empty report has an empty `detached_settings` array.
 
 ## -se *hostname*
 Displays the definition of the specified execution host.

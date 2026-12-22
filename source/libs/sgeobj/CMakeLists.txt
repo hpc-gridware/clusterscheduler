@@ -102,6 +102,7 @@ set(LIBRARY_SOURCES
         ocs_Category.cc
         ocs_CEntry.cc
         ocs_DataStore.cc
+        ocs_DetachedSetting.cc
         ocs_GrantedResources.cc
         ocs_Job.cc
         ocs_MatchCache.cc

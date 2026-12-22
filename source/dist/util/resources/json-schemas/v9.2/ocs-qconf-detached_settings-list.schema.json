@@ -1,0 +1,105 @@
+{
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "$id": "https://raw.githubusercontent.com/hpc-gridware/clusterscheduler/master/source/dist/util/resources/json-schemas/v9.2/ocs-qconf-detached_settings-list.schema.json",
+   "title": "OCS/GCS qconf detached settings schema",
+   "description": "Schema describing the JSON produced by qconf -fmt json -sds: the detached settings, that is settings the qmaster accepts but that can never take effect. The report is a flat array of findings; an empty array means no setting is detached. Every finding has the common members object_type, object, attribute and finding; the value of finding decides which further members it carries, see the per-finding definitions in $defs. A new kind of finding adds a value to the finding enum, a $defs entry and its reference in the items oneOf, and never changes the envelope. Consumer rule: a consumer skips findings whose finding value it does not know, so that it keeps working when later versions add finding types.",
+   "type": "object",
+   "additionalProperties": true,
+   "required": [
+      "detached_settings"
+   ],
+   "properties": {
+      "detached_settings": {
+         "type": "array",
+         "items": {
+            "oneOf": [
+               {"$ref": "#/$defs/host_not_in_hostlist"},
+               {"$ref": "#/$defs/hostgroup_not_covered"}
+            ]
+         }
+      }
+   },
+   "$defs": {
+      "finding": {
+         "description": "The members every finding has.",
+         "type": "object",
+         "additionalProperties": true,
+         "required": [
+            "object_type",
+            "object",
+            "attribute",
+            "finding"
+         ],
+         "properties": {
+            "object_type": {
+               "type": "string",
+               "description": "The type of the object holding the setting, named as the qconf schemas name it (ocs-qconf-<object_type>.schema.json), e.g. cqueue."
+            },
+            "object": {
+               "type": "string",
+               "description": "The name of the object holding the setting, e.g. the cluster queue name."
+            },
+            "attribute": {
+               "type": "string",
+               "description": "The attribute holding the setting, e.g. slots or seq_no."
+            },
+            "finding": {
+               "type": "string",
+               "enum": [
+                  "host_not_in_hostlist",
+                  "hostgroup_not_covered"
+               ],
+               "description": "What makes the setting detached; the discriminator of the finding types."
+            }
+         }
+      },
+      "host_not_in_hostlist": {
+         "description": "A host specific setting for a host that is not in the host list of the object, so the setting is never used.",
+         "type": "object",
+         "allOf": [
+            {"$ref": "#/$defs/finding"}
+         ],
+         "required": [
+            "host"
+         ],
+         "properties": {
+            "finding": {
+               "const": "host_not_in_hostlist"
+            },
+            "host": {
+               "type": "string",
+               "description": "The host the setting names."
+            }
+         }
+      },
+      "hostgroup_not_covered": {
+         "description": "A host group specific setting for a host group of which not every host is in the host list of the object, so the setting does not apply to those hosts.",
+         "type": "object",
+         "allOf": [
+            {"$ref": "#/$defs/finding"}
+         ],
+         "required": [
+            "hostgroup",
+            "uncovered_hosts"
+         ],
+         "properties": {
+            "finding": {
+               "const": "hostgroup_not_covered"
+            },
+            "hostgroup": {
+               "type": "string",
+               "pattern": "^@",
+               "description": "The host group the setting names."
+            },
+            "uncovered_hosts": {
+               "type": "array",
+               "minItems": 1,
+               "items": {
+                  "type": "string"
+               },
+               "description": "The hosts of the host group that are not in the host list of the object, sorted by name."
+            }
+         }
+      }
+   }
+}

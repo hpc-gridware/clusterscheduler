@@ -349,8 +349,9 @@ namespace {
       }
    };
 
-   /** @brief `qconf -sds`: the queues whose configuration cannot take effect. One
-    * view for all three factories - the report is plain text in every format. */
+   /** @brief `qconf -sds`: the settings that are accepted but can never take effect.
+    * One view for all three factories - the view itself picks the sentences or the
+    * JSON array, because the two render the same findings (CS-3680). */
    struct QConfSickTraits {
       using Parameter = ocs::QConfParameter;
       using Model = ocs::QConfModelServer;

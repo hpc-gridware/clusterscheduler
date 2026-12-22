@@ -154,6 +154,12 @@
       },
       {
          "allOf": [
+            {"properties": {"$id": {"pattern": "ocs-qconf-detached_settings-list\\.schema\\.json$"}}},
+            {"$ref": "../v9.2/ocs-qconf-detached_settings-list.schema.json"}
+         ]
+      },
+      {
+         "allOf": [
             {"properties": {"$id": {"pattern": "ocs-qconf-category-list\\.schema\\.json$"}}},
             {"$ref": "../v9.2/ocs-qconf-category-list.schema.json"}
          ]

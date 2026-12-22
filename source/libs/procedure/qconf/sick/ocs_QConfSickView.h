@@ -20,19 +20,23 @@
 /*___INFO__MARK_END_NEW__*/
 
 /** @file
- * @brief The rendering of `qconf -sds` (CS-2819)
+ * @brief The rendering of `qconf -sds` (CS-2819, CS-3680)
  */
+
+#include "sgeobj/ocs_DetachedSetting.h"
 
 #include "../ocs_QConfModelBase.h"
 #include "../ocs_QConfViewBase.h"
 
 namespace ocs {
-   /** @brief `qconf -sds`: the queues whose configuration cannot take effect
+   /** @brief `qconf -sds`: the settings that are accepted but can never take effect
     *
-    * The model has already produced the whole report, because building it needs
-    * the answer list, so this only writes it. It is a sub-procedure rather than a
-    * descriptor row because the output is neither a name list nor an object: it
-    * is a finding about several objects at once.
+    * The model has already collected the findings, because collecting them needs
+    * the answer list, so this only renders them: as one translated sentence per
+    * finding in the plain form, as the `detached_settings` array in the JSON form
+    * (schema `ocs-qconf-detached_settings-list.schema.json`). It is a
+    * sub-procedure rather than a descriptor row because the output is neither a
+    * name list nor an object: it is a finding about several objects at once.
     *
     * @ingroup libprocedure
     */
@@ -41,16 +45,22 @@ namespace ocs {
       explicit QConfSickView(const QConfParameter &parameter) : QConfViewBase(parameter) {}
       ~QConfSickView() override = default;
 
-      /** @brief Not reached: the report is written by show_report() */
+      /** @brief Not reached: the report is written by show_report()
+       * @param out unused
+       * @param list unused
+       * @param key_nm unused
+       * @param desc unused
+       * @return none
+       */
       void show_name_list([[maybe_unused]] OutputBuffer &out, [[maybe_unused]] ocs::tom::ConstRawList list,
                           [[maybe_unused]] int key_nm,
                           [[maybe_unused]] const qconf_object_desc &desc) override {
       }
 
-      /** @brief Write the report the model built
-       * @param out buffer to write to
-       * @param report the report, empty when every queue is sound
-       */
-      void show_report(OutputBuffer &out, const std::string &report) { out.append(report); }
+      void show_report(OutputBuffer &out, const DetachedSettingList &settings);
+
+   private:
+      static void show_report_plain(OutputBuffer &out, const DetachedSettingList &settings);
+      static void show_report_json(OutputBuffer &out, const DetachedSettingList &settings);
    };
 }
