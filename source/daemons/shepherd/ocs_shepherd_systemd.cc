@@ -243,10 +243,17 @@ namespace ocs {
     * job whose processes outlive the job stays active. A scope which is gone, or cannot be queried,
     * is not waited for.
     *
+    * When the job was killed by SIGKILL, e.g. by the OOM killer, start_child() does not stop the
+    * scope via StopUnit: a StopUnit can race in systemd with the processing of the OOM event, the
+    * scope then ends with Result=success and the OOM kill is lost (CS-3538). Such a scope is
+    * stopped here, if it is still active after the wait.
+    *
     * @note This function is only applicable when systemd integration is enabled.
+    *
+    * @param[in] stop_if_active stop the scope via StopUnit if it is still active after the wait
     */
    void
-   shepherd_systemd_wait_for_job_scope_stopped() {
+   shepherd_systemd_wait_for_job_scope_stopped(bool stop_if_active) {
 #if defined (OCS_WITH_SYSTEMD)
       if (g_use_systemd) {
          const char *scope = get_conf_val("systemd_scope");
@@ -288,6 +295,14 @@ namespace ocs {
          }
          shepherd_trace("job scope '%s' is %s after " sge_u64 " µs", scope, state.c_str(),
                         sge_get_gmt64() - start);
+         if (stop_if_active && state == "active") {
+            if (systemd.stop_unit(scope, &error_dstr)) {
+               shepherd_trace("stopped job scope '%s' which was still active", scope);
+            } else {
+               shepherd_trace("stopping job scope '%s' failed: %s", scope,
+                              sge_dstring_get_string(&error_dstr));
+            }
+         }
       }
 #endif
    }
