@@ -414,8 +414,7 @@ namespace {
    };
 
    /** @brief `qconf -sep`: the processor table. One view for all three factories -
-    * the switch never looked at the output format and still does not, which the
-    * check pins; a JSON form is CS-2845. */
+    * it picks the table or the JSON array itself (CS-3679). */
    struct QConfProcessorTraits {
       using Parameter = ocs::QConfParameter;
       using Model = ocs::QConfModelServer;

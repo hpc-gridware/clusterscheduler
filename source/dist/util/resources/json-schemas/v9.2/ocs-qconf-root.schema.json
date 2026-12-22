@@ -148,6 +148,12 @@
       },
       {
          "allOf": [
+            {"properties": {"$id": {"pattern": "ocs-qconf-processors-list\\.schema\\.json$"}}},
+            {"$ref": "../v9.2/ocs-qconf-processors-list.schema.json"}
+         ]
+      },
+      {
+         "allOf": [
             {"properties": {"$id": {"pattern": "ocs-qconf-category-list\\.schema\\.json$"}}},
             {"$ref": "../v9.2/ocs-qconf-category-list.schema.json"}
          ]

@@ -750,9 +750,16 @@ If this option is used in combination with `-cb` parameter then two additional c
 for the number of sockets and number of cores. Currently, xxQS_NAMExx will enlist these values only if the
 corresponding operating system of execution host is Linux under kernel >= 2.6.16, or Solaris 10. Other operating 
 systems or versions might be supported with the future update releases. In case these values won't be retrieved, 
-'0' will be displayed.
+'-' will be displayed.
 
 Host names longer than 24 characters are cut, see *SGE_LONG_HOSTNAMES* in ENVIRONMENTAL VARIABLES.
+
+With `-fmt json` the list is written as a JSON document described by `ocs-qconf-processors-list.schema.json`: an
+array `processors` with one object per execution host, holding `hostname`, `processors`, `arch`, `sockets` and
+`cores`. The document has no SUM row, and its shape does not depend on `-cb`: `sockets` and `cores` are always
+present and are `null` where the plain table shows '-', as is `arch` for a host that has not reported it. Host
+names are never cut. A cluster without execution hosts yields an empty array, and `qconf` exits non-zero as it does
+in the plain form.
 
 ## -sh
 Displays the xxQS_NAMExx administrative host list, i.e. the **direct** members of the *@admin_hosts* host

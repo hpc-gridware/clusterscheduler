@@ -1193,11 +1193,16 @@ ocs::QConfModelBase::make_sharetree_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *an
  * pseudo hosts `global` and `template` are left out - they have no processors and
  * the SUM row would be wrong if they were counted.
  *
- * An empty cluster is an error here rather than an empty table, because that is
- * what the switch did: it wrote the diagnostic to stderr and no table at all.
+ * An empty cluster is an error rather than an empty table, because that is what
+ * the switch did: it wrote the diagnostic to stderr and no table at all. Since
+ * CS-3679 the error is reported and the read returns normally, the rule
+ * make_eventclient_snapshot() follows (CS-2929): the plain view still writes
+ * nothing for an empty list, the JSON view writes its envelope with an empty
+ * array, and the exit code is the same in both.
  *
  * @param answer_list used to return error messages
- * @return true on success; false with @p answer_list filled when nothing could be read
+ * @return true when the hosts were fetched, also when there are none (@p answer_list then
+ *         carries the error); false with @p answer_list filled when nothing could be read
  */
 bool
 ocs::QConfModelBase::make_processor_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
@@ -1218,13 +1223,19 @@ ocs::QConfModelBase::make_processor_snapshot(ocs::tom::ListPtr<ocs::tom::AN> *an
       DRETURN(false);
    }
 
+   /* an empty result has to be an empty list, not no list at all - see the note
+    * in make_list_snapshot() */
+   if (!object_list_) {
+      object_list_ = ocs::tom::RawListPtr(ocs::tom::ListPtr<ocs::tom::EH>::create(""));
+   }
    const ocs::tom::List<ocs::tom::EH> hosts(object_list_.get().raw());
+   hosts.sort<ocs::tom::asc<EH_name>>();
+
+   /* reported, not failed - see the note on the same rule in make_snapshot() */
    if (hosts.empty()) {
       answer_list_add_sprintf(answer_list, STATUS_EEXIST, ANSWER_QUALITY_ERROR,
                               "%s", MSG_QCONF_NOEXECUTIONHOSTSDEFINED);
-      DRETURN(false);
    }
-   hosts.sort<ocs::tom::asc<EH_name>>();
 
    DRETURN(true);
 }

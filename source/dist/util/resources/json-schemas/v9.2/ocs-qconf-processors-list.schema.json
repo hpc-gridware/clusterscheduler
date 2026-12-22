@@ -1,0 +1,59 @@
+{
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "$id": "https://raw.githubusercontent.com/hpc-gridware/clusterscheduler/master/source/dist/util/resources/json-schemas/v9.2/ocs-qconf-processors-list.schema.json",
+   "title": "OCS/GCS qconf processor list schema",
+   "description": "Schema describing the JSON produced by qconf -fmt json -sep: one entry per execution host with its processor count, architecture and, where reported, its number of sockets and cores. The pseudo hosts global and template are not listed. Unlike the plain table there is no SUM row, and the shape does not depend on -cb: sockets and cores are always present, null where the host has not reported them. The empty array is a cluster with no execution hosts.",
+   "type": "object",
+   "additionalProperties": true,
+   "required": [
+      "processors"
+   ],
+   "properties": {
+      "processors": {
+         "type": "array",
+         "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": [
+               "hostname",
+               "processors",
+               "arch",
+               "sockets",
+               "cores"
+            ],
+            "properties": {
+               "hostname": {
+                  "type": "string",
+                  "description": "Execution host name, never cut (SGE_LONG_HOSTNAMES applies to the plain table only)."
+               },
+               "processors": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Number of processors of the host."
+               },
+               "arch": {
+                  "anyOf": [
+                     {"type": "string"},
+                     {"type": "null"}
+                  ],
+                  "description": "The host's arch load value; null when the host has not reported it."
+               },
+               "sockets": {
+                  "anyOf": [
+                     {"type": "integer", "minimum": 0},
+                     {"type": "null"}
+                  ],
+                  "description": "The host's m_socket load value; null when the host has not reported it or it is not a whole number."
+               },
+               "cores": {
+                  "anyOf": [
+                     {"type": "integer", "minimum": 0},
+                     {"type": "null"}
+                  ],
+                  "description": "The host's m_core load value; null when the host has not reported it or it is not a whole number."
+               }
+            }
+         }
+      }
+   }
+}
