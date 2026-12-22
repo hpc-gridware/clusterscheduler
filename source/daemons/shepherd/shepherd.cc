@@ -160,6 +160,9 @@ static int exit_status_for_qrsh = 0;
 
 static int ckpt_signal = 0;        /* signal to send to ckpt job */
 static int signalled_ckpt_job = 0; /* marker if signalled a ckpt job */
+// the job was killed by a SIGKILL, its systemd scope is stopped only after waiting for it
+// (CS-3538)
+static bool job_scope_stop_deferred = false;
 
 /* CS-2476: a suspend/resume can lose the race against job startup: the job
  * child gets its own process group (setpgid) and joins its systemd scope only
@@ -991,7 +994,7 @@ int main(int argc, char **argv) {
             } else {
                exit_status = start_child("job", script_file, nullptr, 0, ckpt_type, is_interactive_job);
                // the Result of the job scope is final only when systemd has stopped it
-               ocs::shepherd_systemd_wait_for_job_scope_stopped();
+               ocs::shepherd_systemd_wait_for_job_scope_stopped(job_scope_stop_deferred);
 
                if (count_exit_status()>0) {
                   /*
@@ -1375,6 +1378,18 @@ static int start_child(
       if (!strcmp("job", childname)) {
          if (ckpt_info.pid != 0)   {
             shepherd_signal_job(-ckpt_info.pid, SIGKILL);
+         } else if (child_signal == SIGKILL && ocs::g_use_systemd &&
+                    search_conf_val("systemd_scope") != nullptr &&
+                    search_conf_val("qrsh_pid_file") == nullptr) {
+            // The job was killed by SIGKILL, e.g. by the OOM killer. Stopping its systemd scope
+            // now could make systemd lose the OOM kill, so only the process group is killed
+            // here, the scope is stopped after waiting for it, if it is still active (CS-3538).
+            shepherd_trace("now sending signal %s to pid " pid_t_fmt, sge_sys_sig2str(SIGKILL),
+                           -pid);
+            sge_switch2start_user();
+            kill(-pid, SIGKILL);
+            sge_switch2admin_user();
+            job_scope_stop_deferred = true;
          } else {
             shepherd_signal_job(-pid, SIGKILL);
          }
