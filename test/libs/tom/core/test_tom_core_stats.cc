@@ -116,9 +116,16 @@ static uint64_t field_count(const int nm, const Counter c) {
 
 /**
  * @brief Build the test list: LIST_SIZE elements, names e0..., groups 0 to 2
+ *
+ * The duplicate key checks of a debug build look up the unique field on every
+ * insert, which would build its table and count those lookups. They are
+ * suspended while the list is filled, so the counters show only what a
+ * scenario does, as in a release build.
+ *
  * @return the list
  */
 static ocs::tom::RawListPtr make_list() {
+   const ocs::tom::UniqueCheckSuspension no_unique_check;
    auto lp = ocs::tom::RawListPtr::create(ST_Type, ocs::tom::Hashing::On, "stats");
    for (int i = 0; i < LIST_SIZE; i++) {
       auto ep = ocs::tom::RawElementPtr::create(ST_Type);
