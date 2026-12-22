@@ -47,6 +47,26 @@ Installation Guide, chapter *Update DBWriter*:
 
 4. Start the dbwriter. Its log file shows `Found database model version 13`.
 
+### Reporting File: State in job_log Records
+
+In the JSONL reporting file `reporting.jsonl` the field `state` of `job_log` records holds the
+state of the job as letters now, as in the colon separated format and in the state column of
+xxqs_name_sxx_qstat(1), e.g. `r` for running or `t` for transferring. It held the internal
+numeric job state before, e.g. `128`
+([CS-3666](https://hpc-gridware.atlassian.net/browse/CS-3666)). Programs which read `job_log`
+records from `reporting.jsonl` have to expect a string.
+
+The dbwriter stores the letters in `sge_job_log.jl_state`. Rows imported before the update keep
+the numeric state.
+
+### dbwriter: Jobs in Advance Reservations
+
+With the JSONL reporting file the dbwriter did not store the advance reservation a job ran in:
+`sge_job_usage.ju_ar_parent` was 0 for all jobs, and the advance reservation columns of
+`view_accounting`, `view_job_times`, `view_jobs_completed` and `view_ar_time_usage` were empty
+([CS-3666](https://hpc-gridware.atlassian.net/browse/CS-3666)). The dbwriter of 9.1.10 stores
+the advance reservation. Rows imported before the update are not changed.
+
 ## v9.1.9
 
 ### JSV Protocol: What Changes for Own JSV Implementations
