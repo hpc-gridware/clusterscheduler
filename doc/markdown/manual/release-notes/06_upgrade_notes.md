@@ -1,5 +1,45 @@
 # Upgrade Notes
 
+## v9.1.10
+
+### dbwriter: Update of the Database Schema
+
+xxQS_NAMExx 9.1.10 comes with version 13 (`GCS-9.1.10`) of the dbwriter database schema. It
+changes views of MySQL and PostgreSQL databases
+([CS-3665](https://hpc-gridware.atlassian.net/browse/CS-3665)):
+
+- **MySQL: times in view_job_times and view_ar_time_usage.** `view_job_times` computed
+  `wait_time`, `turnaround_time` and `job_duration` wrong if a minute boundary lay between the two
+  times, e.g. a job which ran from 23:04:58 to 23:05:03 had a `job_duration` of 45 instead of 5.
+  The columns are seconds now. `view_ar_time_usage` sums up `job_duration`, so its `job_duration`
+  was wrong as well; its `ar_duration` was capped at 838:59:59 for advance reservations longer than
+  about 35 days.
+- **PostgreSQL: column groupname instead of group.** In `view_accounting` and `view_job_log`, the
+  column with the UNIX group of the job owner is named `groupname` now, as in the other views and
+  in MySQL and Oracle databases. It was named `group` before. Queries and reports which use the
+  column `"group"` of these views have to be changed to use `groupname`.
+
+The schema of Oracle databases does not change, it only gets the new version number.
+
+The dbwriter of 9.1.10 does not start with an older version of the database schema. Update the
+schema after the binary update of the dbwriter and before starting it again, as described in the
+Installation Guide, chapter *Update DBWriter*:
+
+1. Stop the dbwriter, and back up the `$SGE_ROOT/dbwriter` directory and the database.
+2. Do the binary update with the `gcs-9.1.10-arco.tar.gz` package.
+3. As user `root`, run `updatedb.sh`. It reads the database connection from `dbwriter.conf` and
+   finds version 12 (`GCS-9.1.4`) or older in the database. Answer `n` when it asks whether it
+   shall only print the SQL statements, and confirm the upgrade of the database model to version
+   13 `GCS-9.1.10`:
+
+    ```bash
+    source $SGE_ROOT/$SGE_CELL/common/settings.sh
+    cd $SGE_ROOT/dbwriter
+    ./updatedb.sh
+    ```
+
+4. Start the dbwriter. Its log file shows `Found database model version 13`.
+
 ## v9.1.9
 
 ### JSV Protocol: What Changes for Own JSV Implementations
