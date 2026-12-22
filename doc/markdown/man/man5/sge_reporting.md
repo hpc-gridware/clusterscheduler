@@ -125,7 +125,9 @@ It has the following fields:
   The task id of parallel tasks. Always has the value "none" for new_job records.
 
 * state  
-  The state of the job after the event was processed.
+  The state of the job after the event was processed, in the letters of the state column of
+  xxqs_name_sxx_qstat(1), e.g. "r" for running or "t" for transferring. It is empty if no letter
+  applies, e.g. for the event "pending".
 
 * user  
   The user who initiated the event (or special usernames "qmaster", "scheduler" and "execd" for actions of the 
