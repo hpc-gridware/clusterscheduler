@@ -270,8 +270,11 @@ ocs::BindingSchedd::slots_reduced_to_available_maximum(const sge_assignment_t *a
       int max_slots_according_to_allocation_rule = a->allocation_parsed;
       DPRINTF("slots_reduced_to_available_maximum: allocation rule: %d\n", max_slots_according_to_allocation_rule);
       if (max_slots_according_to_allocation_rule == ALLOC_RULE_ROUNDROBIN) {
-         DPRINTF("slots_reduced_to_available_maximum: allocation rule is round robin, so we can only handle 1 slot at a time\n");
-         max = MAX(max, 1);
+         // $round_robin hands out the slots one at a time, but a host can get as many of them as
+         // it has, like with $fill_up, so the binding has to be found for all of them (CS-3675)
+         DPRINTF("slots_reduced_to_available_maximum: allocation rule is round robin, "
+                 "so we can try to handle all available slots\n");
+         DRETURN(slots_max_available);
       } else if (max_slots_according_to_allocation_rule > 0) {
          max_slots_according_to_allocation_rule = MIN(max_slots_according_to_allocation_rule, slots);
          DPRINTF("slots_reduced_to_available_maximum: allocation rule allows only %d slots\n", max_slots_according_to_allocation_rule);
