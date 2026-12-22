@@ -779,15 +779,6 @@ int sge_exec_job(lListElem *jep, lListElem *jatep, lListElem *petep, char *err_s
          They need to get passed to shepherd
       */
 
-      // If we have a binding_to_use then prepare a string for the rankfile
-      std::string ids_str;
-#if defined(OCS_HWLOC)
-      if (binding_to_use_is_initialized && binding_instance == ocs::BindingInstance::PE) {
-         auto ids = binding_to_use.get_socket_and_cores_or_thread_tuples(true);
-         ids_str = ocs::TopologyString::id_tuple2string(ids);
-      }
-#endif
-
       host_slots = 0;
       for_each_ep(gdil_ep, gdil) {
          lList *alp = nullptr;
@@ -799,6 +790,19 @@ int sge_exec_job(lListElem *jep, lListElem *jatep, lListElem *petep, char *err_s
          int slots = static_cast<int>(lGetUlong(gdil_ep, JG_slots));
          const char *hostname = lGetHost(gdil_ep, JG_qhostname);
          const char *qname = lGetString(gdil_ep, JG_qname);
+
+         // with binding instance pe the 4th column shows the cores granted on the host of this
+         // line, not the ones of the host the execd runs on (CS-3674)
+         std::string ids_str;
+#if defined(OCS_HWLOC)
+         if (binding_to_use_is_initialized && binding_instance == ocs::BindingInstance::PE) {
+            ocs::TopologyString host_binding;
+            ocs::GrantedResources::get_combined_binding_for_host(granted_resources_list, hostname,
+                                                                 host_binding);
+            auto ids = host_binding.get_socket_and_cores_or_thread_tuples(true);
+            ids_str = ocs::TopologyString::id_tuple2string(ids);
+         }
+#endif
 
          fprintf(fp, "%s %d %s %s\n", hostname, slots, qname, ids_str.empty() ? (q_set ? q_set : "<nullptr>") : ids_str.c_str());
 
