@@ -1281,6 +1281,9 @@ void ocs::TopologyString::invert_binding() {
  * string, tracking socket, core, and thread IDs, and collects the specified tuples
  * while avoiding duplicates.
  *
+ * A core without threads, as on hosts without SMT, counts as a core with a single thread:
+ * it is collected when it is used (lower case), and in thread mode it gets the next thread id.
+ *
  * @param collect_cores If true, collect (socket, core) tuples; if false, collect (socket, thread) tuples
  * @return A vector of unique (socket, core) or (socket, thread) tuples
  */
@@ -1294,15 +1297,39 @@ ocs::TopologyString::get_socket_and_cores_or_thread_tuples(const bool collect_co
    // to avoid duplicates
    std::set<std::pair<int, int>> unique_ids;
 
-   // walk along the topology string and collect tuples
-   const std::string topology_str = to_product_topology_string();
+   // insert a tuple for the current socket, core and thread, if it is not yet there
    int socket_id = -1;
    int core_id = -1;
    int thread_id = -1;
+   auto add_tuple = [&]() {
+      auto tuple = std::make_pair(socket_id, (collect_cores ? core_id : thread_id));
+      if (unique_ids.insert(tuple).second) {
+         ids.emplace_back(std::move(tuple));
+      }
+   };
+
+   // a core without threads (no SMT) is handled when the next core or socket starts, or at the
+   // end of the string, as only then it is known that no thread follows
+   bool in_core = false;
+   bool core_has_threads = false;
+   bool core_is_used = false;
+   auto finish_core = [&]() {
+      if (in_core && !core_has_threads) {
+         thread_id++;
+         if (core_is_used) {
+            add_tuple();
+         }
+      }
+      in_core = false;
+   };
+
+   // walk along the topology string and collect tuples
+   const std::string topology_str = to_product_topology_string();
    for (const char c : topology_str) {
       switch (c) {
          case 'S':
          case 's':
+            finish_core();
             socket_id++;
             core_id = -1; // reset core and thread id for new socket
             thread_id = -1;
@@ -1311,28 +1338,26 @@ ocs::TopologyString::get_socket_and_cores_or_thread_tuples(const bool collect_co
          case 'E':
          case 'c':
          case 'e':
+            finish_core();
             core_id++;
+            in_core = true;
+            core_has_threads = false;
+            core_is_used = std::islower(static_cast<unsigned char>(c)) != 0;
             break;
          case 'T':
+            core_has_threads = true;
             thread_id++;
             break;
-         case 't': {
+         case 't':
+            core_has_threads = true;
             thread_id++;
-
-            // create a tuple of (socket, core) or (socket, thread)
-            auto tuple = std::make_pair(socket_id, (collect_cores ? core_id : thread_id));
-
-            // insert only unique tuples
-            if (unique_ids.insert(tuple).second) {
-               ids.emplace_back(std::move(tuple));
-            }
-
+            add_tuple();
             break;
-         }
          default:
             break;
       }
    }
+   finish_core();
 
    DRETURN(ids);
 }
