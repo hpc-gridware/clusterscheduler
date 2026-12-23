@@ -388,7 +388,7 @@ namespace ocs {
          // there is no pe_task; keep the JSON record on the same convention
          // so the dbwriter's primary key matches across record types.
          write_json(writer, "pe_taskid", pe_task_id != nullptr ? pe_task_id : NONE_STR);
-         write_json(writer, "state", jstate);
+         write_json(writer, "state", state);
          write_json(writer, "user", user);
          write_json(writer, "host", host);
          // write_json(writer, "state_time", state_time); man page: reserved field for later

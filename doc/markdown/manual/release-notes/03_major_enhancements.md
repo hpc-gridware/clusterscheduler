@@ -45,6 +45,28 @@ shown while the job runs and kept after it has finished:
 
 (Available in Gridware Cluster Scheduler.)
 
+### Example: Multi-Node MPI Jobs in Apptainer Containers
+
+The new directory `$SGE_ROOT/containerruntimes/apptainer` serves as an example of how to run tightly
+integrated MPI jobs on several nodes from an Apptainer image. Open MPI is only needed in the image, not on
+the hosts. The example contains a script which sets up a container queue, job scripts, image recipes for
+Open MPI 4 and 5, and a README with instructions for administrators and users. It can be used as it is or
+adapted to the needs of a site.
+
+With the container queue of the example, a job is submitted like this:
+
+```
+qsub -l container -pe openmpi.pe 6 -par 2 -cwd -v OCS_IMAGE=/shared/images/openmpi5.sif \
+     -b y mpirun my_program
+```
+
+The example works with MUNGE authentication and TLS encryption.
+
+The directory `$SGE_ROOT/containerruntimes`, which also contains an example for enroot, was missing in the
+packages up to now.
+
+(Available in Open and Gridware Cluster Scheduler.)
+
 ### RSMAP Characteristics and Device Isolation
 
 A resource map (RSMAP) names the individual instances of a host resource — the GPUs in a node, its network interfaces, a pool of license seats — so that the scheduler can both count them and record which one each job received. Until now an instance was nothing more than a name. Anything an administrator knew about the hardware behind that name had to be encoded into the name itself and decoded again by a prolog script.

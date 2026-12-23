@@ -108,6 +108,25 @@ ocs_schedd_mes_format_log(char *buffer, const size_t size, const char *format, .
    va_end(args);
 }
 
+/**
+ * @brief Add a job to the job list of a message, unless the list holds it already
+ *
+ * A job can get the same message more than once: the messages cached with its category hold the job
+ * after the first task of an array job, and they are given back for the next task in the same
+ * scheduling run; a joined message number can come up again for the same job. The job list of a
+ * message is unique.
+ *
+ * @param mes the message
+ * @param job_number the job
+ */
+static void
+ocs_schedd_mes_add_job_number(const ocs::tom::Element<ocs::tom::MES> mes,
+                              const uint32_t job_number) {
+   if (!mes.find_first_in<MES_job_number_list, ULNG_value>(job_number)) {
+      mes.emplace_back_in<MES_job_number_list, ULNG_value>(job_number);
+   }
+}
+
 static ocs::tom::ListPtr<ocs::tom::ULNG>
 schedd_mes_get_same_category_jids(void *category, ocs::tom::ConstList<ocs::tom::JB> job_list, int ignore_category);
 
@@ -487,7 +506,7 @@ void schedd_mes_add_join(bool monitor_next_run, uint32_t job_number, uint32_t me
                mes_mes = mes_list.push_back(std::move(mes));
             }
 
-            mes_mes.emplace_back_in<MES_job_number_list, ULNG_value>(job_number);
+            ocs_schedd_mes_add_job_number(mes_mes, job_number);
          }
 
          if (do_logging) {
@@ -598,7 +617,7 @@ void schedd_mes_set_tmp_list(const ocs::tom::Element<ocs::tom::CCT> category, co
    auto tmp_list = category.exchange<CCT_job_messages>(ocs::tom::ListPtr<ocs::tom::MES>());
 
    for (auto tmp_elem : tmp_list.get()) {
-      tmp_elem.emplace_back_in<MES_job_number_list, ULNG_value>(job_number);
+      ocs_schedd_mes_add_job_number(tmp_elem, job_number);
    }
 
    if (tmp_sme && tmp_list) {

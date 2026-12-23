@@ -1,0 +1,63 @@
+#___INFO__MARK_BEGIN_NEW__
+###########################################################################
+#
+#  Copyright 2026 HPC-Gridware GmbH
+#
+#  Licensed under the Apache License, Version 2.0 (the "License");
+#  you may not use this file except in compliance with the License.
+#  You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+###########################################################################
+#___INFO__MARK_END_NEW__
+
+Bootstrap: docker
+From: ubuntu:24.04
+
+%post
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    # needed by qrsh of OCS/GCS (MUNGE, TLS), and by the ssh variant
+    apt-get install -y --no-install-recommends libmunge2 libssl3t64 libstdc++6 openssh-client
+    # compiler, also for your own application
+    apt-get install -y --no-install-recommends build-essential wget ca-certificates perl python3 zlib1g-dev
+
+    # Open MPI with Grid Engine support
+    # not in /tmp: a build shares that directory with the host
+    mkdir /opt/build && cd /opt/build
+    wget -q https://download.open-mpi.org/release/open-mpi/v4.1/openmpi-4.1.8.tar.gz
+    tar xzf openmpi-4.1.8.tar.gz
+    cd openmpi-4.1.8
+    ./configure --prefix=/opt/openmpi --with-sge --without-slurm --disable-mpi-fortran
+    make -j 4 && make install
+
+    # example application
+    cat > /opt/build/hello.c <<'EOC'
+#include <mpi.h>
+#include <stdio.h>
+int main(int argc, char **argv) {
+    int rank, size, len, sum;
+    char host[MPI_MAX_PROCESSOR_NAME];
+    MPI_Init(&argc, &argv);
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    MPI_Get_processor_name(host, &len);
+    MPI_Allreduce(&rank, &sum, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    printf("rank %d of %d on %s, sum %d\n", rank, size, host, sum);
+    MPI_Finalize();
+    return 0;
+}
+EOC
+    /opt/openmpi/bin/mpicc -O2 -o /usr/local/bin/hello_mpi /opt/build/hello.c
+    rm -rf /opt/build
+
+%environment
+    export PATH=/opt/openmpi/bin:$PATH
+    export LD_LIBRARY_PATH=/opt/openmpi/lib

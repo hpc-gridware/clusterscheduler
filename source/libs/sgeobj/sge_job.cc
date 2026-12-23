@@ -1842,11 +1842,19 @@ terminate_key_token(const std::string_view token) {
  * ocs_job_key_append() prints the ids as `%d` did, so an id above INT_MAX is written as a negative number; it is
  * parsed as int32_t and converted back, as atoi() did.
  *
+ * The database keys of the Berkeley DB and PostgreSQL spooling right-align the ids in 10 columns
+ * (`JOB:        41`), and spooledit passes such keys. Leading blanks are skipped, as atoi() did.
+ *
  * @param token the token
  * @return the id, 0 if the token does not start with a number that fits into 32 bit
  */
 static uint32_t
-parse_key_id(const std::string_view token) {
+parse_key_id(std::string_view token) {
+   const auto first = token.find_first_not_of(' ');
+   if (first == std::string_view::npos) {
+      return 0;
+   }
+   token.remove_prefix(first);
    int32_t value = 0;
    const auto result = std::from_chars(token.data(), token.data() + token.size(), value);
    return result.ec == std::errc{} ? static_cast<uint32_t>(value) : 0;

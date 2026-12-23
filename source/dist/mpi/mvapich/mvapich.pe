@@ -21,7 +21,8 @@ pe_name              mvapich.pe
 slots                999
 user_lists           NONE
 xuser_lists          NONE
-start_proc_args      NONE
+# the script of mpich.pe writes the Hydra host file of MVAPICH as well
+start_proc_args      $sge_root/mpi/mpich/pe_start_proc.sh
 stop_proc_args       NONE
 allocation_rule      $round_robin
 control_slaves       TRUE
