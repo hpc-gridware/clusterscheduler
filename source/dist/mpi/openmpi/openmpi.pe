@@ -21,7 +21,7 @@ pe_name              openmpi.pe
 slots                999
 user_lists           NONE
 xuser_lists          NONE
-start_proc_args      NONE
+start_proc_args      $sge_root/mpi/openmpi/pe_start_proc.sh
 stop_proc_args       NONE
 allocation_rule      $round_robin
 control_slaves       TRUE
