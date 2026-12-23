@@ -1,5 +1,29 @@
 # Major Enhancements
 
+## v9.1.10
+
+### Example: Multi-Node MPI Jobs in Apptainer Containers
+
+The new directory `$SGE_ROOT/containerruntimes/apptainer` serves as an example of how to run tightly
+integrated MPI jobs on several nodes from an Apptainer image. Open MPI is only needed in the image, not on
+the hosts. The example contains a script which sets up a container queue, job scripts, image recipes for
+Open MPI 4 and 5, and a README with instructions for administrators and users. It can be used as it is or
+adapted to the needs of a site.
+
+With the container queue of the example, a job is submitted like this:
+
+```
+qsub -l container -pe openmpi.pe 6 -par 2 -cwd -v OCS_IMAGE=/shared/images/openmpi5.sif \
+     -b y mpirun my_program
+```
+
+The example works with MUNGE authentication and TLS encryption.
+
+The directory `$SGE_ROOT/containerruntimes`, which also contains an example for enroot, was missing in the
+packages up to now.
+
+(Available in Open and Gridware Cluster Scheduler.)
+
 ## v9.1.9
 
 ### Hardened Job Submission Verifier (JSV) Protocol

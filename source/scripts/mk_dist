@@ -285,7 +285,7 @@ done
 #--- END-OF-COMMANDLINE-PARSING------------------------------------------
 
 DOC_PACKAGE="doc man"
-COMMON_PACKAGE="3rd_party ckpt dtrace examples/jobs \
+COMMON_PACKAGE="3rd_party ckpt containerruntimes dtrace examples/jobs \
                 examples/drmaa hadoop include inst_sge \
                 install_qmaster install_execd \
 		          mpi util"
