@@ -1481,6 +1481,25 @@ int object_type_get_key_nm(sge_object_type type) {
 }
 
 /**
+ * @brief Whether objects of a type refer to other objects of the same type (CS-3700)
+ *
+ * Three types do: a host group names member host groups, a cluster queue names
+ * subordinate cluster queues and a role names parent roles. For every other type
+ * the references go to objects of other types only.
+ *
+ * Whether one object of such a type can be added, modified or deleted before
+ * another one depends on the references of the objects qmaster holds already.
+ * So a bulk operation on such a type has to reach qmaster as a whole: qconf does
+ * not split it into chunks.
+ *
+ * @param type the object type
+ * @return true for SGE_TYPE_HGROUP, SGE_TYPE_CQUEUE and SGE_TYPE_RL
+ */
+bool object_type_refers_to_own_type(const sge_object_type type) {
+   return type == SGE_TYPE_HGROUP || type == SGE_TYPE_CQUEUE || type == SGE_TYPE_RL;
+}
+
+/**
  * @brief Do two strings differ, with nullptr as a value of its own?
  * @param a the first string, or nullptr
  * @param b the second string, or nullptr

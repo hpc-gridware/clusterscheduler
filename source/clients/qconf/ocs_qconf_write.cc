@@ -40,6 +40,7 @@
 #include "uti/sge_unistd.h"
 #include "uti/ocs_strerror.h"
 #include "sgeobj/sge_answer.h"
+#include "sgeobj/sge_object.h"
 #include "tom/ocs_Element.h"
 #include "sgeobj/tom/ocs_tom_EH.h"
 #include "spool/flatfile/sge_flatfile.h"
@@ -271,11 +272,11 @@ ocs_qconf_write_strict_prepass(const OcsQConfWriteRequest &request, const std::v
  * **A bulk write is sent in chunks** (CS-3518): more than
  * OCS_QCONF_BULK_CHUNK_SIZE texts go out as several requests of at most that many,
  * one after another, in the order of the files - see ocs_qconf_for_each_chunk()
- * for why the order is enough for objects that refer to each other. Each request
+ * for what that order means for objects that refer to each other. Each request
  * is a unit of work of its own in qmaster, which releases the global lock between
  * them. A chunk whose objects fail does not stop the next one; the counts and the
  * messages of all chunks are added up, so the summary and the exit status read as
- * they did for one request. Three things keep the meaning they had:
+ * they did for one request. Four things keep the meaning they had:
  *
  *  - "-strict" stays all or nothing at the parse level across every chunk: a
  *    first pass sends every chunk as a dry run and applies nothing when one text
@@ -283,6 +284,11 @@ ocs_qconf_write_strict_prepass(const OcsQConfWriteRequest &request, const std::v
  *  - a type whose text holds a list is never split: its items are whole lists,
  *    which are strict by nature, and a replacing write ("-Mc") would delete in
  *    one chunk what another one adds;
+ *  - a type whose objects refer to objects of the same type - host groups,
+ *    cluster queues, roles - is never split either (CS-3700): an object may
+ *    depend on one that a chunk boundary puts into a later request, and which
+ *    order works depends on the objects qmaster holds, which the client does not
+ *    know, see object_type_refers_to_own_type();
  *  - qmaster's "nothing was changed" summary is printed once, and only when every
  *    chunk said it, see ocs_qconf_write_strip_no_change().
  *
@@ -333,7 +339,7 @@ qconf_apply_path_procedure(std::ostream &os, const QConfObj o, const char *path,
    /* Nothing readable at the path means nothing to send - but still a summary
     * below, because an empty directory has always produced one. */
    if (n_items > 0) {
-      const bool chunked = !as_list && n_items > OCS_QCONF_BULK_CHUNK_SIZE;
+      const bool chunked = !as_list && !object_type_refers_to_own_type(qconf_master_list_type(o)) && n_items > OCS_QCONF_BULK_CHUNK_SIZE;
       bool sent = false;
 
       if (chunked && qconf_opt_strict) {

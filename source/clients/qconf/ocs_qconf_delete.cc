@@ -33,6 +33,7 @@
 #include "uti/sge_unistd.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_host.h"
+#include "sgeobj/sge_object.h"
 #include "sgeobj/tom/ocs_tom_EH.h"
 #include "sgeobj/tom/ocs_tom_HGRP.h"
 #include "sgeobj/tom/ocs_tom_RQS.h"
@@ -116,6 +117,11 @@ ocs_qconf_delete_send_chunk(const QConfObj o, const std::vector<std::string> &na
  * between them (CS-3518). A request whose deletes fail does not stop the next
  * one; the result says whether any delete of any request failed.
  *
+ * Host groups, cluster queues and roles are sent in one request whatever their
+ * number (CS-3700): one of them can only be deleted once no other one refers to
+ * it any more, and a chunk boundary could put the referring object into a later
+ * request than the one it refers to, see object_type_refers_to_own_type().
+ *
  * @param o       the object type
  * @param names   the names; empty for the share tree, which is deleted as a whole
  * @param sources for each name the file it was read from, or empty for a name list
@@ -130,6 +136,9 @@ qconf_delete_send(const QConfObj o, const std::vector<std::string> &names, const
    // the share tree is deleted by a request that names nothing
    if (names.empty()) {
       DRETURN(ocs_qconf_delete_send_chunk(o, names, sources, 0, 0, alpp));
+   }
+   if (object_type_refers_to_own_type(qconf_master_list_type(o))) {
+      DRETURN(ocs_qconf_delete_send_chunk(o, names, sources, 0, names.size(), alpp));
    }
 
    int failed = 0;

@@ -363,7 +363,9 @@ file that no longer exists is reported and skipped rather than treated as an err
 Like a bulk add or modify (see `-M<obj>`), a delete of more than 1000 objects - from a
 directory or from a `-d<obj>` name list - is sent in several requests of at most 1000
 names each, in the order given; a request whose deletes fail does not stop the
-following ones, and *gdi_timeout* applies to each request.
+following ones, and *gdi_timeout* applies to each request. Host groups, cluster
+queues and roles are the exception: they are always deleted in one request, see
+`-M<obj>`.
 Each object is identified by the name field of its file:
 
 | Option | Object | Name taken from |
@@ -604,7 +606,12 @@ A request whose objects fail does not stop the following requests; every failure
 reported and counted in the summary line and the exit status. `-strict` checks the
 files of all requests before any of them is applied, and `-dry` reports the whole
 directory. A resource quota set file (`-Arqs`, `-Mrqs`) and the complex list (`-Mc`)
-hold a list of objects each and are always sent in one request.
+hold a list of objects each and are always sent in one request. Host groups
+(`-Ahgrp`, `-Mhgrp`), cluster queues (`-Aq`, `-Mq`) and roles (`-Arole`, `-Mrole`) are
+always sent in one request as well, whatever their number: they refer to objects of
+their own type - member host groups, subordinate queues, parent roles - and which of
+them can go in first depends on the objects xxqs_name_sxx_qmaster(8) already holds, so
+the directory cannot be split without separating an object from one it depends on.
 
 Each request has to be answered within the *gdi_timeout* of xxqs_name_sxx_conf(5),
 60 seconds by default. Where spooling is slow, for example classic spooling on a busy

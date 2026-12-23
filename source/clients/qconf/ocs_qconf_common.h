@@ -136,6 +136,11 @@ inline constexpr std::size_t OCS_QCONF_BULK_CHUNK_SIZE = 1000;
  * own, or a cluster queue naming such a new host group, is refused unless the
  * other object exists already.
  *
+ * Host groups, cluster queues and roles are not split at all (CS-3700): they
+ * refer to objects of their own type, so a chunk boundary could separate an
+ * object from one it depends on, see object_type_refers_to_own_type(). The
+ * callers send them in one request whatever their number.
+ *
  * Every chunk is sent, whatever an earlier one reported: a bulk operation was
  * never atomic, and a failing object stops neither its own request nor the next.
  *

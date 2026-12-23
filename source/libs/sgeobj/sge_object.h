@@ -177,6 +177,9 @@ object_type_get_descr(sge_object_type type);
 int
 object_type_get_key_nm(sge_object_type type);
 
+bool
+object_type_refers_to_own_type(sge_object_type type);
+
 /* JG: TODO: rename to object_has_descr, make function object_has_type 
              and call this function where possible */
 bool 
