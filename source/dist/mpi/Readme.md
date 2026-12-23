@@ -203,6 +203,17 @@ qconf -Ap $SGE_ROOT/mpi/mpich/mpich.pe
 qconf -aattr queue pe_list mpich.pe <queue_name>
 ```
 
+`mpirun` of MPICH is not one of the ranks, it starts a proxy on every host of the job, also on
+the master host. When it does not recognize the master host as local, e.g. because the
+`pe_hostfile` contains fully qualified host names, it starts this proxy with `qrsh -inherit`.
+Therefore the template sets `job_is_first_task` to FALSE: the job script does not use one of the
+slots the job got on the master host, and the proxy can be started there. Parallel environments
+which were added from older templates get this setting with:
+
+```bash
+qconf -mattr pe job_is_first_task FALSE mpich.pe
+```
+
 ## mvapich
 
 The [MVAPICH](https://mvapich.cse.ohio-state.edu/) implementation of the Message Passing Interface (MPI) standard is a high-performance,
@@ -216,6 +227,17 @@ To install the parallel environment for MVAPICH and add it to a queue, use the f
 ```bash
 qconf -Ap $SGE_ROOT/mpi/mvapich/mvapich.pe
 qconf -aattr queue pe_list mvapich.pe <queue_name>
+```
+
+`mpirun` of MVAPICH is not one of the ranks, it starts a proxy on every host of the job, also on
+the master host. When it does not recognize the master host as local, e.g. because the
+`pe_hostfile` contains fully qualified host names, it starts this proxy with `qrsh -inherit`.
+Therefore the template sets `job_is_first_task` to FALSE: the job script does not use one of the
+slots the job got on the master host, and the proxy can be started there. Parallel environments
+which were added from older templates get this setting with:
+
+```bash
+qconf -mattr pe job_is_first_task FALSE mvapich.pe
 ```
 
 ## openmpi
