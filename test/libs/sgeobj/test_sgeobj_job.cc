@@ -30,6 +30,9 @@
  *
  * CS-3134: ocs_job_exec_file_is_valid() and ocs_jobscript_key_is_valid() accept only the script file name
  * qmaster gives a job.
+ *
+ * CS-3677: job_parse_key() finds the ids in the database keys of the spooling, which right-align
+ * them.
  */
 
 #include <cstdio>
@@ -328,6 +331,64 @@ test_id_strings_and_keys() {
 }
 
 /**
+ * @brief Parse a key with job_parse_key() and compare its components
+ *
+ * @param key the key, it is copied because job_parse_key() terminates the pe task id in it
+ * @param job_id the expected job id
+ * @param ja_task_id the expected array task id
+ * @param pe_task_id the expected pe task id, nullptr if the key has none
+ * @param only_job the expected only_job flag
+ * @return true if all components are as expected
+ */
+static bool
+parse_key_is(const char *key, const uint32_t job_id, const uint32_t ja_task_id,
+             const char *pe_task_id, const bool only_job) {
+   std::string dup{key};
+   uint32_t parsed_job_id = 4711;
+   uint32_t parsed_ja_task_id = 4711;
+   char *parsed_pe_task_id = nullptr;
+   bool parsed_only_job = !only_job;
+   job_parse_key(dup.data(), &parsed_job_id, &parsed_ja_task_id, &parsed_pe_task_id,
+                 &parsed_only_job);
+   bool same_pe_task_id;
+   if (pe_task_id == nullptr) {
+      same_pe_task_id = parsed_pe_task_id == nullptr;
+   } else {
+      same_pe_task_id = parsed_pe_task_id != nullptr && strcmp(parsed_pe_task_id, pe_task_id) == 0;
+   }
+   return parsed_job_id == job_id && parsed_ja_task_id == ja_task_id && same_pe_task_id &&
+          parsed_only_job == only_job;
+}
+
+/**
+ * @brief job_parse_key() with the keys of sge_qmaster and the database keys (CS-3677)
+ *
+ * sge_qmaster passes keys written by ocs_job_key_append(). The Berkeley DB and PostgreSQL spooling
+ * write their database keys with the ids right-aligned in 10 columns, and spooledit passes these
+ * keys, e.g. to delete a job. The ids have to be found in both.
+ */
+static void
+test_parse_key() {
+   printf("\n--- job_parse_key() ---\n");
+
+   CHECK(51, "key of a job", parse_key_is("41", 41, 0, nullptr, true));
+   CHECK(52, "key of an array task and of a pe task",
+         parse_key_is("41.3", 41, 3, nullptr, false) &&
+            parse_key_is("41.3 1.host", 41, 3, "1.host", false));
+   CHECK(53, "database key of a job, the id right-aligned in 10 columns",
+         parse_key_is("        41", 41, 0, nullptr, true));
+   CHECK(54, "database keys of an array task and of a pe task",
+         parse_key_is("        41.         3", 41, 3, nullptr, false) &&
+            parse_key_is("        41.         3 1.host", 41, 3, "1.host", false));
+   CHECK(55, "a negative id is an id above INT_MAX, as atoi() and %d did",
+         parse_key_is("-1.-2147483648", 4294967295U, 2147483648U, nullptr, false) &&
+            parse_key_is("        -1", 4294967295U, 0, nullptr, true));
+   CHECK(56, "a key without a number gives the id 0",
+         parse_key_is("", 0, 0, nullptr, true) && parse_key_is("          ", 0, 0, nullptr, true) &&
+            parse_key_is("x.y", 0, 0, nullptr, false));
+}
+
+/**
  * @brief The effective submit command line of a job with many attributes (CS-3463)
  *
  * The expectation follows the former dstring implementation option by option: the order of the options, the
@@ -419,6 +480,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_exec_file_is_valid();
    test_suspend_remote();
    test_id_strings_and_keys();
+   test_parse_key();
    test_effective_command_line();
    test_event_text();
 
