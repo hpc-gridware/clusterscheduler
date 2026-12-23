@@ -357,7 +357,7 @@ share tree and scheduler configuration are singletons with no `-D` form (use
 `-dstree`).
 
 If the argument is a directory, every (non-hidden) regular file in it is processed as
-one bulk delete: it is confirmed interactively unless `-f` is given, and `-dry`
+one bulk delete, in the byte order of the file names: it is confirmed interactively unless `-f` is given, and `-dry`
 previews it without deleting anything. Deletion is idempotent — an object named in a
 file that no longer exists is reported and skipped rather than treated as an error.
 Like a bulk add or modify (see `-M<obj>`), a delete of more than 1000 objects - from a
@@ -588,7 +588,7 @@ environment), `-Mprj` (project), `-Mq` (cluster queue), `-Mrole` (role), `-Mrqs`
 If the argument is a file, the single object it contains is modified, or added if no
 object of that name exists yet — `-M<obj>` and `-A<obj>` are interchangeable
 upserts. If the argument is a directory, every (non-hidden) regular file in it is
-applied the same way and a one-line summary of the number of objects modified/added
+applied the same way, in the byte order of the file names, and a one-line summary of the number of objects modified/added
 and failed is printed. See also `-dry`, `-strict` and the EXIT STATUS section. Files
 written by `-S<obj>` re-import unchanged through `-M<obj>`. Requires root/manager
 privileges.
@@ -597,7 +597,7 @@ A directory of more than 1000 objects is sent to xxqs_name_sxx_qmaster(8) in sev
 requests of at most 1000 objects each, one after another. xxqs_name_sxx_qmaster(8)
 processes each request as one unit under its global lock and serves other requests,
 for example job submissions, scheduler orders and execution host reports, between
-them. The objects are applied in the order the directory lists them, as they would be
+them. The objects are applied in the sorted order of their file names, as they would be
 in one request, so the split does not change which objects an object may refer to: an
 object finds every object applied before it, in its own request or in an earlier one.
 A request whose objects fail does not stop the following requests; every failure is

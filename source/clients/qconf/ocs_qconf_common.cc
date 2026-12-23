@@ -22,6 +22,7 @@
  * @brief What every switch family of `qconf` shares, see the header
  */
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdarg>
 #include <cstring>
@@ -252,17 +253,28 @@ qconf_for_each_file(const char *path, int (*per_file)(const char *, void *), voi
       qconf_answer(alpp, ANSWER_QUALITY_ERROR, MSG_QCONF_CANTOPENDIRECTORY_SS, path, ocs_strerror(errno));
       return 1;
    }
-   int failures = 0;
+   /* readdir() returns the entries in whatever order the file system keeps them,
+    * which differs between file systems and even between two runs on the same
+    * one. The names are sorted first, so a directory is always processed - and
+    * reported - in the same order (CS-3699). */
+   std::vector<std::string> files;
    for (const dirent *de = readdir(dir); de != nullptr; de = readdir(dir)) {
       if (de->d_name[0] == '.') {
          continue;   /* skip ., .. and hidden files */
       }
-      const std::string fp = std::format("{}/{}", path, de->d_name);
+      std::string fp = std::format("{}/{}", path, de->d_name);
       if (!sge_is_directory(fp.c_str())) {   /* skip nested directories */
-         failures += per_file(fp.c_str(), ctx);
+         files.emplace_back(std::move(fp));
       }
    }
    closedir(dir);
+   /* byte order of the names, independent of the locale */
+   std::ranges::sort(files);
+
+   int failures = 0;
+   for (const auto &fp : files) {
+      failures += per_file(fp.c_str(), ctx);
+   }
    return failures;
 }
 

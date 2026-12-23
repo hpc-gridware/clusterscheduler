@@ -94,7 +94,8 @@ qconf_confirm(const char *prompt, ocs::tom::ListPtr<ocs::tom::AN> *alpp);
  *
  * When @p path is a regular file, @p per_file is invoked once for it. When it is
  * a directory, @p per_file is invoked for every non-hidden regular file inside
- * it (nested directories are skipped).
+ * it (nested directories are skipped), in the byte order of the file names, so
+ * the same directory is always processed in the same order (CS-3699).
  *
  * @param path     file or directory to process
  * @param per_file callback invoked as per_file(filepath, ctx), returning a failure count
@@ -126,11 +127,14 @@ inline constexpr std::size_t OCS_QCONF_BULK_CHUNK_SIZE = 1000;
  *
  * Calls @p per_chunk for consecutive ranges [begin, end) of at most
  * OCS_QCONF_BULK_CHUNK_SIZE elements that together cover [0, count), in order.
- * The order matters: an object may refer to one that comes before it in the same
- * bulk operation - a host group naming another host group, a cluster queue a new
- * host group. qmaster applies the objects of a request in the order given, and
- * the chunks keep that order, so an object still finds every object before it,
- * whether that one went in with an earlier request or with its own.
+ * The chunks keep the order of the elements: qmaster applies the objects of a
+ * request in the order given, and an object still finds every object before it,
+ * whether that one went in with an earlier request or with its own. That order
+ * is the order of the command line, or for a directory the sorted order of its
+ * file names (qconf_for_each_file()). It is reproducible, but it is no
+ * dependency order: a host group naming a host group whose file sorts after its
+ * own, or a cluster queue naming such a new host group, is refused unless the
+ * other object exists already.
  *
  * Every chunk is sent, whatever an earlier one reported: a bulk operation was
  * never atomic, and a failing object stops neither its own request nor the next.
