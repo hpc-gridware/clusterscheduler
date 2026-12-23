@@ -113,6 +113,8 @@ qconf -Ap $SGE_ROOT/mpi/openmpi/openmpi.pe
 qconf -aattr queue pe_list openmpi.pe <queue_name>
 ```
 
+To run Open MPI from an Apptainer container image, see `$SGE_ROOT/containerruntimes/apptainer/README.md`.
+
 
 ## ssh-wrapper
 
