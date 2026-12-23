@@ -33,6 +33,126 @@ support SGE tight integration, Cluster Scheduler provides a template for a paral
 environment (PE) which installs a wrapper for the
 `ssh` command, which in turn calls `qrsh -inherit` instead of `ssh`.
 
+## Binding the MPI Ranks to the Granted Cores
+
+A parallel job which requests core binding with the binding instance `pe`, e.g.
+`-bamount 1 -bunit C -binstance pe`, gets cores on every host it runs on, but Cluster Scheduler
+does not bind its tasks. Instead, it provides the granted cores in two ways:
+
+- The fourth column of the `pe_hostfile` lists the cores granted on the host of the line as
+  logical socket and core IDs, e.g. `0:1,0:2` for the cores 1 and 2 on socket 0.
+- Every task of the job, also every task started with `qrsh -inherit`, finds the CPUs granted
+  on its own host in the environment variable `SGE_BINDING_CPUSET`, a hwloc bitmap such as
+  `0x00000006` for the CPUs 1 and 2.
+
+The MPI implementations do not evaluate the fourth column of the `pe_hostfile` themselves. There
+are three ways to bind the MPI ranks to the granted cores:
+
+- The parallel environment templates of Open MPI, MPICH and MVAPICH contain a `start_proc_args`
+  script which converts the cores in the `pe_hostfile` into a file the MPI implementation binds
+  the ranks with.
+- The script `bind_rank.sh` binds every rank it starts according to `SGE_BINDING_CPUSET`. It works
+  with all MPI implementations, also with Intel MPI.
+- The job script converts the cores in the `pe_hostfile` into the binding options of the MPI
+  implementation, as shown for Intel MPI below.
+
+### Binding with the Parallel Environment Templates
+
+The `start_proc_args` scripts of the templates `openmpi.pe`, `mpich.pe` and `mvapich.pe` do
+nothing for jobs without `-binstance pe`. They always exit with 0, problems are reported in the
+error file of the parallel environment (`<job_name>.pe<job_id>`), and the ranks run unbound.
+
+Parallel environments which were added from older templates get the scripts with:
+
+```bash
+qconf -mattr pe start_proc_args '$sge_root/mpi/openmpi/pe_start_proc.sh' openmpi.pe
+qconf -mattr pe start_proc_args '$sge_root/mpi/mpich/pe_start_proc.sh' mpich.pe
+qconf -mattr pe start_proc_args '$sge_root/mpi/mpich/pe_start_proc.sh' mvapich.pe
+```
+
+`$SGE_ROOT/mpi/openmpi/pe_start_proc.sh` writes the rankfile `$TMPDIR/rankfile` on the master
+host, one line per rank with the cores of the rank as socket and core IDs:
+
+```text
+rank 0=host1 slot=0:0
+rank 1=host1 slot=0:1
+rank 2=host2 slot=0:1
+```
+
+Pass the rankfile to `mpirun`, Open MPI then binds every rank to its cores:
+
+```bash
+mpirun --rankfile $TMPDIR/rankfile -np $NSLOTS <application>
+```
+
+`$SGE_ROOT/mpi/mpich/pe_start_proc.sh` writes the host file `$TMPDIR/hostfile` on the master
+host with the CPU IDs of every host, the CPUs of a rank are joined by `+`, the ranks by `,`:
+
+```text
+host1:2 binding=user:0,1
+host2:1 binding=user:1
+```
+
+It sets the environment variable `HYDRA_HOST_FILE` of the job to this file. `mpirun` of MPICH and
+MVAPICH reads the host file from `HYDRA_HOST_FILE` and binds every rank to its CPUs without
+further options:
+
+```bash
+mpirun -np $NSLOTS <application>
+```
+
+The script gets the topology string of every host with `qhost -F m_topology`, so the master
+host of the job has to be a submit host. See below how it converts the cores into CPU IDs.
+
+### Binding with bind_rank.sh
+
+`$SGE_ROOT/mpi/bind_rank.sh` binds the rank it starts to its share of the CPUs in
+`SGE_BINDING_CPUSET`. It sorts the CPUs by socket and core and splits them evenly among the ranks
+on the host, in the order of the local rank which the MPI implementation sets for every rank.
+It binds with `taskset`, so it works on Linux only.
+
+Start the ranks with `bind_rank.sh` in front of the application:
+
+```bash
+mpirun <options> -np $NSLOTS $SGE_ROOT/mpi/bind_rank.sh <application> [<arguments>]
+```
+
+The MPI implementation must not bind the ranks itself, and every rank must get the environment
+of the task on its own host. The MPI implementations based on Hydra (MPICH, MVAPICH, Intel MPI)
+pass the environment of `mpirun` to all ranks by default, so the ranks on the other hosts would
+see `SGE_BINDING_CPUSET` of the master host. With `-genvnone` the ranks get the environment of
+the task started with `qrsh -inherit` on their host, which contains the job environment as well.
+
+| MPI implementation | mpirun options                     |
+|--------------------|------------------------------------|
+| Open MPI           | `--bind-to none`                   |
+| MPICH, MVAPICH     | `-genvnone`                        |
+| Intel MPI          | `-genvnone -genv I_MPI_PIN 0`      |
+
+With the `start_proc_args` script of `mpich.pe` or `mvapich.pe`, unset `HYDRA_HOST_FILE` in the
+job script before calling `mpirun`, so that only `bind_rank.sh` binds the ranks.
+
+Set `BIND_RANK_VERBOSE=1` in the job environment to have every rank print its binding to stderr.
+
+### Binding Intel MPI with the pe_hostfile
+
+Intel MPI does not take a binding in the host file. The job script can start the ranks of every
+host in an own section and pass the CPUs of every rank as hex mask in `I_MPI_PIN_DOMAIN`:
+
+```bash
+mpirun -genvnone -n 2 -host host1 -env I_MPI_PIN_DOMAIN [0x1,0x2] <application> : \
+                 -n 1 -host host2 -env I_MPI_PIN_DOMAIN [0x2] <application>
+```
+
+### CPU IDs of the Granted Cores
+
+MPICH, MVAPICH and Intel MPI need CPU IDs instead of socket and core IDs. The topology string of
+a host in its load value `m_topology` (`qhost -F m_topology`) shows the order of the sockets,
+cores and threads. Counting the threads of the cores in this order, or the cores without threads,
+gives the CPU IDs on hosts where the operating system numbers the CPUs in that order. On hosts
+which number the threads of a core differently, e.g. with the first threads of all cores first,
+check the CPU IDs with `SGE_BINDING_CPUSET` of a task on the host.
+
 ## Examples
 
 In the `examples` directory you will find an example of a MPI job (written in the C language)
