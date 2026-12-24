@@ -599,7 +599,7 @@ A directory of more than 1000 objects is sent to xxqs_name_sxx_qmaster(8) in sev
 requests of at most 1000 objects each, one after another. xxqs_name_sxx_qmaster(8)
 processes each request as one unit under its global lock and serves other requests,
 for example job submissions, scheduler orders and execution host reports, between
-them. The objects are applied in the sorted order of their file names, as they would be
+them. The objects are applied in the byte order of their file names, as they would be
 in one request, so the split does not change which objects an object may refer to: an
 object finds every object applied before it, in its own request or in an earlier one.
 A request whose objects fail does not stop the following requests; every failure is
@@ -609,15 +609,15 @@ directory. A resource quota set file (`-Arqs`, `-Mrqs`) and the complex list (`-
 hold a list of objects each and are always sent in one request. Host groups
 (`-Ahgrp`, `-Mhgrp`), cluster queues (`-Aq`, `-Mq`) and roles (`-Arole`, `-Mrole`) are
 always sent in one request as well, whatever their number: they refer to objects of
-their own type - member host groups, subordinate queues, parent roles - and which of
-them can go in first depends on the objects xxqs_name_sxx_qmaster(8) already holds, so
-the directory cannot be split without separating an object from one it depends on.
+their own type - member host groups, subordinate queues, parent roles - and reach
+xxqs_name_sxx_qmaster(8) as one set, with no other request between their objects.
 
 Each request has to be answered within the *gdi_timeout* of xxqs_name_sxx_conf(5),
 60 seconds by default. Where spooling is slow, for example classic spooling on a busy
 NFS server, a request of 1000 objects can take longer than that, and the client
 reports a receive failure although xxqs_name_sxx_qmaster(8) goes on applying the
-request. Raise *gdi_timeout*, or set *gdi_retries*, in the *qmaster_params* of the
+request. For host groups, cluster queues and roles the one request holds the whole
+directory, however many objects it has. Raise *gdi_timeout*, or set *gdi_retries*, in the *qmaster_params* of the
 global configuration in that case; *cl_ping* shows what the client is waiting for.
 
 Each object's file must comply to the format of its configuration man page:

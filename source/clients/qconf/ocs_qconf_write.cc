@@ -285,10 +285,10 @@ ocs_qconf_write_strict_prepass(const OcsQConfWriteRequest &request, const std::v
  *    which are strict by nature, and a replacing write ("-Mc") would delete in
  *    one chunk what another one adds;
  *  - a type whose objects refer to objects of the same type - host groups,
- *    cluster queues, roles - is never split either (CS-3700): an object may
- *    depend on one that a chunk boundary puts into a later request, and which
- *    order works depends on the objects qmaster holds, which the client does not
- *    know, see object_type_refers_to_own_type();
+ *    cluster queues, roles - is never split either (CS-3700): which order of
+ *    its objects works depends on the objects qmaster holds, which the client
+ *    does not know, so only qmaster can order the set, and only within one
+ *    request, from CS-3701 on; see object_type_refers_to_own_type();
  *  - qmaster's "nothing was changed" summary is printed once, and only when every
  *    chunk said it, see ocs_qconf_write_strip_no_change().
  *

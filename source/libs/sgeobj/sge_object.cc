@@ -1489,8 +1489,10 @@ int object_type_get_key_nm(sge_object_type type) {
  *
  * Whether one object of such a type can be added, modified or deleted before
  * another one depends on the references of the objects qmaster holds already.
- * So a bulk operation on such a type has to reach qmaster as a whole: qconf does
- * not split it into chunks.
+ * Only qmaster can therefore put a bulk operation on such a type into an order
+ * that works, and only within one request: qconf does not split it into chunks.
+ * qmaster takes that order for writes with CS-3701 and for deletes with CS-3702;
+ * until then one request keeps other requests out from between the objects.
  *
  * @param type the object type
  * @return true for SGE_TYPE_HGROUP, SGE_TYPE_CQUEUE and SGE_TYPE_RL
