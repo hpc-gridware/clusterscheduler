@@ -501,8 +501,7 @@ bool spool_default_validate_func(lList **answer_list,
          }
          break;
       case SGE_TYPE_CENTRY:
-         // a complex already in the spool is reported, not refused - see centry_elem_validate()
-         if (!centry_elem_validate(object, master_centry_list, answer_list, true)) {
+         if (!centry_elem_validate(object, master_centry_list, answer_list)) {
             ret = false;
          }
          break;

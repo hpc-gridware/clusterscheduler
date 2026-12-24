@@ -120,12 +120,34 @@ bool centry_check_rsmap_characteristics(lList **answer_list, lListElem *centry,
             continue;
          }
 
+         // A keyword of a resource map request, e.g. same, cannot name a characteristic: in a
+         // request it is read as the parameter, so the characteristic could never be matched.
+         // A complex of such a name is allowed (CS-3708), it is refused only here.
+         if (centry_rsmap_is_reserved_param(pname)) {
+            answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
+                                    MSG_RSMAP_CHARACTERISTIC_RESERVED_SSS,
+                                    rsmap_name, id != nullptr ? id : "", pname);
+            ret = false;
+            continue;
+         }
+
          // resolve against master centry list
          const lListElem *master_cep = centry_list_locate(master_centry_list, pname);
          if (master_cep == nullptr) {
             answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
                                     MSG_RSMAP_CHARACTERISTIC_UNKNOWN_SSS,
                                     rsmap_name, id != nullptr ? id : "", pname);
+            ret = false;
+            continue;
+         }
+
+         // The same for a shortcut which resolves to such a complex: the characteristic is stored
+         // and written under the name of the complex, which would then be the keyword.
+         const char *cname = lGetString(master_cep, CE_name);
+         if (centry_rsmap_is_reserved_param(cname)) {
+            answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
+                                    MSG_RSMAP_CHARACTERISTIC_RESERVED_SSS,
+                                    rsmap_name, id != nullptr ? id : "", cname);
             ret = false;
             continue;
          }
@@ -220,9 +242,11 @@ const char *const RSMAP_REQUEST_PARAM_SCOPE_JOB  = "job";
 /**
  * Is this the name of a parameter of a resource map request?
  *
- * The names are reserved across the whole complex namespace, not only inside a bracket: a
- * parameter which is not one of them names a characteristic to match, so a complex of one of
- * these names could never be matched. Reserving them is what keeps that unambiguous.
+ * The names are keywords inside the brackets of a resource map: a parameter which is not one of
+ * them names a characteristic to match, so a characteristic of one of these names could never be
+ * matched. They are therefore refused as characteristic names in the resource map definition, see
+ * centry_check_rsmap_characteristics(). A complex of such a name is allowed and is an ordinary
+ * resource outside the brackets.
  *
  * @param name  a parameter or complex name
  * @return      true if the name is one of the reserved parameter names

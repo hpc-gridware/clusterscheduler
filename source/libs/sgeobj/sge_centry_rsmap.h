@@ -32,8 +32,8 @@ bool centry_check_rsmap_characteristics(lList **answer_list, lListElem *centry,
 
 /**
  * The parameters a resource map request may carry in brackets after its amount. The names are
- * reserved: a complex of one of these names cannot be matched as a characteristic, which is why
- * they are also refused as complex names when a complex is created or modified.
+ * keywords inside the brackets of a resource map: they cannot be used as the name of a
+ * characteristic. Outside the brackets a complex of such a name is an ordinary resource.
  */
 extern const char *const RSMAP_REQUEST_PARAM_ID;
 extern const char *const RSMAP_REQUEST_PARAM_SAME;

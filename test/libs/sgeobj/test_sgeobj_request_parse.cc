@@ -427,8 +427,8 @@ test_parameter_validation() {
 }
 
 /**
- * A complex may not be created or modified under one of the reserved parameter names, but one
- * already in the spool keeps working - refusing it there would stop qmaster from starting.
+ * A complex may carry one of the parameter names of a resource map request as its name or
+ * shortcut (CS-3708). The names are keywords only inside the brackets of a resource map.
  */
 static lListElem *
 make_complex(const char *name, const char *shortcut) {
@@ -442,12 +442,29 @@ make_complex(const char *name, const char *shortcut) {
    return ep;
 }
 
+/**
+ * Build the resource map "gpu=1(0[<char_name>=x])" of a host as the reader leaves it.
+ */
+static lListElem *
+make_rsmap_with_characteristic(const char *char_name) {
+   lListElem *ep = lCreateElem(CE_Type);
+   lSetString(ep, CE_name, "gpu");
+   lSetUlong(ep, CE_valtype, TYPE_RSMAP);
+   lSetDouble(ep, CE_doubleval, 1);
+
+   lListElem *resl = lAddSubStr(ep, RESL_value, "0", CE_resource_map_list, RESL_Type);
+   lSetUlong(resl, RESL_amount, 1);
+   lListElem *prop = lAddSubStr(resl, CE_name, char_name, RESL_properties, CE_Type);
+   lSetString(prop, CE_stringval, "x");
+   return ep;
+}
+
 static void
 test_reserved_names() {
    lListElem *ep;
    lList *answer_list;
 
-   /* every reserved name is refused, by name and by shortcut */
+   /* every keyword is accepted as complex name and as shortcut */
    const char *reserved[] = {"id", "same", "scope", "distinct", "bind"};
    for (int i = 0; i < 5; i++) {
       char id[8];
@@ -455,16 +472,17 @@ test_reserved_names() {
 
       ep = make_complex(reserved[i], "sc");
       answer_list = nullptr;
-      check_int(id, "a reserved name is refused when a complex is created",
-                centry_elem_validate(ep, nullptr, &answer_list, false) ? 1 : 0, 0);
+      check_int(id, "a keyword is accepted as complex name",
+                centry_elem_validate(ep, nullptr, &answer_list) ? 1 : 0, 1);
+      check_int(id, "and is not reported", (int)lGetNumberOfElem(answer_list), 0);
       lFreeList(&answer_list);
       lFreeElem(&ep);
    }
 
    ep = make_complex("something", "same");
    answer_list = nullptr;
-   check_int("T55", "a reserved shortcut is refused too",
-             centry_elem_validate(ep, nullptr, &answer_list, false) ? 1 : 0, 0);
+   check_int("T55", "a keyword is accepted as shortcut",
+             centry_elem_validate(ep, nullptr, &answer_list) ? 1 : 0, 1);
    lFreeList(&answer_list);
    lFreeElem(&ep);
 
@@ -472,18 +490,41 @@ test_reserved_names() {
    ep = make_complex("gpu_temp", "gt");
    answer_list = nullptr;
    check_int("T56", "an ordinary complex is accepted",
-             centry_elem_validate(ep, nullptr, &answer_list, false) ? 1 : 0, 1);
+             centry_elem_validate(ep, nullptr, &answer_list) ? 1 : 0, 1);
    lFreeList(&answer_list);
    lFreeElem(&ep);
 
-   /* read from the spool it is kept, so that a qmaster which has one still starts */
-   ep = make_complex("same", "sc");
-   answer_list = nullptr;
-   check_int("T57", "a reserved name found in the spool is kept",
-             centry_elem_validate(ep, nullptr, &answer_list, true) ? 1 : 0, 1);
-   check_int("T57b", "and is reported", (int)lGetNumberOfElem(answer_list), 1);
-   lFreeList(&answer_list);
-   lFreeElem(&ep);
+   /* a keyword cannot name a characteristic, neither directly nor through the shortcut of a
+      complex of that name */
+   lList *master = lCreateList("complexes", CE_Type);
+   ep = make_complex("bind", "ctb");
+   lSetUlong(ep, CE_valtype, TYPE_STR);
+   lSetUlong(ep, CE_relop, CMPLXEQ_OP);
+   lAppendElem(master, ep);
+   ep = make_complex("gpu_model", "gm");
+   lSetUlong(ep, CE_valtype, TYPE_STR);
+   lSetUlong(ep, CE_relop, CMPLXEQ_OP);
+   lAppendElem(master, ep);
+
+   const struct {
+      const char *id;
+      const char *char_name;
+      const char *what;
+      int expected;
+   } chars[] = {
+      {"T57", "bind", "a keyword is refused as characteristic", 0},
+      {"T57b", "ctb", "a shortcut resolving to a keyword is refused as characteristic", 0},
+      {"T57c", "gm", "an ordinary characteristic is accepted", 1},
+   };
+   for (const auto &c : chars) {
+      ep = make_rsmap_with_characteristic(c.char_name);
+      answer_list = nullptr;
+      check_int(c.id, c.what,
+                centry_check_rsmap_characteristics(&answer_list, ep, master) ? 1 : 0, c.expected);
+      lFreeList(&answer_list);
+      lFreeElem(&ep);
+   }
+   lFreeList(&master);
 }
 
 static void
@@ -511,7 +552,7 @@ test_parameter_values_and_defaults() {
    lSetString(ep, CE_defaultval, "4");
    answer_list = nullptr;
    check_int("T64", "a numeric default is accepted",
-             centry_elem_validate(ep, nullptr, &answer_list, false) ? 1 : 0, 1);
+             centry_elem_validate(ep, nullptr, &answer_list) ? 1 : 0, 1);
    lFreeList(&answer_list);
    lFreeElem(&ep);
 
@@ -522,7 +563,7 @@ test_parameter_values_and_defaults() {
    lSetString(ep, CE_defaultval, "4[same=id]");
    answer_list = nullptr;
    check_int("T65", "a default carrying a parameter list is refused",
-             centry_elem_validate(ep, nullptr, &answer_list, false) ? 1 : 0, 0);
+             centry_elem_validate(ep, nullptr, &answer_list) ? 1 : 0, 0);
    lFreeList(&answer_list);
    lFreeElem(&ep);
 
