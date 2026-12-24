@@ -611,6 +611,13 @@ hold a list of objects each and are always sent in one request. Host groups
 always sent in one request as well, whatever their number: they refer to objects of
 their own type - member host groups, subordinate queues, parent roles - and reach
 xxqs_name_sxx_qmaster(8) as one set, with no other request between their objects.
+A write of them is applied in the order their references need rather than in the
+order of the file names: a host group after the host groups of the same write it
+names, a role after its parent roles of the same write, a cluster queue after the
+new queues it subordinates. A change that is valid as a whole therefore goes in
+whatever the names of its files, while a cycle in the result is still refused.
+Objects without such a reference keep the order of their file names, and the
+messages follow the order in which the objects were applied.
 
 Each request has to be answered within the *gdi_timeout* of xxqs_name_sxx_conf(5),
 60 seconds by default. Where spooling is slow, for example classic spooling on a busy

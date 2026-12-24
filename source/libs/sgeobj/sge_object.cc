@@ -1491,8 +1491,9 @@ int object_type_get_key_nm(sge_object_type type) {
  * another one depends on the references of the objects qmaster holds already.
  * Only qmaster can therefore put a bulk operation on such a type into an order
  * that works, and only within one request: qconf does not split it into chunks.
- * qmaster takes that order for writes with CS-3701 and for deletes with CS-3702;
- * until then one request keeps other requests out from between the objects.
+ * qmaster takes that order for writes (CS-3701, ocs::dependency_order()) and
+ * for deletes with CS-3702; until then a delete in one request only keeps other
+ * requests out from between the objects.
  *
  * @param type the object type
  * @return true for SGE_TYPE_HGROUP, SGE_TYPE_CQUEUE and SGE_TYPE_RL

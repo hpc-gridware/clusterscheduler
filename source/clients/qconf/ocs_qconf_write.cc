@@ -288,7 +288,7 @@ ocs_qconf_write_strict_prepass(const OcsQConfWriteRequest &request, const std::v
  *    cluster queues, roles - is never split either (CS-3700): which order of
  *    its objects works depends on the objects qmaster holds, which the client
  *    does not know, so only qmaster can order the set, and only within one
- *    request, from CS-3701 on; see object_type_refers_to_own_type();
+ *    request (CS-3701), see object_type_refers_to_own_type();
  *  - qmaster's "nothing was changed" summary is printed once, and only when every
  *    chunk said it, see ocs_qconf_write_strip_no_change().
  *

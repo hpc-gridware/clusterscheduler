@@ -25,11 +25,13 @@
 #include <cstring>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/ocs_DataStore.h"
+#include "sgeobj/ocs_DependencyOrder.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_centry.h"
 #include "sgeobj/sge_object.h"
@@ -38,6 +40,7 @@
 #include "sgeobj/tom/ocs_tom_VA.h"
 #include "tom/ocs_Element.h"
 #include "spool/flatfile/sge_flatfile.h"
+#include "uti/ocs_Pattern.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 
@@ -767,6 +770,183 @@ ocs_qconf_write_summarize(const ocs::QConfWriteParameter &parameter, const OcsQC
    DRETURN(state.all_ok);
 }
 
+/** @brief The objects of one type as a write leaves them (CS-3701)
+ *
+ * The stored objects, with the version a write request carries in place of the
+ * stored one: what the references of the objects will look like once the request
+ * is applied. Built before phase 2 changes anything, it is the graph the order of
+ * phase 2 is taken from, see qconf_write_dependency_edges().
+ *
+ * It holds handles only. The stored objects belong to the master list, the
+ * request's to the parsed items, and both outlive the view, which is dropped
+ * before phase 2 applies or frees anything.
+ *
+ * @tparam E the entry type of the object type
+ */
+template <typename E>
+class OcsQConfOverlay {
+   using T = typename E::type;
+   std::unordered_map<std::string, ocs::tom::ConstElement<T>> by_name_;  ///< name -> object in the final state
+   ocs::tom::ConstList<T> master_list_;                                 ///< the stored objects
+
+public:
+   /** @brief Lay the objects of a request over the stored ones
+    *
+    * @param master_list the stored objects of the type
+    * @param request the objects of the request; a later one of the same name wins
+    */
+   OcsQConfOverlay(const ocs::tom::ConstList<T> master_list, const std::vector<ocs::tom::ConstElement<T>> &request)
+      : master_list_(master_list) {
+      for (const auto ep : master_list) {
+         if (const char *name = ocs_qconf_key_of<E>(ep); name != nullptr) {
+            by_name_.insert_or_assign(name, ep);
+         }
+      }
+      for (const auto ep : request) {
+         if (const char *name = ocs_qconf_key_of<E>(ep); name != nullptr) {
+            by_name_.insert_or_assign(name, ep);
+         }
+      }
+   }
+
+   /** @brief The object of a name in the final state
+    *
+    * @param name the name
+    * @return the request's version, else the stored one, else an empty handle
+    */
+   ocs::tom::ConstElement<T> find(const std::string &name) const {
+      const auto it = by_name_.find(name);
+      return it != by_name_.end() ? it->second : ocs::tom::ConstElement<T>{};
+   }
+
+   /** @brief Whether an object of a name is stored, before the request
+    *
+    * @param name the name
+    * @return true when the master list holds it
+    */
+   bool stored(const char *name) const {
+      return ocs_qconf_name_in_list<E>(master_list_, name);
+   }
+};
+
+/** @brief The references of one object that decide the order of a write (CS-3701)
+ *
+ * The rule of ocs::dependency_order() on the final state:
+ *
+ *  - a host group refers to the host groups among its members: it can neither
+ *    name one that does not exist yet nor one whose stored members would close a
+ *    cycle the final state does not have;
+ *  - a role refers to its parent roles, for the same two reasons;
+ *  - for a cluster queue only existence matters, the subordinate cycle is no
+ *    refusal: it refers to the subordinate queues that are not stored yet, and
+ *    only to them, so no path runs through a stored queue.
+ *
+ * Every other type has no references to its own type, see
+ * object_type_refers_to_own_type().
+ *
+ * @tparam E the entry type of the object type
+ * @param view the final state
+ * @param name the object whose references are asked for
+ * @return the names it refers to; empty when no object of that name exists
+ */
+template <typename E>
+static std::vector<std::string>
+qconf_write_dependency_edges(const OcsQConfOverlay<E> &view, const std::string &name) {
+   DENTER(TOP_LAYER);
+   using T = typename E::type;
+   std::vector<std::string> edges;
+   const auto ep = view.find(name);
+   if (ep == nullptr) {
+      DRETURN(edges);
+   }
+   if constexpr (std::is_same_v<T, ocs::tom::HGRP>) {
+      for (const auto member : ep.template get<HGRP_host_list>()) {
+         const char *member_name = member.template get<HR_name>();
+         if (member_name != nullptr && ocs::is_hgroup_name(member_name)) {
+            edges.emplace_back(member_name);
+         }
+      }
+   } else if constexpr (std::is_same_v<T, ocs::tom::RL>) {
+      for (const auto parent : ep.template get<RL_parent_role_list>()) {
+         const char *parent_name = parent.template get<ST_name>();
+         if (parent_name != nullptr) {
+            edges.emplace_back(parent_name);
+         }
+      }
+   } else if constexpr (std::is_same_v<T, ocs::tom::CQ>) {
+      for (const auto aso : ep.template get<CQ_subordinate_list>()) {
+         for (const auto so : aso.template get<ASOLIST_value>()) {
+            const char *so_name = so.template get<SO_name>();
+            if (so_name != nullptr && !view.stored(so_name)) {
+               edges.emplace_back(so_name);
+            }
+         }
+      }
+   }
+   DRETURN(edges);
+}
+
+/** @brief Put the items of a write into the order their references need (CS-3701)
+ *
+ * Phase 2 applies the items one after another, each through the type's own
+ * modifier, which checks the item's references against what is stored at that
+ * moment. Applied in the order of the texts, a host group naming a group whose
+ * file sorts after its own was refused although both were in the request, and a
+ * change that removes a cycle on one group and adds an edge on another failed
+ * when the edge came first. ocs::dependency_order() gives an order in which every
+ * item finds what it refers to and meets no cycle the final state does not hold;
+ * a real cycle is still refused by the modifier, with its own message.
+ *
+ * Only for the types referring to their own type, and only when each item holds
+ * one object - which is every write of them, their texts are no lists. The
+ * answers follow the order of applying: a message stands next to the ones of the
+ * objects applied before it, which is what explains it.
+ *
+ * @tparam E the entry type of the object type being written
+ * @tparam Item the parsed item, with the objects in `elements`
+ * @param master_list the stored objects of the type
+ * @param parsed the items, reordered in place
+ * @return none
+ */
+template <typename E, typename Item>
+static void
+qconf_write_dependency_order(const ocs::tom::ConstList<typename E::type> master_list, std::vector<Item> &parsed) {
+   DENTER(TOP_LAYER);
+   using T = typename E::type;
+   if constexpr (std::is_same_v<T, ocs::tom::HGRP> || std::is_same_v<T, ocs::tom::RL> ||
+                 std::is_same_v<T, ocs::tom::CQ>) {
+      if (parsed.size() < 2) {
+         DRETURN_VOID;
+      }
+      std::vector<std::string> names;
+      std::vector<ocs::tom::ConstElement<T>> request;
+      for (const auto &item : parsed) {
+         if (item.elements.size() != 1) {
+            DRETURN_VOID;
+         }
+         const char *name = ocs_qconf_key_of<E>(*item.elements.front());
+         names.emplace_back(name != nullptr ? name : "");
+         request.push_back(*item.elements.front());
+      }
+
+      std::vector<size_t> order;
+      {
+         const OcsQConfOverlay<E> view(master_list, request);
+         order = ocs::dependency_order(names, [&view](const std::string &name) {
+            return qconf_write_dependency_edges<E>(view, name);
+         });
+      }
+
+      std::vector<Item> reordered;
+      reordered.reserve(parsed.size());
+      for (const size_t i : order) {
+         reordered.push_back(std::move(parsed[i]));
+      }
+      parsed = std::move(reordered);
+   }
+   DRETURN_VOID;
+}
+
 /** @brief Apply a set of objects of one type, parsing each one first
  *
  * The body of qconf_write_from_procedure(), compiled per object type: the
@@ -979,6 +1159,11 @@ qconf_write_entry(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *
     * quota sets prints. For every other type each item is one object and the
     * two are equal. */
    const auto master_list = qconf_master_list_of<E>(list_type);
+
+   /* The order of applying is the order the references need, not the order of
+    * the texts, for the types whose objects refer to their own type (CS-3701). */
+   qconf_write_dependency_order<E>(master_list, parsed);
+
    OcsQConfWriteState state;
    state.all_ok = (result->parse_failed == 0);
    ocs_gdi_post_processing post;            ///< what the applied objects need post-processed

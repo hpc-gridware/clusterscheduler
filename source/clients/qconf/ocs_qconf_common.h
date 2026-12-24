@@ -132,16 +132,16 @@ inline constexpr std::size_t OCS_QCONF_BULK_CHUNK_SIZE = 1000;
  * whether that one went in with an earlier request or with its own. That order
  * is the order of the command line, or for a directory the sorted order of its
  * file names (qconf_for_each_file()). It is reproducible, but it is no
- * dependency order: a host group naming a host group whose file sorts after its
- * own, or a cluster queue naming such a new host group, is refused unless the
- * other object exists already.
+ * dependency order across types: a cluster queue naming a new host group whose
+ * file comes later is refused unless the group exists already. Within the types
+ * referring to their own type qmaster orders a write itself, see below.
  *
  * Host groups, cluster queues and roles are not split at all (CS-3700): they
  * refer to objects of their own type, and only qmaster knows the references of
  * the objects it holds, so only qmaster can put such a set into an order that
- * works - and only within one request. Until it does (CS-3701 for writes,
- * CS-3702 for deletes) one request still keeps the set free of other requests
- * between its objects. See object_type_refers_to_own_type().
+ * works - and only within one request. It does so for writes (CS-3701); for
+ * deletes (CS-3702) one request so far only keeps the set free of other
+ * requests between its objects. See object_type_refers_to_own_type().
  * The callers send them in one request whatever their number.
  *
  * Every chunk is sent, whatever an earlier one reported: a bulk operation was
