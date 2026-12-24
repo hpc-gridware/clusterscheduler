@@ -614,8 +614,17 @@ xxqs_name_sxx_qmaster(8) as one set, with no other request between their objects
 A write of them is applied in the order their references need rather than in the
 order of the file names: a host group after the host groups of the same write it
 names, a role after its parent roles of the same write, a cluster queue after the
-new queues it subordinates. A change that is valid as a whole therefore goes in
-whatever the names of its files, while a cycle in the result is still refused.
+new queues it subordinates. Host group names are compared regardless of case, as
+everywhere else. A change that is valid as a whole therefore goes in whatever the
+names of its files, with one exception: objects referring to each other in a cycle.
+They are applied one after the other in the order of their file names, before the
+objects depending on them. A host group or role that would close the cycle is
+refused, and a new object of the cycle, of any type, is refused when the one it
+refers to does not exist yet; new objects referring to each other cannot be added
+in one write, not even cluster queues, whose subordinates may form a cycle.
+An object referring to one that exists neither in xxqs_name_sxx_qmaster(8) nor in
+the write is refused as before. When the refused object is a new one, every object
+of the write referring to it is refused as well.
 Objects without such a reference keep the order of their file names, and the
 messages follow the order in which the objects were applied.
 

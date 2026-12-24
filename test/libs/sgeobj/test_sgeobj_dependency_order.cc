@@ -126,15 +126,15 @@ test_intermediate_cycle() {
          order_of({"@a", "@c", "@b"}, through) == (std::vector<std::string>{"@c", "@b", "@a"}));
 }
 
-/** @brief A real cycle is left to the apply, in the order it came
+/** @brief A real cycle is left to the apply, in one piece and in the order it came
  *
  * @return none
  */
 static void
 test_cycle() {
    const Graph cycle{{"@a", {"@b"}}, {"@b", {"@a"}}, {"@d", {"@e"}}};
-   CHECK(8, "cycle: the others first, the cycle in the order it came",
-         order_of({"@b", "@a", "@d", "@e"}, cycle) == (std::vector<std::string>{"@e", "@d", "@b", "@a"}));
+   CHECK(8, "cycle: at the place of its first object, in the order it came",
+         order_of({"@b", "@a", "@d", "@e"}, cycle) == (std::vector<std::string>{"@b", "@a", "@e", "@d"}));
 
    // a cycle through an object outside the operation back to the same object
    const Graph self_cycle{{"@a", {"@m"}}, {"@m", {"@a"}}};
@@ -145,6 +145,114 @@ test_cycle() {
    const Graph outside{{"@a", {"@m"}}, {"@m", {"@n"}}, {"@n", {"@m", "@b"}}};
    CHECK(10, "cycle outside the operation: walk ends",
          order_of({"@a", "@b"}, outside) == (std::vector<std::string>{"@b", "@a"}));
+}
+
+/** @brief A cycle is ordered like one object against the objects around it
+ *
+ * Mutual references are refused by the apply, but the objects outside the cycle
+ * still get their order: what depends on the cycle comes after all of it, also when
+ * it came first, and what the cycle depends on comes before it. Placed after the
+ * cycle, an object referring to a member the apply accepts finds it.
+ *
+ * @return none
+ */
+static void
+test_cycle_neighbours() {
+   const Graph after{{"@c", {"@a"}}, {"@a", {"@b"}}, {"@b", {"@a"}}};
+   CHECK(13, "mutual references: the object depending on them comes after both",
+         order_of({"@c", "@a", "@b"}, after) == (std::vector<std::string>{"@a", "@b", "@c"}));
+
+   const Graph before{{"@a", {"@b", "@z"}}, {"@b", {"@a"}}};
+   CHECK(14, "mutual references: what they depend on comes before both",
+         order_of({"@a", "@b", "@z"}, before) == (std::vector<std::string>{"@z", "@a", "@b"}));
+
+   // three objects in a ring, one hanging off each end
+   const Graph ring{{"@d", {"@b"}}, {"@a", {"@b"}}, {"@b", {"@c"}}, {"@c", {"@a", "@e"}}};
+   CHECK(15, "ring of three: in the order it came, between its neighbours",
+         order_of({"@d", "@c", "@a", "@b", "@e"}, ring) ==
+            (std::vector<std::string>{"@e", "@c", "@a", "@b", "@d"}));
+}
+
+/** @brief A reference to a name no object carries decides nothing
+ *
+ * Neither stored nor in the operation: the apply reports the object referring to it,
+ * the order is that of the operation.
+ *
+ * @return none
+ */
+static void
+test_unknown_reference() {
+   CHECK(16, "unknown name: order kept",
+         order_of({"@a", "@b"}, {{"@a", {"@x"}}}) == (std::vector<std::string>{"@a", "@b"}));
+
+   // an object depending on the one with the unknown reference still waits for it
+   CHECK(17, "unknown name: a dependent still follows the object referring to it",
+         order_of({"@b", "@a"}, {{"@a", {"@x"}}, {"@b", {"@a"}}}) == (std::vector<std::string>{"@a", "@b"}));
+}
+
+/** @brief Edge cases of cycles: a direct self-reference, two cycles linked to each other
+ *
+ * @return none
+ */
+static void
+test_cycle_edges() {
+   CHECK(18, "direct self-reference: no wait for itself",
+         order_of({"@a", "@b"}, {{"@a", {"@a"}}}) == (std::vector<std::string>{"@a", "@b"}));
+
+   // the cycle of @c and @d refers to the cycle of @a and @b
+   const Graph linked{{"@a", {"@b"}}, {"@b", {"@a"}}, {"@c", {"@d", "@a"}}, {"@d", {"@c"}}};
+   CHECK(19, "two cycles: the referenced one first, each in the order it came",
+         order_of({"@c", "@d", "@a", "@b"}, linked) == (std::vector<std::string>{"@a", "@b", "@c", "@d"}));
+}
+
+/** @brief An object naming a name that occurs twice waits for both occurrences
+ *
+ * @return none
+ */
+static void
+test_duplicate_dependency() {
+   CHECK(20, "duplicate name referenced: after both occurrences",
+         order_of({"@a", "@c", "@a"}, {{"@c", {"@a"}}}) == (std::vector<std::string>{"@a", "@a", "@c"}));
+}
+
+/** @brief A wide stored hierarchy is read once, not once per object of the operation
+ *
+ * 1000 objects of the operation each contain the stored `@u`, which contains 5000
+ * stored groups. Every name is asked for once: the 1000, `@u` and the 5000.
+ *
+ * @return none
+ */
+static void
+test_wide_outside() {
+   const int objects = 1000;
+   const int stored = 5000;
+   std::vector<std::string> names;
+   for (int i = 0; i < objects; ++i) {
+      names.push_back("@g" + std::to_string(i));
+   }
+   std::vector<std::string> umbrella;
+   for (int i = 0; i < stored; ++i) {
+      umbrella.push_back("@s" + std::to_string(i));
+   }
+   std::map<std::string, int> calls;
+   const auto edges = [&](const std::string &name) {
+      ++calls[name];
+      if (name == "@u") {
+         return umbrella;
+      }
+      return name.rfind("@g", 0) == 0 ? std::vector<std::string>{"@u"} : std::vector<std::string>{};
+   };
+   const auto order = ocs::dependency_order(names, edges);
+   bool kept = order.size() == names.size();
+   for (size_t i = 0; kept && i < order.size(); ++i) {
+      kept = order[i] == i;
+   }
+   bool once = calls.size() == static_cast<size_t>(objects + 1 + stored);
+   for (const auto &[name, count] : calls) {
+      once = once && count == 1;
+   }
+   CHECK(21, "wide stored hierarchy: order kept", kept);
+   CHECK(22, "wide stored hierarchy: every name asked for once", once);
 }
 
 /** @brief A name twice in the operation keeps its order
@@ -191,6 +299,11 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_cycle();
    test_duplicates();
    test_long_chain();
+   test_cycle_neighbours();
+   test_unknown_reference();
+   test_cycle_edges();
+   test_duplicate_dependency();
+   test_wide_outside();
 
    printf("\n%s — %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    return s_fail == 0 ? 0 : 1;
