@@ -100,7 +100,9 @@ list after the identifier:
 
 Each *char-name* must itself be a complex, defined before it is used. The referenced complex
 supplies the type, so `memory=80G` is read as *MEMORY* and `bandwidth=100000` as *INT*. A complex of
-type *RSMAP* cannot be used as a characteristic, and a definition naming one is rejected. A
+type *RSMAP* cannot be used as a characteristic, and a definition naming one is rejected. The
+parameter names of a resource map request, `id`, `same`, `scope`, `distinct` and `bind`, cannot be
+used as a *char-name* either, see REQUESTING A RESOURCE MAP below. A
 *char-value* may contain any byte except `,`, `]`, whitespace, `=`, `(` and `)`; there is no quoting
 or escape mechanism.
 
@@ -167,8 +169,10 @@ A request may carry a list of parameters in brackets after the amount:
 Quote the request. A shell would otherwise read the brackets as a file name pattern.
 
 The parameters are separated by commas and combine: an instance has to satisfy all of them. The
-names `id`, `same`, `scope`, `distinct` and `bind` are reserved. Any other name is read as a
-complex and matched against the characteristic of that name, as described further below.
+names `id`, `same`, `scope`, `distinct` and `bind` are keywords. Any other name is read as a
+complex and matched against the characteristic of that name, as described further below. A complex
+may carry one of the keywords as its name, but it is then an ordinary resource which cannot be used
+as a characteristic.
 
 A request carrying a parameter list is available in Gridware Cluster Scheduler only. An Open
 Cluster Scheduler refuses such a request when the job is submitted, rather than accepting it and

@@ -25,7 +25,7 @@ start_proc_args      $sge_root/mpi/mpich/pe_start_proc.sh
 stop_proc_args       NONE
 allocation_rule      $round_robin
 control_slaves       TRUE
-job_is_first_task    TRUE
+job_is_first_task    FALSE
 urgency_slots        min
 accounting_summary   FALSE
 ign_sreq_on_mhost    FALSE
