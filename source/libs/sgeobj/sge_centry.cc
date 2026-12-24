@@ -1126,14 +1126,12 @@ void centry_list_remove_duplicates(const ocs::tom::List<ocs::tom::CE> this_list)
  * @param centry the CE element, which should be validated
  * @param centry_list if not an empty handle, the function checks, if the centry element is already in the list
  * @param answer_list contains the error messages
- * @param from_spool_read true when the element is read from the spool: a reserved name is then only
- *                        reported as a warning instead of being refused
  *
  * @return false on error (the answer_list contains the error message), true if okay
  */
 bool centry_elem_validate(const ocs::tom::ConstElement<ocs::tom::CE> centry,
                           const ocs::tom::ConstList<ocs::tom::CE> centry_list,
-                          ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const bool from_spool_read) {
+                          ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    DENTER(TOP_LAYER);
    uint32_t relop = centry.get<CE_relop>();
    auto type = static_cast<ocs::CEntry::Type>(centry.get<CE_valtype>());
@@ -1214,39 +1212,6 @@ bool centry_elem_validate(const ocs::tom::ConstElement<ocs::tom::CE> centry,
                                  MSG_RSMAP_DEFAULT_HAS_PARAMS_SS, attrname, defaultval);
          rsmap_default_has_params = true;
          ret = false;
-      }
-   }
-
-   /* The names of the parameters of a resource map request are reserved across the whole complex
-      namespace. A parameter which is not one of them names a characteristic to match, so a
-      complex called "same" or "scope" could never be matched as one - the request would be read
-      as carrying that parameter instead. Refuse to create or modify such a complex.
-
-      A complex already in the spool is a different matter: refusing it there would stop a qmaster
-      which has one from starting. It keeps working as an ordinary resource, and is reported once
-      at startup so that somebody knows to rename it. */
-   {
-      const char *shortcut = centry.get<CE_shortcut>();
-      const char *reserved = nullptr;
-      const char *which = nullptr;
-
-      if (centry_rsmap_is_reserved_param(attrname)) {
-         reserved = attrname;
-         which = "name";
-      } else if (centry_rsmap_is_reserved_param(shortcut)) {
-         reserved = shortcut;
-         which = "shortcut";
-      }
-
-      if (reserved != nullptr) {
-         if (from_spool_read) {
-            answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_WARNING,
-                                    MSG_RSMAP_RESERVED_NAME_SPOOLED_SS, attrname, which);
-         } else {
-            answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                                    MSG_RSMAP_RESERVED_NAME_SS, attrname, which);
-            ret = false;
-         }
       }
    }
 

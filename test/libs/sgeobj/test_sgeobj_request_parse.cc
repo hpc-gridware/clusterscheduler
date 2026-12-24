@@ -484,14 +484,34 @@ make_complex(const char *name, const char *shortcut) {
 }
 
 /**
- * @brief A complex may not be named after a reserved parameter
+ * @brief Build the resource map "gpu=1(0[<char_name>=x])" of a host as the reader leaves it
+ * @param char_name the name of the characteristic
+ * @return the resource map
+ */
+static ocs::tom::ElementPtr<ocs::tom::CE>
+make_rsmap_with_characteristic(const char *char_name) {
+   auto ep = ocs::tom::ElementPtr<ocs::tom::CE>::create();
+   ep->set<CE_name>("gpu");
+   ep->set<CE_valtype>(static_cast<uint32_t>(ocs::CEntry::Type::RSMAP));
+   ep->set<CE_doubleval>(1);
+   ocs::tom::Element<ocs::tom::RESL> resl =
+         ep->emplace_back_in<CE_resource_map_list, RESL_value>("0");
+   resl.set<RESL_amount>(1);
+   ocs::tom::Element<ocs::tom::CE> prop = resl.emplace_back_in<RESL_properties, CE_name>(char_name);
+   prop.set<CE_stringval>("x");
+   return ep;
+}
+
+/**
+ * @brief A complex may carry a parameter name of a resource map request as its name or shortcut
+ *        (CS-3708), the names are keywords only inside the brackets of a resource map
  */
 static void
 test_reserved_names() {
    ocs::tom::ElementPtr<ocs::tom::CE> ep;
    ocs::tom::ListPtr<ocs::tom::AN> answer_list;
 
-   /* every reserved name is refused, by name and by shortcut */
+   /* every keyword is accepted as complex name and as shortcut */
    const char *reserved[] = {"id", "same", "scope", "distinct", "bind"};
    for (int i = 0; i < 5; i++) {
       char id[8];
@@ -499,16 +519,18 @@ test_reserved_names() {
 
       ep = make_complex(reserved[i], "sc");
       answer_list = nullptr;
-      check_int(id, "a reserved name is refused when a complex is created",
-                centry_elem_validate(*ep, ocs::tom::ConstList<ocs::tom::CE>(), &answer_list, false) ? 1 : 0, 0);
+      const bool ok = centry_elem_validate(*ep, ocs::tom::ConstList<ocs::tom::CE>(), &answer_list);
+      check_int(id, "a keyword is accepted as complex name", ok ? 1 : 0, 1);
+      check_int(id, "and is not reported", answer_list ? (int)answer_list->size() : 0, 0);
       answer_list.reset();
       ep.reset();
    }
 
    ep = make_complex("something", "same");
    answer_list = nullptr;
-   check_int("T55", "a reserved shortcut is refused too",
-             centry_elem_validate(*ep, ocs::tom::ConstList<ocs::tom::CE>(), &answer_list, false) ? 1 : 0, 0);
+   check_int("T55", "a keyword is accepted as shortcut",
+             centry_elem_validate(*ep, ocs::tom::ConstList<ocs::tom::CE>(), &answer_list) ? 1 : 0,
+             1);
    answer_list.reset();
    ep.reset();
 
@@ -516,18 +538,46 @@ test_reserved_names() {
    ep = make_complex("gpu_temp", "gt");
    answer_list = nullptr;
    check_int("T56", "an ordinary complex is accepted",
-             centry_elem_validate(*ep, ocs::tom::ConstList<ocs::tom::CE>(), &answer_list, false) ? 1 : 0, 1);
+             centry_elem_validate(*ep, ocs::tom::ConstList<ocs::tom::CE>(), &answer_list) ? 1 : 0,
+             1);
    answer_list.reset();
    ep.reset();
 
-   /* read from the spool it is kept, so that a qmaster which has one still starts */
-   ep = make_complex("same", "sc");
-   answer_list = nullptr;
-   check_int("T57", "a reserved name found in the spool is kept",
-             centry_elem_validate(*ep, ocs::tom::ConstList<ocs::tom::CE>(), &answer_list, true) ? 1 : 0, 1);
-   check_int("T57b", "and is reported", (int)answer_list->size(), 1);
-   answer_list.reset();
-   ep.reset();
+   /* a keyword cannot name a characteristic, neither directly nor through the shortcut of a
+      complex of that name */
+   auto master = ocs::tom::ListPtr<ocs::tom::CE>::create("complexes");
+   const struct {
+      const char *name;
+      const char *shortcut;
+   } complexes[] = {{"bind", "ctb"}, {"gpu_model", "gm"}};
+   for (const auto &c : complexes) {
+      ocs::tom::Element<ocs::tom::CE> cep = master->emplace_back<CE_name>(c.name);
+      cep.set<CE_shortcut>(c.shortcut);
+      cep.set<CE_valtype>(static_cast<uint32_t>(ocs::CEntry::Type::STR));
+      cep.set<CE_relop>(CMPLXEQ_OP);
+      cep.set<CE_consumable>(CONSUMABLE_NO);
+      cep.set<CE_requestable>(REQU_YES);
+   }
+
+   const struct {
+      const char *id;
+      const char *char_name;
+      const char *what;
+      int expected;
+   } chars[] = {
+      {"T57", "bind", "a keyword is refused as characteristic", 0},
+      {"T57b", "ctb", "a shortcut resolving to a keyword is refused as characteristic", 0},
+      {"T57c", "gm", "an ordinary characteristic is accepted", 1},
+   };
+   for (const auto &c : chars) {
+      ep = make_rsmap_with_characteristic(c.char_name);
+      answer_list = nullptr;
+      check_int(c.id, c.what,
+                centry_check_rsmap_characteristics(&answer_list, *ep, *master) ? 1 : 0, c.expected);
+      answer_list.reset();
+      ep.reset();
+   }
+   master.reset();
 }
 
 /**
@@ -558,7 +608,8 @@ test_parameter_values_and_defaults() {
    ep->set<CE_defaultval>("4");
    answer_list = nullptr;
    check_int("T64", "a numeric default is accepted",
-             centry_elem_validate(*ep, ocs::tom::ConstList<ocs::tom::CE>(), &answer_list, false) ? 1 : 0, 1);
+             centry_elem_validate(*ep, ocs::tom::ConstList<ocs::tom::CE>(), &answer_list) ? 1 : 0,
+             1);
    answer_list.reset();
    ep.reset();
 
@@ -569,7 +620,8 @@ test_parameter_values_and_defaults() {
    ep->set<CE_defaultval>("4[same=id]");
    answer_list = nullptr;
    check_int("T65", "a default carrying a parameter list is refused",
-             centry_elem_validate(*ep, ocs::tom::ConstList<ocs::tom::CE>(), &answer_list, false) ? 1 : 0, 0);
+             centry_elem_validate(*ep, ocs::tom::ConstList<ocs::tom::CE>(), &answer_list) ? 1 : 0,
+             0);
    answer_list.reset();
    ep.reset();
 
@@ -591,7 +643,8 @@ make_resource_definition() {
    ep->set<CE_valtype>(static_cast<uint32_t>(ocs::CEntry::Type::RSMAP));
    ep->set<CE_doubleval>(8);
 
-   ocs::tom::Element<ocs::tom::RESL> resl = ep->emplace_back_in<CE_resource_map_list, RESL_value>("0");
+   ocs::tom::Element<ocs::tom::RESL> resl =
+         ep->emplace_back_in<CE_resource_map_list, RESL_value>("0");
    resl.set<RESL_amount>(4);
    ocs::tom::Element<ocs::tom::RESL> resl_resl = ep->emplace_back_in<CE_resource_map_list, RESL_value>("1");
    resl_resl.set<RESL_amount>(4);

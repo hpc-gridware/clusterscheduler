@@ -222,7 +222,7 @@ centry_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs
    }
 
    if (ret) {
-      ret = centry_elem_validate(ce, ocs::tom::ConstList<ocs::tom::CE>(), answer_list, false);
+      ret = centry_elem_validate(ce, ocs::tom::ConstList<ocs::tom::CE>(), answer_list);
    }
 
    /*

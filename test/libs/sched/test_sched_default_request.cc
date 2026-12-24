@@ -376,7 +376,8 @@ validate_requestable_consumable(const char *defaultval, ocs::tom::ListPtr<ocs::t
    add_consumable(*centry_list, "dr_v", defaultval);
    centry_list->front().set<CE_shortcut>("dr_v");
    centry_list->front().set<CE_urgency_weight>("0");
-   return centry_elem_validate(centry_list->front(), ocs::tom::ConstList<ocs::tom::CE>(), &answer_list, false);
+   return centry_elem_validate(centry_list->front(), ocs::tom::ConstList<ocs::tom::CE>(),
+                               &answer_list);
 }
 
 /**
