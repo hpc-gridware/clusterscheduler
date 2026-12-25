@@ -623,18 +623,23 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
       }
 
       if (reduced.has<EH_report_variables>()) {
-         attr_mod_sub_list<EH_report_variables, STU_name>(alpp, new_eh, reduced, sub_command, "report_variables",
-                                                          SGE_OBJ_EXECHOST);
-
-
-         /* check if all report_variables are valid complex variables */
-         for (ocs::tom::ConstElement<ocs::tom::STU> var : reduced.get<EH_report_variables>()) {
-            const char *name = var.get<STU_name>();
-            if (centry_list_locate(master_centry_list, name) == nullptr) {
-               ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_UNKNOWN_RESOURCE_S, name);
-               goto ERROR;
+         /*
+          * Every name the request adds or sets has to be a complex variable. Checked before the merge:
+          * attr_mod_sub_list() consumes the request's sub-list, an appended name leaves it for the host's.
+          * A remove names what goes, so an unknown name may be removed.
+          */
+         if ((sub_command & ocs::gdi::SubCommand::REMOVE) != ocs::gdi::SubCommand::REMOVE) {
+            for (ocs::tom::ConstElement<ocs::tom::STU> var : reduced.get<EH_report_variables>()) {
+               const char *name = var.get<STU_name>();
+               if (centry_list_locate(master_centry_list, name) == nullptr) {
+                  ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_UNKNOWN_RESOURCE_S, name);
+                  goto ERROR;
+               }
             }
          }
+
+         attr_mod_sub_list<EH_report_variables, STU_name>(alpp, new_eh, reduced, sub_command, "report_variables",
+                                                          SGE_OBJ_EXECHOST);
       }
 
       if (acl_changed) {
