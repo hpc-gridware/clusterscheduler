@@ -54,6 +54,7 @@
 #include "uti/ocs_Alloc.h"
 #include "uti/sge_time.h"
 
+#include "sgeobj/msg_sgeobjlib.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_attr.h"
 #include "sgeobj/sge_centry.h"
@@ -98,6 +99,9 @@ static bool read_CF_value(ocs::tom::Element<ocs::tom::CF> cf, const char *buf, o
 template <auto F>
 static bool read_CQ_attr_list(ocs::tom::Element<ocs::tom::CQ> cq, const char *buffer,
                               ocs::tom::ListPtr<ocs::tom::AN> *alp);
+template <auto F, auto KEY>
+static bool read_name_list(ocs::tom::Element<typename ocs::tom::FieldTraits<F>::Type> ep, const char *buffer,
+                           ocs::tom::ListPtr<ocs::tom::AN> *alp);
 template <auto F>
 static ocs_spool_write_result
 write_CQ_attr_list(ocs::tom::ConstElement<ocs::tom::CQ> cq, std::string &buffer,
@@ -552,8 +556,9 @@ static constexpr std::tuple ocs_spool_AR_table{
 static constexpr std::tuple ocs_spool_PE_table{
    OcsSpoolField<PE_name>{"pe_name", 20},
    OcsSpoolField<PE_slots>{"slots", 20},
-   OcsSpoolField<PE_user_list, ocs_spool_US_sub>{"user_lists", 20},
-   OcsSpoolField<PE_xuser_list, ocs_spool_US_sub>{"xuser_lists", 20},
+   OcsSpoolField<PE_user_list, ocs_spool_US_sub>{"user_lists", 20, nullptr, read_name_list<PE_user_list, US_name>},
+   OcsSpoolField<PE_xuser_list, ocs_spool_US_sub>{"xuser_lists", 20, nullptr,
+                                                   read_name_list<PE_xuser_list, US_name>},
    OcsSpoolField<PE_start_proc_args>{"start_proc_args", 20},
    OcsSpoolField<PE_stop_proc_args>{"stop_proc_args", 20},
    OcsSpoolField<PE_allocation_rule>{"allocation_rule", 20},
@@ -569,8 +574,9 @@ static constexpr std::tuple ocs_spool_PE_table{
 static constexpr std::tuple ocs_spool_RL_table{
    OcsSpoolField<RL_name>{"name", 20},
    OcsSpoolField<RL_enabled>{"enabled", 20},
-   OcsSpoolField<RL_user_list, ocs_spool_US_sub>{"user_list", 20},
-   OcsSpoolField<RL_parent_role_list, ocs_spool_ST_sub>{"parent_role_list", 20},
+   OcsSpoolField<RL_user_list, ocs_spool_US_sub>{"user_list", 20, nullptr, read_name_list<RL_user_list, US_name>},
+   OcsSpoolField<RL_parent_role_list, ocs_spool_ST_sub>{"parent_role_list", 20, nullptr,
+                                                          read_name_list<RL_parent_role_list, ST_name>},
    OcsSpoolField<RL_perm_list>{"perm_list", 20},
 };
 
@@ -661,10 +667,10 @@ static constexpr std::tuple ocs_spool_EH_table{
    OcsSpoolField<EH_reschedule_unknown_list, ocs_spool_RU_sub>{"reschedule_unknown_list", 21, COMMA_SFI, nullptr, nullptr, OCS_SPOOL_V_SPOOL},
    OcsSpoolField<EH_auto_added_time>{"auto_added_time", 21, nullptr, nullptr, nullptr, OCS_SPOOL_V_SPOOL},
    OcsSpoolField<EH_auto_added_time>{"auto_added_time", 21, nullptr, nullptr, write_EH_auto_added_time, OCS_SPOOL_V_SHOW_MORE},
-   OcsSpoolField<EH_acl, ocs_spool_US_sub>{"user_lists", 21},
-   OcsSpoolField<EH_xacl, ocs_spool_US_sub>{"xuser_lists", 21},
-   OcsSpoolField<EH_prj, ocs_spool_PR_sub>{"projects", 21},
-   OcsSpoolField<EH_xprj, ocs_spool_PR_sub>{"xprojects", 21},
+   OcsSpoolField<EH_acl, ocs_spool_US_sub>{"user_lists", 21, nullptr, read_name_list<EH_acl, US_name>},
+   OcsSpoolField<EH_xacl, ocs_spool_US_sub>{"xuser_lists", 21, nullptr, read_name_list<EH_xacl, US_name>},
+   OcsSpoolField<EH_prj, ocs_spool_PR_sub>{"projects", 21, nullptr, read_name_list<EH_prj, PR_name>},
+   OcsSpoolField<EH_xprj, ocs_spool_PR_sub>{"xprojects", 21, nullptr, read_name_list<EH_xprj, PR_name>},
    OcsSpoolField<EH_usage_scaling_list, ocs_spool_HS_sub>{"usage_scaling", 21, COMMA_SFI},
    OcsSpoolField<EH_report_variables, ocs_spool_STU_sub>{"report_variables", 21, COMMA_SFI},
    ocs_spool_joker<EH_joker>(21, OCS_SPOOL_V_SPOOL),
@@ -1174,6 +1180,41 @@ static bool read_CQ_attr_list(const ocs::tom::Element<ocs::tom::CQ> cq, const ch
    }
 
    return false;
+}
+
+/**
+ * @brief Read a list of names separated by blanks or commas; the field reader of the access list, project and
+ *        role lists of the parallel environment, the execution host and the role
+ *
+ * These lists were read with the sublist layout of the file, which separates the entries by blanks only, so a
+ * comma separated list, as their manual pages describe it, was taken as one name (CS-3723). They are read now
+ * as the cluster queue reads its lists. `NONE` as the first name leaves the list unset, the empty list. The
+ * lists are still written blank separated.
+ *
+ * @tparam F the list field
+ * @tparam KEY the name field of the list's elements
+ * @param ep the object whose list is set
+ * @param buffer the text of the value; nullptr, when the value is missing, is an error
+ * @param alp receives the parse error
+ * @return true when the value was read
+ */
+template <auto F, auto KEY>
+static bool read_name_list(const ocs::tom::Element<typename ocs::tom::FieldTraits<F>::Type> ep, const char *buffer,
+                           ocs::tom::ListPtr<ocs::tom::AN> *alp) {
+   if (buffer == nullptr) {
+      answer_list_add_sprintf(alp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_ERRORPARSINGVALUEFORNM_S, "<null>");
+      return false;
+   }
+   auto list = ocs::tom::ListPtr<typename ocs::tom::FieldTraits<F>::Sub>::template from_string<KEY>(buffer,
+                                                                                                 "\t \v\r\n,");
+   if (!list) {
+      answer_list_add_sprintf(alp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_ERRORPARSINGVALUEFORNM_S, buffer);
+      return false;
+   }
+   if (strcasecmp(NONE_STR, list->front().template get<KEY>()) != 0) {
+      ep.template set<F>(std::move(list));
+   }
+   return true;
 }
 
 /**
