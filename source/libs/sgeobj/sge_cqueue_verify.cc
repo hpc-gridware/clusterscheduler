@@ -321,10 +321,15 @@ bool cqueue_verify_processors(const ocs::tom::ConstElement<ocs::tom::CQ> cqueue,
       if (processors_string != nullptr) {
          ocs::tom::ListPtr<ocs::tom::RN> range_list;   // stays empty: the string is only parsed
 
-         range_list_parse_from_string(range_list, answer_list, processors_string, JUST_PARSE, false, INF_ALLOWED);
-         if (*answer_list) {
+         /* CS-3724: the parser's own list decides, the caller's may already hold an entry of an earlier step
+          * of the same request (an info about a held list entry), which is no reason to refuse the value */
+         ocs::tom::ListPtr<ocs::tom::AN> parse_answer_list;
+         range_list_parse_from_string(range_list, &parse_answer_list, processors_string, JUST_PARSE, false,
+                                      INF_ALLOWED);
+         if (answer_list_has_error(&parse_answer_list)) {
             ret = false;
          }
+         answer_list_append_list(answer_list, &parse_answer_list);
       }
    }
    DRETURN(ret);
