@@ -394,12 +394,13 @@ qconf_modify_attribute(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const qconf_op &op
       if (lp.empty()) {
          answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, SFNMAX, MSG_QCONF_CANT_MODIFY_NONE);
          DRETURN(1);
-      } else if (lp.size() == 1) {
+      } else if (lp.size() == 1 && info_entry->target == ocs::gdi::Target::CQ_LIST) {
          const ocs::tom::ConstRawElement first = lp.front();
 
-         /* Look for the list and see if it's nullptr.  These should all be very
-          * simple structures which should only contain an MT_HOST and an
-          * MT_LIST. */
+         /* A cluster queue's attribute is a list of values per host or host group: an element holds the host
+          * and the value, and a value list that is not set is NONE. Only there - in the lists of the other
+          * objects an element is the entry itself, e.g. an access list whose US_entries a request never sets,
+          * which made every -mattr on them fail (CS-3722). */
          for (const auto f : ocs::tom::present_fields(first.descr())) {
             const int nm = first.descr()[f.pos].nm;
             // for CE objects which are no RSMAPs CE_resource_map_list will be nullptr - this is OK
