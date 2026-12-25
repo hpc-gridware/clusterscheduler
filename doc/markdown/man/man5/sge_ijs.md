@@ -711,8 +711,11 @@ The shepherd trace is normally deleted by execd at job end. Preserve it past the
 
 ### Preserving shepherd traces
 
+Add `KEEP_ACTIVE=true` to `execd_params` in the global configuration with `qconf -mconf` (or in the
+configuration of one host with `qconf -mconf <host>`), then check the result:
+
 ```
-qconf -mattr conf execd_params KEEP_ACTIVE=true global
+qconf -mconf
 qconf -sconf | grep execd_params
 ```
 
