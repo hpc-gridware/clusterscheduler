@@ -189,6 +189,57 @@ ocs_qconf_attr_send(const ocs::gdi::Target target, const ocs::gdi::SubCommand su
 }
 
 /**
+ * @brief Find the first attribute read from which -dattr and -Dattr cannot remove entries
+ *
+ * Entries can be removed from a list only. In a cluster queue every attribute is a list of values per host or
+ * host group, so there the value has to be a list. The "when" of a checkpointing environment is a string of
+ * flag letters, which qmaster removes letter by letter. Before CS-3720 qmaster set an attribute holding a
+ * single value to the value given.
+ *
+ * @param ep the attributes as read
+ * @param fields the fields read, terminated by NoName
+ * @param info_entry the object type
+ * @return the configuration name of the attribute, nullptr when entries can be removed from every attribute read
+ */
+static const char *
+qconf_attr_not_removable(const ocs::tom::ConstRawElement ep, const int *fields, const qconf_attr_entry *info_entry) {
+   const ocs::tom::FieldDescr *descr = ep.descr();
+   for (int i = 0; fields[i] != NoName; i++) {
+      const int nm = fields[i];
+      if (nm == info_entry->nm_name || (info_entry->target == ocs::gdi::Target::CK_LIST && nm == CK_when)) {
+         continue;
+      }
+      const int pos = ocs::tom::present_pos(descr, nm);
+      if (pos < 0) {
+         continue;
+      }
+      bool removable = ocs::tom::field_type_of(descr[pos].mt) == ocs::tom::FieldType::List;
+      if (removable && info_entry->target == ocs::gdi::Target::CQ_LIST) {
+         // an element holds the host or host group and the value; a NONE list holds none
+         const auto lp = ep.get<ocs::tom::ConstRawList>(nm);
+         if (lp && !lp.empty()) {
+            const ocs::tom::ConstRawElement first = lp.front();
+            for (const auto f : ocs::tom::present_fields(first.descr())) {
+               const ocs::tom::FieldType type = ocs::tom::field_type_of(first.descr()[f.pos].mt);
+               if (type != ocs::tom::FieldType::Host) {
+                  removable = type == ocs::tom::FieldType::List;
+               }
+            }
+         }
+      }
+      if (!removable) {
+         for (const spooling_field *field = info_entry->fields; field->nm != NoName; field++) {
+            if (field->nm == nm) {
+               return field->name;
+            }
+         }
+         return "?";
+      }
+   }
+   return nullptr;
+}
+
+/**
  * @brief Send the delta of one attribute operation to qmaster
  *
  * The attributes come from a file ("-Mattr" and the other capital switches) or
@@ -359,6 +410,14 @@ qconf_modify_attribute(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const qconf_op &op
                DRETURN(1);
             }
          }
+      }
+   }
+
+   // entries can only be removed from a list (CS-3720)
+   if ((sub_command & ocs::gdi::SubCommand::REMOVE) == ocs::gdi::SubCommand::REMOVE) {
+      if (const char *attr = qconf_attr_not_removable(ep.get(), fields, info_entry); attr != nullptr) {
+         answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_QCONF_DATTRNOLIST_S, attr);
+         DRETURN(1);
       }
    }
 

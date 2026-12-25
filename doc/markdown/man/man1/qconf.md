@@ -298,13 +298,16 @@ Allows deleting specifications in a single configuration list attribute in multi
 single command. Find more information concerning *obj_spec* and *obj_instance* in the description of `-aattr`.
 *val* names the entries to be removed. In an attribute holding *name=value* pairs an entry can be named by its name
 alone (e.g., `mem_used,mem_free` for *load_thresholds*); for the queue a name without a value is accepted by
-`-dattr` only.
+`-dattr` only. Entries can only be removed from a list: for an attribute that holds a single value (e.g., *slots*
+or *tmpdir* of a queue, *enabled* of a resource quota set) `-dattr` is refused and the object is left unchanged. The
+*when* of a checkpointing environment is the exception: the flag letters given are removed.
 
 ## -Dattr *obj_spec* *fname* *obj_instance*, ...
 Deletes attributes from an object. Similar to `-dattr` (see below) but the definition of the list
 attributes from which entries are to be deleted is contained in the file named *fname*. As opposed to `-dattr`,
 multiple attributes can be modified. Their specification has to be enlisted in *fname* following
-the file format of the corresponding object (see xxqs_name_sxx_queue_conf(5) for the queue, for example).  
+the file format of the corresponding object (see xxqs_name_sxx_queue_conf(5) for the queue, for example).
+The file is refused if it names an attribute holding a single value, as with `-dattr`.  
 Requires root/manager privileges.
 
 ## -d*obj* *name*,...

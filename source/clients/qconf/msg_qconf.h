@@ -95,6 +95,8 @@
 #define MSG_QCONF_EXPORTNODIRALLOWED_S                _MESSAGE(5027, _(PFQMAX ": a directory argument is not allowed for this object - give a file name"))
 #define MSG_QCONF_EXPORTSUMMARY_SII                   _MESSAGE(5028, _(SFN ": %d object(s) exported, %d failed"))
 #define MSG_QCONF_EXPORTNOOBJECT_S                    _MESSAGE(5029, _("no object named " SFQ " to export"))
+// CS-3720: -dattr and -Dattr on an attribute that holds a single value
+#define MSG_QCONF_DATTRNOLIST_S                       _MESSAGE(5030, _("denied: " SFQ " holds a single value, entries can only be removed from a list; use -mattr or -rattr to change it"))
 
 #define MSG_QCONF_UNKNOWNFMTVAL_S                     _MESSAGE(5254, _("unknown -fmtval value " SFQ " (expected compact|numeric)"))
 #define MSG_QCONF_REDUCEDNOTMODIFIABLE_SS             _MESSAGE(5260, _("qconf " SFN " cannot modify " SFQ ": the output was reduced, so you see only part of it"))
