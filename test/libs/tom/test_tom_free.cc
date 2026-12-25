@@ -992,7 +992,7 @@ test_modify_sublist() {
             env_of(same.get()) == "1");
    }
 
-   // append: a new key is appended; a held key fails the operation and nothing after it is applied
+   // append: a new key is appended; a held key is reported and skipped, the keys around it are applied (CS-3717)
    {
       auto dst = make_env_job({{"A", "1"}});
       auto request = make_env_job({{"B", "2"}, {"A", "9"}, {"C", "3"}});
@@ -1000,10 +1000,15 @@ test_modify_sublist() {
       auto dst2 = make_env_job({{"A", "1"}});
       auto request2 = make_env_job({{"B", "2"}});
       const auto run2 = run_modify_sublist(dst2.get(), request2.get(), append_mode);
-      CHECK(33, "append of a held key fails and applies nothing, append of a key not found adds it",
-            !run.outcome.ok && !run.outcome.changed && run.events == "held:A" && env_of(dst.get()) == "1" &&
-            env_of(request.get()) == "2,3" && run2.outcome.ok && run2.outcome.changed &&
-            run2.events == "appended:B" && env_of(dst2.get()) == "1,2");
+      auto dst3 = make_env_job({{"A", "1"}});
+      auto request3 = make_env_job({{"A", "9"}});
+      const auto run3 = run_modify_sublist(dst3.get(), request3.get(), append_mode);
+      CHECK(33, "append skips a held key, keeping its value, and adds the keys not found; append of held keys "
+            "only changes nothing",
+            run.outcome.ok && run.outcome.changed && run.events == "held:A appended:B appended:C" &&
+            env_of(dst.get()) == "1,2,3" && env_of(request.get()).empty() && run2.outcome.ok &&
+            run2.outcome.changed && run2.events == "appended:B" && env_of(dst2.get()) == "1,2" &&
+            run3.outcome.ok && !run3.outcome.changed && run3.events == "held:A" && env_of(dst3.get()) == "1");
    }
 
    // remove: every element with the key goes, a key not found is reported, an emptied list is removed

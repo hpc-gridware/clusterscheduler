@@ -530,8 +530,13 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
 
       /* ---- EH_scaling_list */
       if (reduced.has<EH_scaling_list>()) {
-         changed = attr_mod_sub_list<EH_scaling_list, HS_name>(alpp, new_eh, reduced, sub_command,
-                                                               SGE_ATTR_LOAD_SCALING, SGE_OBJ_EXECHOST).changed;
+         const ocs::tom::SublistOutcome outcome =
+            attr_mod_sub_list<EH_scaling_list, HS_name>(alpp, new_eh, reduced, sub_command, SGE_ATTR_LOAD_SCALING,
+                                                        SGE_OBJ_EXECHOST);
+         if (!outcome.ok) {
+            goto ERROR;
+         }
+         changed = outcome.changed;
          if (verify_scaling_list(alpp, new_eh) != STATUS_OK) {
             goto ERROR;
          }
@@ -559,8 +564,13 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
          if (userset_list_validate_acl_list(reduced.get<EH_acl>(), alpp, master_userset_list) != STATUS_OK) {
             goto ERROR;
          }
-         changed = attr_mod_sub_list<EH_acl, US_name>(alpp, new_eh, reduced, sub_command, SGE_ATTR_USER_LISTS,
-                                                      SGE_OBJ_EXECHOST).changed;
+         const ocs::tom::SublistOutcome outcome =
+            attr_mod_sub_list<EH_acl, US_name>(alpp, new_eh, reduced, sub_command, SGE_ATTR_USER_LISTS,
+                                               SGE_OBJ_EXECHOST);
+         if (!outcome.ok) {
+            goto ERROR;
+         }
+         changed = outcome.changed;
          if (changed) {
             acl_changed = true;
             update_qversion = true;
@@ -574,8 +584,13 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
          if (userset_list_validate_acl_list(reduced.get<EH_xacl>(), alpp, master_userset_list) != STATUS_OK) {
             goto ERROR;
          }
-         changed = attr_mod_sub_list<EH_xacl, US_name>(alpp, new_eh, reduced, sub_command, SGE_ATTR_XUSER_LISTS,
-                                                       SGE_OBJ_EXECHOST).changed;
+         const ocs::tom::SublistOutcome outcome =
+            attr_mod_sub_list<EH_xacl, US_name>(alpp, new_eh, reduced, sub_command, SGE_ATTR_XUSER_LISTS,
+                                                SGE_OBJ_EXECHOST);
+         if (!outcome.ok) {
+            goto ERROR;
+         }
+         changed = outcome.changed;
          if (changed) {
             acl_changed = true;
             update_qversion = true;
@@ -592,8 +607,12 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
                                  host) != STATUS_OK) {
             goto ERROR;
          }
-         changed = attr_mod_sub_list<EH_prj, PR_name>(alpp, new_eh, reduced, sub_command, SGE_ATTR_PROJECTS,
-                                                      SGE_OBJ_EXECHOST).changed;
+         const ocs::tom::SublistOutcome outcome =
+            attr_mod_sub_list<EH_prj, PR_name>(alpp, new_eh, reduced, sub_command, SGE_ATTR_PROJECTS, SGE_OBJ_EXECHOST);
+         if (!outcome.ok) {
+            goto ERROR;
+         }
+         changed = outcome.changed;
          if (changed) {
             update_qversion = true;
          }
@@ -608,8 +627,13 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
                                  host) != STATUS_OK) {
             goto ERROR;
          }
-         changed = attr_mod_sub_list<EH_xprj, PR_name>(alpp, new_eh, reduced, sub_command, SGE_ATTR_XPROJECTS,
-                                                       SGE_OBJ_EXECHOST).changed;
+         const ocs::tom::SublistOutcome outcome =
+            attr_mod_sub_list<EH_xprj, PR_name>(alpp, new_eh, reduced, sub_command, SGE_ATTR_XPROJECTS,
+                                                SGE_OBJ_EXECHOST);
+         if (!outcome.ok) {
+            goto ERROR;
+         }
+         changed = outcome.changed;
          if (changed) {
             update_qversion = true;
          }
@@ -617,8 +641,13 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
 
       /* ---- EH_usage_scaling_list */
       if (reduced.has<EH_usage_scaling_list>()) {
-         changed = attr_mod_sub_list<EH_usage_scaling_list, HS_name>(alpp, new_eh, reduced, sub_command,
-                                                                     SGE_ATTR_USAGE_SCALING, SGE_OBJ_EXECHOST).changed;
+         const ocs::tom::SublistOutcome outcome =
+            attr_mod_sub_list<EH_usage_scaling_list, HS_name>(alpp, new_eh, reduced, sub_command,
+                                                              SGE_ATTR_USAGE_SCALING, SGE_OBJ_EXECHOST);
+         if (!outcome.ok) {
+            goto ERROR;
+         }
+         changed = outcome.changed;
          if (changed) {
             update_qversion = true;
          }
@@ -640,8 +669,10 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
             }
          }
 
-         attr_mod_sub_list<EH_report_variables, STU_name>(alpp, new_eh, reduced, sub_command, "report_variables",
-                                                          SGE_OBJ_EXECHOST);
+         if (!attr_mod_sub_list<EH_report_variables, STU_name>(alpp, new_eh, reduced, sub_command,
+                                                               "report_variables", SGE_OBJ_EXECHOST).ok) {
+            goto ERROR;
+         }
       }
 
       if (acl_changed) {

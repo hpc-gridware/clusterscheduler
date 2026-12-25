@@ -300,8 +300,8 @@ hgroup_mod_hostlist(const ocs::tom::Element<ocs::tom::HGRP> hgroup, ocs::tom::Li
                                                    master_hgroup_list);
          }
          if (ret) {
-            attr_mod_sub_list<HGRP_host_list, HR_name>(answer_list, hgroup, reduced_elem, sub_command,
-                                                       SGE_ATTR_HOSTLIST, SGE_OBJ_HGROUP);
+            ret &= attr_mod_sub_list<HGRP_host_list, HR_name>(answer_list, hgroup, reduced_elem, sub_command,
+                                                              SGE_ATTR_HOSTLIST, SGE_OBJ_HGROUP).ok;
             /*
              * CS-2680, N-N-5. Members denoting the same set are collapsed into
              * one, and the collapse is reported. Run on the *result* list, so

@@ -676,9 +676,12 @@ int userset_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPt
          goto ERROR;
       }
    }
-   /* ---- US_entries */
-   attr_mod_sub_list<US_entries, UE_name>(alpp, new_us, delta_us, sub_command, SGE_ATTR_USER_LISTS,
-                                          object->object_name);
+   /* ---- US_entries: a request without the list leaves the entries alone */
+   if (delta_us.has<US_entries>() &&
+       !attr_mod_sub_list<US_entries, UE_name>(alpp, new_us, delta_us, sub_command, SGE_ATTR_USER_LISTS,
+                                               object->object_name).ok) {
+      goto ERROR;
+   }
    /* interpret user/group names */
    if (userset_validate_entries(new_us, alpp) != STATUS_OK) {
       goto ERROR;

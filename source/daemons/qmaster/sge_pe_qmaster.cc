@@ -154,7 +154,10 @@ pe_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::to
          goto ERROR;
       }
 
-      attr_mod_sub_list<PE_user_list, US_name>(alpp, new_pe, pe, sub_command, SGE_ATTR_USER_LISTS, SGE_OBJ_PE);
+      if (!attr_mod_sub_list<PE_user_list, US_name>(alpp, new_pe, pe, sub_command, SGE_ATTR_USER_LISTS,
+                                                    SGE_OBJ_PE).ok) {
+         goto ERROR;
+      }
    }
 
    /* ---- PE_xuser_list */
@@ -165,7 +168,10 @@ pe_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::to
       if (userset_list_validate_acl_list(pe.get<PE_xuser_list>(), alpp, master_userset_list) != STATUS_OK) {
          goto ERROR;
       }
-      attr_mod_sub_list<PE_xuser_list, US_name>(alpp, new_pe, pe, sub_command, SGE_ATTR_XUSER_LISTS, SGE_OBJ_PE);
+      if (!attr_mod_sub_list<PE_xuser_list, US_name>(alpp, new_pe, pe, sub_command, SGE_ATTR_XUSER_LISTS,
+                                                     SGE_OBJ_PE).ok) {
+         goto ERROR;
+      }
    }
 
    if (pe.has<PE_xuser_list>() ||

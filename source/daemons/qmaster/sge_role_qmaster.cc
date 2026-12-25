@@ -97,7 +97,10 @@ role_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
          // answer list already filled by userset_list_validate_acl_list()
          DRETURN(STATUS_EUNKNOWN);
       }
-      attr_mod_sub_list<RL_user_list, US_name>(alpp, new_ep, ep, sub_command, SGE_ATTR_USER_LISTS, SGE_OBJ_ROLE);
+      if (!attr_mod_sub_list<RL_user_list, US_name>(alpp, new_ep, ep, sub_command, SGE_ATTR_USER_LISTS,
+                                                    SGE_OBJ_ROLE).ok) {
+         DRETURN(STATUS_EUNKNOWN);
+      }
    }
 
    // ---- RL_parent_role_list: reject self-reference and unknown parents, then apply
@@ -119,8 +122,10 @@ role_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
             DRETURN(STATUS_EUNKNOWN);
          }
       }
-      attr_mod_sub_list<RL_parent_role_list, ST_name>(alpp, new_ep, ep, sub_command, "parent_role_list",
-                                                      SGE_OBJ_ROLE);
+      if (!attr_mod_sub_list<RL_parent_role_list, ST_name>(alpp, new_ep, ep, sub_command, "parent_role_list",
+                                                           SGE_OBJ_ROLE).ok) {
+         DRETURN(STATUS_EUNKNOWN);
+      }
    }
 
    // ---- RL_perm_list: validate syntax before applying

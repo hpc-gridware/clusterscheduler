@@ -430,8 +430,11 @@ cqueue_mod_sublist(const ocs::tom::Element<ocs::tom::CQ> this_elem, ocs::tom::Li
           */
          if (org_elem) {
             if constexpr (OcsHostAttrKeyedList<A>) {
-               static_cast<void>(attr_mod_sub_list<value_f, ocs_attr_traits<A>::key>(
-                  answer_list, org_elem, mod_elem, sub_cmd, attribute_name_str, object_name_str));
+               if (!attr_mod_sub_list<value_f, ocs_attr_traits<A>::key>(answer_list, org_elem, mod_elem, sub_cmd,
+                                                                         attribute_name_str, object_name_str).ok) {
+                  ret = false;
+                  break;
+               }
             } else {
                // a number, a boolean or a string, which is copied
                org_elem.template set<value_f>(mod_elem.template get<value_f>());

@@ -1926,14 +1926,14 @@ namespace ocs::tom {
     */
    struct SublistMode {
       bool change = false;   ///< a held key takes the request's element if it differs, a new key is added
-      bool append = false;   ///< a new key is added, a held key ends the operation as a failure
+      bool append = false;   ///< a new key is added, a held key is reported and skipped
       bool remove = false;   ///< every element holding a requested key is removed
    };
 
    /** @brief What modify_sublist() reports to its caller, at the moment it happens */
    enum class SublistEvent {
       MissingKey,    ///< an element of either sub-list holds no key; the operation fails
-      AlreadyHeld,   ///< append: the key is held already; the request's element is dropped, the operation fails
+      AlreadyHeld,   ///< append: the key is held already; the request's element is dropped, the others are applied
       NotHeld,       ///< remove: the key is not held; nothing is removed for it
       CreatedList,   ///< the object had no sub-list; it gets a copy of what is left of the request's sub-list
       Appended       ///< a key the object does not hold: the request's element is moved to the object's sub-list
@@ -1941,7 +1941,7 @@ namespace ocs::tom {
 
    /** @brief The result of modify_sublist() */
    struct SublistOutcome {
-      bool ok;        ///< false if the request lacks the sub-list, a key is missing or an append met a held key
+      bool ok;        ///< false if the request lacks the sub-list or a key is missing
       bool changed;   ///< whether the object's sub-list was changed
    };
 
@@ -1989,7 +1989,8 @@ namespace ocs::tom {
     * element of the request's sub-list is looked up by @p SubKeyF in the object's:
     * - a held key: change replaces the held element by the request's one if @p differs says they differ
     *   (the new one goes to the end) and drops the request's one otherwise; append reports
-    *   SublistEvent::AlreadyHeld and fails; remove removes every element with the key;
+    *   SublistEvent::AlreadyHeld and drops the request's one, the other keys are still applied (CS-3717);
+    *   remove removes every element with the key;
     * - the keys that are not held, once the held ones are done and nothing failed: remove reports
     *   SublistEvent::NotHeld; otherwise, if the object has no sub-list, it gets a copy of what is left of the
     *   request's (SublistEvent::CreatedList), else the element is moved over (SublistEvent::Appended).
@@ -2072,8 +2073,8 @@ namespace ocs::tom {
                      restart = true;
                      break;
                   } else if (mode.append) {
+                     // a held key is no reason to drop the keys after it (CS-3717)
                      report(SublistEvent::AlreadyHeld, rkey);
-                     ok = false;
                      reduced.erase(reduced_ep);
                      restart = true;
                      break;

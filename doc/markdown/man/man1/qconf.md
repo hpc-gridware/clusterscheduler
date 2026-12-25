@@ -55,9 +55,13 @@ added to such lists, while they can be deleted with `-dattr`, modified with `-ma
 For the *obj_spec* *rqs* the *obj_instance* is a unique identifier for a specific rule. The identifier consists 
 of a rule-set name and either the number of the rule in the list, or the name of the rule, separated by a /.  
 
-The name of the configuration attribute to be enhanced is specified with *attr_name* followed by *val* as a 
-*name=value* pair. The comma separated list of object instances (e.g., the list of queues) to which the changes have 
-to be applied are specified at the end of the command.  
+The name of the configuration list attribute to be enhanced is specified with *attr_name*, followed by the entries
+to be added in *val*. An entry is written as in the configuration file of the object: a *name=value* pair for an
+attribute holding such pairs (e.g., *complex_values* or *load_thresholds*), a name for an attribute holding names
+(e.g., *user_lists* or *hostlist*). *val* may hold several entries, quoted as one argument. An entry whose name the
+attribute holds already is left unchanged and reported, the other entries are added; use `-mattr` to change the value
+of an entry. The comma separated list of object instances (e.g., the list of queues) to which the changes have to be
+applied are specified at the end of the command.  
 
 The following restriction applies: For the *exechost* object the *load_values* attribute cannot be modified 
 (see xxqs_name_sxx_host_conf(5)). Requires root/manager privileges.
@@ -69,7 +73,8 @@ Adds attributes to an object.
 Similar to `-aattr` (see below) but takes specifications for the object attributes to be enhanced from file named
 *fname*. As opposed to `-aattr`, multiple attributes can be enhanced. Their specification has to be enlisted in
 *fname* following the file format of the corresponding object (see xxqs_name_sxx_queue_conf(5) for the queue, 
-for example). Requires root/manager privileges.
+for example). Entries the attributes hold already are left unchanged and reported, as with `-aattr`.
+Requires root/manager privileges.
 
 ## -a*obj* \[*name*\]
 Adds an object interactively: `qconf` opens a template (or, where noted, an existing

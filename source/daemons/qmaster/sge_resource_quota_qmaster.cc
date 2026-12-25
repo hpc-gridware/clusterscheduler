@@ -165,8 +165,10 @@ rqs_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::t
             const auto new_rule = rqs_rule_locate(target.get<RQS_rule>(), rule.get<RQR_name>());
             if (new_rule) {
                /* ---- RQR_limit */
-               attr_mod_sub_list<RQR_limit, RQRL_name>(alpp, new_rule, rule, sub_command, SGE_ATTR_RQSRULES,
-                                                       SGE_OBJ_RQS);
+               if (!attr_mod_sub_list<RQR_limit, RQRL_name>(alpp, new_rule, rule, sub_command, SGE_ATTR_RQSRULES,
+                                                            SGE_OBJ_RQS).ok) {
+                  goto ERROR;
+               }
             } else {
                ERROR_ANSWER(alpp, STATUS_ESEMANTIC, SFNMAX, MSG_RESOURCEQUOTA_NORULEDEFINED);
                goto ERROR;
