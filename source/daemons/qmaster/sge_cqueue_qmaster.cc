@@ -118,10 +118,6 @@ static bool
 cqueue_hgroup_delete(ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *cqueue_name);
 
 static bool
-cqueue_verify_hostlist(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, ocs::tom::List<ocs::tom::HR> href_list,
-                       ocs::gdi::SubCommand sub_command);
-
-static bool
 cqueue_route_hostlist(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const char *cqueue_name,
                       ocs::tom::ConstList<ocs::tom::HR> href_list, monitoring_t *monitor);
 
@@ -612,12 +608,16 @@ cqueue_hgroup_delete(ocs::gdi::Packet *packet, ocs::tom::ListPtr<ocs::tom::AN> *
  * named as a member exists. The last one is skipped for a removal, where the
  * instruction names what is being taken away rather than what is being added.
  *
+ * Phase 1 of the qconf write procedure calls it as well, on a copy of the host
+ * list of a queue read from a file, so that -strict rejects a batch over an
+ * unknown host group before anything is written (CS-2916).
+ *
  * @param answer_list receives messages for the caller
  * @param href_list the instruction, an HR list; host names are resolved in place
  * @param sub_command how the instruction is merged with the member list
  * @return true when the input is acceptable
  */
-static bool
+bool
 cqueue_verify_hostlist(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::List<ocs::tom::HR> href_list,
                        const ocs::gdi::SubCommand sub_command) {
    DENTER(TOP_LAYER);

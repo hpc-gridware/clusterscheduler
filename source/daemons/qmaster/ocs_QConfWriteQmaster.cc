@@ -34,6 +34,9 @@
 #include "sgeobj/ocs_DependencyOrder.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_centry.h"
+#include "sgeobj/sge_cqueue.h"
+#include "sgeobj/sge_hgroup.h"
+#include "sgeobj/sge_resource_quota.h"
 #include "sgeobj/sge_object.h"
 #include "sgeobj/tom/ocs_tom_CE.h"
 #include "sgeobj/tom/ocs_tom_ST.h"
@@ -44,6 +47,7 @@
 #include "uti/sge_rmon_macros.h"
 
 #include "msg_common.h"
+#include "msg_qmaster.h"
 #include "procedure/qconf/msg_qconf.h"
 #include "procedure/qconf/ocs_QConfObject.h"
 #include "ocs_QConfOrderQmaster.h"
@@ -52,6 +56,7 @@
 #include "sched_conf_qmaster.h"
 #include "sge_c_gdi.h"
 #include "sge_centry_qmaster.h"
+#include "sge_cqueue_qmaster.h"
 #include "sge_sharetree_qmaster.h"
 
 /** @brief Whether a replacing write can delete objects of this target (CS-2823)
@@ -827,6 +832,18 @@ public:
    bool stored(const char *name) const {
       return ocs_qconf_name_in_list<E>(master_list_, name);
    }
+
+   /** @brief Visit every object of the final state, in no particular order
+    *
+    * @tparam F callable taking an ocs::tom::ConstElement<T>
+    * @param f called once per name, with the request's version where there is one
+    */
+   template <typename F>
+   void for_each(F &&f) const {
+      for (const auto &[name, ep] : by_name_) {
+         f(ep);
+      }
+   }
 };
 
 /** @brief The references of one object that decide the order of a write (CS-3701)
@@ -946,21 +963,139 @@ qconf_write_dependency_order(const ocs::tom::ConstList<typename E::type> master_
  * checked against the master lists and the request in phase 1. This primary template is the type without a
  * check.
  *
- * An entry is a specialization with `present` true and a function
+ * An entry is a specialization with `present` true and two functions
  *
  *     template <typename E>
- *     static bool check(ocs::tom::ConstElement<T> ep, const OcsQConfOverlay<E> &view,
+ *     static Context prepare(const OcsQConfOverlay<E> &view);
+ *     template <typename E>
+ *     static bool check(ocs::tom::ConstElement<T> ep, const OcsQConfOverlay<E> &view, const Context &context,
  *                       ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
  *
- * which reads the object, the objects of its own type as the request leaves them (@p view) and the master lists
- * of the other types, changes none of them, and on a failure adds the reason to @p answer_list and returns false.
- * The messages are the ones the type's modifier gives for the same failure in phase 2.
+ * prepare() runs once per batch and builds what every check of the batch needs (any type, `Context` is the
+ * entry's choice). check() reads the object, the objects of its own type as the request leaves them (@p view)
+ * and the master lists of the other types, changes none of them, and on a failure adds the reason to
+ * @p answer_list and returns false. The messages are the ones the type's modifier gives for the same failure in
+ * phase 2.
  *
  * @tparam T the object type
  */
 template <typename T>
 struct OcsQConfWriteCheck {
    static constexpr bool present = false;   ///< the type has no check in phase 1
+};
+
+/** @brief Phase 1 check of a cluster queue: the references a queue file makes (CS-2916)
+ *
+ * The checks cqueue_mod() makes in phase 2, on a copy of the queue read: the queue's own host group is not
+ * left over from an earlier queue (add only), the host list (cqueue_verify_hostlist()), and every attribute
+ * with the master lists (cqueue_verify_attributes() as qmaster calls it). A file holds the whole queue, so the
+ * queue read is the queue phase 2 verifies after the merge.
+ */
+template <>
+struct OcsQConfWriteCheck<ocs::tom::CQ> {
+   static constexpr bool present = true;   ///< the type has a check in phase 1
+
+   /** @brief The cluster queues of the final state, by name only
+    *
+    * cqueue_verify_attributes() looks the subordinate queues up by name in a CQ list. Names suffice, and a
+    * copy of the queues with their qinstances would not be cheap.
+    *
+    * @tparam E the entry type of the cluster queue
+    * @param view the cluster queues as the request leaves them
+    * @return a CQ list with one element per queue, only CQ_name set
+    */
+   template <typename E>
+   static ocs::tom::ListPtr<ocs::tom::CQ> prepare(const OcsQConfOverlay<E> &view) {
+      auto names = ocs::tom::ListPtr<ocs::tom::CQ>::create("");
+      view.for_each([&names](const ocs::tom::ConstElement<ocs::tom::CQ> ep) {
+         names->emplace_back<CQ_name>(ep.get<CQ_name>());
+      });
+      return names;
+   }
+
+   /** @brief Check one cluster queue read from a file
+    *
+    * @tparam E the entry type of the cluster queue
+    * @param ep the queue read; not changed, the checks run on a copy (they resolve host names in place)
+    * @param view the cluster queues as the request leaves them
+    * @param cqueue_names prepare()'s list, for the subordinate queues
+    * @param answer_list receives the reason of a failure
+    * @return true when every reference exists
+    */
+   template <typename E>
+   static bool check(const ocs::tom::ConstElement<ocs::tom::CQ> ep, const OcsQConfOverlay<E> &view,
+                     const ocs::tom::ListPtr<ocs::tom::CQ> &cqueue_names,
+                     ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+      DENTER(TOP_LAYER);
+      const auto master_hgroup_list = ocs::DataStore::master_list<SGE_TYPE_HGROUP>();
+      const char *name = ep.get<CQ_name>();
+      bool ret = true;
+
+      if (name != nullptr && !view.stored(name)) {
+         const std::string group = ocs_hgroup_queue_group_name(name);
+         if (master_hgroup_list.find_first<HGRP_name>(ocs::tom::Host(group.c_str())) != nullptr) {
+            ERROR_ANSWER(answer_list, STATUS_EEXIST, MSG_SGETEXT_ALREADYEXISTS_SS, "host group", group.c_str());
+            ret = false;
+         }
+      }
+
+      auto cqueue = ep.clone();
+      if (ret) {
+         auto hostlist = cqueue->get<CQ_hostlist>().clone("");
+         if (hostlist == nullptr) {
+            hostlist = ocs::tom::ListPtr<ocs::tom::HR>::create("");
+         }
+         ret = cqueue_verify_hostlist(answer_list, hostlist.get(), ocs::gdi::SubCommand::SET_ALL);
+      }
+      if (ret) {
+         ret = cqueue_verify_attributes(cqueue.get(), answer_list, cqueue.get(), true,
+                                        ocs::DataStore::master_list<SGE_TYPE_CALENDAR>(),
+                                        ocs::DataStore::master_list<SGE_TYPE_CKPT>(),
+                                        ocs::DataStore::master_list<SGE_TYPE_PE>(),
+                                        ocs::DataStore::master_list<SGE_TYPE_USERSET>(),
+                                        ocs::DataStore::master_list<SGE_TYPE_PROJECT>(),
+                                        ocs::DataStore::master_list<SGE_TYPE_CENTRY>(),
+                                        cqueue_names.get(), master_hgroup_list);
+      }
+      DRETURN(ret);
+   }
+};
+
+/** @brief Phase 1 check of a resource quota set: the complexes its limits name (CS-2916)
+ *
+ * rqs_verify_attributes() as qmaster calls it in phase 2, on a copy (it fills in the rules' levels).
+ */
+template <>
+struct OcsQConfWriteCheck<ocs::tom::RQS> {
+   static constexpr bool present = true;   ///< the type has a check in phase 1
+
+   /** @brief Nothing to prepare for a resource quota set
+    *
+    * @tparam E the entry type of the resource quota set
+    * @param view not used
+    * @return an empty context
+    */
+   template <typename E>
+   static int prepare([[maybe_unused]] const OcsQConfOverlay<E> &view) {
+      return 0;
+   }
+
+   /** @brief Check one resource quota set read from a file
+    *
+    * @tparam E the entry type of the resource quota set
+    * @param ep the set read; not changed, the check runs on a copy
+    * @param view not used, a set refers to no other set
+    * @param context not used
+    * @param answer_list receives the reason of a failure
+    * @return true when every limit names an existing complex with a fitting value
+    */
+   template <typename E>
+   static bool check(const ocs::tom::ConstElement<ocs::tom::RQS> ep, [[maybe_unused]] const OcsQConfOverlay<E> &view,
+                     [[maybe_unused]] const int &context, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+      DENTER(TOP_LAYER);
+      auto rqs = ep.clone();
+      DRETURN(rqs_verify_attributes(rqs.get(), answer_list, true, ocs::DataStore::master_list<SGE_TYPE_CENTRY>()));
+   }
 };
 
 /** @brief Phase 1 of a write, after the reading: check the references of the objects read (CS-2916)
@@ -1003,9 +1138,15 @@ qconf_write_check_references([[maybe_unused]] const ocs::tom::ConstList<typename
          }
          // the view holds handles on the items' objects and is dropped before an item is removed
          const OcsQConfOverlay<E> view(master_list, request);
+         const auto context = OcsQConfWriteCheck<T>::template prepare<E>(view);
          for (size_t i = 0; i < parsed.size(); i++) {
             for (const auto &ep : parsed[i].elements) {
-               if (!OcsQConfWriteCheck<T>::template check<E>(*ep, view, answer_list)) {
+               /* a check of its own answer list: a validator that judges by the list it is given (CS-3724) must
+                * not see the messages of the items before */
+               ocs::tom::ListPtr<ocs::tom::AN> check_answer_list;
+               const bool ok = OcsQConfWriteCheck<T>::template check<E>(*ep, view, context, &check_answer_list);
+               answer_list_append_list(answer_list, &check_answer_list);
+               if (!ok) {
                   failed[i] = true;
                   failures++;
                   break;

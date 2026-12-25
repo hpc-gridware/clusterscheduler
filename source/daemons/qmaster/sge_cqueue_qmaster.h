@@ -80,6 +80,20 @@ cqueue_commit(ocs::tom::Element<ocs::tom::CQ> cqueue, uint64_t gdi_session);
 void
 cqueue_rollback(ocs::tom::ElementData *cqueue);
 
+/** @brief Check a host list instruction before the queue is written
+ *
+ * Checks that the names resolve, that no queue host group is named and, unless
+ * @p sub_command removes, that a host group named as a member exists.
+ *
+ * @param answer_list receives messages for the caller
+ * @param href_list the instruction, an HR list; host names are resolved in place
+ * @param sub_command how the instruction is merged with the member list
+ * @return true when the input is acceptable
+ */
+bool
+cqueue_verify_hostlist(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, ocs::tom::List<ocs::tom::HR> href_list,
+                       ocs::gdi::SubCommand sub_command);
+
 int
 cqueue_success(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::Element<ocs::tom::CQ> cqueue,
                ocs::tom::ConstElement<ocs::tom::CQ> old_cqueue, gdi_object_t *object, ocs_gdi_post_processing *post,
