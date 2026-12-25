@@ -158,7 +158,6 @@ ocs_userprj_mod(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<t
 
    constexpr bool user_flag = std::is_same_v<typename F::Type, ocs::tom::UU>;
    const auto master_userset_list = ocs::DataStore::master_list<SGE_TYPE_USERSET>();
-   const auto obj_master_list = ocs::DataStore::master_list<user_flag ? SGE_TYPE_USER : SGE_TYPE_PROJECT>();
 
    /* ---- UP_name */
    const char *userprj = ep.template get<F::name>();
@@ -167,9 +166,23 @@ ocs_userprj_mod(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<t
          ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_UP_NOADDDEFAULT_S, obj_name);
          DRETURN(STATUS_EUNKNOWN);
       }
-      /* may not add user/project with same name as an existing project/user */
-      if (obj_master_list.template find_first<F::name>(userprj)) {
-         ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_UP_ALREADYEXISTS_SS, obj_name, userprj);
+      /*
+       * Users and projects share one namespace (sge_user(5), sge_project(5)): the share tree resolves
+       * a node name to a project first, so a user named like a project could never be a leaf. Hence a
+       * user may not take the name of a project and a project not the name of a user. The own type
+       * needs no check, the generic existence check refuses an add of an existing name before.
+       */
+      bool other_exists;
+      if constexpr (user_flag) {
+         other_exists = static_cast<bool>(
+            ocs::DataStore::master_list<SGE_TYPE_PROJECT>().find_first<PR_name>(userprj));
+      } else {
+         other_exists = static_cast<bool>(
+            ocs::DataStore::master_list<SGE_TYPE_USER>().find_first<UU_name>(userprj));
+      }
+      if (other_exists) {
+         ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_UP_ALREADYEXISTS_SS, user_flag ? MSG_OBJ_PRJ : MSG_OBJ_USER,
+                      userprj);
          DRETURN(STATUS_EUNKNOWN);
       }
       if (verify_obj_name(alpp, userprj, MAX_VERIFY_STRING, obj_name,

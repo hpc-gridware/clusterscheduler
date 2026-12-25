@@ -33,7 +33,9 @@ A user entry contains four parameters:
 
 ## name
 
-The user name as defined for *user_name* in sge_types(1).
+The user name as defined for *user_name* in sge_types(1). Users and projects share one namespace: a user cannot
+be added under the name of an existing project, because a share tree node name is resolved to a project first
+(see xxqs_name_sxx_share_tree(5)).
 
 ## oticket
 
