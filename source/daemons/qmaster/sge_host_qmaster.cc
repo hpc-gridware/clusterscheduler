@@ -161,7 +161,7 @@ host_update_categories(ocs::tom::ConstElement<ocs::tom::EH> new_hep, ocs::tom::C
 static int
 attr_mod_threshold(ocs::tom::ListPtr<ocs::tom::AN> *alpp, ocs::tom::Element<ocs::tom::EH> ep,
                    ocs::tom::Element<ocs::tom::EH> new_ep, ocs::gdi::SubCommand sub_command, const char *attr_name,
-                   const char *object_name);
+                   const char *object_name, bool *changed);
 
 /** @brief Arm the timers this host needs: load cleanup and reschedule-unknown
  *
@@ -542,10 +542,12 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
 
       /* ---- EH_consumable_config_list */
       if (reduced.has<EH_consumable_config_list>()) {
-         if (attr_mod_threshold(alpp, reduced, new_eh, sub_command, SGE_ATTR_COMPLEX_VALUES, SGE_OBJ_EXECHOST)) {
+         bool complex_values_changed = false;
+         if (attr_mod_threshold(alpp, reduced, new_eh, sub_command, SGE_ATTR_COMPLEX_VALUES, SGE_OBJ_EXECHOST,
+                                &complex_values_changed)) {
             goto ERROR;
          }
-         if (changed) {
+         if (complex_values_changed) {
             update_qversion = true;
          }
       }
@@ -2289,15 +2291,16 @@ host_update_categories(const ocs::tom::ConstElement<ocs::tom::EH> new_hep,
  * @param sub_command The add, modify, remove command
  * @param attr_name The attribute name
  * @param object_name The target object name
+ * @param changed Set to whether the consumable config list of new_ep was changed; left alone on an error
  *
- * @return 0 if success
+ * @return 0 if success, STATUS_EUNKNOWN on an error, which leaves new_ep unchanged
  *
  * @note MT-NOTE: attr_mod_threshold() is MT safe
  */
 static int
 attr_mod_threshold(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs::tom::EH> ep,
                    const ocs::tom::Element<ocs::tom::EH> new_ep, const ocs::gdi::SubCommand sub_command,
-                   const char *attr_name, const char *object_name) {
+                   const char *attr_name, const char *object_name, bool *changed) {
    DENTER(TOP_LAYER);
 
    const auto master_centry_list = ocs::DataStore::master_list<SGE_TYPE_CENTRY>();
@@ -2322,8 +2325,10 @@ attr_mod_threshold(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Elemen
       /* work on a temporary element to allow rollback on error */
       auto tmp_elem = new_ep.clone();
 
-      if (!attr_mod_sub_list<EH_consumable_config_list, CE_name>(alpp, *tmp_elem, ep, sub_command, attr_name,
-                                                                 object_name).ok) {
+      const ocs::tom::SublistOutcome outcome =
+         attr_mod_sub_list<EH_consumable_config_list, CE_name>(alpp, *tmp_elem, ep, sub_command, attr_name,
+                                                              object_name);
+      if (!outcome.ok) {
          DRETURN(STATUS_EUNKNOWN);
       }
 
@@ -2431,6 +2436,9 @@ attr_mod_threshold(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Elemen
          u = new_ep.exchange<EH_resource_utilization>(std::move(u));
          static_cast<void>(tmp_elem->exchange<EH_resource_utilization>(std::move(u)));
       }
+
+      // only now new_ep holds the change; an error above left it as it was
+      *changed = outcome.changed;
    }
 
    DRETURN(0);
