@@ -938,6 +938,96 @@ qconf_write_dependency_order(const ocs::tom::ConstList<typename E::type> master_
    DRETURN_VOID;
 }
 
+/** @brief The cross-object check of a type in phase 1 of a write (CS-2916)
+ *
+ * Phase 1 used to validate an object only with the client flavour of the library validators, without the master
+ * lists, so a reference to an object that does not exist was found in phase 2 only, after the earlier objects of
+ * the batch had been written, and -strict could not reject the batch over it. A type with an entry here is also
+ * checked against the master lists and the request in phase 1. This primary template is the type without a
+ * check.
+ *
+ * An entry is a specialization with `present` true and a function
+ *
+ *     template <typename E>
+ *     static bool check(ocs::tom::ConstElement<T> ep, const OcsQConfOverlay<E> &view,
+ *                       ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
+ *
+ * which reads the object, the objects of its own type as the request leaves them (@p view) and the master lists
+ * of the other types, changes none of them, and on a failure adds the reason to @p answer_list and returns false.
+ * The messages are the ones the type's modifier gives for the same failure in phase 2.
+ *
+ * @tparam T the object type
+ */
+template <typename T>
+struct OcsQConfWriteCheck {
+   static constexpr bool present = false;   ///< the type has no check in phase 1
+};
+
+/** @brief Phase 1 of a write, after the reading: check the references of the objects read (CS-2916)
+ *
+ * Runs the check of OcsQConfWriteCheck for every object of every item, with the objects of the type as the
+ * request leaves them, so that an object may refer to one the same request brings. An item with an object that
+ * fails its check counts as not read: it is removed from @p parsed and counted in `parse_failed`, so that
+ * -strict rejects the batch over it, a dry run reports it, and without -strict the other items are applied.
+ *
+ * The view holds the objects of every item read, including one that fails its own check: an item referring to
+ * it passes here and is refused by the modifier in phase 2, when the object it refers to was not applied.
+ *
+ * Does nothing for a type without a check.
+ *
+ * @tparam E the entry type of the object type being written
+ * @tparam Item the parsed item, with the objects in `elements`
+ * @param master_list the stored objects of the type
+ * @param parsed the items read; the items that fail are removed
+ * @param answer_list receives the reasons of the failures
+ * @param result its `parse_failed` is raised by the number of items removed
+ * @return none
+ */
+template <typename E, typename Item>
+static void
+qconf_write_check_references([[maybe_unused]] const ocs::tom::ConstList<typename E::type> master_list,
+                             [[maybe_unused]] std::vector<Item> &parsed,
+                             [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
+                             [[maybe_unused]] ocs::QConfWriteResult *result) {
+   DENTER(TOP_LAYER);
+   using T = typename E::type;
+   if constexpr (OcsQConfWriteCheck<T>::present) {
+      std::vector<bool> failed(parsed.size(), false);
+      size_t failures = 0;
+      {
+         std::vector<ocs::tom::ConstElement<T>> request;
+         for (const auto &item : parsed) {
+            for (const auto &ep : item.elements) {
+               request.push_back(*ep);
+            }
+         }
+         // the view holds handles on the items' objects and is dropped before an item is removed
+         const OcsQConfOverlay<E> view(master_list, request);
+         for (size_t i = 0; i < parsed.size(); i++) {
+            for (const auto &ep : parsed[i].elements) {
+               if (!OcsQConfWriteCheck<T>::template check<E>(*ep, view, answer_list)) {
+                  failed[i] = true;
+                  failures++;
+                  break;
+               }
+            }
+         }
+      }
+      if (failures > 0) {
+         std::vector<Item> kept;
+         kept.reserve(parsed.size() - failures);
+         for (size_t i = 0; i < parsed.size(); i++) {
+            if (!failed[i]) {
+               kept.push_back(std::move(parsed[i]));
+            }
+         }
+         parsed = std::move(kept);   // frees the objects of the items removed
+         result->parse_failed += static_cast<uint32_t>(failures);
+      }
+   }
+   DRETURN_VOID;
+}
+
 /** @brief Apply a set of objects of one type, parsing each one first
  *
  * The body of qconf_write_from_procedure(), compiled per object type: the
@@ -1101,6 +1191,11 @@ qconf_write_entry(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *
       spool_free_spooling_fields(fields);
    }
 
+   /* Phase 1 ends with the references of what was read: checked against the master lists and the request, a
+    * failure counts like an item that could not be read (CS-2916). */
+   const auto master_list = qconf_master_list_of<E>(list_type);
+   qconf_write_check_references<E>(master_list, parsed, answer_list, result);
+
    /* -strict is a parse level gate, which is what it means in the client today:
     * an item that could not be read rejects the batch, one that could not be
     * applied does not. The caller names the path it was given in its own report,
@@ -1149,7 +1244,6 @@ qconf_write_entry(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *
     * and `elements` counts the objects, which is what a summary over resource
     * quota sets prints. For every other type each item is one object and the
     * two are equal. */
-   const auto master_list = qconf_master_list_of<E>(list_type);
 
    /* The order of applying is the order the references need, not the order of
     * the texts, for the types whose objects refer to their own type (CS-3701). */
