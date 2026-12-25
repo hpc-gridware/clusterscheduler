@@ -280,17 +280,21 @@ with a very large amount of jobs by setting this parameter to "false".
 
 ## halflife_decay_list
 
-The halflife_decay_list allows to configure different decay rates for the finished jobs usage types, which is used 
-in the pending job ticket calculation to account for jobs which have just ended. This allows the user the pending 
-jobs algorithm to count finished jobs against a user or project for a configurable decayed time period. This 
-feature is turned off by default, and the halftime is used instead. The halflife_decay_list also allows one to 
-configure different decay rates for each usage type being tracked (cpu, io, and mem). The list is specified in 
-the following format:
+The halflife_decay_list configures a separate half-life for individual usage types when the usage of users and 
+projects is decayed. Usage types that are not listed decay with *halftime*. The default "none" means that all usage 
+types decay with *halftime*. The list is specified in the following format:
 
     <USAGE_TYPE>=<TIME>[:<USAGE_TYPE>=<TIME>[:<USAGE_TYPE>=<TIME>]]
   
-\<USAGE_TYPE> can be one of the following: cpu, io, or mem. \<TIME> can be -1, 0 or a timespan specified in minutes. 
-If \<TIME> is -1, only the usage of currently running jobs is used. 0 means that the usage is not decayed.
+\<USAGE_TYPE> is the name of a usage value, typically cpu, io or mem. \<TIME> is the half-life in minutes. 0 or a 
+negative value means that this usage type is not decayed at all.
+
+Besides cpu, io and mem, xxQS_NAMExx keeps a count of finished jobs per user and project under the name 
+finished_jobs. The share tree policy counts these jobs, together with the running jobs of a node, when it divides 
+the node's entitlement among its pending jobs, so a node with many finished jobs gives its pending jobs fewer 
+tickets. Without a 
+halflife_decay_list this count is never decayed. When a halflife_decay_list is configured, the count decays with 
+*halftime* unless the list contains an entry for it, for example "cpu=1440:finished_jobs=0".
 
 ## policy_hierarchy
 

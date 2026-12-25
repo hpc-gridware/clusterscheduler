@@ -44,7 +44,10 @@ The format of a share tree file is defined as follows:
     default node defines the number of shares for users who are running in the project, but who do not have a user 
     node defined under the project. The default user node is a convenient way of specifying a single node for all users
     which should receive an equal share of the project resources. The default node may be specified by itself or 
-    with other xxqs_name_sxx_user(5)) nodes at the same level below a project. All users, whether explicitly specified as a 
+    with other xxqs_name_sxx_user(5)) nodes at the same level below a project. A 'default' node outside of any project
+    subtree works the same way for jobs without a project: it stands for every user who has no user node of their own
+    outside of the project subtrees. A job that requests a project which has no node in the share tree gets no share
+    tree tickets, even if its user has a node elsewhere in the tree. All users, whether explicitly specified as a 
     user node or those which map to the 'default' user node must have a corresponding xxqs_name_sxx_user(5)) object defined in 
     order to get shares. Do not configure a xxqs_name_sxx_user(5) object named 'default'.
 

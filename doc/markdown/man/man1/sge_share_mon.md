@@ -110,15 +110,18 @@ The output format of `sge_share_mon` can be customized using the `-f` option. Th
   *usage_time* can be several minutes old (about 15 minutes with the default `halftime` of 168 hours).
 * *node_name*: the name of the node
 * *user_name*: the name of the user if this is a user node
-* *project_name*: the name of the project if this is a project node
+* *project_name*: the name of the project if this is a project node or a node below a project node
 * *shares*: the number of shares assigned to the node
-* *job_count*: the number of active jobs associated to this node
-* *level%*: the share percentage of this node amongst its siblings
-* *total%*: the overall share percentage of this node amongst all nodes
+* *job_count*: the number of running jobs and array tasks associated to this node or to nodes below it
+* *level%*: the share of this node amongst its siblings, computed from the configured shares as a fraction between 
+  0 and 1
+* *total%*: the overall share of this node in the whole share tree, computed from the configured shares as a 
+  fraction between 0 and 1
 * *long_target_share*: the long term target share that we are trying to achieve
 * *short_target_share*: the short term target share that we are trying to achieve in order to meet the long term target
 * *actual_share*: the actual share that the node is receiving based on usage
-* *usage*: the combined and decayed usage for this node
+* *usage*: the combined and decayed usage for this node. For a user node below a project node it is the usage of 
+  that user in that project.
 
 Additionally, all nodes also contain the following fields:
 

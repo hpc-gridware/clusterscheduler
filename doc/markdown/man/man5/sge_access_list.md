@@ -112,10 +112,11 @@ Pure access lists allow enlisting any user or group in any access list.
 
 When using departments, each user or group enlisted *should* only be enlisted in one department, in order to ensure a 
 unique assignment of jobs to departments. It is allowed to enlist a user or group in multiple departments, but
-this will automatically lead to a random assignment of jobs to departments if the submitting user of a job does not
-specify a department explicitly using the `-dept` switch during job submission.
+this will automatically lead to an unpredictable assignment of jobs to departments if the submitting user of a job 
+does not specify a department explicitly using the `-dept` switch during job submission.
 
-If a user does not belong to any department, the *defaultdepartment* is assigned, if existing.
+If a user does not belong to any department, the *defaultdepartment* is assigned, if existing. If it does not exist, 
+the job is rejected.
 
 # SEE ALSO
 

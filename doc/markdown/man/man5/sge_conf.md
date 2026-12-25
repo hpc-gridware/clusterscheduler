@@ -1143,8 +1143,10 @@ The maximum/minimum priority which xxQS_NAMExx will assign to a job. Typically, 
 the range of -20 (maximum) to 19 (minimum) for systems which allow setting of priorities with the nice(2) system 
 call. Other systems may provide different ranges.  
 The default priority range (varies from system to system) is installed either by removing the parameters or by 
-setting a value of -999. See the "messages" file of the execution daemon for the predefined default value on your 
-hosts. The values are logged during the startup of the execution daemon. A parameter given without a value counts as 0,
+setting a value of -999. On Linux the default range is 0 (maximum) to 20 (minimum), so that jobs never get a higher 
+scheduling priority than the daemons; on the other supported systems it is -10 to 20. Values outside of -20 to 20 are
+limited to that range. The range in effect is logged in the "messages" file of the execution daemon when it adjusts 
+job priorities for the first time and whenever the range changes. A parameter given without a value counts as 0,
 not as the default.
 
 ***PROF_EXECD***

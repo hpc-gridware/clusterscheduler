@@ -30,7 +30,7 @@ A job's dispatch priority is affected by a number of factors:
 
 -   the job's initiation deadline time (if specified)
 
--   the -p priority specified for the job (also known as the POSIX priority "pprio")
+-   the -p priority specified for the job (also known as the POSIX priority "ppri")
 
 The effect of each of these is governed by the overall policy setup, which is split into three top-level 
 contributions. Each of these is configured through the xxqs_name_sxx_sched_conf(5) parameters *weight_priority*,
@@ -42,7 +42,23 @@ priorities ("prio"). Normalization maps each raw urgency/ticket/priority value i
     npprior = normalized(ppri) 
     nurg = normalized(urg) 
     ntckts = normalized(tckts)
-    prio = weight_priority * pprio + weight_urgency * nurg + weight_ticket * ntckts
+    prio = weight_priority * npprior + weight_urgency * nurg + weight_ticket * ntckts
+
+The three values are not normalized the same way:
+
+-   The POSIX priority is mapped linearly onto a fixed scale: npprior = (ppri + 1024) / 2048, so the range of the 
+    `-p` option from -1023 to 1024 covers almost exactly 0 to 1. A job with the default priority 0 always gets 
+    about 0.5, independent of other jobs.
+
+-   Tickets are divided by the highest ticket amount of any pending or running job in the same scheduling run. The 
+    job with the most tickets gets 1, a job without tickets gets 0.
+
+-   Urgency is mapped linearly from the lowest to the highest urgency of all pending and running jobs onto 0 to 1.
+
+If no job has tickets, every job gets 0.5 as normalized ticket value; if all jobs have the same urgency, every job 
+gets 0.5 as normalized urgency. Normalized ticket and urgency values are therefore relative: they can change when 
+other jobs are submitted or finish. The weights compare the ranges of the three contributions, not raw values; with 
+a *weight_ticket* of 0.01, for example, the ticket policy can change a job's priority by at most 0.01.
 
 The higher a job's priority value, the earlier it gets dispatched. The urgency policy defines an urgency value for 
 each job. The urgency value

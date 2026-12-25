@@ -218,7 +218,10 @@ The following methods are supported:
   the absolute maximum possible due to the PE's *slots* setting is assumed.
 
 * avg:  
-  The average of all numbers occurring within the job's PE range request is assumed.
+  The average of all numbers occurring within the job's PE range request is assumed. If no upper bound is specified 
+  with the range, the PE's *slots* setting is used as upper bound.
+
+If a job requests a PE by a wildcard expression, the *urgency_slots* setting of the first matching PE is used.
 
 ## accounting_summary
 

@@ -39,12 +39,13 @@
  * The scheduler expresses entitlement as *tickets*, which are relative and
  * cluster-wide. The operating system understands only a nice value, which is
  * absolute and local. The PTF is what converts one into the other, on each
- * execution host, every #PTF_SCHEDULE_TIME seconds.
+ * execution host, whenever new tickets arrive from qmaster, at most every
+ * #PTF_SCHEDULE_TIME seconds.
  *
  * It does that by comparing what each job has actually consumed against what
- * its tickets entitled it to, and nudging the nice value of the jobs that are
+ * its tickets entitled it to, and moving the nice value of the jobs that are
  * ahead or behind. Because it is a feedback loop rather than a calculation,
- * the decay and compensation constants below matter: they decide how fast it
+ * the usage and compensation constants below matter: they decide how fast it
  * reacts and how much it overshoots.
  */
 
@@ -58,10 +59,10 @@
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
 
-/** @brief How hard a job that fell behind is compensated
+/** @brief How far a job may run ahead of its entitlement before it is penalised
  *
- * A job that used less than its share is allowed up to this multiple of its
- * entitlement while it catches up.
+ * When a job's current proportion exceeds this multiple of its ticket share,
+ * its usage is scaled up by the excess, so its priority drops faster.
  */
 #define PTF_COMPENSATION_FACTOR 2.0
 
@@ -115,9 +116,9 @@ typedef gid_t addgrpid_t;         ///< The additional group id a job's processes
  */
 #define PTF_NICE_BASED
 
-/** @brief How much of the previous round's correction is carried forward
+/** @brief Damping factor for the feedback loop, currently unused
  *
- * Damps the feedback loop; without it the nice value would oscillate.
+ * Nothing reads it: ptf_adjust_job_priorities() does not damp the correction.
  */
 #define PTF_DIFF_DECAY_CONSTANT 0.8
 

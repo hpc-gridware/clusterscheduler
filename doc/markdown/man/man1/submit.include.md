@@ -1293,7 +1293,7 @@ Specifies the project to which this job is assigned. The administrator needs to 
 to submit jobs to a specific project. (see `-aprj` option to qconf(1)).
 
 If this option is specified then this value will be passed to defined JSV instances as parameter with the name
-*ot*. (see `-jsv` option above or find more information concerning JSV in xxqs_name_sxx_jsv(1)).
+*P*. (see `-jsv` option above or find more information concerning JSV in xxqs_name_sxx_jsv(1)).
 
 ## -p priority  
 

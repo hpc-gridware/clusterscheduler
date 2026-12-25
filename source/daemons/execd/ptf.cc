@@ -1281,11 +1281,15 @@ void ptf_update_job_usage() {
 }
 
 
-/** @brief One round of the feedback loop: nudge each job's nice value
+/** @brief One round of the feedback loop: set each job's nice value
  *
- * Compares what each job has consumed against what its tickets entitled it to
- * and moves its nice value towards the difference, damped by
- * #PTF_DIFF_DECAY_CONSTANT. Runs at most every #PTF_SCHEDULE_TIME seconds.
+ * A job's share is its part of the tickets of all jobs on the host. Each round
+ * adds the job's CPU usage so far (`JL_adjusted_usage`) times its number of
+ * processes, divided by the square of the share, to its accumulated value
+ * (`JL_curr_pri`). The nice values
+ * are then spread over the configured range by that value: the job with the
+ * smallest one gets the most favourable priority. Called when new tickets arrive
+ * from qmaster, at most every #PTF_SCHEDULE_TIME seconds.
  *
  * @return 0 on success, one of the `PTF_ERROR_*` values otherwise
  */

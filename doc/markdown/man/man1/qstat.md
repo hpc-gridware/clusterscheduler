@@ -518,8 +518,8 @@ The job's **-p** priority in normalized fashion.
 ntckts  
 The job's ticket amount in normalized fashion.
 
-ppri  
-The job's **-p** priority as specified by the user.
+pri  
+The job's **-p** priority as specified by the user (called "ppri" in xxqs_name_sxx_priority(5)).
 
 # ENVIRONMENTAL VARIABLES
 
