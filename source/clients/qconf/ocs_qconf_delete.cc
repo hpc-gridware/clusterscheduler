@@ -120,8 +120,8 @@ ocs_qconf_delete_send_chunk(const QConfObj o, const std::vector<std::string> &na
  * Host groups, cluster queues and roles are sent in one request whatever their
  * number (CS-3700): one of them can only be deleted once no other one refers to
  * it any more, and only qmaster knows the references of the objects it holds, so
- * only qmaster can order such a set - within one request, from CS-3702 on; see
- * object_type_refers_to_own_type().
+ * only qmaster can order such a set, and it does so within one request (CS-3702);
+ * see object_type_refers_to_own_type().
  *
  * @param o       the object type
  * @param names   the names; empty for the share tree, which is deleted as a whole

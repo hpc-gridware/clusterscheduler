@@ -139,9 +139,8 @@ inline constexpr std::size_t OCS_QCONF_BULK_CHUNK_SIZE = 1000;
  * Host groups, cluster queues and roles are not split at all (CS-3700): they
  * refer to objects of their own type, and only qmaster knows the references of
  * the objects it holds, so only qmaster can put such a set into an order that
- * works - and only within one request. It does so for writes (CS-3701); for
- * deletes (CS-3702) one request so far only keeps the set free of other
- * requests between its objects. See object_type_refers_to_own_type().
+ * works - and only within one request. It does so for writes (CS-3701) and for
+ * deletes (CS-3702). See object_type_refers_to_own_type().
  * The callers send them in one request whatever their number.
  *
  * Every chunk is sent, whatever an earlier one reported: a bulk operation was

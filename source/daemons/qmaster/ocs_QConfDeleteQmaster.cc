@@ -23,10 +23,13 @@
  */
 
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/ocs_DataStore.h"
+#include "sgeobj/ocs_DependencyOrder.h"
 #include "sgeobj/sge_answer.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -37,6 +40,7 @@
 #include "msg_common.h"
 #include "msg_qmaster.h"
 #include "ocs_QConfDeleteQmaster.h"
+#include "ocs_QConfOrderQmaster.h"
 #include "sge_c_gdi.h"
 
 namespace {
@@ -131,6 +135,74 @@ namespace {
       DRETURN(ep);
    }
 
+   /** @brief The order in which the named objects of one type are deleted (CS-3702)
+    *
+    * An object still referred to by another one of its type is refused, so an
+    * object of the request goes after every object of the request that refers to
+    * it directly. Only direct references decide: an object referred to by one
+    * outside the request is refused anyway, with the message it always had, and
+    * the walk of ocs::dependency_order() stops at every name the request does not
+    * hold. The references are those of the stored objects, which no delete adds
+    * to.
+    *
+    * Without references the order of the request is kept. Objects referring to
+    * each other - cluster queues may subordinate each other - stay in the order
+    * they came and are refused, each still referred to by the other.
+    *
+    * @tparam E the entry type of the object type
+    * @param master_list the master list holding the objects of the type
+    * @param names the names of the request, in the order they came
+    * @return the indices into @p names, in the order to delete them
+    */
+   template <typename E>
+   std::vector<size_t>
+   delete_order([[maybe_unused]] const sge_object_type master_list, const std::vector<std::string> &names) {
+      DENTER(TOP_LAYER);
+      using T = typename E::type;
+      std::vector<size_t> order;
+      if constexpr (ocs_qconf_refers_to_own_type<T>) {
+         if (names.size() < 2) {
+            // nothing to order
+            for (size_t i = 0; i < names.size(); ++i) {
+               order.push_back(i);
+            }
+            DRETURN(order);
+         }
+         std::vector<std::string> keys;
+         std::unordered_set<std::string> requested;
+         for (const auto &name : names) {
+            keys.push_back(ocs_qconf_order_key<T>(name.c_str()));
+            requested.insert(keys.back());
+         }
+
+         // name -> the stored objects referring to it directly
+         std::unordered_map<std::string, std::vector<std::string>> referrers;
+         const auto list = ocs::tom::ConstList<T>::from_typed(ocs::DataStore::master_list_raw(master_list));
+         for (const auto ep : list) {
+            const std::string referrer = ocs_qconf_order_key<T>(ocs_qconf_key_of<E>(ep));
+            for (const char *ref : ocs_qconf_own_type_references<T>(ep)) {
+               referrers[ocs_qconf_order_key<T>(ref)].push_back(referrer);
+            }
+         }
+
+         // Only a name of the request has referrers here, so a referrer reaches no
+         // further than one step: X waits only for the request objects naming X
+         // directly, and a referrer outside the request is left to the delete itself.
+         order = ocs::dependency_order(keys, [&](const std::string &name) {
+            const auto it = referrers.find(name);
+            if (it == referrers.end() || requested.count(name) == 0) {
+               return std::vector<std::string>{};
+            }
+            return it->second;
+         });
+      } else {
+         for (size_t i = 0; i < names.size(); ++i) {
+            order.push_back(i);
+         }
+      }
+      DRETURN(order);
+   }
+
    /** @brief What a missing object is called in a dry run of a name list
     *
     * @param d the object type
@@ -159,6 +231,10 @@ namespace {
  * object qmaster refuses - one that is still referenced, say - stays, the
  * others of the request are deleted, and the action fails. A request is not a
  * transaction, as the GDI delete was not.
+ *
+ * Host groups, roles and cluster queues are deleted in the order their
+ * references need, see delete_order(), so that one object of the request no
+ * longer blocks another; the answers follow that order (CS-3702).
  *
  * A dry run checks what can be checked without deleting: whether each object
  * exists, after the permission check that let the request through. Whether a
@@ -208,8 +284,16 @@ qconf_delete_from_procedure(ocs::gdi::Packet *packet, ocs::gdi::Task *task, moni
    const std::vector<std::string> names = split_lines(parameter.get_arg(ocs::QConfActionParameter::ARG_NAMES));
    const std::vector<std::string> sources = split_lines(parameter.get_arg(ocs::QConfActionParameter::ARG_SOURCES));
 
+   /* The order of deleting is the order the references need, not the order of the
+    * names, for the types whose objects refer to their own type (CS-3702). */
+   std::vector<size_t> order;
+   ocs_with_qconf_object(type, [&](const auto &entry) {
+      using E = ocs_qconf_object_entry_t<decltype(entry)>;
+      order = delete_order<E>(entry.master_list, names);
+   });
+
    bool ok = true;
-   for (size_t i = 0; i < names.size(); i++) {
+   for (const size_t i : order) {
       const char *name = names[i].c_str();
       const bool exists = object_exists(type, name);
 

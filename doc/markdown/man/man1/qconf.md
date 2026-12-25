@@ -340,6 +340,9 @@ Object-specific notes:
 - `-dhgrp` deletion is refused for the three reserved host groups and for the host
   group of a cluster queue, whose name begins with "@@": that group is removed with
   its queue, so use `-dq` (see xxqs_name_sxx_hostgroup(5)).
+- Host groups, roles and cluster queues of one name list are deleted in the order
+  their references need, not in the order given; see `-D<obj>`. Host group names are
+  compared regardless of case there.
 
 Requires root/manager privileges.
 
@@ -365,7 +368,16 @@ directory or from a `-d<obj>` name list - is sent in several requests of at most
 names each, in the order given; a request whose deletes fail does not stop the
 following ones, and *gdi_timeout* applies to each request. Host groups, cluster
 queues and roles are the exception: they are always deleted in one request, see
-`-M<obj>`.
+`-M<obj>`. Such a delete, from a directory or from a `-d<obj>` name list, is carried
+out in the order their references need rather than in the order given: a host group
+before the groups of the same delete it names as members, a role before its parent
+roles of the same delete, a cluster queue before the queues of the same delete it
+subordinates; host group names are compared regardless of case. An object referred
+to by one that is not deleted is refused as before.
+Two cluster queues subordinating each other cannot be deleted in one request: each
+is still referred to by the other when its turn comes; remove the subordination with
+`-mq` first. Objects without such a reference keep the order given, and the messages
+follow the order of deleting.
 Each object is identified by the name field of its file:
 
 | Option | Object | Name taken from |

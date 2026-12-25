@@ -22,7 +22,6 @@
  * @brief The writing half of the qconf write procedure, see the header
  */
 
-#include <cctype>
 #include <cstring>
 #include <string>
 #include <type_traits>
@@ -41,13 +40,13 @@
 #include "sgeobj/tom/ocs_tom_VA.h"
 #include "tom/ocs_Element.h"
 #include "spool/flatfile/sge_flatfile.h"
-#include "uti/ocs_Pattern.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 
 #include "msg_common.h"
 #include "procedure/qconf/msg_qconf.h"
 #include "procedure/qconf/ocs_QConfObject.h"
+#include "ocs_QConfOrderQmaster.h"
 #include "ocs_QConfWriteQmaster.h"
 #include "configuration_qmaster.h"
 #include "sched_conf_qmaster.h"
@@ -771,30 +770,6 @@ ocs_qconf_write_summarize(const ocs::QConfWriteParameter &parameter, const OcsQC
    DRETURN(state.all_ok);
 }
 
-/** @brief The name of an object as the order of a write compares it (CS-3701)
- *
- * The name as the type's modifier compares it: host group names case-insensitively,
- * like sge_hostcmp() and every lookup of a member group, all other names as they
- * are. Folded once here, the overlay, the edges and ocs::dependency_order() can
- * compare plain strings, and `@B` in a member list meets the group `@b` of the same
- * write.
- *
- * @tparam T the object type
- * @param name the name, may be nullptr
- * @return the name to compare by; empty for nullptr
- */
-template <typename T>
-static std::string
-qconf_write_order_key(const char *name) {
-   std::string key = name != nullptr ? name : "";
-   if constexpr (std::is_same_v<T, ocs::tom::HGRP>) {
-      for (char &c : key) {
-         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-      }
-   }
-   return key;
-}
-
 /** @brief The objects of one type as a write leaves them (CS-3701)
  *
  * The stored objects, with the version a write request carries in place of the
@@ -824,19 +799,19 @@ public:
       : master_list_(master_list) {
       for (const auto ep : master_list) {
          if (const char *name = ocs_qconf_key_of<E>(ep); name != nullptr) {
-            by_name_.insert_or_assign(qconf_write_order_key<T>(name), ep);
+            by_name_.insert_or_assign(ocs_qconf_order_key<T>(name), ep);
          }
       }
       for (const auto ep : request) {
          if (const char *name = ocs_qconf_key_of<E>(ep); name != nullptr) {
-            by_name_.insert_or_assign(qconf_write_order_key<T>(name), ep);
+            by_name_.insert_or_assign(ocs_qconf_order_key<T>(name), ep);
          }
       }
    }
 
    /** @brief The object of a name in the final state
     *
-    * @param name the name, as qconf_write_order_key() gives it
+    * @param name the name, as ocs_qconf_order_key() gives it
     * @return the request's version, else the stored one, else an empty handle
     */
    ocs::tom::ConstElement<T> find(const std::string &name) const {
@@ -871,8 +846,8 @@ public:
  *
  * @tparam E the entry type of the object type
  * @param view the final state
- * @param name the object whose references are asked for, as qconf_write_order_key() gives it
- * @return the names it refers to, as qconf_write_order_key() gives them; empty when no
+ * @param name the object whose references are asked for, as ocs_qconf_order_key() gives it
+ * @return the names it refers to, as ocs_qconf_order_key() gives them; empty when no
  *         object of that name exists
  */
 template <typename E>
@@ -885,29 +860,14 @@ qconf_write_dependency_edges(const OcsQConfOverlay<E> &view, const std::string &
    if (ep == nullptr) {
       DRETURN(edges);
    }
-   if constexpr (std::is_same_v<T, ocs::tom::HGRP>) {
-      for (const auto member : ep.template get<HGRP_host_list>()) {
-         const char *member_name = member.template get<HR_name>();
-         if (member_name != nullptr && ocs::is_hgroup_name(member_name)) {
-            edges.emplace_back(qconf_write_order_key<T>(member_name));
+   for (const char *ref : ocs_qconf_own_type_references<T>(ep)) {
+      // a cluster queue waits only for subordinates that do not exist yet, see above
+      if constexpr (std::is_same_v<T, ocs::tom::CQ>) {
+         if (view.stored(ref)) {
+            continue;
          }
       }
-   } else if constexpr (std::is_same_v<T, ocs::tom::RL>) {
-      for (const auto parent : ep.template get<RL_parent_role_list>()) {
-         const char *parent_name = parent.template get<ST_name>();
-         if (parent_name != nullptr) {
-            edges.emplace_back(qconf_write_order_key<T>(parent_name));
-         }
-      }
-   } else if constexpr (std::is_same_v<T, ocs::tom::CQ>) {
-      for (const auto aso : ep.template get<CQ_subordinate_list>()) {
-         for (const auto so : aso.template get<ASOLIST_value>()) {
-            const char *so_name = so.template get<SO_name>();
-            if (so_name != nullptr && !view.stored(so_name)) {
-               edges.emplace_back(qconf_write_order_key<T>(so_name));
-            }
-         }
-      }
+      edges.emplace_back(ocs_qconf_order_key<T>(ref));
    }
    DRETURN(edges);
 }
@@ -946,8 +906,7 @@ static void
 qconf_write_dependency_order(const ocs::tom::ConstList<typename E::type> master_list, std::vector<Item> &parsed) {
    DENTER(TOP_LAYER);
    using T = typename E::type;
-   if constexpr (std::is_same_v<T, ocs::tom::HGRP> || std::is_same_v<T, ocs::tom::RL> ||
-                 std::is_same_v<T, ocs::tom::CQ>) {
+   if constexpr (ocs_qconf_refers_to_own_type<T>) {
       if (parsed.size() < 2) {
          DRETURN_VOID;
       }
@@ -957,7 +916,7 @@ qconf_write_dependency_order(const ocs::tom::ConstList<typename E::type> master_
          if (item.elements.size() != 1) {
             DRETURN_VOID;
          }
-         names.emplace_back(qconf_write_order_key<T>(ocs_qconf_key_of<E>(*item.elements.front())));
+         names.emplace_back(ocs_qconf_order_key<T>(ocs_qconf_key_of<E>(*item.elements.front())));
          request.push_back(*item.elements.front());
       }
 
