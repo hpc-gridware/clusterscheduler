@@ -830,5 +830,7 @@
 #define MSG_QMASTER_TAKEOVER_LOST_S            _MESSAGE(34050, _("the qmaster on " SFQ " went on with its startup or cannot be asked while this one took over, act_qmaster names it again, exiting"))
 // CS-3623: started to take over, but act_qmaster does not name the qmaster that prepare_enroll() checked
 #define MSG_QMASTER_TAKEOVER_NOACTQMASTER_S    _MESSAGE(34051, _("act_qmaster cannot be read or does not name the qmaster on " SFQ " that sge_shadowd found stalled any more: not taking over, exiting"))
+// CS-3718: an entry of a queue's complex entry list without a value is only good for naming an entry to remove
+#define MSG_CQUEUE_CEVALUEMISSING_SS           _MESSAGE(34052, _("denied: " SFQ " in " SFQ " has no value, write it as name=value"))
 
 // clang-format on

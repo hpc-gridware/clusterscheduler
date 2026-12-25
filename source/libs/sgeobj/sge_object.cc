@@ -303,7 +303,14 @@ namespace {
    /**
     * @brief Parse a complex entry list and store it in the cluster queue attribute
     *
-    * Each entry is a `name=value` pair, as in a complex request.
+    * The entries are separated by commas or blanks. Each entry is a `name=value` pair, as in a complex
+    * request, or a name alone, which gives an entry without a value: qconf -dattr names the entries to
+    * remove that way, and qmaster refuses such an entry for every other change. An entry with an empty name
+    * or an empty value is an error, so is a text without entries. `NONE` or `UNDEFINED` as the first entry
+    * stands for an empty list.
+    *
+    * The entries used to be read as alternating names and values, split at blanks, commas and `=`, so that
+    * `a,b` became the entry `a=b` (CS-3718).
     *
     * @param ep the attribute whose value is set
     * @param[out] answer_list receives the parse error
@@ -314,22 +321,38 @@ namespace {
    parse_celist(const ocs::tom::Element<ocs::tom::ACELIST> ep, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                 const char *string) {
       DENTER(TOP_LAYER);
-      static int rule[] = {CE_name, CE_stringval, 0};
 
       if (string == nullptr) {
          add_null_value_error(answer_list);
          DRETURN(false);
       }
 
-      // raw out-parameter of ocs_parse_definition_list(), which creates the list with CE
-      ocs::tom::ListData *tmp_list = nullptr;
-      const int parse_ret = ocs_parse_definition_list(const_cast<char *>(string), &tmp_list, "",
-                                                       ocs::tom::CE::descriptor.e, rule);
-      auto list = ocs::tom::ListPtr<ocs::tom::CE>::from_typed(tmp_list);
-      if (parse_ret != 0) {
+      ocs::uti::Tokenizer tok{string, " ,\t\n\f\r\v"};
+      auto entry = tok.next();
+      if (!entry) {
          answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_ERRORPARSINGVALUEFORNM_S,
                                  string);
          DRETURN(false);
+      }
+      const std::string first{*entry};
+      if (strcasecmp(first.c_str(), NONE_STR) == 0 || strcasecmp(first.c_str(), "UNDEFINED") == 0) {
+         ep.set<ACELIST_value>(ocs::tom::ListPtr<ocs::tom::CE>());
+         DRETURN(true);
+      }
+
+      auto list = ocs::tom::ListPtr<ocs::tom::CE>::create("");
+      for (; entry; entry = tok.next()) {
+         const size_t equal = entry->find('=');
+         const std::string name{entry->substr(0, equal)};
+         if (name.empty() || (equal != std::string_view::npos && equal + 1 == entry->size())) {
+            answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_ERRORPARSINGVALUEFORNM_S,
+                                    string);
+            DRETURN(false);
+         }
+         const auto ce = list->emplace_back<CE_name>(name.c_str());
+         if (equal != std::string_view::npos) {
+            ce.set<CE_stringval>(std::string{entry->substr(equal + 1)}.c_str());
+         }
       }
       ep.set<ACELIST_value>(std::move(list));
       DRETURN(true);

@@ -1078,6 +1078,61 @@ static void test_attr_value_round_trip() {
          ocs_attr_value_round_trip<ASOLIST_value>("slots=4(A.q:1:lr, B.q:2)", "slots=4(A.q:1:lr, B.q:2:sr)"));
 }
 
+/**
+ * @brief Parse a complex entry list and render its entries as `name=value`, a name alone for an entry without value
+ *
+ * @param input the text to parse
+ * @return the entries separated by commas, `NONE` for no entries, `<parse error>` if the text is refused
+ */
+static std::string ocs_celist_entries(const char *input) {
+   std::string buffer{input};
+   auto attr = ocs::tom::ElementPtr<ocs::tom::ACELIST>::create();
+   ocs::tom::ListPtr<ocs::tom::AN> alp;
+
+   if (!ocs_object_parse_field<ACELIST_value>(attr.get(), &alp, buffer.data())) {
+      return "<parse error>";
+   }
+   std::string out;
+   for (const auto ce : attr->get<ACELIST_value>()) {
+      if (!out.empty()) {
+         out.push_back(',');
+      }
+      out.append(ce.get<CE_name>());
+      if (const char *value = ce.get<CE_stringval>(); value != nullptr) {
+         out.push_back('=');
+         out.append(value);
+      }
+   }
+   return out.empty() ? std::string{"NONE"} : out;
+}
+
+/**
+ * @brief A complex entry list of a cluster queue takes names alone and refuses entries it cannot read [T147–T153]
+ *
+ * CS-3718: the entries were read as alternating names and values, so `a,b` became `a=b` and a single name was
+ * a parse error, which made qconf -dattr remove only the first of several names.
+ */
+static void test_celist_bare_names() {
+   printf("\n--- complex entry lists: names alone (CS-3718) ---\n");
+
+   auto expect = [](const char *input, const char *expected) {
+      const std::string got = ocs_celist_entries(input);
+      if (got != expected) {
+         printf("   \"%s\" parsed as \"%s\", expected \"%s\"\n", input, got.c_str(), expected);
+      }
+      return got == expected;
+   };
+   CHECK(147, "two names alone are two entries without value", expect("mem_free,mem_used", "mem_free,mem_used"));
+   CHECK(148, "one name alone is one entry without value", expect("mem_used", "mem_used"));
+   CHECK(149, "pairs and names, separated by commas and blanks",
+         expect("np_load_avg=1.75, mem_free mem_used=1G", "np_load_avg=1.75,mem_free,mem_used=1G"));
+   CHECK(150, "a value may hold a \"=\"", expect("a=b=c", "a=b=c"));
+   CHECK(151, "an empty name is refused", expect("=1G", "<parse error>"));
+   CHECK(152, "an empty value is refused", expect("mem_used=", "<parse error>"));
+   CHECK(153, "a text without entries is refused, UNDEFINED is no entries",
+         expect(" , ", "<parse error>") && expect("UNDEFINED", "NONE"));
+}
+
 // ---------------------------------------------------------------------------
 // object_get_type_name, object_unpack_elem_verify, ocs_object_find_repeated_keys, ocs_object_list_add_unique
 // on raw handles  [T107–T118]
@@ -1403,6 +1458,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_object_parse_centry_relop();
    test_object_parse_centry_unknown_word();
    test_attr_value_round_trip();
+   test_celist_bare_names();
    test_object_get_type_name(*queue);
    // a fresh queue: the fixture above holds a deliberately wrong sub-list since T37
    const auto fresh_queue = ocs::tom::ElementPtr<ocs::tom::QU>::create();

@@ -41,6 +41,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <type_traits>
 
 #include "uti/ocs_string_format.h"
 #include "uti/ocs_Bits.h"
@@ -68,6 +69,7 @@
 #include "sgeobj/msg_sgeobjlib.h"
 #include "sgeobj/ocs_DataStore.h"
 #include "tom/ocs_Element.h"
+#include "sgeobj/tom/ocs_tom_ACELIST.h"
 #include "sgeobj/tom/ocs_tom_CE.h"
 #include "sgeobj/tom/ocs_tom_JAT.h"
 #include "sgeobj/tom/ocs_tom_JG.h"
@@ -332,7 +334,9 @@ cqueue_mark_qinstances(const ocs::tom::Element<ocs::tom::CQ> cqueue, ocs::tom::L
  * The request's list says, per host or host group, what to do with the cluster queue's list. "sub_cmd" says
  * how: with SGE_GDI_SET_ALL the entries the request does not name are removed first; a removal applies to
  * entries the queue holds; otherwise an entry the queue lacks is created. A value that is a keyed list is
- * modified key by key (attr_mod_sub_list()), any other value is replaced.
+ * modified key by key (attr_mod_sub_list()), any other value is replaced. An entry of a complex entry list
+ * without a value only names an entry to remove: for any other change it is refused, before anything is
+ * modified (CS-3718).
  *
  * @tparam CqF the attribute list field of the cluster queue
  * @param this_elem the cluster queue to modify
@@ -361,6 +365,20 @@ cqueue_mod_sublist(const ocs::tom::Element<ocs::tom::CQ> this_elem, ocs::tom::Li
    if (reduced_elem.has<CqF>()) {
       const auto mod_list = reduced_elem.get<CqF>();
       auto org_list = this_elem.get<CqF>();
+
+      if constexpr (std::is_same_v<A, ocs::tom::ACELIST>) {
+         if ((sub_cmd & ocs::gdi::SubCommand::REMOVE) != ocs::gdi::SubCommand::REMOVE) {
+            for (const auto mod_elem : mod_list) {
+               for (const auto ce : mod_elem.template get<value_f>()) {
+                  if (ce.template get<CE_stringval>() == nullptr) {
+                     ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_CQUEUE_CEVALUEMISSING_SS, ce.template get<CE_name>(),
+                                  attribute_name_str);
+                     DRETURN(false);
+                  }
+               }
+            }
+         }
+      }
 
       /* 
        * Delete all configuration lists except the default-configuration
