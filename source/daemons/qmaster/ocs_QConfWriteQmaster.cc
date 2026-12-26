@@ -1192,8 +1192,28 @@ qconf_write_check_host(const ocs::tom::ConstElement<ocs::tom::EH> ep, ocs::tom::
                                  ocs::DataStore::master_list<SGE_TYPE_CENTRY>());
 }
 
+/** @brief Phase 1 check of the share tree: its nodes and the users and projects they name (CS-2916)
+ *
+ * check_sharetree() as sge_mod_sharetree() calls it in phase 2, on a copy: it sets the type of the nodes.
+ *
+ * @param ep the share tree read
+ * @param answer_list receives the reason of a failure
+ * @return true when the tree is valid
+ */
+static bool
+qconf_write_check_sharetree(const ocs::tom::ConstElement<ocs::tom::STN> ep,
+                            ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+   auto tree = ep.clone();
+   ocs::tom::ListPtr<ocs::tom::STN> found;
+   return check_sharetree(answer_list, tree.get(), ocs::DataStore::master_list<SGE_TYPE_USER>(),
+                          ocs::DataStore::master_list<SGE_TYPE_PROJECT>(), nullptr, found) == 0;
+}
+
 template <>
 struct OcsQConfWriteCheck<ocs::tom::PE> : OcsQConfWriteCheckAlone<ocs::tom::PE, qconf_write_check_pe> {};
+
+template <>
+struct OcsQConfWriteCheck<ocs::tom::STN> : OcsQConfWriteCheckAlone<ocs::tom::STN, qconf_write_check_sharetree> {};
 
 template <>
 struct OcsQConfWriteCheck<ocs::tom::EH> : OcsQConfWriteCheckAlone<ocs::tom::EH, qconf_write_check_host> {};
