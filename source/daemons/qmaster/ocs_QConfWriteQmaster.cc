@@ -1553,7 +1553,9 @@ qconf_write_check_removals([[maybe_unused]] const E &type_entry, [[maybe_unused]
  * the lookup found first. The texts of one complex list are checked against each other when they are read; this
  * check compares every entry of the request with the entries that stay beside it after the write: the stored ones
  * the request does not hold, and on a replacing write of the list only those the type retains (a built-in), since
- * the others are removed.
+ * the others are removed. A request of single entries (a directory for -Ace or -Mce) is also checked against itself:
+ * two of its entries must not share a word either. An entry named in two items of a request is one entry, not a
+ * collision.
  *
  * A failing entry fails its item; on a write of the complex list, whose texts are one list, it fails every item.
  * Does nothing for another type.
@@ -1590,8 +1592,14 @@ qconf_write_check_centry_names([[maybe_unused]] const E &type_entry,
             }
          }
       }
-      // the words the entries beside the request use, name and shortcut, and the entry using each
-      std::unordered_map<std::string, std::string> words;
+      // the words in use after the write, name and shortcut, and the names of the entries using each
+      std::unordered_map<std::string, std::unordered_set<std::string>> words;
+      const auto add_words = [&words](const char *name, const char *shortcut) {
+         words[name].emplace(name);
+         if (shortcut != nullptr) {
+            words[shortcut].emplace(name);
+         }
+      };
       for (const auto ep : master_list) {
          const char *name = ocs_qconf_key_of<E>(ep);
          if (name == nullptr || held.contains(name)) {
@@ -1601,11 +1609,29 @@ qconf_write_check_centry_names([[maybe_unused]] const E &type_entry,
              (type_entry.hooks.retain_on_replace == nullptr || !type_entry.hooks.retain_on_replace(ep))) {
             continue;
          }
-         words.emplace(name, name);
-         if (const char *shortcut = ep.template get<CE_shortcut>(); shortcut != nullptr) {
-            words.emplace(shortcut, name);
+         add_words(name, ep.template get<CE_shortcut>());
+      }
+      // the entries of one list text were compared with each other when it was read (verify_list)
+      if (!parameter.is_list()) {
+         for (const auto &item : parsed) {
+            for (const auto &ep : item.elements) {
+               if (const char *name = ocs_qconf_key_of<E>(*ep); name != nullptr) {
+                  add_words(name, ep->template get<CE_shortcut>());
+               }
+            }
          }
       }
+      // whether another entry than the one named uses the word
+      const auto taken = [&words](const char *word, const char *name) {
+         if (word == nullptr) {
+            return false;
+         }
+         const auto it = words.find(word);
+         if (it == words.end()) {
+            return false;
+         }
+         return it->second.size() > 1 || (name == nullptr || !it->second.contains(name));
+      };
 
       std::vector<Item> kept;
       size_t failures = 0;
@@ -1614,7 +1640,7 @@ qconf_write_check_centry_names([[maybe_unused]] const E &type_entry,
          for (const auto &ep : item.elements) {
             const char *name = ocs_qconf_key_of<E>(*ep);
             const char *shortcut = ep->template get<CE_shortcut>();
-            if ((name != nullptr && words.contains(name)) || (shortcut != nullptr && words.contains(shortcut))) {
+            if (taken(name, name) || taken(shortcut, name)) {
                answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
                                        MSG_ANSWER_COMPLEXXALREADYEXISTS_SS, name != nullptr ? name : "",
                                        shortcut != nullptr ? shortcut : "");
