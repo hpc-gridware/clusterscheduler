@@ -1546,6 +1546,100 @@ qconf_write_check_removals([[maybe_unused]] const E &type_entry, [[maybe_unused]
    DRETURN_VOID;
 }
 
+/** @brief Phase 1 of a write of complex entries: no name or shortcut collides with another entry (CS-2916)
+ *
+ * centry_mod() validates an entry without the other entries, so a complex entry whose name or shortcut was already
+ * the name or shortcut of another one was accepted, and a request naming that word then meant whichever of the two
+ * the lookup found first. The texts of one complex list are checked against each other when they are read; this
+ * check compares every entry of the request with the entries that stay beside it after the write: the stored ones
+ * the request does not hold, and on a replacing write of the list only those the type retains (a built-in), since
+ * the others are removed.
+ *
+ * A failing entry fails its item; on a write of the complex list, whose texts are one list, it fails every item.
+ * Does nothing for another type.
+ *
+ * @tparam E the entry type of the object type being written
+ * @tparam Item the parsed item, with the objects in `elements`
+ * @param type_entry the type's entry, for its retain hook
+ * @param parameter the write's parameters
+ * @param master_list the stored objects of the type
+ * @param parsed the items read; the items that fail are removed
+ * @param answer_list receives the reasons of the failures
+ * @param result its `parse_failed` is raised by the number of items removed
+ * @return none
+ */
+template <typename E, typename Item>
+static void
+qconf_write_check_centry_names([[maybe_unused]] const E &type_entry,
+                               [[maybe_unused]] const ocs::QConfWriteParameter &parameter,
+                               [[maybe_unused]] const ocs::tom::ConstList<typename E::type> master_list,
+                               [[maybe_unused]] std::vector<Item> &parsed,
+                               [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
+                               [[maybe_unused]] ocs::QConfWriteResult *result) {
+   DENTER(TOP_LAYER);
+   using T = typename E::type;
+   if constexpr (std::is_same_v<T, ocs::tom::CE>) {
+      if (parsed.empty()) {
+         DRETURN_VOID;
+      }
+      std::unordered_set<std::string> held;
+      for (const auto &item : parsed) {
+         for (const auto &ep : item.elements) {
+            if (const char *name = ocs_qconf_key_of<E>(*ep); name != nullptr) {
+               held.emplace(name);
+            }
+         }
+      }
+      // the words the entries beside the request use, name and shortcut, and the entry using each
+      std::unordered_map<std::string, std::string> words;
+      for (const auto ep : master_list) {
+         const char *name = ocs_qconf_key_of<E>(ep);
+         if (name == nullptr || held.contains(name)) {
+            continue;
+         }
+         if (parameter.is_replace() &&
+             (type_entry.hooks.retain_on_replace == nullptr || !type_entry.hooks.retain_on_replace(ep))) {
+            continue;
+         }
+         words.emplace(name, name);
+         if (const char *shortcut = ep.template get<CE_shortcut>(); shortcut != nullptr) {
+            words.emplace(shortcut, name);
+         }
+      }
+
+      std::vector<Item> kept;
+      size_t failures = 0;
+      for (auto &item : parsed) {
+         bool ok = true;
+         for (const auto &ep : item.elements) {
+            const char *name = ocs_qconf_key_of<E>(*ep);
+            const char *shortcut = ep->template get<CE_shortcut>();
+            if ((name != nullptr && words.contains(name)) || (shortcut != nullptr && words.contains(shortcut))) {
+               answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
+                                       MSG_ANSWER_COMPLEXXALREADYEXISTS_SS, name != nullptr ? name : "",
+                                       shortcut != nullptr ? shortcut : "");
+               ok = false;
+            }
+         }
+         if (ok) {
+            kept.push_back(std::move(item));
+         } else {
+            failures++;
+         }
+      }
+      // the items were moved into kept, failing or not, so parsed is always replaced
+      parsed = std::move(kept);   // frees the objects of the items removed
+      if (failures > 0) {
+         if (parameter.is_list()) {
+            failures += parsed.size();
+            parsed.clear();
+         }
+         result->parse_failed += static_cast<uint32_t>(failures);
+      }
+   }
+   DRETURN_VOID;
+}
+
 /** @brief Apply a set of objects of one type, parsing each one first
  *
  * The body of qconf_write_from_procedure(), compiled per object type: the
@@ -1713,6 +1807,7 @@ qconf_write_entry(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *
     * failure counts like an item that could not be read (CS-2916). */
    const auto master_list = qconf_master_list_of<E>(list_type);
    qconf_write_check_references<E>(master_list, parsed, answer_list, result);
+   qconf_write_check_centry_names<E>(type_entry, parameter, master_list, parsed, answer_list, result);
    qconf_write_check_removals<E>(type_entry, parameter, master_list, parsed, answer_list, result);
 
    /* -strict is a phase 1 gate: an item that could not be read, or whose
