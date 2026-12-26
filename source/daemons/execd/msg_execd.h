@@ -251,6 +251,8 @@
 #define MSG_EXECD_CUSTOMUSAGENOTANUMBER_UUSS             _MESSAGE(29249, _("job " sge_u32 "." sge_u32 ": custom usage variable " SFQ " has the value " SFQ ", which is not a number - the variable is left out of the usage"))
 // CS-3489: a value with a line break would add entries of its own to the config file of sge_shepherd
 #define MSG_EXECD_CONFIGLINEBREAK_S                      _MESSAGE(29250, _("the value of " SFQ " in the config file of the job contains a line break, the job is not started"))
+// CS-3709: a host that is not the master host announced the component name of the qmaster
+#define MSG_EXECD_QMASTERNAMEFROMNONMASTER_SS            _MESSAGE(29251, _("ignoring a message that announces the qmaster component name but comes from host " SFQ " instead of the master host " SFQ))
 
 // clang-format on
 

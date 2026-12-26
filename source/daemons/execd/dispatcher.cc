@@ -36,6 +36,7 @@
 #include <cstring>
 
 #include "uti/sge_bootstrap.h"
+#include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
 #include "uti/sge_monitor.h"
 #include "uti/sge_rmon_macros.h"
@@ -112,77 +113,106 @@ int sge_execd_process_messages()
       init_packbuffer_from_buffer(&msg.buf, buffer, buflen);
 
       if (ret == CL_RETVAL_OK) {
-         bool is_apb_used = false;
-         sge_pack_buffer apb;
-         int atag = 0;
-
-         switch (msg.tag) {
-            case TAG_JOB_EXECUTION:
-               if (init_packbuffer(&apb, 1024, 0) == PACK_SUCCESS) {
-                  // Here we just store the job in the master job list or add a pe task to the job->ja_task->task_list.
-                  // It will be executed later in do_ck_to_do() -> sge_start_jobs().
-                  do_job_exec(&msg, &apb);
-                  is_apb_used = true;
-                  atag = msg.tag;
-               }
-               break;
-            case TAG_SLAVE_ALLOW:
-               // Here we store the job in the master job list.
-               // This allows us to start tasks of tightly integrated jobs later (being submitted via qrsh -inherit).
-               do_job_slave(&msg);
-               break;
-            case TAG_CHANGE_TICKET:
-               do_ticket(&msg);
-               break;
-            case TAG_ACK_REQUEST:
-               do_ack(&msg);
-               break;
-            case TAG_SIGQUEUE:
-            case TAG_SIGJOB:
-               if (init_packbuffer(&apb, 1024, 0) == PACK_SUCCESS) {
-                  do_signal_queue(&msg, &apb);
-                  is_apb_used = true;
-                  atag = TAG_ACK_REQUEST;
-               }
-               break;
-            case TAG_KILL_EXECD:
-               do_kill_execd(&msg);
-#if defined(SOLARIS)
-               if (sge_smf_used() == 1) {
-		  /* We must stop, we don't care about current or next planned service state */
-                  sge_smf_temporary_disable_instance();
-               }
-#endif
-               break;
-            case TAG_GET_NEW_CONF:
-               do_get_new_conf(&msg);
-                /* calculate alive check interval based on load report time POS 2/2
-                 * If modified, please also change POS 1/2
-                 */
-               load_report_time = sge_gmt32_to_gmt64(mconf_get_load_report_time());
-               alive_check_interval    = sge_gmt32_to_gmt64(SGE_EXECD_ALIVE_CHECK_DELAY);
-               if (load_report_time > sge_gmt32_to_gmt64(SGE_EXECD_ALIVE_CHECK_MIN_INTERVAL)) {
-                  alive_check_interval += load_report_time;
-               } else {
-                  alive_check_interval += sge_gmt32_to_gmt64(SGE_EXECD_ALIVE_CHECK_MIN_INTERVAL);
-               }
-               break;
-            case TAG_FULL_LOAD_REPORT:
-               execd_trash_load_report();
-               sge_set_flush_lr_flag(true);
-               break;
-            default:
-               DPRINTF("***** UNKNOWN TAG TYPE %d\n", msg.tag);
-               break;
-         }
-         last_heard = now;
-         clear_packbuffer(&(msg.buf));
-         if (is_apb_used) {
-            if (pb_filled(&apb)) {
-               gdi_send_message_pb(0, msg.snd_name, msg.snd_id, msg.snd_host,
-                                atag, &apb, nullptr);
+         // CS-3709: a message counts as coming from the qmaster only if it announces the qmaster
+         // component name AND arrives from the current act_qmaster host. Deciding it from the
+         // component name alone let any host that announced the name "qmaster" reach the
+         // qmaster-only handlers (job delivery as root, signal, kill, ticket, get-conf, ...).
+         // This host check holds in every security mode; in security_mode none it is the only
+         // barrier. msg.snd_host is the host the commlib resolved the connection to.
+         const char *master_host = gdi_get_act_master_host(false);
+         bool claims_qmaster = strcmp(msg.snd_name, prognames[QMASTER]) == 0;
+         bool from_qmaster = claims_qmaster && master_host != nullptr &&
+                             sge_hostcmp(msg.snd_host, master_host) == 0;
+         bool authentication_ok = true;
+         if (claims_qmaster && !from_qmaster) {
+            // The cached act_qmaster host can be briefly stale right after a failover, so
+            // re-read the act_qmaster file once (throttled to every 30 s inside the call) and
+            // re-check before judging this a fake. If the sender is still not the master host, a
+            // host that is not the qmaster announced the qmaster component name: in normal
+            // operation this never happens, so it is a sound indication of an attempt to
+            // impersonate the qmaster - logged as CRITICAL and dropped.
+            master_host = gdi_get_act_master_host(true);
+            from_qmaster = master_host != nullptr && sge_hostcmp(msg.snd_host, master_host) == 0;
+            if (!from_qmaster) {
+               CRITICAL(MSG_EXECD_QMASTERNAMEFROMNONMASTER_SS, msg.snd_host,
+                        master_host != nullptr ? master_host : "");
+               authentication_ok = false;
             }
-            clear_packbuffer(&apb);
+         }
+
+         if (authentication_ok) {
+            bool is_apb_used = false;
+            sge_pack_buffer apb;
+            int atag = 0;
+
+            switch (msg.tag) {
+               case TAG_JOB_EXECUTION:
+                  if (init_packbuffer(&apb, 1024, 0) == PACK_SUCCESS) {
+                     // Here we just store the job in the master job list or add a pe task to the job->ja_task->task_list.
+                     // It will be executed later in do_ck_to_do() -> sge_start_jobs().
+                     do_job_exec(&msg, &apb);
+                     is_apb_used = true;
+                     atag = msg.tag;
+                  }
+                  break;
+               case TAG_SLAVE_ALLOW:
+                  // Here we store the job in the master job list.
+                  // This allows us to start tasks of tightly integrated jobs later (being submitted via qrsh -inherit).
+                  do_job_slave(&msg);
+                  break;
+               case TAG_CHANGE_TICKET:
+                  do_ticket(&msg);
+                  break;
+               case TAG_ACK_REQUEST:
+                  do_ack(&msg);
+                  break;
+               case TAG_SIGQUEUE:
+               case TAG_SIGJOB:
+                  if (init_packbuffer(&apb, 1024, 0) == PACK_SUCCESS) {
+                     do_signal_queue(&msg, &apb);
+                     is_apb_used = true;
+                     atag = TAG_ACK_REQUEST;
+                  }
+                  break;
+               case TAG_KILL_EXECD:
+                  do_kill_execd(&msg);
+#if defined(SOLARIS)
+                  if (sge_smf_used() == 1) {
+		     /* We must stop, we don't care about current or next planned service state */
+                     sge_smf_temporary_disable_instance();
+                  }
+#endif
+                  break;
+               case TAG_GET_NEW_CONF:
+                  do_get_new_conf(&msg);
+                   /* calculate alive check interval based on load report time POS 2/2
+                    * If modified, please also change POS 1/2
+                    */
+                  load_report_time = sge_gmt32_to_gmt64(mconf_get_load_report_time());
+                  alive_check_interval    = sge_gmt32_to_gmt64(SGE_EXECD_ALIVE_CHECK_DELAY);
+                  if (load_report_time > sge_gmt32_to_gmt64(SGE_EXECD_ALIVE_CHECK_MIN_INTERVAL)) {
+                     alive_check_interval += load_report_time;
+                  } else {
+                     alive_check_interval += sge_gmt32_to_gmt64(SGE_EXECD_ALIVE_CHECK_MIN_INTERVAL);
+                  }
+                  break;
+               case TAG_FULL_LOAD_REPORT:
+                  execd_trash_load_report();
+                  sge_set_flush_lr_flag(true);
+                  break;
+               default:
+                  DPRINTF("***** UNKNOWN TAG TYPE %d\n", msg.tag);
+                  break;
+            }
+            last_heard = now;
+            clear_packbuffer(&(msg.buf));
+            if (is_apb_used) {
+               if (pb_filled(&apb)) {
+                  gdi_send_message_pb(0, msg.snd_name, msg.snd_id, msg.snd_host,
+                                   atag, &apb, nullptr);
+               }
+               clear_packbuffer(&apb);
+            }
          }
       } else {
          switch (ret) {
