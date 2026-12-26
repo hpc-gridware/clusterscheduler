@@ -171,16 +171,17 @@ ocs_qconf_write_strip_no_change(ocs::tom::ListPtr<ocs::tom::AN> *alp) {
    DRETURN(true);
 }
 
-/** @brief First pass of a chunked "-strict" write: does every text of every chunk parse? (CS-3518)
+/** @brief First pass of a chunked "-strict" write: does every text of every chunk pass phase 1? (CS-3518)
  *
- * "-strict" promises that nothing is applied unless every text reads. qmaster
- * checks that per request, so with the write split into chunks the promise would
- * only hold per chunk. This pass sends every chunk as a dry run first - the dry
- * run parses like the write and stops before anything is applied - and only when
- * no text of any chunk failed does the caller send the chunks for real.
+ * "-strict" promises that nothing is applied unless every text reads and its
+ * references check out (CS-2916). qmaster checks that per request, so with the
+ * write split into chunks the promise would only hold per chunk. This pass sends
+ * every chunk as a dry run first - the dry run reads and checks like the write
+ * and stops before anything is applied - and only when no text of any chunk
+ * failed does the caller send the chunks for real.
  *
- * What a chunk answered is kept when its texts failed to parse: those answers
- * hold the parse errors and nothing else, because qmaster stops at the strict
+ * What a chunk answered is kept when its texts failed: those answers hold the
+ * parse and reference errors and nothing else, because qmaster stops at the strict
  * gate before it reports what it would apply. A chunk that never reached the
  * procedure - refused on permission, say - stops the pass with its answers, and
  * nothing is sent: the write it checks would be refused just the same. The
@@ -194,7 +195,7 @@ ocs_qconf_write_strip_no_change(ocs::tom::ListPtr<ocs::tom::AN> *alp) {
  * @param total receives the added counts when nothing is left to send
  * @param sent set to true when nothing is left to send: this pass was the caller's
  *             dry run, or a chunk was refused
- * @return the number of texts that failed to parse; 0 and @p sent false when the
+ * @return the number of texts that failed phase 1; 0 and @p sent false when the
  *         chunks may be sent
  */
 static uint32_t
@@ -255,19 +256,20 @@ ocs_qconf_write_strict_prepass(const OcsQConfWriteRequest &request, const std::v
  * release note, not a side effect of moving the send here. What a caller gets
  * instead is enough to act on:
  *
- *  - an all-or-nothing gate at the **parse** level: "-strict", and
- *    unconditionally for a type whose text holds a list;
+ *  - an all-or-nothing gate in qmaster's phase 1, before anything is applied:
+ *    "-strict", and unconditionally for a type whose text holds a list;
  *  - counts that are typed rather than inferred from the answer list - applied,
  *    parse_failed and elements - so "N of M" is arithmetic and not a guess;
  *  - one answer list entry per object, naming what went in and what did not;
  *  - "-dry", which shows the whole plan before any of it happens.
  *
- * That the gate is at the *parse* level is the part worth reading twice, because
- * the name "-strict" promises more than it keeps: a text that parses and is then
- * refused by the modifier - a cluster queue naming a host group that does not
- * exist, say - is not caught by it, since the cross object reference checks run
- * in the apply and not in the parse. The phase comments in
- * ocs_QConfWriteQmaster.cc say why, and name the ticket that could change it.
+ * Phase 1 reads every text and, since CS-2916, checks its references against
+ * the objects qmaster holds and the other objects of the request: a cluster queue
+ * naming a host group that does not exist, a role on a cycle of parents or a
+ * complex attribute a replacing write removes while still in use is caught by
+ * the gate. What it cannot catch is a failure only the apply sees - an advance
+ * reservation booked on what the change takes away, say. The phase comments in
+ * ocs_QConfWriteQmaster.cc list what that is.
  *
  * **A bulk write is sent in chunks** (CS-3518): more than
  * OCS_QCONF_BULK_CHUNK_SIZE texts go out as several requests of at most that many,
@@ -278,9 +280,9 @@ ocs_qconf_write_strict_prepass(const OcsQConfWriteRequest &request, const std::v
  * messages of all chunks are added up, so the summary and the exit status read as
  * they did for one request. Four things keep the meaning they had:
  *
- *  - "-strict" stays all or nothing at the parse level across every chunk: a
- *    first pass sends every chunk as a dry run and applies nothing when one text
- *    of any chunk does not parse, see ocs_qconf_write_strict_prepass();
+ *  - "-strict" stays all or nothing across every chunk: a first pass sends every
+ *    chunk as a dry run and applies nothing when one text of any chunk fails
+ *    phase 1, see ocs_qconf_write_strict_prepass();
  *  - a type whose text holds a list is never split: its items are whole lists,
  *    which are strict by nature, and a replacing write ("-Mc") would delete in
  *    one chunk what another one adds;
@@ -396,8 +398,8 @@ qconf_apply_path_procedure(std::ostream &os, const QConfObj o, const char *path,
           * behaviour (CS-2823).
           *
           * Not for a chunked -strict write: its first pass already refused every
-          * text that does not parse, so a parse failure here - a text that parsed
-          * in the first pass and not in the second - comes after earlier chunks
+          * text that fails phase 1, so a failure here - a text that passed in the
+          * first pass and not in the second - comes after earlier chunks
           * were applied, and "nothing applied" would be false. The summary below
           * counts it as a failed object instead. */
          qconf_answer(alpp, ANSWER_QUALITY_ERROR, MSG_QCONF_STRICTNOTHINGAPPLIED_SI, path,

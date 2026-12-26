@@ -76,7 +76,7 @@
  * printed by qmaster since CS-2983 and moved to libs/procedure/qconf/msg_qconf.h
  * as 12068 and 12069. The ids stay empty here. */
 #define MSG_QCONF_CANTOPENDIRECTORY_SS                _MESSAGE(5010, _("cannot open directory " PFQMAX ": " SFN))
-#define MSG_QCONF_STRICTNOTHINGAPPLIED_SI             _MESSAGE(5012, _(PFNMAX ": %d file(s) failed to parse - nothing applied (-strict)"))
+#define MSG_QCONF_STRICTNOTHINGAPPLIED_SI             _MESSAGE(5012, _(PFNMAX ": %d file(s) failed to parse or validate - nothing applied (-strict)"))
 #define MSG_QCONF_ADDMODSUMMARY_SII                   _MESSAGE(5013, _(PFNMAX ": %d object(s) added/modified, %d failed"))
 #define MSG_QCONF_DELCOLLECTSUMMARY_SII               _MESSAGE(5014, _(PFNMAX ": %d name(s) collected, %d file(s) failed"))
 #define MSG_QCONF_DRYRUNWOULDADD_S                    _MESSAGE(5015, _("[dry-run] would add " SFQ))

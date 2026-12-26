@@ -1707,10 +1707,10 @@ qconf_write_entry(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *
    qconf_write_check_references<E>(master_list, parsed, answer_list, result);
    qconf_write_check_removals<E>(type_entry, parameter, master_list, parsed, answer_list, result);
 
-   /* -strict is a parse level gate, which is what it means in the client today:
-    * an item that could not be read rejects the batch, one that could not be
-    * applied does not. The caller names the path it was given in its own report,
-    * so the message is its own; what it gets from here is the count.
+   /* -strict is a phase 1 gate: an item that could not be read, or whose
+    * references failed the checks above, rejects the batch; one that phase 2
+    * alone refuses does not. The caller names the path it was given in its own
+    * report, so the message is its own; what it gets from here is the count.
     *
     * A type whose text holds a list is strict whether or not it was asked for.
     * That is the behaviour of the path this replaces - "whole-list semantics are
@@ -1731,23 +1731,19 @@ qconf_write_entry(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *
     * given instead is the typed counts below plus one answer list entry per
     * object - enough to see which ones went in and which did not.
     *
-    * Two consequences worth knowing before trusting -strict. First, it is a
-    * *parse* level gate (phase 1 above) and this phase never increments
-    * parse_failed, so it cannot reject a batch over a failure here. Second, and
-    * this is what makes that matter rather than being a technicality, almost every
-    * cross object reference is checked *here* and not in phase 1: the validate
-    * hooks are the client flavour of the library validators, called with
-    * in_master false, startup 0 and no master lists, because the qconf client had
-    * none to resolve against. So a cluster queue naming a host group that does not
-    * exist, a parallel environment naming an unknown userset or a rule set naming
-    * an unknown complex all parse cleanly and are refused here, after the earlier
-    * objects of the batch have been written.
-    *
-    * Running phase 1 with the master flavour would close that gap - the procedure
-    * runs in qmaster, where the master lists are right here - and would make
-    * -strict mean what its name promises. It would also change what eight types
-    * accept and when, so it is a ticket of its own and deliberately not a rider on
-    * the migration.
+    * What -strict still cannot promise: this phase never increments
+    * parse_failed, so a failure only this phase sees does not reject the batch.
+    * Since CS-2916 the cross object references - existence of the objects named,
+    * cycles of host groups and roles in the final state, complex attributes a
+    * replacing complex list removes while still in use - are checked in phase 1
+    * against the master lists and the request, see OcsQConfWriteCheck. What is
+    * left here is what needs the object merged into the stored one or the runtime
+    * state: advance reservations booked on what the change takes away (slots of a
+    * parallel environment, a calendar, an access list), the values of
+    * complex_values filled in per host or queue instance, the qmaster host leaving
+    * "@admin_hosts", a host name the resolver no longer knows, and spooling. An
+    * object refused for one of these is refused after the earlier objects of the
+    * batch have been written.
     *
     * Two counters, because an item and an object are not the same thing for a
     * type whose text holds a list: `applied` counts items that went in

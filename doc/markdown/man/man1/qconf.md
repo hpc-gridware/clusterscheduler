@@ -198,7 +198,8 @@ Modifier for the file and directory based add and modify operations (`-A`*obj* a
 `-Mrqs`, `-Mc`, `-Aconf` and `-Mconf`) and for every delete operation (`-d`*obj* and `-D`*obj*, including `-de`,
 `-dconf`, `-Dconf`, `-Drqs` and `-dstree`), and for `-clearusage`. The requested actions are validated and reported (for
 example `[dry-run] would add "name"`) but nothing is changed. Useful for checking a directory of definitions before
-applying it. A delete under `-dry` reports each object it would delete and refuses a name that does not exist; whether
+applying it: a file that cannot be parsed or refers to an object that does not exist is reported, with the checks
+described under `-strict`. A delete under `-dry` reports each object it would delete and refuses a name that does not exist; whether
 xxqs_name_sxx_qmaster(8) would refuse a delete for another reason, for example because the object is still referenced,
 is only found out by deleting. `-clearusage` under `-dry` reports each user and project whose usage it would clear and
 how many of them there are, and clears nothing.
@@ -211,10 +212,26 @@ be given together with `-dry`.
 ## -strict
 Modifier for the file/directory based add and modify operations (`-Acal`/`-Mcal` and the equivalents for other
 objects). When a directory is given, all files are read and validated first and the batch is applied only if every
-file is valid; if any file fails to parse, nothing is applied. This is a pre-apply check, not a multi-object
-transaction: once validation passes, a failure while applying an already validated batch can still leave earlier
-objects applied. A directory that is sent in several requests (see `-M<obj>`) is checked as a whole: every request is
-first sent as a dry run, and the requests are applied only when no file of any of them failed to parse.
+file is valid; if any file fails, nothing is applied. A file fails when it cannot be parsed, or when it refers to an
+object that exists neither in xxqs_name_sxx_qmaster(8) nor among the other files of the batch: for example a cluster
+queue naming an unknown host group, calendar, parallel environment, access list or complex attribute, a parallel
+environment, execution host, project, role or configuration naming an unknown access list or project, a user whose
+default project does not exist, a resource quota set or scheduler configuration naming an unknown complex attribute,
+or a share tree naming an unknown user or project. A host group or role that would be part of a cycle of member groups
+or parent roles, once the batch is applied, fails as well. An object may refer to another object of the same batch,
+whatever the order of the files.
+
+This is a pre-apply check, not a multi-object transaction: once validation passes, a failure only the apply can
+detect can still leave earlier objects applied. Such failures depend on the running cluster rather than on the files,
+for example an advance reservation that holds slots of a parallel environment the change lowers, or a host name that
+no longer resolves. A directory that is sent in several requests (see `-M<obj>`) is checked as a whole: every request
+is first sent as a dry run, and the requests are applied only when no file of any of them failed.
+
+Without `-strict` the same checks run, but a file that fails is skipped and the other files are applied. An object
+that refers to a skipped one is then refused while applying, because the object it refers to does not exist. A
+resource quota set file and the complex list (`-Mc`) hold a list of objects; a directory of resource quota set files
+and a complex list are always handled as with `-strict`. A complex list that removes an attribute still used by a
+queue, a host, a resource quota set or the scheduler configuration is refused as a whole.
 
 ## -S*obj* *name*|*dir*
 Exports (saves) objects to re-importable files, the inverse of the `-A`/`-M` bulk add/modify operations.
