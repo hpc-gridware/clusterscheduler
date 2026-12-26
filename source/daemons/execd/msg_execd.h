@@ -269,6 +269,8 @@
 #define MSG_EXECD_CONFIGLINEBREAK_S                      _MESSAGE(29251, _("the value of " SFQ " in the config file of the job contains a line break, the job is not started"))
 // CS-3522: qmaster refuses the registration while it is still reading its spooled data
 #define MSG_EXECD_QMASTERSTARTINGUP_S                    _MESSAGE(29252, _("qmaster on host " SFQ " is still starting up, registering again in a few seconds"))
+// CS-3709: a host that is not the master host announced the component name of the qmaster
+#define MSG_EXECD_QMASTERNAMEFROMNONMASTER_SS            _MESSAGE(29253, _("ignoring a message that announces the qmaster component name but comes from host " SFQ " instead of the master host " SFQ))
 
 // clang-format on
 
