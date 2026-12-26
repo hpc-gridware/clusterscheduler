@@ -2449,6 +2449,10 @@ host_complex_values_restricted(const ocs::tom::ConstList<ocs::tom::CE> old_list,
          if (!def) {
             continue;
          }
+         if (old_ce.get<CE_valtype>() == 0) {
+            // the old value could not be filled in, so it cannot be compared: assume the worst
+            DRETURN(true);
+         }
          ocs::tom::ConstElement<ocs::tom::CE> new_ce;
          if (new_list) {
             new_ce = new_list.find_first<CE_name>(name);
