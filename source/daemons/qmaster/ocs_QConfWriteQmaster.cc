@@ -26,6 +26,7 @@
 #include <string>
 #include <type_traits>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -903,15 +904,17 @@ qconf_write_dependency_edges(const OcsQConfOverlay<E> &view, const std::string &
  * file sorts after its own was refused although both were in the request, and a
  * change that removes a cycle on one group and adds an edge on another failed
  * when the edge came first. ocs::dependency_order() gives an order in which every
- * item finds what it refers to and meets no cycle the final state does not hold;
- * a real cycle is still refused by the modifier, with its own message.
+ * item finds what it refers to and meets no cycle the final state does not hold.
+ * A real cycle of the final state never gets here: phase 1 refuses every object on
+ * it before the order is computed (CS-2916, qconf_write_cycle_reference()).
  *
  * Nothing is refused here. A reference to an object that exists neither stored nor
  * in the request has no place in the order, and the modifier refuses the item
  * referring to it as before, with the message that the object does not exist. Items
- * referring to each other are applied as one piece where the first of them stands,
- * before every item depending on them: the modifier refuses the item that closes the
- * cycle, and an item depending on one of them finds what was accepted.
+ * referring to each other would be applied as one piece where the first of them
+ * stands, before every item depending on them; since phase 1 removes the objects of
+ * a cycle, an item depending on one of them is refused by the modifier as referring
+ * to an object that does not exist.
  *
  * Only for the types referring to their own type, and only when each item holds
  * one object - which is every write of them, their texts are no lists. The
@@ -959,6 +962,45 @@ qconf_write_dependency_order(const ocs::tom::ConstList<typename E::type> master_
       parsed = std::move(reordered);
    }
    DRETURN_VOID;
+}
+
+/** @brief The reference of an object that closes a cycle in the final state (CS-2916)
+ *
+ * Follows the references of the type to its own type (the member groups of a host group, the parent roles of a
+ * role) through the objects as the request leaves them. The modifier sees a cycle only against what is stored
+ * when it applies an object, so a cycle closed by the request was refused in phase 2 at whichever of its
+ * objects came last, after the others had been written. Here every object on the cycle is found before anything
+ * is applied, also when the cycle runs through stored objects.
+ *
+ * @tparam E the entry type of the object type, one that refers to its own type
+ * @param view the final state
+ * @param ep the object, one of the request
+ * @return the first of its references from which the object is reached again, nullptr when it is on no cycle
+ */
+template <typename E>
+static const char *
+qconf_write_cycle_reference(const OcsQConfOverlay<E> &view, const ocs::tom::ConstElement<typename E::type> ep) {
+   DENTER(TOP_LAYER);
+   using T = typename E::type;
+   const std::string self = ocs_qconf_order_key<T>(ocs_qconf_key_of<E>(ep));
+   for (const char *ref : ocs_qconf_own_type_references<T>(ep)) {
+      std::unordered_set<std::string> visited;
+      std::vector<std::string> pending{ocs_qconf_order_key<T>(ref)};
+      while (!pending.empty()) {
+         const std::string name = std::move(pending.back());
+         pending.pop_back();
+         if (name == self) {
+            DRETURN(ref);
+         }
+         if (!visited.insert(name).second) {
+            continue;
+         }
+         for (auto &next : qconf_write_dependency_edges<E>(view, name)) {
+            pending.push_back(std::move(next));
+         }
+      }
+   }
+   DRETURN(nullptr);
 }
 
 /** @brief The cross-object check of a type in phase 1 of a write (CS-2916)
@@ -1266,7 +1308,8 @@ struct OcsQConfWriteCheck<ocs::tom::UU> : OcsQConfWriteCheckAlone<ocs::tom::UU, 
 /** @brief Phase 1 check of a role: its access lists and parent roles exist (CS-2916)
  *
  * A parent role may be one the same request brings: the parents are looked up in the roles as the request leaves
- * them. A cycle through the parents is still found by role_mod() in phase 2.
+ * them. A role on a cycle of parents in that state is refused, whether the request closes the cycle alone or
+ * together with stored roles.
  */
 template <>
 struct OcsQConfWriteCheck<ocs::tom::RL> {
@@ -1290,23 +1333,32 @@ struct OcsQConfWriteCheck<ocs::tom::RL> {
     * @param view the roles as the request leaves them
     * @param context not used
     * @param answer_list receives the reason of a failure
-    * @return true when every reference exists
+    * @return true when every reference exists and the role is on no cycle
     */
    template <typename E>
    static bool check(const ocs::tom::ConstElement<ocs::tom::RL> ep, const OcsQConfOverlay<E> &view,
                      [[maybe_unused]] const int &context, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
-      return role_verify_references(ep, ep.get<RL_name>(), answer_list,
-                                    ocs::DataStore::master_list<SGE_TYPE_USERSET>(),
-                                    [&view](const char *name) {
-                                       return view.find(ocs_qconf_order_key<ocs::tom::RL>(name)) != nullptr;
-                                    });
+      const char *role_name = ep.get<RL_name>();
+      if (!role_verify_references(ep, role_name, answer_list, ocs::DataStore::master_list<SGE_TYPE_USERSET>(),
+                                  [&view](const char *name) {
+                                     return view.find(ocs_qconf_order_key<ocs::tom::RL>(name)) != nullptr;
+                                  })) {
+         return false;
+      }
+      if (const char *parent = qconf_write_cycle_reference<E>(view, ep); parent != nullptr) {
+         answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_ROLE_PARENT_CYCLE_SS,
+                                 parent, role_name);
+         return false;
+      }
+      return true;
    }
 };
 
 /** @brief Phase 1 check of a host group: its members exist and resolve (CS-2916)
  *
  * A member host group may be one the same request brings: the groups are looked up in the host groups as the
- * request leaves them. A cycle is still found by hgroup_mod() in phase 2.
+ * request leaves them. A host group on a cycle of members in that state is refused, whether the request closes
+ * the cycle alone or together with stored groups.
  */
 template <>
 struct OcsQConfWriteCheck<ocs::tom::HGRP> {
@@ -1330,15 +1382,23 @@ struct OcsQConfWriteCheck<ocs::tom::HGRP> {
     * @param view the host groups as the request leaves them
     * @param context not used
     * @param answer_list receives the reason of a failure
-    * @return true when every member is acceptable
+    * @return true when every member is acceptable and the group is on no cycle
     */
    template <typename E>
    static bool check(const ocs::tom::ConstElement<ocs::tom::HGRP> ep, const OcsQConfOverlay<E> &view,
                      [[maybe_unused]] const int &context, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
       const auto stored = ocs::DataStore::master_list<SGE_TYPE_HGROUP>().find_first<HGRP_name>(ep.get<HGRP_name>());
-      return hgroup_verify_references(ep, stored, answer_list, [&view](const char *name) {
-         return view.find(ocs_qconf_order_key<ocs::tom::HGRP>(name)) != nullptr;
-      });
+      if (!hgroup_verify_references(ep, stored, answer_list, [&view](const char *name) {
+             return view.find(ocs_qconf_order_key<ocs::tom::HGRP>(name)) != nullptr;
+          })) {
+         return false;
+      }
+      if (const char *group = qconf_write_cycle_reference<E>(view, ep); group != nullptr) {
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_HGROUP_CYCLEINDEF_SS, group,
+                                 ep.get<HGRP_name>().c_str());
+         return false;
+      }
+      return true;
    }
 };
 
