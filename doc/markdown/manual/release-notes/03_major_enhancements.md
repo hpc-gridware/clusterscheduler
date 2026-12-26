@@ -412,8 +412,12 @@ can be exported by name (for example `qconf -Sprj myproject`).
 
 **Safety for batch operations**
 
-- `-dry` previews exactly what a directory-based add or delete would do, without contacting the qmaster.
-- `-strict` validates a whole directory first and applies nothing if any file is malformed.
+- `-dry` previews exactly what a directory-based add or delete would do, including the reference checks below,
+  without changing anything.
+- `-strict` validates a whole directory first and applies nothing if any file is malformed, names an object that
+  neither exists nor is part of the same request (a host group, user set, project, parent role, complex attribute,
+  subordinate queue, ...), or would create a cycle of host groups or roles. Without `-strict`, only the objects
+  failing these checks are refused and the rest is applied.
 - `-f` is required to overwrite an existing export file and to skip the confirmation prompt of a directory-wide
   delete.
 - Object names that are not valid file names, or that would collide on a case-insensitive file system, are
