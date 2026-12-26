@@ -38,6 +38,7 @@
 #include "sgeobj/sge_cqueue.h"
 #include "sgeobj/sge_hgroup.h"
 #include "sgeobj/sge_resource_quota.h"
+#include "sgeobj/sge_schedd_conf.h"
 #include "sgeobj/sge_object.h"
 #include "sgeobj/tom/ocs_tom_CE.h"
 #include "sgeobj/tom/ocs_tom_ST.h"
@@ -1246,20 +1247,27 @@ qconf_write_check_conf(const ocs::tom::ConstElement<ocs::tom::CONF> ep, ocs::tom
    return config_verify_references(ep, answer_list);
 }
 
-/** @brief Phase 1 check of the scheduler configuration: the load formula names complex attributes (CS-2916)
+/** @brief Phase 1 check of the scheduler configuration: load formula and job load adjustments (CS-2916)
  *
- * The check sconf_validate_config_() makes on the stored configuration in phase 2, on the text read, with blanks
- * stripped as the reader stores it. Skipped while no complex attribute is defined, as there.
+ * The load formula: the check sconf_validate_config_() makes on the stored configuration in phase 2, on the text
+ * read, with blanks stripped as the reader stores it. The job load adjustments: the check
+ * sge_mod_sched_configuration() makes. Both are skipped while no complex attribute is defined, as there.
  *
  * @param ep the scheduler configuration read
  * @param answer_list receives the reason of a failure
- * @return true when the load formula is usable
+ * @return true when the load formula and the job load adjustments are usable
  */
 static bool
 qconf_write_check_sconf(const ocs::tom::ConstElement<ocs::tom::SC> ep, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    const auto master_centry_list = ocs::DataStore::master_list<SGE_TYPE_CENTRY>();
+   if (!master_centry_list) {
+      return true;
+   }
+   if (!sconf_verify_job_load_adjustments(ep.get<SC_job_load_adjustments>(), answer_list, master_centry_list)) {
+      return false;
+   }
    const char *load_formula = ep.get<SC_load_formula>();
-   if (load_formula == nullptr || !master_centry_list) {
+   if (load_formula == nullptr) {
       return true;
    }
    std::string copy{load_formula};

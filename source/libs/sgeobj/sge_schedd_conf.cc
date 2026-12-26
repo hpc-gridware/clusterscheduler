@@ -550,6 +550,29 @@ bool sconf_is_valid_load_formula(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
 }
 
 /**
+ * @brief Verify that the job load adjustments name complex attributes and their values fit their types (CS-2916)
+ *
+ * The scheduler adds an adjustment to the load value of the attribute it names; a name that is no complex attribute
+ * adjusts nothing. Checked when the configuration is changed, not when it is read from the spool or the event
+ * mirror, so that a stored configuration that predates the check still loads. Fills a copy of the list in.
+ *
+ * @param adjustments the job load adjustments of a configuration (CE), may be an empty handle
+ * @param[out] answer_list receives the reason the list was rejected
+ * @param master_centry_list the defined complex attributes; an empty handle skips the check
+ * @return true when every adjustment is usable
+ */
+bool sconf_verify_job_load_adjustments(const ocs::tom::ConstList<ocs::tom::CE> adjustments,
+                                       ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
+                                       const ocs::tom::ConstList<ocs::tom::CE> master_centry_list) {
+   DENTER(TOP_LAYER);
+   if (adjustments == nullptr || master_centry_list == nullptr) {
+      DRETURN(true);
+   }
+   auto copy = adjustments.clone("");
+   DRETURN(centry_list_fill_request(*copy, answer_list, master_centry_list, true, false, false) == 0);
+}
+
+/**
  * @brief Returns a default configuration
  *
  * Creates a default configuration, but does not change the current

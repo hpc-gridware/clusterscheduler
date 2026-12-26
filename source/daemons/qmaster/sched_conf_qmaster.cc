@@ -139,6 +139,10 @@ sge_mod_sched_configuration(ocs::gdi::Packet *packet, ocs::gdi::Task *task, cons
    if (!ocs_object_verify_unique_keys(confp, alpp, "scheduler configuration")) {
       DRETURN(STATUS_ESYNTAX);
    }
+   if (!sconf_verify_job_load_adjustments(confp.get<SC_job_load_adjustments>(), alpp,
+                                          ocs::DataStore::master_list<SGE_TYPE_CENTRY>())) {
+      DRETURN(STATUS_EUNKNOWN);
+   }
    auto temp_conf_list = ocs::tom::ListPtr<ocs::tom::SC>::create("sched config");
 
    confp.set<SC_weight_tickets_override>(sconf_get_weight_tickets_override());

@@ -132,6 +132,10 @@ ocs::tom::ElementPtr<ocs::tom::SC> sconf_create_default();
 
 bool sconf_set_config(ocs::tom::ListPtr<ocs::tom::SC> &config, ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
 
+bool sconf_verify_job_load_adjustments(ocs::tom::ConstList<ocs::tom::CE> adjustments,
+                                       ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
+                                       ocs::tom::ConstList<ocs::tom::CE> master_centry_list);
+
 bool sconf_is_valid_load_formula(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                                  ocs::tom::ConstList<ocs::tom::CE> cmplx_list);
 
