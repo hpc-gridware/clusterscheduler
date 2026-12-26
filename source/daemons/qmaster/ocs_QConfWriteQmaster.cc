@@ -60,6 +60,7 @@
 #include "sge_hgroup_qmaster.h"
 #include "sge_host_qmaster.h"
 #include "sge_pe_qmaster.h"
+#include "sge_role_qmaster.h"
 #include "sge_userprj_qmaster.h"
 #include "sge_sharetree_qmaster.h"
 
@@ -1202,6 +1203,46 @@ struct OcsQConfWriteCheck<ocs::tom::PR> : OcsQConfWriteCheckAlone<ocs::tom::PR, 
 
 template <>
 struct OcsQConfWriteCheck<ocs::tom::UU> : OcsQConfWriteCheckAlone<ocs::tom::UU, qconf_write_check_user> {};
+
+/** @brief Phase 1 check of a role: its access lists and parent roles exist (CS-2916)
+ *
+ * A parent role may be one the same request brings: the parents are looked up in the roles as the request leaves
+ * them. A cycle through the parents is still found by role_mod() in phase 2.
+ */
+template <>
+struct OcsQConfWriteCheck<ocs::tom::RL> {
+   static constexpr bool present = true;   ///< the type has a check in phase 1
+
+   /** @brief Nothing to prepare
+    *
+    * @tparam E the entry type of the role
+    * @param view not used
+    * @return an empty context
+    */
+   template <typename E>
+   static int prepare([[maybe_unused]] const OcsQConfOverlay<E> &view) {
+      return 0;
+   }
+
+   /** @brief Check one role read from a file
+    *
+    * @tparam E the entry type of the role
+    * @param ep the role read
+    * @param view the roles as the request leaves them
+    * @param context not used
+    * @param answer_list receives the reason of a failure
+    * @return true when every reference exists
+    */
+   template <typename E>
+   static bool check(const ocs::tom::ConstElement<ocs::tom::RL> ep, const OcsQConfOverlay<E> &view,
+                     [[maybe_unused]] const int &context, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+      return role_verify_references(ep, ep.get<RL_name>(), answer_list,
+                                    ocs::DataStore::master_list<SGE_TYPE_USERSET>(),
+                                    [&view](const char *name) {
+                                       return view.find(ocs_qconf_order_key<ocs::tom::RL>(name)) != nullptr;
+                                    });
+   }
+};
 
 /** @brief Phase 1 check of a host group: its members exist and resolve (CS-2916)
  *

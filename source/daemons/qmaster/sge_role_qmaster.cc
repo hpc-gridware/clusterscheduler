@@ -47,6 +47,45 @@
 #include "msg_common.h"
 #include "msg_qmaster.h"
 
+/** @brief Check the references of a role to other objects
+ *
+ * The access lists named in `user_list` must exist, and every parent role in `parent_role_list` must exist and
+ * differ from the role itself. A cycle through the parents is not checked here. role_mod() calls it for a request
+ * with the stored roles, and phase 1 of the qconf write procedure for a role read from a file with the roles as the
+ * request leaves them, before anything of the batch is written (CS-2916).
+ *
+ * @param role the role or the request, RL
+ * @param role_name the name of the role
+ * @param alpp receives the reason of a failure
+ * @param master_userset_list the access lists, US
+ * @param role_exists tells whether a role of a name exists
+ * @return true when every reference exists
+ */
+bool
+role_verify_references(const ocs::tom::ConstElement<ocs::tom::RL> role, const char *role_name,
+                       ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::ConstList<ocs::tom::US> master_userset_list,
+                       const std::function<bool(const char *)> &role_exists) {
+   DENTER(TOP_LAYER);
+   if (role.has<RL_user_list>() &&
+       userset_list_validate_acl_list(role.get<RL_user_list>(), alpp, master_userset_list) != STATUS_OK) {
+      DRETURN(false);
+   }
+   if (role.has<RL_parent_role_list>()) {
+      for (const ocs::tom::ConstElement<ocs::tom::ST> parent_ep : role.get<RL_parent_role_list>()) {
+         const char *parent_name = parent_ep.get<ST_name>();
+         if (role_name != nullptr && strcmp(parent_name, role_name) == 0) {
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_ROLE_SELF_REFERENCE_S, role_name);
+            DRETURN(false);
+         }
+         if (!role_exists(parent_name)) {
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_ROLE_PARENT_DOESNOTEXIST_SS, parent_name, role_name);
+            DRETURN(false);
+         }
+      }
+   }
+   DRETURN(true);
+}
+
 /** @brief Apply one attribute change to a RBAC role
  *
  * The modifier of RBAC roles, bound in ocs_gdi_hooks<ocs::tom::RL>; see ocs_gdi_add_mod() in
@@ -89,34 +128,30 @@ role_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
    // ---- RL_enabled
    new_ep.copy_if_present<RL_enabled>(ep);
 
-   // ---- RL_user_list: verify all referenced usersets exist, then apply
+   const auto master_role_list = ocs::DataStore::master_list<SGE_TYPE_RL>();
+
+   // ---- RL_user_list, RL_parent_role_list: the references exist (also checked in phase 1 of a qconf write)
+   if (!role_verify_references(ep, role_name, alpp, ocs::DataStore::master_list<SGE_TYPE_USERSET>(),
+                               [master_role_list](const char *name) {
+                                  return master_role_list.find_first<RL_name>(name) != nullptr;
+                               })) {
+      DRETURN(STATUS_EUNKNOWN);
+   }
+
+   // ---- RL_user_list: apply
    if (ep.has<RL_user_list>()) {
       normalize_sublist<RL_user_list>(ep);
-      const auto master_userset_list = ocs::DataStore::master_list<SGE_TYPE_USERSET>();
-      if (userset_list_validate_acl_list(ep.get<RL_user_list>(), alpp, master_userset_list) != STATUS_OK) {
-         // answer list already filled by userset_list_validate_acl_list()
-         DRETURN(STATUS_EUNKNOWN);
-      }
       if (!attr_mod_sub_list<RL_user_list, US_name>(alpp, new_ep, ep, sub_command, SGE_ATTR_USER_LISTS,
                                                     SGE_OBJ_ROLE).ok) {
          DRETURN(STATUS_EUNKNOWN);
       }
    }
 
-   // ---- RL_parent_role_list: reject self-reference and unknown parents, then apply
+   // ---- RL_parent_role_list: reject a cycle, then apply
    if (ep.has<RL_parent_role_list>()) {
       normalize_sublist<RL_parent_role_list>(ep);
-      const auto master_role_list = ocs::DataStore::master_list<SGE_TYPE_RL>();
       for (const ocs::tom::ConstElement<ocs::tom::ST> parent_ep : ep.get<RL_parent_role_list>()) {
          const char *parent_name = parent_ep.get<ST_name>();
-         if (strcmp(parent_name, role_name) == 0) {
-            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_ROLE_SELF_REFERENCE_S, role_name);
-            DRETURN(STATUS_EUNKNOWN);
-         }
-         if (!master_role_list.find_first<RL_name>(parent_name)) {
-            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_ROLE_PARENT_DOESNOTEXIST_SS, parent_name, role_name);
-            DRETURN(STATUS_EUNKNOWN);
-         }
          if (ocs::Role::would_create_cycle(role_name, parent_name, master_role_list)) {
             ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_ROLE_PARENT_CYCLE_SS, parent_name, role_name);
             DRETURN(STATUS_EUNKNOWN);

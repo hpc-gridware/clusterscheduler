@@ -23,11 +23,31 @@
  * @brief RBAC roles
  */
 
+#include <functional>
+
 #include "sge_c_gdi.h"
 #include "uti/sge_monitor.h"
 #include "tom/ocs_Element.h"
 #include "sgeobj/tom/ocs_tom_RL.h"
 #include "sgeobj/sge_answer.h"
+#include "sgeobj/tom/ocs_tom_US.h"
+
+/** @brief Check the references of a role to other objects
+ *
+ * The access lists named in `user_list` must exist, and every parent role must exist and differ from the role
+ * itself; a cycle is not checked here (CS-2916).
+ *
+ * @param role the role or the request, RL
+ * @param role_name the name of the role
+ * @param alpp receives the reason of a failure
+ * @param master_userset_list the access lists, US
+ * @param role_exists tells whether a role of a name exists
+ * @return true when every reference exists
+ */
+bool
+role_verify_references(ocs::tom::ConstElement<ocs::tom::RL> role, const char *role_name,
+                       ocs::tom::ListPtr<ocs::tom::AN> *alpp, ocs::tom::ConstList<ocs::tom::US> master_userset_list,
+                       const std::function<bool(const char *)> &role_exists);
 
 int
 role_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::tom::AN> *alpp,
