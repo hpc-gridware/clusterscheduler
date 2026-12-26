@@ -42,6 +42,7 @@
  * @see sge_object.h
  */
 
+#include <cctype>
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
@@ -310,7 +311,8 @@ namespace {
     * stands for an empty list.
     *
     * The entries used to be read as alternating names and values, split at blanks, commas and `=`, so that
-    * `a,b` became the entry `a=b` (CS-3718).
+    * `a,b` became the entry `a=b` (CS-3718). Blanks around the `=` of an entry are still accepted
+    * (`np_load_avg = 1.75`), as that reading accepted them.
     *
     * @param ep the attribute whose value is set
     * @param[out] answer_list receives the parse error
@@ -327,7 +329,23 @@ namespace {
          DRETURN(false);
       }
 
-      ocs::uti::Tokenizer tok{string, " ,\t\n\f\r\v"};
+      // drop the blanks around each '=', so that "name = value" is one entry
+      std::string text;
+      for (const char *cp = string; *cp != '\0'; ++cp) {
+         if (std::isspace(static_cast<unsigned char>(*cp))) {
+            const char *next = cp;
+            while (std::isspace(static_cast<unsigned char>(*next))) {
+               ++next;
+            }
+            if (*next == '=' || (!text.empty() && text.back() == '=')) {
+               cp = next - 1;
+               continue;
+            }
+         }
+         text += *cp;
+      }
+
+      ocs::uti::Tokenizer tok{text.c_str(), " ,\t\n\f\r\v"};
       auto entry = tok.next();
       if (!entry) {
          answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_ERRORPARSINGVALUEFORNM_S,
