@@ -46,6 +46,19 @@
 #include "sgeobj/tom/ocs_tom_US.h"
 #include "sgeobj/sge_answer.h"
 
+/** @brief Check the references of a parallel environment to other objects
+ *
+ * The access lists named in `user_lists` and `xuser_lists` must exist (CS-2916).
+ *
+ * @param pe the parallel environment or the request, PE
+ * @param alpp receives the reason of a failure
+ * @param master_userset_list the access lists, US
+ * @return true when every access list named exists
+ */
+bool
+pe_verify_references(ocs::tom::ConstElement<ocs::tom::PE> pe, ocs::tom::ListPtr<ocs::tom::AN> *alpp,
+                     ocs::tom::ConstList<ocs::tom::US> master_userset_list);
+
 /* funtions called from within gdi framework in qmaster */
 int
 pe_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::tom::AN> *alpp,

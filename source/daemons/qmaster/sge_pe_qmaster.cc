@@ -82,6 +82,32 @@ static char object_name[] = "parallel environment";
 static void pe_update_categories(ocs::tom::ConstElement<ocs::tom::PE> new_pe,
                                  ocs::tom::ConstElement<ocs::tom::PE> old_pe, uint64_t gdi_session);
 
+/** @brief Check the references of a parallel environment to other objects
+ *
+ * The access lists named in `user_lists` and `xuser_lists` must exist. pe_mod() calls it for a request, and phase 1
+ * of the qconf write procedure for a parallel environment read from a file, before anything of the batch is written
+ * (CS-2916). Reads only the fields the element holds.
+ *
+ * @param pe the parallel environment or the request, PE
+ * @param alpp receives the reason of a failure
+ * @param master_userset_list the access lists, US
+ * @return true when every access list named exists
+ */
+bool
+pe_verify_references(const ocs::tom::ConstElement<ocs::tom::PE> pe, ocs::tom::ListPtr<ocs::tom::AN> *alpp,
+                     const ocs::tom::ConstList<ocs::tom::US> master_userset_list) {
+   DENTER(TOP_LAYER);
+   if (pe.has<PE_user_list>() &&
+       userset_list_validate_acl_list(pe.get<PE_user_list>(), alpp, master_userset_list) != STATUS_OK) {
+      DRETURN(false);
+   }
+   if (pe.has<PE_xuser_list>() &&
+       userset_list_validate_acl_list(pe.get<PE_xuser_list>(), alpp, master_userset_list) != STATUS_OK) {
+      DRETURN(false);
+   }
+   DRETURN(true);
+}
+
 /** @brief Apply one attribute change to a parallel environment
  *
  * The modifier of parallel environments, bound in ocs_gdi_hooks<ocs::tom::PE>; see ocs_gdi_add_mod() in
@@ -145,15 +171,15 @@ pe_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::to
    /* ---- PE_job_is_first_task */
    new_pe.copy_if_present<PE_job_is_first_task>(pe);
 
+   /* ---- PE_user_list, PE_xuser_list: the access lists named exist (also checked in phase 1 of a qconf write) */
+   if (!pe_verify_references(pe, alpp, master_userset_list)) {
+      goto ERROR;
+   }
+
    /* ---- PE_user_list */
    if (pe.has<PE_user_list>()) {
       DPRINTF("got new PE_user_list\n");
-      /* check user_lists */
       normalize_sublist<PE_user_list>(pe);
-      if (userset_list_validate_acl_list(pe.get<PE_user_list>(), alpp, master_userset_list) != STATUS_OK) {
-         goto ERROR;
-      }
-
       if (!attr_mod_sub_list<PE_user_list, US_name>(alpp, new_pe, pe, sub_command, SGE_ATTR_USER_LISTS,
                                                     SGE_OBJ_PE).ok) {
          goto ERROR;
@@ -163,11 +189,7 @@ pe_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::to
    /* ---- PE_xuser_list */
    if (pe.has<PE_xuser_list>()) {
       DPRINTF("got new QU_axcl\n");
-      /* check xuser_lists */
       normalize_sublist<PE_xuser_list>(pe);
-      if (userset_list_validate_acl_list(pe.get<PE_xuser_list>(), alpp, master_userset_list) != STATUS_OK) {
-         goto ERROR;
-      }
       if (!attr_mod_sub_list<PE_xuser_list, US_name>(alpp, new_pe, pe, sub_command, SGE_ATTR_XUSER_LISTS,
                                                      SGE_OBJ_PE).ok) {
          goto ERROR;

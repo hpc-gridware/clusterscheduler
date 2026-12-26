@@ -57,6 +57,7 @@
 #include "sge_c_gdi.h"
 #include "sge_centry_qmaster.h"
 #include "sge_cqueue_qmaster.h"
+#include "sge_pe_qmaster.h"
 #include "sge_sharetree_qmaster.h"
 
 /** @brief Whether a replacing write can delete objects of this target (CS-2823)
@@ -1097,6 +1098,59 @@ struct OcsQConfWriteCheck<ocs::tom::RQS> {
       DRETURN(rqs_verify_attributes(rqs.get(), answer_list, true, ocs::DataStore::master_list<SGE_TYPE_CENTRY>()));
    }
 };
+
+/** @brief An entry of OcsQConfWriteCheck for a check of the object alone (CS-2916)
+ *
+ * For a type whose references point to objects of other types only: the check needs neither the objects of its
+ * own type nor anything prepared per batch, and reads the master lists itself.
+ *
+ * @tparam T the object type
+ * @tparam Check the check, with the arguments of a modifier's extracted check: the object and the answer list
+ */
+template <typename T, bool (*Check)(ocs::tom::ConstElement<T>, ocs::tom::ListPtr<ocs::tom::AN> *)>
+struct OcsQConfWriteCheckAlone {
+   static constexpr bool present = true;   ///< the type has a check in phase 1
+
+   /** @brief Nothing to prepare
+    *
+    * @tparam E the entry type of the object type
+    * @param view not used
+    * @return an empty context
+    */
+   template <typename E>
+   static int prepare([[maybe_unused]] const OcsQConfOverlay<E> &view) {
+      return 0;
+   }
+
+   /** @brief Check one object read from a file
+    *
+    * @tparam E the entry type of the object type
+    * @param ep the object read
+    * @param view not used
+    * @param context not used
+    * @param answer_list receives the reason of a failure
+    * @return the result of @p Check
+    */
+   template <typename E>
+   static bool check(const ocs::tom::ConstElement<T> ep, [[maybe_unused]] const OcsQConfOverlay<E> &view,
+                     [[maybe_unused]] const int &context, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+      return Check(ep, answer_list);
+   }
+};
+
+/** @brief Phase 1 check of a parallel environment: the access lists it names exist (CS-2916)
+ *
+ * @param ep the parallel environment read
+ * @param answer_list receives the reason of a failure
+ * @return true when every access list named exists
+ */
+static bool
+qconf_write_check_pe(const ocs::tom::ConstElement<ocs::tom::PE> ep, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+   return pe_verify_references(ep, answer_list, ocs::DataStore::master_list<SGE_TYPE_USERSET>());
+}
+
+template <>
+struct OcsQConfWriteCheck<ocs::tom::PE> : OcsQConfWriteCheckAlone<ocs::tom::PE, qconf_write_check_pe> {};
 
 /** @brief Phase 1 of a write, after the reading: check the references of the objects read (CS-2916)
  *
