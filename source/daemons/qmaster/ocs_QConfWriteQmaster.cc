@@ -1413,6 +1413,71 @@ qconf_write_check_references([[maybe_unused]] const ocs::tom::ConstList<typename
    DRETURN_VOID;
 }
 
+/** @brief Phase 1 of a replacing write of the complex list: no entry it removes is still referenced (CS-2916)
+ *
+ * A replacing write deletes in phase 3 the stored entries its texts do not hold, and sge_del_centry() refuses an
+ * entry a queue, a host, a resource quota set or the scheduler configuration still refers to - after phase 2 has
+ * written the rest. The same check runs here, before anything is written: the texts of the complex list are one
+ * list, so a referenced entry among the removals fails every item, and -strict, the dry run and the list's own
+ * all-or-nothing see it. An entry the type retains on a replace (a built-in) is no removal.
+ *
+ * Does nothing for another type, for a write that does not replace, and when an item already failed to read
+ * (phase 3 does not run then).
+ *
+ * @tparam E the entry type of the object type being written
+ * @tparam Item the parsed item, with the objects in `elements`
+ * @param type_entry the type's entry, for its retain hook
+ * @param parameter the write's parameters
+ * @param master_list the stored objects of the type
+ * @param parsed the items read; all of them are removed on a failure
+ * @param answer_list receives the reason of the failure
+ * @param result its `parse_failed` is raised by the number of items removed
+ * @return none
+ */
+template <typename E, typename Item>
+static void
+qconf_write_check_removals([[maybe_unused]] const E &type_entry, [[maybe_unused]] const ocs::QConfWriteParameter &parameter,
+                           [[maybe_unused]] const ocs::tom::ConstList<typename E::type> master_list,
+                           [[maybe_unused]] std::vector<Item> &parsed,
+                           [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
+                           [[maybe_unused]] ocs::QConfWriteResult *result) {
+   DENTER(TOP_LAYER);
+   using T = typename E::type;
+   if constexpr (std::is_same_v<T, ocs::tom::CE>) {
+      if (!parameter.is_replace() || result->parse_failed != 0 || parsed.empty()) {
+         DRETURN_VOID;
+      }
+      std::unordered_map<std::string, bool> held;
+      for (const auto &item : parsed) {
+         for (const auto &ep : item.elements) {
+            if (const char *name = ocs_qconf_key_of<E>(*ep); name != nullptr) {
+               held.emplace(name, true);
+            }
+         }
+      }
+      const auto master_cqueue_list = ocs::DataStore::master_list<SGE_TYPE_CQUEUE>();
+      const auto master_ehost_list = ocs::DataStore::master_list<SGE_TYPE_EXECHOST>();
+      const auto master_rqs_list = ocs::DataStore::master_list<SGE_TYPE_RQS>();
+      for (const auto ep : master_list) {
+         const char *name = ocs_qconf_key_of<E>(ep);
+         if (name == nullptr || held.contains(name) ||
+             (type_entry.hooks.retain_on_replace != nullptr && type_entry.hooks.retain_on_replace(ep))) {
+            continue;
+         }
+         ocs::tom::ListPtr<ocs::tom::AN> local_answer_list;
+         if (centry_is_referenced(ep, &local_answer_list, master_cqueue_list, master_ehost_list, master_rqs_list)) {
+            // the message sge_del_centry() gives for it in phase 3
+            const auto answer = local_answer_list != nullptr ? local_answer_list->front() : ocs::tom::Element<ocs::tom::AN>();
+            ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, "denied: %s", answer != nullptr ? answer.get<AN_text>() : name);
+            result->parse_failed += static_cast<uint32_t>(parsed.size());
+            parsed.clear();   // frees every object read
+            DRETURN_VOID;
+         }
+      }
+   }
+   DRETURN_VOID;
+}
+
 /** @brief Apply a set of objects of one type, parsing each one first
  *
  * The body of qconf_write_from_procedure(), compiled per object type: the
@@ -1580,6 +1645,7 @@ qconf_write_entry(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *
     * failure counts like an item that could not be read (CS-2916). */
    const auto master_list = qconf_master_list_of<E>(list_type);
    qconf_write_check_references<E>(master_list, parsed, answer_list, result);
+   qconf_write_check_removals<E>(type_entry, parameter, master_list, parsed, answer_list, result);
 
    /* -strict is a parse level gate, which is what it means in the client today:
     * an item that could not be read rejects the batch, one that could not be
