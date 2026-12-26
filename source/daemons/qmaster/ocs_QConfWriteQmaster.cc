@@ -1193,6 +1193,17 @@ qconf_write_check_host(const ocs::tom::ConstElement<ocs::tom::EH> ep, ocs::tom::
                                  ocs::DataStore::master_list<SGE_TYPE_CENTRY>());
 }
 
+/** @brief Phase 1 check of a configuration: the access lists and projects it names exist (CS-2916)
+ *
+ * @param ep the configuration read
+ * @param answer_list receives the reason of a failure
+ * @return true when every name exists
+ */
+static bool
+qconf_write_check_conf(const ocs::tom::ConstElement<ocs::tom::CONF> ep, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+   return config_verify_references(ep, answer_list);
+}
+
 /** @brief Phase 1 check of the scheduler configuration: the load formula names complex attributes (CS-2916)
  *
  * The check sconf_validate_config_() makes on the stored configuration in phase 2, on the text read, with blanks
@@ -1236,6 +1247,9 @@ struct OcsQConfWriteCheck<ocs::tom::PE> : OcsQConfWriteCheckAlone<ocs::tom::PE, 
 
 template <>
 struct OcsQConfWriteCheck<ocs::tom::STN> : OcsQConfWriteCheckAlone<ocs::tom::STN, qconf_write_check_sharetree> {};
+
+template <>
+struct OcsQConfWriteCheck<ocs::tom::CONF> : OcsQConfWriteCheckAlone<ocs::tom::CONF, qconf_write_check_conf> {};
 
 template <>
 struct OcsQConfWriteCheck<ocs::tom::SC> : OcsQConfWriteCheckAlone<ocs::tom::SC, qconf_write_check_sconf> {};

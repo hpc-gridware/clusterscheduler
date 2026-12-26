@@ -766,6 +766,98 @@ ocs_check_jsv_params(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *value) {
    DRETURN(ret);
 }
 
+/** @brief Whether a configuration attribute names access lists or projects
+ *
+ * @param name the attribute name
+ * @return true for `user_lists`, `xuser_lists`, `projects` and `xprojects`
+ */
+static bool
+config_is_reference_list(const char *name) {
+   return name != nullptr && (!strcmp(name, "user_lists") || !strcmp(name, "xuser_lists") ||
+                              !strcmp(name, "projects") || !strcmp(name, "xprojects"));
+}
+
+/** @brief Check one attribute of a configuration that names access lists or projects
+ *
+ * The value is a list of names, separated by blanks or commas, or `none`; every name must exist.
+ *
+ * @param alpp receives the reason of a failure
+ * @param conf_name the name of the configuration, for the messages
+ * @param name the attribute, one config_is_reference_list() accepts
+ * @param value its value
+ * @param master_userset_list the access lists, US
+ * @param master_project_list the projects, PR
+ * @return STATUS_OK, or STATUS_EEXIST for a malformed list or a name that does not exist
+ */
+static int
+config_verify_reference_list(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *conf_name, const char *name,
+                             const char *value, const ocs::tom::ConstList<ocs::tom::US> master_userset_list,
+                             const ocs::tom::ConstList<ocs::tom::PR> master_project_list) {
+   DENTER(TOP_LAYER);
+
+   if (!strcmp(name, "user_lists") || !strcmp(name, "xuser_lists")) {
+      /* parse just for .. */
+      ocs::tom::ListPtr<ocs::tom::US> tmp;
+      try {
+         tmp = ocs::tom::ListPtr<ocs::tom::US>::from_string<US_name>(value, " \t,", ocs::tom::NoneName::Empty);
+      } catch (const ocs::tom::ListCoreError &) {
+         // "none" beside other names, an error of lString2ListNone()
+         ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_FORMATERRORFORXINYCONFIG_SS, name, conf_name);
+         DRETURN(STATUS_EEXIST);
+      }
+
+      /* .. checking userset names */
+      if (userset_list_validate_acl_list(*tmp, alpp, master_userset_list) != STATUS_OK) {
+         DRETURN(STATUS_EEXIST);
+      }
+   } else {
+      /* parse just for .. */
+      ocs::tom::ListPtr<ocs::tom::PR> tmp;
+      try {
+         tmp = ocs::tom::ListPtr<ocs::tom::PR>::from_string<PR_name>(value, " \t,", ocs::tom::NoneName::Empty);
+      } catch (const ocs::tom::ListCoreError &) {
+         // "none" beside other names, an error of lString2ListNone()
+         ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_FORMATERRORFORXINYCONFIG_SS, name, conf_name);
+         DRETURN(STATUS_EEXIST);
+      }
+
+      /* .. checking project names */
+      if (verify_project_list(alpp, *tmp, master_project_list, name, "configuration", conf_name) != STATUS_OK) {
+         DRETURN(STATUS_EEXIST);
+      }
+   }
+   DRETURN(STATUS_OK);
+}
+
+/** @brief Check the references of a configuration to other objects
+ *
+ * The access lists in `user_lists` and `xuser_lists` and the projects in `projects` and `xprojects` must exist.
+ * check_config() makes the same check per attribute; phase 1 of the qconf write procedure calls this for a
+ * configuration read from a file, before it is written (CS-2916). Changes nothing.
+ *
+ * @param conf the configuration, CONF
+ * @param alpp receives the reason of a failure
+ * @return true when every name exists
+ */
+bool
+config_verify_references(const ocs::tom::ConstElement<ocs::tom::CONF> conf, ocs::tom::ListPtr<ocs::tom::AN> *alpp) {
+   DENTER(TOP_LAYER);
+   const char *conf_name = conf.get<CONF_name>();
+   const auto master_userset_list = ocs::DataStore::master_list<SGE_TYPE_USERSET>();
+   const auto master_project_list = ocs::DataStore::master_list<SGE_TYPE_PROJECT>();
+
+   for (const auto ep : conf.get<CONF_entries>()) {
+      const char *name = ep.get<CF_name>();
+      const char *value = ep.get<CF_value>();
+      if (value != nullptr && config_is_reference_list(name) &&
+          config_verify_reference_list(alpp, conf_name != nullptr ? conf_name : "", name, value,
+                                       master_userset_list, master_project_list) != STATUS_OK) {
+         DRETURN(false);
+      }
+   }
+   DRETURN(true);
+}
+
 /**
  * @brief Validate a configuration sent by a client before it is stored
  *
@@ -939,36 +1031,12 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
             }
             DRETURN(STATUS_EEXIST);
          }
-      } else if (!strcmp(name, "user_lists") || !strcmp(name, "xuser_lists")) {
-         /* parse just for .. */
-         ocs::tom::ListPtr<ocs::tom::US> tmp;
-         try {
-            tmp = ocs::tom::ListPtr<ocs::tom::US>::from_string<US_name>(value, " \t,", ocs::tom::NoneName::Empty);
-         } catch (const ocs::tom::ListCoreError &) {
-            // "none" beside other names, an error of lString2ListNone()
-            ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_FORMATERRORFORXINYCONFIG_SS, name, conf_name);
-            DRETURN(STATUS_EEXIST);
-         }
-
-         /* .. checking userset names */
-         if (userset_list_validate_acl_list(*tmp, alpp, master_userset_list) != STATUS_OK) {
-            DRETURN(STATUS_EEXIST);
-         }
-      } else if (!strcmp(name, "projects") || !strcmp(name, "xprojects")) {
-         /* parse just for .. */
-         ocs::tom::ListPtr<ocs::tom::PR> tmp;
-         try {
-            tmp = ocs::tom::ListPtr<ocs::tom::PR>::from_string<PR_name>(value, " \t,", ocs::tom::NoneName::Empty);
-         } catch (const ocs::tom::ListCoreError &) {
-            // "none" beside other names, an error of lString2ListNone()
-            ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_FORMATERRORFORXINYCONFIG_SS, name, conf_name);
-            DRETURN(STATUS_EEXIST);
-         }
-
-         /* .. checking project names */
-         const auto master_project_list = ocs::DataStore::master_list<SGE_TYPE_PROJECT>();
-         if (verify_project_list(alpp, *tmp, master_project_list, name, "configuration", conf_name) != STATUS_OK) {
-            DRETURN(STATUS_EEXIST);
+      } else if (config_is_reference_list(name)) {
+         // the access lists and projects named exist (also checked in phase 1 of a qconf write)
+         const int status = config_verify_reference_list(alpp, conf_name, name, value, master_userset_list,
+                                                         ocs::DataStore::master_list<SGE_TYPE_PROJECT>());
+         if (status != STATUS_OK) {
+            DRETURN(status);
          }
       } else if (!strcmp(name, "prolog") || !strcmp(name, "epilog")) {
          if (strcasecmp(value, NONE_STR)) {

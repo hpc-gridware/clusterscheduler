@@ -48,6 +48,18 @@
 #include "tom/ocs_Raw.h"
 #include "sgeobj/sge_answer.h"
 
+/** @brief Check the references of a configuration to other objects
+ *
+ * The access lists in `user_lists` and `xuser_lists` and the projects in `projects` and `xprojects` must exist
+ * (CS-2916).
+ *
+ * @param conf the configuration, CONF
+ * @param alpp receives the reason of a failure
+ * @return true when every name exists
+ */
+bool
+config_verify_references(ocs::tom::ConstElement<ocs::tom::CONF> conf, ocs::tom::ListPtr<ocs::tom::AN> *alpp);
+
 int
 sge_read_configuration(const ocs::tom::ElementData *aSpoolContext, ocs::tom::ListData **config_list,
                        ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
