@@ -629,12 +629,13 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
 
       /* ---- EH_consumable_config_list */
       if (reduced.has<EH_consumable_config_list>()) {
-         bool complex_values_changed = false;
+         // only a change that can make a scheduled job unfit raises the queue versions (CS-3712, GE-3306)
+         bool complex_values_restricted = false;
          if (attr_mod_threshold(alpp, reduced, new_eh, sub_command, SGE_ATTR_COMPLEX_VALUES, SGE_OBJ_EXECHOST,
-                                &complex_values_changed)) {
+                                &complex_values_restricted)) {
             goto ERROR;
          }
-         if (complex_values_changed) {
+         if (complex_values_restricted) {
             update_qversion = true;
          }
       }
@@ -2360,6 +2361,115 @@ host_update_categories(const ocs::tom::ConstElement<ocs::tom::EH> new_hep,
 }
 
 /**
+ * @brief Whether a changed fixed value of a host can make a scheduled job unfit for the host (CS-3712)
+ *
+ * The relation of the complex entry says which direction is a restriction: the scheduler matches a request
+ * `req` against the offered value `off` as `req <relop> off`, so with `<=` and `<` a lower value can refuse a
+ * request it granted before, with `>=` and `>` a higher one, and with `==`, `!=` any change.
+ *
+ * @param def the complex entry the value belongs to
+ * @param old_ce the value before the change, filled in
+ * @param new_ce the value after the change, filled in
+ * @return true when the new value may refuse a request the old one granted
+ */
+static bool
+host_fixed_value_restricted(const ocs::tom::ConstElement<ocs::tom::CE> def,
+                            const ocs::tom::ConstElement<ocs::tom::CE> old_ce,
+                            const ocs::tom::ConstElement<ocs::tom::CE> new_ce) {
+   DENTER(TOP_LAYER);
+   using ocs::CEntry;
+   const auto type = static_cast<CEntry::Type>(def.get<CE_valtype>());
+   const bool numeric = type == CEntry::Type::INT || type == CEntry::Type::TIME || type == CEntry::Type::MEM ||
+                        type == CEntry::Type::BOOL || type == CEntry::Type::DOUBLE;
+   if (!numeric) {
+      // strings and host names are compared for (in)equality only
+      const char *old_value = old_ce.get<CE_stringval>();
+      const char *new_value = new_ce.get<CE_stringval>();
+      DRETURN(sge_strnullcmp(old_value, new_value) != 0);
+   }
+   const double old_value = old_ce.get<CE_doubleval>();
+   const double new_value = new_ce.get<CE_doubleval>();
+   switch (def.get<CE_relop>()) {
+      case CMPLXLE_OP:
+      case CMPLXLT_OP:
+         DRETURN(new_value < old_value);
+      case CMPLXGE_OP:
+      case CMPLXGT_OP:
+         DRETURN(new_value > old_value);
+      default:
+         DRETURN(new_value != old_value);
+   }
+}
+
+/**
+ * @brief Whether a change of a host's complex_values can make a scheduled job unfit for the host (CS-3712)
+ *
+ * An order the scheduler computed against the old values carries the old version of the queue instances, and
+ * qmaster refuses it when the version was raised. That is needed for a fixed value only: a consumable is booked
+ * against the current value when the job is delivered, and a job that no longer fits is refused there with the
+ * reason (GE-3306); raising the version for it would refuse orders that still fit. A fixed value restricts when
+ * it is added (it is then compared where it was not before), removed, or moved against its relation; a change in
+ * the other direction, and a list written back unchanged, do not.
+ *
+ * @param old_list the complex_values before the change, may be an empty handle
+ * @param new_list the complex_values after the change, filled in, may be an empty handle
+ * @param master_centry_list the complex entries
+ * @return true when the queue instances of the host have to get a new version
+ */
+static bool
+host_complex_values_restricted(const ocs::tom::ConstList<ocs::tom::CE> old_list,
+                               const ocs::tom::ConstList<ocs::tom::CE> new_list,
+                               const ocs::tom::ConstList<ocs::tom::CE> master_centry_list) {
+   DENTER(TOP_LAYER);
+
+   // the old values filled in, so that numbers compare as numbers
+   ocs::tom::ListPtr<ocs::tom::CE> old_filled;
+   if (old_list) {
+      old_filled = old_list.clone("");
+      ocs::tom::ListPtr<ocs::tom::AN> ignored;
+      static_cast<void>(centry_list_fill_request(*old_filled, &ignored, master_centry_list, true, false, false));
+   }
+
+   // whether a value is a fixed value; a name no complex entry has is left to the checks that refuse it
+   auto fixed_def = [&master_centry_list](const char *name) {
+      ocs::tom::ConstElement<ocs::tom::CE> def;
+      if (name != nullptr && master_centry_list) {
+         def = master_centry_list.find_first<CE_name>(name);
+      }
+      if (def && def.get<CE_consumable>() != CONSUMABLE_NO) {
+         def = ocs::tom::ConstElement<ocs::tom::CE>();
+      }
+      return def;
+   };
+
+   if (old_filled) {
+      for (const auto old_ce : *old_filled) {
+         const char *name = old_ce.get<CE_name>();
+         const auto def = fixed_def(name);
+         if (!def) {
+            continue;
+         }
+         ocs::tom::ConstElement<ocs::tom::CE> new_ce;
+         if (new_list) {
+            new_ce = new_list.find_first<CE_name>(name);
+         }
+         if (!new_ce || host_fixed_value_restricted(def, old_ce, new_ce)) {
+            DRETURN(true);
+         }
+      }
+   }
+   if (new_list) {
+      for (const auto new_ce : new_list) {
+         const char *name = new_ce.get<CE_name>();
+         if (fixed_def(name) && (!old_filled || !old_filled->find_first<CE_name>(name))) {
+            DRETURN(true);
+         }
+      }
+   }
+   DRETURN(false);
+}
+
+/**
  * @brief Modify the threshold configuration sublist
  *
  * Validation tries to find each element of the ep element in the threshold identified by nm.
@@ -2371,7 +2481,8 @@ host_update_categories(const ocs::tom::ConstElement<ocs::tom::EH> new_hep,
  * @param sub_command The add, modify, remove command
  * @param attr_name The attribute name
  * @param object_name The target object name
- * @param changed Set to whether the consumable config list of new_ep was changed; left alone on an error
+ * @param changed Set to whether the change can make a scheduled job unfit for the host, so that the queue
+ *                instances need a new version, see host_complex_values_restricted(); left alone on an error
  *
  * @return 0 if success, STATUS_EUNKNOWN on an error, which leaves new_ep unchanged
  *
@@ -2422,6 +2533,12 @@ attr_mod_threshold(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Elemen
                                    false, false)) {
          DRETURN(STATUS_EUNKNOWN);
       }
+
+      // a value list written back unchanged, or a consumable changed, keeps the queue versions (CS-3712)
+      const bool restricted = outcome.changed &&
+                              host_complex_values_restricted(new_ep.get<EH_consumable_config_list>(),
+                                                             tmp_elem->get<EH_consumable_config_list>(),
+                                                             master_centry_list);
 
       // an RSMAP written as a bare amount gets the ids 0 to amount-1 here - has to happen before
       // the resources are debited below, which books the utilization per id
@@ -2518,7 +2635,7 @@ attr_mod_threshold(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Elemen
       }
 
       // only now new_ep holds the change; an error above left it as it was
-      *changed = outcome.changed;
+      *changed = restricted;
    }
 
    DRETURN(0);
