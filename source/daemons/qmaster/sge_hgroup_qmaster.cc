@@ -244,6 +244,65 @@ hgroup_reserved_delta_is_strict(const ocs::tom::ConstElement<ocs::tom::HGRP> hgr
    DRETURN(ret);
 }
 
+/** @brief Check the references of a host group read as a whole
+ *
+ * The checks hgroup_mod_hostlist() makes on a member list that replaces the stored one, without the merge and
+ * without changing anything: a matcher is well formed, no queue host group is a member, every host group named
+ * as a member exists, and a host that becomes a direct member resolves. A cycle and the effect on queues are
+ * not checked here. Phase 1 of the qconf write procedure calls it for a host group read from a file, with the
+ * host groups as the request leaves them, before anything of the batch is written (CS-2916).
+ *
+ * @param hgroup the host group read, HGRP
+ * @param stored the stored host group of that name, an empty handle when it is new
+ * @param answer_list receives the reason of a failure
+ * @param group_exists tells whether a host group of a name exists
+ * @return true when every member is acceptable
+ */
+bool
+hgroup_verify_references(const ocs::tom::ConstElement<ocs::tom::HGRP> hgroup,
+                         const ocs::tom::ConstElement<ocs::tom::HGRP> stored, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
+                         const std::function<bool(const char *)> &group_exists) {
+   DENTER(TOP_LAYER);
+
+   if (!hgroup.has<HGRP_host_list>()) {
+      DRETURN(true);
+   }
+   auto list = hgroup.get<HGRP_host_list>().clone("");   // resolved in place, so a copy
+   if (list == nullptr) {
+      DRETURN(true);
+   }
+   if (!href_list_resolve_hostnames(list.get(), answer_list, true, true, hgroup)) {
+      DRETURN(false);
+   }
+
+   const ocs::tom::ConstList<ocs::tom::HR> stored_list =
+           stored != nullptr ? stored.get<HGRP_host_list>() : ocs::tom::ConstList<ocs::tom::HR>();
+   auto new_hosts = ocs::tom::ListPtr<ocs::tom::HR>::create("");
+   for (const auto member : list.get()) {
+      const char *name = member.get<HR_name>();
+
+      if (name == nullptr) {
+         continue;
+      }
+      if (ocs::is_hgroup_name(name)) {
+         if (hgroup_is_queue_group(name)) {
+            ERROR_ANSWER(answer_list, STATUS_ESYNTAX, MSG_HGRP_QUEUEGROUP_NOREF_S, name);
+            DRETURN(false);
+         }
+         if (!group_exists(name)) {
+            answer_list_add_sprintf(answer_list, STATUS_EEXIST, ANSWER_QUALITY_ERROR, MSG_SGETEXT_DOESNOTEXIST_SS,
+                                    "host group", name);
+            DRETURN(false);
+         }
+      } else if (ocs::classify_member(name) == ocs::MemberClass::LITERAL_HOST &&
+                 href_list_locate(stored_list, name) == nullptr) {
+         new_hosts->emplace_back<HR_name>(ocs::tom::Host(name));
+      }
+   }
+   // the hosts that become members must resolve, as hgroup_mod_hostlist() demands of the hosts it adds
+   DRETURN(href_list_resolve_hostnames(new_hosts.get(), answer_list, false, true));
+}
+
 /** @brief Apply a change of the member list to a host group and work out its effect
  *
  * Resolves and checks the incoming members, merges them into the group and

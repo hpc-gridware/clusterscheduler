@@ -37,6 +37,8 @@
  * @brief Host groups, and the queue instances that follow their membership
  */
 
+#include <functional>
+
 #include "sge_c_gdi.h"
 #include "uti/sge_monitor.h"
 #include "sgeobj/sge_daemonize.h"
@@ -45,6 +47,22 @@
 #include "sgeobj/tom/ocs_tom_HGRP.h"
 #include "sgeobj/tom/ocs_tom_HR.h"
 #include "sgeobj/sge_answer.h"
+
+/** @brief Check the references of a host group read as a whole
+ *
+ * A matcher is well formed, no queue host group is a member, every host group named as a member exists and a host
+ * that becomes a direct member resolves; a cycle is not checked here (CS-2916).
+ *
+ * @param hgroup the host group read, HGRP
+ * @param stored the stored host group of that name, an empty handle when it is new
+ * @param answer_list receives the reason of a failure
+ * @param group_exists tells whether a host group of a name exists
+ * @return true when every member is acceptable
+ */
+bool
+hgroup_verify_references(ocs::tom::ConstElement<ocs::tom::HGRP> hgroup, ocs::tom::ConstElement<ocs::tom::HGRP> stored,
+                         ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
+                         const std::function<bool(const char *)> &group_exists);
 
 int
 hgroup_success(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::Element<ocs::tom::HGRP> hgroup,
