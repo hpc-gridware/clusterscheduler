@@ -45,6 +45,7 @@
 
 #include <string>
 
+#include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
 #include "uti/sge_monitor.h"
 #include "uti/sge_profiling.h"
@@ -232,10 +233,35 @@ int sge_execd_process_messages() {
       if (ret == CL_RETVAL_OK) {
          int pack_ret = ocs::tom::try_init_buffer_from(&msg.buf, std::move(payload));
          if (pack_ret == PACK_SUCCESS) {
-            bool from_qmaster = strcmp(msg.snd_name, to_cstr(QMASTER)) == 0;
+            // CS-3709: a message counts as coming from the qmaster only if it announces the qmaster
+            // component name AND arrives from the current act_qmaster host. Deciding it from the
+            // component name alone let any host that announced the name "qmaster" reach the
+            // qmaster-only handlers (job delivery as root, signal, kill, ticket, get-conf, ...).
+            // This host check holds in every security mode; in security_mode none and tls it is the
+            // only barrier, in munge it additionally narrows the credential to admin/root.
+            // The commlib has already verified msg.snd_host against the connection (CS-3224).
+            const char *master_host = ocs::gdi::ClientBase::gdi_get_act_master_host(false);
+            bool claims_qmaster = strcmp(msg.snd_name, to_cstr(QMASTER)) == 0;
+            bool from_qmaster = claims_qmaster && master_host != nullptr &&
+                                sge_hostcmp(msg.snd_host, master_host) == 0;
             bool authentication_ok = true;
+            if (claims_qmaster && !from_qmaster) {
+               // The cached act_qmaster host can be briefly stale right after a failover, so
+               // re-read the act_qmaster file once (throttled to every 30 s inside the call) and
+               // re-check before judging this a fake. If the sender is still not the master host, a
+               // host that is not the qmaster announced the qmaster component name: in normal
+               // operation this never happens, so it is a sound indication of an attempt to
+               // impersonate the qmaster - logged as CRITICAL and dropped.
+               master_host = ocs::gdi::ClientBase::gdi_get_act_master_host(true);
+               from_qmaster = master_host != nullptr && sge_hostcmp(msg.snd_host, master_host) == 0;
+               if (!from_qmaster) {
+                  CRITICAL(MSG_EXECD_QMASTERNAMEFROMNONMASTER_SS, msg.snd_host,
+                           master_host != nullptr ? master_host : "");
+                  authentication_ok = false;
+               }
+            }
             // in case of Munge authentication check and optionally re-resolve the user
-            if (munge_security) {
+            if (authentication_ok && munge_security) {
                if (from_qmaster) {
                   // Message from qmaster? Check if it is coming from the admin user.
                   if (!ocs::gdi::ClientServerBase::sge_gdi_reresolve_check_user(&msg.buf, true, false, false)) {
