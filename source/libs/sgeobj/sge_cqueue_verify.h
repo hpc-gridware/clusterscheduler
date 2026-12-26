@@ -66,6 +66,15 @@ bool cqueue_verify_consumable_config_list(ocs::tom::ConstElement<ocs::tom::CQ> c
                                           ocs::tom::ConstElement<ocs::tom::ACELIST> attr_elem,
                                           ocs::tom::ConstList<ocs::tom::CE> master_centry_list);
 
+bool cqueue_verify_centry_values(ocs::tom::ConstList<ocs::tom::CE> centry_list,
+                                 ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
+                                 ocs::tom::ConstList<ocs::tom::CE> master_centry_list);
+
+bool cqueue_verify_threshold_list(ocs::tom::ConstElement<ocs::tom::CQ> cqueue,
+                                  ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
+                                  ocs::tom::ConstElement<ocs::tom::ACELIST> attr_elem,
+                                  ocs::tom::ConstList<ocs::tom::CE> master_centry_list);
+
 bool cqueue_verify_initial_state(ocs::tom::ConstElement<ocs::tom::CQ> cqueue,
                                  ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                                  ocs::tom::ConstElement<ocs::tom::ASTR> attr_elem);

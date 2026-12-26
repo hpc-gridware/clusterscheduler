@@ -184,8 +184,10 @@ inline constexpr std::tuple ocs_cqueue_attributes{
    CqueueAttr<CQ_consumable_config_list, QU_consumable_config_list, ocs::tom::CE>{SGE_ATTR_COMPLEX_VALUES, false,
                                                                                  false,
                                                                                  cqueue_verify_consumable_config_list},
-   CqueueAttr<CQ_load_thresholds,        QU_load_thresholds>{SGE_ATTR_LOAD_THRESHOLD, false, false, nullptr},
-   CqueueAttr<CQ_suspend_thresholds,     QU_suspend_thresholds>{SGE_ATTR_SUSPEND_THRESHOLD, false, false, nullptr},
+   CqueueAttr<CQ_load_thresholds,        QU_load_thresholds, ocs::tom::CE>{SGE_ATTR_LOAD_THRESHOLD, false, false,
+                                                                           cqueue_verify_threshold_list},
+   CqueueAttr<CQ_suspend_thresholds,     QU_suspend_thresholds, ocs::tom::CE>{SGE_ATTR_SUSPEND_THRESHOLD, false, false,
+                                                                              cqueue_verify_threshold_list},
 
    CqueueAttr<CQ_subordinate_list,       QU_subordinate_list, ocs::tom::CQ>{SGE_ATTR_SUBORDINATE_LIST, false, false,
                                                                             cqueue_verify_subordinate_list},

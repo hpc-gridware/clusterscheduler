@@ -188,7 +188,56 @@ bool cqueue_verify_consumable_config_list(const ocs::tom::ConstElement<ocs::tom:
    if (!centry_list_do_all_exists(master_centry_list, answer_list, centry_list)) {
       DRETURN(false);
    }
-   DRETURN(true);
+
+   // check that every value fits the type of its complex entry, also for a queue without queue instances, whose
+   // values are otherwise never filled in (CS-2916)
+   DRETURN(cqueue_verify_centry_values(centry_list, answer_list, master_centry_list));
+}
+
+/**
+ * @brief Verify that the values of a list of complex attributes fit their complex entries
+ *
+ * Fills a copy of the list in as qmaster fills the list of a queue instance in, so that a name that is no complex
+ * entry and a value that does not fit the type of its entry are refused when the cluster queue is changed, also
+ * when the value is configured for a host the queue has no instance on yet (CS-2916).
+ *
+ * @param centry_list the list of complex attributes with their values, may be an empty handle
+ * @param[out] answer_list receives the reason the list was rejected
+ * @param master_centry_list the defined complex entries
+ * @return true when every entry names a complex entry and its value fits its type
+ */
+bool cqueue_verify_centry_values(const ocs::tom::ConstList<ocs::tom::CE> centry_list,
+                                 ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
+                                 const ocs::tom::ConstList<ocs::tom::CE> master_centry_list) {
+   DENTER(CQUEUE_VERIFY_LAYER);
+   if (centry_list == nullptr) {
+      DRETURN(true);
+   }
+   auto copy = centry_list.clone("");
+   DRETURN(centry_list_fill_request(*copy, answer_list, master_centry_list, true, true, false) == 0);
+}
+
+/**
+ * @brief Verify that every attribute of a load or suspend threshold list is defined and its value fits its type
+ *
+ * The `verify` member of the attribute's entry of #ocs_cqueue_attributes;
+ * qmaster calls it for the attribute before accepting a changed cluster queue (CS-2916).
+ *
+ * @param cqueue the cluster queue being verified
+ * @param[out] answer_list receives the reason the value was rejected
+ * @param attr_elem the attribute value to verify
+ * @param master_centry_list the defined complex entries
+ * @return true when the value is acceptable
+ */
+bool cqueue_verify_threshold_list(const ocs::tom::ConstElement<ocs::tom::CQ> cqueue,
+                                  ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
+                                  const ocs::tom::ConstElement<ocs::tom::ACELIST> attr_elem,
+                                  const ocs::tom::ConstList<ocs::tom::CE> master_centry_list) {
+   DENTER(CQUEUE_VERIFY_LAYER);
+   if (!cqueue || !attr_elem) {
+      DRETURN(true);
+   }
+   DRETURN(cqueue_verify_centry_values(attr_elem.get<ACELIST_value>(), answer_list, master_centry_list));
 }
 
 /**
