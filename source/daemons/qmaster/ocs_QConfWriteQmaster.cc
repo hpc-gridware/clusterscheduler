@@ -58,6 +58,7 @@
 #include "sge_centry_qmaster.h"
 #include "sge_cqueue_qmaster.h"
 #include "sge_pe_qmaster.h"
+#include "sge_userprj_qmaster.h"
 #include "sge_sharetree_qmaster.h"
 
 /** @brief Whether a replacing write can delete objects of this target (CS-2823)
@@ -1149,8 +1150,36 @@ qconf_write_check_pe(const ocs::tom::ConstElement<ocs::tom::PE> ep, ocs::tom::Li
    return pe_verify_references(ep, answer_list, ocs::DataStore::master_list<SGE_TYPE_USERSET>());
 }
 
+/** @brief Phase 1 check of a project: the access lists it names exist (CS-2916)
+ *
+ * @param ep the project read
+ * @param answer_list receives the reason of a failure
+ * @return true when every access list named exists
+ */
+static bool
+qconf_write_check_project(const ocs::tom::ConstElement<ocs::tom::PR> ep, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+   return project_verify_references(ep, answer_list, ocs::DataStore::master_list<SGE_TYPE_USERSET>());
+}
+
+/** @brief Phase 1 check of a user: the default project exists (CS-2916)
+ *
+ * @param ep the user read
+ * @param answer_list receives the reason of a failure
+ * @return true when the default project exists or none is named
+ */
+static bool
+qconf_write_check_user(const ocs::tom::ConstElement<ocs::tom::UU> ep, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+   return user_verify_references(ep, answer_list, ocs::DataStore::master_list<SGE_TYPE_PROJECT>());
+}
+
 template <>
 struct OcsQConfWriteCheck<ocs::tom::PE> : OcsQConfWriteCheckAlone<ocs::tom::PE, qconf_write_check_pe> {};
+
+template <>
+struct OcsQConfWriteCheck<ocs::tom::PR> : OcsQConfWriteCheckAlone<ocs::tom::PR, qconf_write_check_project> {};
+
+template <>
+struct OcsQConfWriteCheck<ocs::tom::UU> : OcsQConfWriteCheckAlone<ocs::tom::UU, qconf_write_check_user> {};
 
 /** @brief Phase 1 of a write, after the reading: check the references of the objects read (CS-2916)
  *

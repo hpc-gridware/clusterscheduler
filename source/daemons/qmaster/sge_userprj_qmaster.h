@@ -47,6 +47,33 @@
 #include "sgeobj/tom/ocs_tom_PR.h"
 #include "sgeobj/tom/ocs_tom_UU.h"
 #include "sgeobj/sge_answer.h"
+#include "sgeobj/tom/ocs_tom_US.h"
+
+/** @brief Check the references of a user to other objects
+ *
+ * The default project, when one is named, must exist (CS-2916).
+ *
+ * @param user the user or the request, UU
+ * @param alpp receives the reason of a failure
+ * @param master_project_list the projects, PR
+ * @return true when the default project exists or none is named
+ */
+bool
+user_verify_references(ocs::tom::ConstElement<ocs::tom::UU> user, ocs::tom::ListPtr<ocs::tom::AN> *alpp,
+                       ocs::tom::ConstList<ocs::tom::PR> master_project_list);
+
+/** @brief Check the references of a project to other objects
+ *
+ * The access lists named in `acl` and `xacl` must exist (CS-2916).
+ *
+ * @param project the project or the request, PR
+ * @param alpp receives the reason of a failure
+ * @param master_userset_list the access lists, US
+ * @return true when every access list named exists
+ */
+bool
+project_verify_references(ocs::tom::ConstElement<ocs::tom::PR> project, ocs::tom::ListPtr<ocs::tom::AN> *alpp,
+                          ocs::tom::ConstList<ocs::tom::US> master_userset_list);
 
 // the gdi_object_t table functions of users and projects, instantiated for ocs::tom::UU and ocs::tom::PR
 template <ocs::tom::ObjectType T>

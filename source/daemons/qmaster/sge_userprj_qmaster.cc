@@ -140,6 +140,57 @@ static int
 do_add_auto_user(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::Element<ocs::tom::UU> anUser,
                  ocs::tom::ListPtr<ocs::tom::AN> *anAnswer, monitoring_t *monitor);
 
+/** @brief Check the references of a user to other objects
+ *
+ * The default project, when one is named, must exist; `none` in any case names no project. ocs_userprj_mod() calls
+ * it for a request, and phase 1 of the qconf write procedure for a user read from a file, before anything of the
+ * batch is written (CS-2916).
+ *
+ * @param user the user or the request, UU
+ * @param alpp receives the reason of a failure
+ * @param master_project_list the projects, PR
+ * @return true when the default project exists or none is named
+ */
+bool
+user_verify_references(const ocs::tom::ConstElement<ocs::tom::UU> user, ocs::tom::ListPtr<ocs::tom::AN> *alpp,
+                       const ocs::tom::ConstList<ocs::tom::PR> master_project_list) {
+   DENTER(TOP_LAYER);
+   if (user.has<UU_default_project>()) {
+      const char *dproj = user.get<UU_default_project>();
+      if (dproj != nullptr && strcasecmp(dproj, NONE_STR) != 0 &&
+          (!master_project_list || !master_project_list.find_first<PR_name>(dproj))) {
+         ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXIST_SS, MSG_OBJ_PRJ, dproj);
+         DRETURN(false);
+      }
+   }
+   DRETURN(true);
+}
+
+/** @brief Check the references of a project to other objects
+ *
+ * The access lists named in `acl` and `xacl` must exist. ocs_userprj_mod() calls it for a request, and phase 1 of
+ * the qconf write procedure for a project read from a file, before anything of the batch is written (CS-2916).
+ *
+ * @param project the project or the request, PR
+ * @param alpp receives the reason of a failure
+ * @param master_userset_list the access lists, US
+ * @return true when every access list named exists
+ */
+bool
+project_verify_references(const ocs::tom::ConstElement<ocs::tom::PR> project, ocs::tom::ListPtr<ocs::tom::AN> *alpp,
+                          const ocs::tom::ConstList<ocs::tom::US> master_userset_list) {
+   DENTER(TOP_LAYER);
+   if (project.has<PR_acl>() &&
+       userset_list_validate_acl_list(project.get<PR_acl>(), alpp, master_userset_list) != STATUS_OK) {
+      DRETURN(false);
+   }
+   if (project.has<PR_xacl>() &&
+       userset_list_validate_acl_list(project.get<PR_xacl>(), alpp, master_userset_list) != STATUS_OK) {
+      DRETURN(false);
+   }
+   DRETURN(true);
+}
+
 /** @brief Apply the attribute changes to a user or a project
  *
  * @tparam F UserFields or ProjectFields
@@ -225,36 +276,27 @@ ocs_userprj_mod(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<t
       /* ---- UU_default_project */
       if (ep.template has<UU_default_project>()) {
          ocs_null_out_none<UU_default_project>(ep);
-         /* make sure default project exists */
-         const char *dproj = ep.template get<UU_default_project>();
-         if (dproj) {
-            const auto master_project_list = ocs::DataStore::master_list<SGE_TYPE_PROJECT>();
-            if (!master_project_list || !master_project_list.find_first<PR_name>(dproj)) {
-               ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_SGETEXT_DOESNOTEXIST_SS, MSG_OBJ_PRJ, dproj);
-               DRETURN(STATUS_EUNKNOWN);
-            }
+         /* make sure default project exists (also checked in phase 1 of a qconf write) */
+         if (!user_verify_references(ep, alpp, ocs::DataStore::master_list<SGE_TYPE_PROJECT>())) {
+            DRETURN(STATUS_EUNKNOWN);
          }
 
-         modp.template set<UU_default_project>(dproj);
+         modp.template set<UU_default_project>(ep.template get<UU_default_project>());
       }
    } else {
+      /* ---- PR_acl, PR_xacl: the access lists named exist (also checked in phase 1 of a qconf write) */
+      if (!project_verify_references(ep, alpp, master_userset_list)) {
+         DRETURN(STATUS_EUNKNOWN);
+      }
+
       /* ---- PR_acl */
       if (ep.template has<PR_acl>()) {
          modp.template set<PR_acl>(ep.template get<PR_acl>().clone("acl"));
-
-         if (userset_list_validate_acl_list(ep.template get<PR_acl>(), alpp, master_userset_list) != STATUS_OK) {
-            /* answerlist gets filled by userset_list_validate_acl_list() in case of errors */
-            DRETURN(STATUS_EUNKNOWN);
-         }
       }
 
       /* ---- PR_xacl */
       if (ep.template has<PR_xacl>()) {
          modp.template set<PR_xacl>(ep.template get<PR_xacl>().clone("xacl"));
-         if (userset_list_validate_acl_list(ep.template get<PR_xacl>(), alpp, master_userset_list) != STATUS_OK) {
-            /* answerlist gets filled by userset_list_validate_acl_list() in case of errors */
-            DRETURN(STATUS_EUNKNOWN);
-         }
       }
 
       if (modp.template has<PR_xacl>() ||
