@@ -78,6 +78,7 @@
 #include "sgeobj/sge_pe.h"
 #include "sgeobj/sge_utility.h"
 #include "sgeobj/msg_sgeobjlib.h"
+#include "sched/msg_schedd.h"
 #include "tom/ocs_Element.h"
 #include "sgeobj/tom/ocs_tom_CE.h"
 #include "sgeobj/tom/ocs_tom_CQ.h"
@@ -473,6 +474,81 @@ int sge_del_host(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
 
 /* ------------------------------------------------------------ */
 
+/** @brief Check the references of an execution host to other objects
+ *
+ * Every name the host or the request refers to must exist: the access lists in `user_lists` and `xuser_lists`,
+ * the projects in `projects` and `xprojects`, the complex attributes in `complex_values`, and, unless
+ * @p sub_command removes, those in `load_scaling` and `report_variables` (a remove names what goes, so an unknown
+ * name may be removed). A shortcut is a known name of a complex attribute. host_mod() calls it for a request
+ * before the merge, and phase 1 of the qconf write procedure for a host read from a file, before anything of the
+ * batch is written (CS-2916). Reads only the fields the element holds and changes nothing.
+ *
+ * @param eh the host or the request, EH
+ * @param alpp receives the reason of a failure
+ * @param sub_command how the request is merged, ocs::gdi::SubCommand::NONE for a whole host
+ * @param object_name the name of the object type, for the messages
+ * @param master_userset_list the access lists, US
+ * @param master_project_list the projects, PR
+ * @param master_centry_list the complex attributes, CE
+ * @return true when every name exists
+ */
+bool
+host_verify_references(const ocs::tom::ConstElement<ocs::tom::EH> eh, ocs::tom::ListPtr<ocs::tom::AN> *alpp,
+                       const ocs::gdi::SubCommand sub_command, const char *object_name,
+                       const ocs::tom::ConstList<ocs::tom::US> master_userset_list,
+                       const ocs::tom::ConstList<ocs::tom::PR> master_project_list,
+                       const ocs::tom::ConstList<ocs::tom::CE> master_centry_list) {
+   DENTER(TOP_LAYER);
+   const bool is_remove = (sub_command & ocs::gdi::SubCommand::REMOVE) == ocs::gdi::SubCommand::REMOVE;
+   const char *host = eh.get<EH_name>();
+
+   if (!is_remove && eh.has<EH_scaling_list>()) {
+      for (const auto hs_elem : eh.get<EH_scaling_list>()) {
+         const char *name = hs_elem.get<HS_name>();
+         if (centry_list_locate(master_centry_list, name) == nullptr) {
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_OBJ_NOSCALING4HOST_SS, name, host);
+            DRETURN(false);
+         }
+      }
+   }
+   if (eh.has<EH_consumable_config_list>()) {
+      for (const auto attr : eh.get<EH_consumable_config_list>()) {
+         const char *name = attr.get<CE_name>();
+         if (centry_list_locate(master_centry_list, name) == nullptr) {
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_GDI_NO_ATTRIBUTE_S, name != nullptr ? name : "<noname>");
+            DRETURN(false);
+         }
+      }
+   }
+   if (eh.has<EH_acl>() &&
+       userset_list_validate_acl_list(eh.get<EH_acl>(), alpp, master_userset_list) != STATUS_OK) {
+      DRETURN(false);
+   }
+   if (eh.has<EH_xacl>() &&
+       userset_list_validate_acl_list(eh.get<EH_xacl>(), alpp, master_userset_list) != STATUS_OK) {
+      DRETURN(false);
+   }
+   if (eh.has<EH_prj>() &&
+       verify_project_list(alpp, eh.get<EH_prj>(), master_project_list, "projects", object_name, host) != STATUS_OK) {
+      DRETURN(false);
+   }
+   if (eh.has<EH_xprj>() &&
+       verify_project_list(alpp, eh.get<EH_xprj>(), master_project_list, "xprojects", object_name,
+                           host) != STATUS_OK) {
+      DRETURN(false);
+   }
+   if (!is_remove && eh.has<EH_report_variables>()) {
+      for (const ocs::tom::ConstElement<ocs::tom::STU> var : eh.get<EH_report_variables>()) {
+         const char *name = var.get<STU_name>();
+         if (centry_list_locate(master_centry_list, name) == nullptr) {
+            ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_UNKNOWN_RESOURCE_S, name);
+            DRETURN(false);
+         }
+      }
+   }
+   DRETURN(true);
+}
+
 /** @brief Apply one attribute change to a host
  *
  * The modifier of ocs_gdi_hooks for hosts; see ocs_gdi_add_mod() for the sequence it
@@ -528,6 +604,12 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
    if (nm == EH_name) {
       bool acl_changed = false;
 
+      /* the names the request refers to exist (also checked in phase 1 of a qconf write) */
+      if (!host_verify_references(reduced, alpp, sub_command, object->object_name, master_userset_list,
+                                  master_project_list, master_centry_list)) {
+         goto ERROR;
+      }
+
       /* ---- EH_scaling_list */
       if (reduced.has<EH_scaling_list>()) {
          const ocs::tom::SublistOutcome outcome =
@@ -560,10 +642,6 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
       /* ---- EH_acl */
       if (reduced.has<EH_acl>()) {
          DPRINTF("got new EH_acl\n");
-         /* check acl list */
-         if (userset_list_validate_acl_list(reduced.get<EH_acl>(), alpp, master_userset_list) != STATUS_OK) {
-            goto ERROR;
-         }
          const ocs::tom::SublistOutcome outcome =
             attr_mod_sub_list<EH_acl, US_name>(alpp, new_eh, reduced, sub_command, SGE_ATTR_USER_LISTS,
                                                SGE_OBJ_EXECHOST);
@@ -580,10 +658,6 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
       /* ---- EH_xacl */
       if (reduced.has<EH_xacl>()) {
          DPRINTF("got new EH_xacl\n");
-         /* check xacl list */
-         if (userset_list_validate_acl_list(reduced.get<EH_xacl>(), alpp, master_userset_list) != STATUS_OK) {
-            goto ERROR;
-         }
          const ocs::tom::SublistOutcome outcome =
             attr_mod_sub_list<EH_xacl, US_name>(alpp, new_eh, reduced, sub_command, SGE_ATTR_XUSER_LISTS,
                                                 SGE_OBJ_EXECHOST);
@@ -601,12 +675,6 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
       /* ---- EH_prj */
       if (reduced.has<EH_prj>()) {
          DPRINTF("got new EH_prj\n");
-         /* check prj list */
-         if (verify_project_list(alpp, reduced.get<EH_prj>(), master_project_list, "projects",
-                                 object->object_name,
-                                 host) != STATUS_OK) {
-            goto ERROR;
-         }
          const ocs::tom::SublistOutcome outcome =
             attr_mod_sub_list<EH_prj, PR_name>(alpp, new_eh, reduced, sub_command, SGE_ATTR_PROJECTS, SGE_OBJ_EXECHOST);
          if (!outcome.ok) {
@@ -621,12 +689,6 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
       /* ---- EH_xprj */
       if (reduced.has<EH_xprj>()) {
          DPRINTF("got new EH_xprj\n");
-         /* check xprj list */
-         if (verify_project_list(alpp, reduced.get<EH_xprj>(), master_project_list, "xprojects",
-                                 object->object_name,
-                                 host) != STATUS_OK) {
-            goto ERROR;
-         }
          const ocs::tom::SublistOutcome outcome =
             attr_mod_sub_list<EH_xprj, PR_name>(alpp, new_eh, reduced, sub_command, SGE_ATTR_XPROJECTS,
                                                 SGE_OBJ_EXECHOST);
@@ -654,21 +716,8 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPtr<ocs::
       }
 
       if (reduced.has<EH_report_variables>()) {
-         /*
-          * Every name the request adds or sets has to be a complex variable. Checked before the merge:
-          * attr_mod_sub_list() consumes the request's sub-list, an appended name leaves it for the host's.
-          * A remove names what goes, so an unknown name may be removed.
-          */
-         if ((sub_command & ocs::gdi::SubCommand::REMOVE) != ocs::gdi::SubCommand::REMOVE) {
-            for (ocs::tom::ConstElement<ocs::tom::STU> var : reduced.get<EH_report_variables>()) {
-               const char *name = var.get<STU_name>();
-               if (centry_list_locate(master_centry_list, name) == nullptr) {
-                  ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_UNKNOWN_RESOURCE_S, name);
-                  goto ERROR;
-               }
-            }
-         }
-
+         /* the names were checked by host_verify_references(), before the merge: attr_mod_sub_list() consumes
+          * the request's sub-list, an appended name leaves it for the host's */
          if (!attr_mod_sub_list<EH_report_variables, STU_name>(alpp, new_eh, reduced, sub_command,
                                                                "report_variables", SGE_OBJ_EXECHOST).ok) {
             goto ERROR;

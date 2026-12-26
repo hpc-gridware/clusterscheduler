@@ -53,6 +53,28 @@
 #include "sgeobj/tom/ocs_tom_PR.h"
 #include "sgeobj/tom/ocs_tom_US.h"
 #include "sgeobj/sge_answer.h"
+#include "sgeobj/tom/ocs_tom_CE.h"
+
+/** @brief Check the references of an execution host to other objects
+ *
+ * Access lists, projects and complex attributes the host or the request names must exist; the names of
+ * `load_scaling` and `report_variables` only when @p sub_command does not remove (CS-2916).
+ *
+ * @param eh the host or the request, EH
+ * @param alpp receives the reason of a failure
+ * @param sub_command how the request is merged, ocs::gdi::SubCommand::NONE for a whole host
+ * @param object_name the name of the object type, for the messages
+ * @param master_userset_list the access lists, US
+ * @param master_project_list the projects, PR
+ * @param master_centry_list the complex attributes, CE
+ * @return true when every name exists
+ */
+bool
+host_verify_references(ocs::tom::ConstElement<ocs::tom::EH> eh, ocs::tom::ListPtr<ocs::tom::AN> *alpp,
+                       ocs::gdi::SubCommand sub_command, const char *object_name,
+                       ocs::tom::ConstList<ocs::tom::US> master_userset_list,
+                       ocs::tom::ConstList<ocs::tom::PR> master_project_list,
+                       ocs::tom::ConstList<ocs::tom::CE> master_centry_list);
 
 void
 sge_automatic_host_cleanup_handler(te_event_t anEvent, monitoring_t *monitor);

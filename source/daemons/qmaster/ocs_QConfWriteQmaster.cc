@@ -57,6 +57,7 @@
 #include "sge_c_gdi.h"
 #include "sge_centry_qmaster.h"
 #include "sge_cqueue_qmaster.h"
+#include "sge_host_qmaster.h"
 #include "sge_pe_qmaster.h"
 #include "sge_userprj_qmaster.h"
 #include "sge_sharetree_qmaster.h"
@@ -1172,8 +1173,28 @@ qconf_write_check_user(const ocs::tom::ConstElement<ocs::tom::UU> ep, ocs::tom::
    return user_verify_references(ep, answer_list, ocs::DataStore::master_list<SGE_TYPE_PROJECT>());
 }
 
+/** @brief Phase 1 check of an execution host: the access lists, projects and complex attributes it names exist
+ * (CS-2916)
+ *
+ * @param ep the host read
+ * @param answer_list receives the reason of a failure
+ * @return true when every name exists
+ */
+static bool
+qconf_write_check_host(const ocs::tom::ConstElement<ocs::tom::EH> ep, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+   const gdi_object_t *object = get_gdi_object(ocs::gdi::Target::EH_LIST);
+   return host_verify_references(ep, answer_list, ocs::gdi::SubCommand::NONE,
+                                 object != nullptr ? object->object_name : nullptr,
+                                 ocs::DataStore::master_list<SGE_TYPE_USERSET>(),
+                                 ocs::DataStore::master_list<SGE_TYPE_PROJECT>(),
+                                 ocs::DataStore::master_list<SGE_TYPE_CENTRY>());
+}
+
 template <>
 struct OcsQConfWriteCheck<ocs::tom::PE> : OcsQConfWriteCheckAlone<ocs::tom::PE, qconf_write_check_pe> {};
+
+template <>
+struct OcsQConfWriteCheck<ocs::tom::EH> : OcsQConfWriteCheckAlone<ocs::tom::EH, qconf_write_check_host> {};
 
 template <>
 struct OcsQConfWriteCheck<ocs::tom::PR> : OcsQConfWriteCheckAlone<ocs::tom::PR, qconf_write_check_project> {};
