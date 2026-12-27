@@ -124,7 +124,8 @@ host_update_categories(const lListElem *new_hep, const lListElem *old_hep, u_lon
 
 static int
 attr_mod_threshold(lList **alpp, lListElem *ep, lListElem *new_ep, ocs::gdi::Command::Cmd cmd,
-                   ocs::gdi::SubCommand::SubCmd sub_command, const char *attr_name, const char *object_name);
+                   ocs::gdi::SubCommand::SubCmd sub_command, const char *attr_name, const char *object_name,
+                   bool *changed);
 
 void
 host_initalitze_timer() {
@@ -507,10 +508,13 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lList **alpp, lListElem
 
       /* ---- EH_consumable_config_list */
       if (lGetPosViaElem(ep, EH_consumable_config_list, SGE_NO_ABORT) >= 0) {
-         if (attr_mod_threshold(alpp, ep, new_host, cmd, sub_command, SGE_ATTR_COMPLEX_VALUES, SGE_OBJ_EXECHOST)) {
+         // only a change that can make a scheduled job unfit raises the queue versions (CS-3712, GE-3306)
+         bool complex_values_restricted = false;
+         if (attr_mod_threshold(alpp, ep, new_host, cmd, sub_command, SGE_ATTR_COMPLEX_VALUES, SGE_OBJ_EXECHOST,
+                                &complex_values_restricted)) {
             goto ERROR;
          }
-         if (changed) {
+         if (complex_values_restricted) {
             update_qversion = true;
          }
       }
@@ -1850,38 +1854,150 @@ host_update_categories(const lListElem *new_hep, const lListElem *old_hep, u_lon
    lFreeList(&new_lp);
 }
 
-/****** sge_utility_qmaster/attr_mod_threshold() *******************************
-*  NAME
-*     attr_mod_threshold() -- modify the threshold configuration sublist 
-*
-*  SYNOPSIS
-*     int attr_mod_threshold(lList **alpp, lListElem *ep, lListElem *new_ep, 
-*     int sub_command, char *attr_name, char 
-*     *object_name) 
-*
-*  FUNCTION
-*   Validation tries to find each element of the ep element in the threshold identified by nm.
-*   Elements which already exist here are copied into sublist of new_ep.
-*
-*  INPUTS
-*     ocs::gdi::Client::sge_gdi_ctx_class_t *ctx  - gdi context
-*     lList **alpp              - The answer list 
-*     lListElem *ep            - The source object element 
-*     lListElem *new_ep         - The target object element 
-*     int sub_command           - The add, modify, remove command 
-*     const char *attr_name     - The attribute name 
-*     const char *object_name   - The target object name
-*
-*  RESULT
-*     int - 0 if success
-*
-*  NOTES
-*     MT-NOTE: attr_mod_threshold() is MT safe 
-*
-*******************************************************************************/
+/**
+ * @brief Whether a changed fixed value of a host can make a scheduled job unfit for the host (CS-3712)
+ *
+ * The relation of the complex entry says which direction is a restriction: the scheduler matches a request
+ * `req` against the offered value `off` as `req <relop> off`, so with `<=` and `<` a lower value can refuse a
+ * request it granted before, with `>=` and `>` a higher one, and with `==`, `!=` any change.
+ *
+ * @param def the complex entry the value belongs to, CE
+ * @param old_ce the value before the change, filled in, CE
+ * @param new_ce the value after the change, filled in, CE
+ * @return true when the new value may refuse a request the old one granted
+ */
+static bool
+host_fixed_value_restricted(const lListElem *def, const lListElem *old_ce, const lListElem *new_ce) {
+   DENTER(TOP_LAYER);
+   const u_long32 type = lGetUlong(def, CE_valtype);
+   const bool numeric = type == TYPE_INT || type == TYPE_TIM || type == TYPE_MEM || type == TYPE_BOO ||
+                        type == TYPE_DOUBLE;
+   if (!numeric) {
+      // strings and host names are compared for (in)equality only
+      DRETURN(sge_strnullcmp(lGetString(old_ce, CE_stringval), lGetString(new_ce, CE_stringval)) != 0);
+   }
+   const double old_value = lGetDouble(old_ce, CE_doubleval);
+   const double new_value = lGetDouble(new_ce, CE_doubleval);
+   switch (lGetUlong(def, CE_relop)) {
+      case CMPLXLE_OP:
+      case CMPLXLT_OP:
+         DRETURN(new_value < old_value);
+      case CMPLXGE_OP:
+      case CMPLXGT_OP:
+         DRETURN(new_value > old_value);
+      default:
+         DRETURN(new_value != old_value);
+   }
+}
+
+/**
+ * @brief The complex entry of a fixed value, nullptr for a consumable or an unknown name (CS-3712)
+ *
+ * A name no complex entry has is left to the checks that refuse it.
+ *
+ * @param name the name of the complex attribute, may be nullptr
+ * @param master_centry_list the complex entries, CE
+ * @return the complex entry when @p name is a fixed (non-consumable) value, else nullptr
+ */
+static const lListElem *
+host_fixed_value_def(const char *name, const lList *master_centry_list) {
+   const lListElem *def = nullptr;
+   if (name != nullptr) {
+      def = lGetElemStr(master_centry_list, CE_name, name);
+   }
+   if (def != nullptr && lGetUlong(def, CE_consumable) != CONSUMABLE_NO) {
+      def = nullptr;
+   }
+   return def;
+}
+
+/**
+ * @brief Whether a change of a host's complex_values can make a scheduled job unfit for the host (CS-3712)
+ *
+ * An order the scheduler computed against the old values carries the old version of the queue instances, and
+ * qmaster refuses it when the version was raised. That is needed for a fixed value only: a consumable is booked
+ * against the current value when the job is delivered, and a job that no longer fits is refused there with the
+ * reason (GE-3306); raising the version for it would refuse orders that still fit. A fixed value restricts when
+ * it is added (it is then compared where it was not before), removed, or moved against its relation; a change in
+ * the other direction, and a list written back unchanged, do not.
+ *
+ * @param old_list the complex_values before the change, CE, may be nullptr
+ * @param new_list the complex_values after the change, filled in, CE, may be nullptr
+ * @param master_centry_list the complex entries, CE
+ * @return true when the queue instances of the host have to get a new version
+ */
+static bool
+host_complex_values_restricted(const lList *old_list, const lList *new_list, const lList *master_centry_list) {
+   DENTER(TOP_LAYER);
+   bool ret = false;
+
+   // the old values filled in, so that numbers compare as numbers
+   lList *old_filled = nullptr;
+   if (old_list != nullptr) {
+      lList *ignored = nullptr;
+      old_filled = lCopyList("", old_list);
+      centry_list_fill_request(old_filled, &ignored, master_centry_list, true, false, false);
+      lFreeList(&ignored);
+   }
+
+   const lListElem *old_ce;
+   for_each_ep(old_ce, old_filled) {
+      const char *name = lGetString(old_ce, CE_name);
+      const lListElem *def = host_fixed_value_def(name, master_centry_list);
+      if (def == nullptr) {
+         continue;
+      }
+      if (lGetUlong(old_ce, CE_valtype) == 0) {
+         // the old value could not be filled in, so it cannot be compared: assume the worst
+         ret = true;
+         break;
+      }
+      const lListElem *new_ce = lGetElemStr(new_list, CE_name, name);
+      if (new_ce == nullptr || host_fixed_value_restricted(def, old_ce, new_ce)) {
+         ret = true;
+         break;
+      }
+   }
+   if (!ret) {
+      const lListElem *new_ce;
+      for_each_ep(new_ce, new_list) {
+         const char *name = lGetString(new_ce, CE_name);
+         if (host_fixed_value_def(name, master_centry_list) != nullptr &&
+             lGetElemStr(old_filled, CE_name, name) == nullptr) {
+            ret = true;
+            break;
+         }
+      }
+   }
+
+   lFreeList(&old_filled);
+   DRETURN(ret);
+}
+
+/**
+ * @brief Modify the threshold configuration sublist
+ *
+ * Validation tries to find each element of the ep element in the threshold identified by nm.
+ * Elements which already exist here are copied into sublist of new_ep.
+ *
+ * @param alpp The answer list
+ * @param ep The source object element
+ * @param new_ep The target object element
+ * @param cmd The GDI command
+ * @param sub_command The add, modify, remove command
+ * @param attr_name The attribute name
+ * @param object_name The target object name
+ * @param changed Set to whether the change can make a scheduled job unfit for the host, so that the queue
+ *                instances need a new version, see host_complex_values_restricted(); left alone on an error
+ *
+ * @return 0 if success, STATUS_EUNKNOWN on an error, which leaves new_ep unchanged
+ *
+ * @note MT-NOTE: attr_mod_threshold() is MT safe
+ */
 static int
 attr_mod_threshold(lList **alpp, lListElem *ep, lListElem *new_ep, ocs::gdi::Command::Cmd cmd,
-                   ocs::gdi::SubCommand::SubCmd sub_command, const char *attr_name, const char *object_name) {
+                   ocs::gdi::SubCommand::SubCmd sub_command, const char *attr_name, const char *object_name,
+                   bool *changed) {
 
    DENTER(TOP_LAYER);
    const lList *master_centry_list = *ocs::DataStore::get_master_list(SGE_TYPE_CENTRY);
@@ -1909,8 +2025,9 @@ attr_mod_threshold(lList **alpp, lListElem *ep, lListElem *new_ep, ocs::gdi::Com
       tmp_elem = lCopyElem(new_ep);
 
       /* the attr_mod_sub_list return boolean and there is stored in the int value, attention true=1 */
+      bool sub_list_changed = false;
       if (!attr_mod_sub_list(alpp, tmp_elem, EH_consumable_config_list, CE_name, ep, cmd,
-                             sub_command, attr_name, object_name, 0, nullptr)) {
+                             sub_command, attr_name, object_name, 0, &sub_list_changed)) {
          lFreeElem(&tmp_elem);
          DRETURN(STATUS_EUNKNOWN);
       }
@@ -1926,6 +2043,12 @@ attr_mod_threshold(lList **alpp, lListElem *ep, lListElem *new_ep, ocs::gdi::Com
          lFreeElem(&tmp_elem);
          DRETURN(STATUS_EUNKNOWN);
       }
+
+      // a value list written back unchanged, or a consumable changed, keeps the queue versions (CS-3712)
+      const bool restricted = sub_list_changed &&
+                              host_complex_values_restricted(lGetList(new_ep, EH_consumable_config_list),
+                                                             lGetList(tmp_elem, EH_consumable_config_list),
+                                                             master_centry_list);
 
       // an RSMAP written as a bare amount gets the ids 0 to amount-1 here - has to happen before
       // the resources are debited below, which books the utilization per id
@@ -2031,6 +2154,9 @@ attr_mod_threshold(lList **alpp, lListElem *ep, lListElem *new_ep, ocs::gdi::Com
       }
 
       lFreeElem(&tmp_elem);
+
+      // only now new_ep holds the change; an error above left it as it was
+      *changed = restricted;
    }
 
    DRETURN(0);
