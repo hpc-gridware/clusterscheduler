@@ -2,6 +2,34 @@
 
 ## v9.1.10
 
+### Sharing a Resource Map Identifier with shared=N
+
+An identifier of a resource map can be shared by several jobs or tasks. Up to now this was
+configured by repeating the identifier, and with characteristics every occurrence had to repeat the
+whole list of characteristics. The new keyword `shared=N` in the brackets after an identifier says
+that N jobs or tasks can share it:
+
+```
+$ qconf -mattr exechost complex_values 'gpu=8(0[shared=4] 1[shared=4])' node01
+$ qconf -mattr exechost complex_values 'gpu=32(0-7[shared=4])' node01
+$ qconf -mattr exechost complex_values \
+     'gpu=8(0[devices=/dev/nvidia0:rw,shared=4] 1[devices=/dev/nvidia1:rw,shared=4])' node01
+```
+
+The amount counts the shared instances, so 8 identifiers with `shared=4` give an amount of 32.
+Unlike a characteristic, `shared=` may be given on a range.
+
+qconf now displays an identifier held more than once in this compact form, e.g.
+`gpu=8(0 0 0 0 1 1 1 1)` is displayed as `gpu=8(0-1[shared=4])`. Both forms are accepted as input.
+Scripts which parse the output of `qconf -se` have to expect the compact form. Classic spooling
+keeps writing the repeated identifiers, so that the spool files stay readable for earlier 9.1
+versions.
+
+`shared` is a keyword inside the brackets of a resource map: it cannot be used as the name of a
+characteristic, and it is refused in a resource map request.
+
+(Available in Gridware Cluster Scheduler only.)
+
 ### Example: Multi-Node MPI Jobs in Apptainer Containers
 
 The new directory `$SGE_ROOT/containerruntimes/apptainer` serves as an example of how to run tightly

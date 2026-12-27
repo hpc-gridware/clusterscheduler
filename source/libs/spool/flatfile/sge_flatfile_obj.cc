@@ -228,6 +228,15 @@ static spooling_field CE_host_sub_fields[] = {
    {  NoName,             11, nullptr,      false, nullptr, false, nullptr, nullptr, nullptr}
 };
 
+/* host level consumables in classic spooling: an RSMAP id held more than once is repeated
+ * instead of written as id[shared=N], so that the spool files stay readable for older releases */
+static spooling_field CE_host_spool_sub_fields[] = {
+   {  CE_name,            11, "name",    false, nullptr, false, nullptr, nullptr, nullptr},
+   {  CE_stringval,       11, "value",   false, nullptr, false, nullptr, read_CE_stringval_host,
+      write_CE_stringval_host_spool},
+   {  NoName,             11, nullptr,      false, nullptr, false, nullptr, nullptr, nullptr}
+};
+
 static spooling_field RUE_sub_fields[] = {
    {  RUE_name,           11, nullptr,   false, nullptr, false, nullptr, nullptr, nullptr},
    {  RUE_utilized_now,   11, nullptr,   false, nullptr, false, nullptr, nullptr, nullptr},
@@ -696,7 +705,9 @@ spooling_field *sge_build_EH_field_list(bool spool, bool to_stdout,
 
    create_spooling_field(&fields[count++], EH_name, 21, "hostname", false, nullptr, false, nullptr, nullptr, nullptr);
    create_spooling_field(&fields[count++], EH_scaling_list, 21, "load_scaling", false, HS_sub_fields, false, &qconf_sub_name_value_comma_sfi, nullptr, nullptr);
-   create_spooling_field(&fields[count++], EH_consumable_config_list, 21, "complex_values", false, CE_host_sub_fields, false, &qconf_sub_name_value_comma_sfi, nullptr, nullptr);
+   create_spooling_field(&fields[count++], EH_consumable_config_list, 21, "complex_values", false,
+                         spool ? CE_host_spool_sub_fields : CE_host_sub_fields, false,
+                         &qconf_sub_name_value_comma_sfi, nullptr, nullptr);
    
    if (getenv("MORE_INFO")) {
       create_spooling_field(&fields[count++], EH_resource_utilization, 21, "complex_values_actual", false, RUE_sub_fields, false, &qconf_sub_name_value_comma_sfi, nullptr, nullptr);

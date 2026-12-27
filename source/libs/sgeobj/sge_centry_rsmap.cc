@@ -236,17 +236,20 @@ const char *const RSMAP_REQUEST_PARAM_SCOPE    = "scope";
 const char *const RSMAP_REQUEST_PARAM_DISTINCT = "distinct";
 const char *const RSMAP_REQUEST_PARAM_BIND     = "bind";
 
+const char *const RSMAP_PARAM_SHARED = "shared";
+
 const char *const RSMAP_REQUEST_PARAM_SCOPE_HOST = "host";
 const char *const RSMAP_REQUEST_PARAM_SCOPE_JOB  = "job";
 
 /**
- * Is this the name of a parameter of a resource map request?
+ * Is this the name of a parameter of a resource map request or of the shared= keyword?
  *
  * The names are keywords inside the brackets of a resource map: a parameter which is not one of
  * them names a characteristic to match, so a characteristic of one of these names could never be
  * matched. They are therefore refused as characteristic names in the resource map definition, see
  * centry_check_rsmap_characteristics(). A complex of such a name is allowed and is an ordinary
- * resource outside the brackets.
+ * resource outside the brackets. shared= belongs to the definition of a resource map and is
+ * refused in a request.
  *
  * @param name  a parameter or complex name
  * @return      true if the name is one of the reserved parameter names
@@ -260,7 +263,8 @@ centry_rsmap_is_reserved_param(const char *name) {
           strcmp(name, RSMAP_REQUEST_PARAM_SAME) == 0 ||
           strcmp(name, RSMAP_REQUEST_PARAM_SCOPE) == 0 ||
           strcmp(name, RSMAP_REQUEST_PARAM_DISTINCT) == 0 ||
-          strcmp(name, RSMAP_REQUEST_PARAM_BIND) == 0;
+          strcmp(name, RSMAP_REQUEST_PARAM_BIND) == 0 ||
+          strcmp(name, RSMAP_PARAM_SHARED) == 0;
 }
 
 /**
@@ -535,6 +539,14 @@ centry_rsmap_check_request_params(lList **answer_list, const lListElem *centry,
             answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
                                     MSG_RSMAP_PARAM_BAD_VALUE_SSS, name, param_name.c_str(),
                                     param_value.c_str());
+            ret = false;
+         }
+
+         // shared= says in the definition of a resource map how many jobs or tasks can share an
+         // id. A request has nothing to say about it.
+         if (param_name == RSMAP_PARAM_SHARED) {
+            answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
+                                    MSG_RSMAP_PARAM_DEFINITION_ONLY_SS, name, param_name.c_str());
             ret = false;
          }
 

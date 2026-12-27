@@ -70,5 +70,7 @@
 #define MSG_RSMAP_TOOMANYIDS_SSUU            _MESSAGE(62028, _("RSMAP " SFQ " value " SFQ " has amount " sge_u32 ", which exceeds the limit of " sge_u32 " ids"))
 // CS-3484: the first field of an object is a number field without a value
 #define MSG_FLATFILE_NOVALUE_S               _MESSAGE(62029, _("attribute " SFQ " has no value"))
+#define MSG_RSMAP_SHARED_BAD_VALUE_SSS       _MESSAGE(62042, _("RSMAP " SFQ " id " SFQ ": shared=" SFQ " is not valid, it must be a number greater than 0"))
+#define MSG_RSMAP_SHARED_REPEATED_SS         _MESSAGE(62043, _("RSMAP " SFQ " id " SFQ ": an id given with shared= must appear only once"))
 
 // clang-format on

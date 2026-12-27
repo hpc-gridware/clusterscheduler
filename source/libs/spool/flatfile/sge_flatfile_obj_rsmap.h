@@ -41,3 +41,5 @@ int read_CE_stringval_host(lListElem *ep, int nm, const char *buf,
 
 int write_CE_stringval_host(const lListElem *ep, int nm, dstring *buffer,
                             lList **alp);
+
+int write_CE_stringval_host_spool(const lListElem *ep, int nm, dstring *buffer, lList **alp);
