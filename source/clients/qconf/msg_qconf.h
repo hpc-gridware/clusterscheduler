@@ -47,6 +47,8 @@
 #define MSG_QCONF_GIVENOBJECTINSTANCEINCOMPLETE_S     _MESSAGE(5007, _("Given object_instance " SFQ " is incomplete"))
 #define MSG_QCONF_MODIFICATIONOFHOSTNOTSUPPORTED_S    _MESSAGE(5008, _("Modification of host " SFQ " not supported"))
 #define MSG_QCONF_POSITIVE_SHARE_VALUE                _MESSAGE(5009, _("share value must be positive"))
+// CS-3720: -dattr and -Dattr on an attribute that holds a single value (same ID as in 9.2)
+#define MSG_QCONF_DATTRNOLIST_S                       _MESSAGE(5030, _("denied: " SFQ " holds a single value, entries can only be removed from a list; use -mattr or -rattr to change it"))
 
 #define MSG_ACL_USERINACL_SS                          _MESSAGE(5050, _(SFQ " is already in access list " SFQ))
 #define MSG_ACL_CANTADDTOACL_SS                       _MESSAGE(5051, _("can't add " SFQ " to access list " SFQ))

@@ -6768,56 +6768,74 @@ qconf_is_manager_on_admin_host(const char *user, const char *host) {
    DRETURN(0);
 }
 
-/****** src/qconf_modify_attribute() ******************************************
-*  NAME
-*     qconf_modify_attribute() -- sends a modify request to the master 
-*
-*  SYNOPSIS
-*
-*     static int qconf_modify_attribute(lList **alpp, int from_file,
-*                                        char ***spp, int sub_command,
-*                                        struct object_info_entry *info_entry); 
-*
-*
-*  FUNCTION
-*     The function performs a SGE_GDI_MOD request to the qmaster.
-*     It will get all necessary infomation from commandline or
-*     file. 
-*     Depending on the parameters specified, the function will
-*     modify only parts of an object. It is possible to address
-*     only parts of a sublist of an object.
-*     
-*
-*  INPUTS
-*     alpp        - reference to an answer list where the master will
-*                 store necessary messages for the user 
-*
-*     from_file   - if set to 1 then the next commandline parameter 
-*                   (stored in spp) will contain a filename. 
-*                   This file contains the 
-*                   attributes which should be modified 
-*
-*     spp         - pending list of commandline parameter
-*
-*     epp         - this reference will contain the reduced
-*                   element which will be parsed from commandline or file
-*                   after this function was called
-*
-*     sub_command - bitmask which will be added to the "command"
-*                   parameter of the ocs::gdi::Client::sge_gdi-request:
-*        SGE_GDI_CHANGE - modify sublist elements
-*        SGE_GDI_APPEND - add elements to a sublist
-*        SGE_GDI_REMOVE - remove sublist elements
-*        SGE_GDI_SET - replace the complete sublist
-*
-*     info_entry -  pointer to a structure with function 
-*                   pointers, string pointers, and CULL names
-*
-*  RESULT
-*     [alpp] Masters answer for the gdi request
-*     1 for error
-*     0 for success
-******************************************************************************/
+/**
+ * @brief Find the first attribute read from which -dattr and -Dattr cannot remove entries
+ *
+ * Entries can be removed from a list only. In a cluster queue every attribute is a list of values per host or
+ * host group, so there the value has to be a list. The "when" of a checkpointing environment is a string of
+ * flag letters, which qmaster removes letter by letter. Before CS-3720 qmaster set an attribute holding a
+ * single value to the value given.
+ *
+ * @param ep the attributes as read
+ * @param fields the fields read, terminated by NoName
+ * @param info_entry the object type
+ * @return the configuration name of the attribute, nullptr when entries can be removed from every attribute read
+ */
+static const char *
+qconf_attr_not_removable(const lListElem *ep, const int *fields, const object_info_entry *info_entry) {
+   const lDescr *descr = lGetElemDescr(ep);
+   for (int i = 0; fields[i] != NoName; i++) {
+      const int nm = fields[i];
+      if (nm == info_entry->nm_name ||
+          (info_entry->target == ocs::gdi::Target::TargetValue::SGE_CK_LIST && nm == CK_when)) {
+         continue;
+      }
+      const int pos = lGetPosInDescr(descr, nm);
+      if (pos < 0) {
+         continue;
+      }
+      bool removable = mt_get_type(descr[pos].mt) == lListT;
+      if (removable && info_entry->target == ocs::gdi::Target::TargetValue::SGE_CQ_LIST) {
+         // an element holds the host or host group and the value; a NONE list holds none
+         const lListElem *first = lFirst(lGetList(ep, nm));
+         if (first != nullptr) {
+            const lDescr *first_descr = lGetElemDescr(first);
+            for (int f = 0; first_descr[f].nm != NoName; f++) {
+               const int type = mt_get_type(first_descr[f].mt);
+               if (type != lHostT) {
+                  removable = type == lListT;
+               }
+            }
+         }
+      }
+      if (!removable) {
+         for (const spooling_field *field = info_entry->fields; field->nm != NoName; field++) {
+            if (field->nm == nm) {
+               return field->name;
+            }
+         }
+         return "?";
+      }
+   }
+   return nullptr;
+}
+
+/**
+ * @brief Send a modify request for parts of an object to qmaster
+ *
+ * Performs a SGE_GDI_MOD request. The attributes are read from the command line or from a file. Depending on
+ * the parameters only parts of an object are modified, also only parts of a sub-list of an object.
+ *
+ * @param alpp receives qmaster's answer for the request, or the reason why it was not sent
+ * @param from_file if 1, the next command line parameter (in @p spp) names a file holding the attributes to modify
+ * @param spp the pending command line parameters
+ * @param epp receives the reduced element parsed from the command line or the file
+ * @param sub_command added to the GDI command: SGE_GDI_CHANGE modifies sub-list elements, SGE_GDI_APPEND adds
+ *                    elements to a sub-list, SGE_GDI_REMOVE removes sub-list elements (refused for an attribute
+ *                    holding a single value, CS-3720), SGE_GDI_SET replaces the complete sub-list
+ * @param info_entry the object type: function pointers, strings and CULL names
+ * @return 1 on an error, 0 on success
+ */
 static int qconf_modify_attribute(lList **alpp, int from_file, char ***spp,
                                   lListElem **epp, ocs::gdi::SubCommand::SubCmd sub_command,
                                   struct object_info_entry *info_entry) 
@@ -7016,6 +7034,18 @@ static int qconf_modify_attribute(lList **alpp, int from_file, char ***spp,
       }
    }
    
+   // entries can only be removed from a list (CS-3720)
+   if (sub_command & ocs::gdi::SubCommand::SGE_GDI_REMOVE) {
+      const char *attr = qconf_attr_not_removable(*epp, fields, info_entry);
+      if (attr != nullptr) {
+         answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_QCONF_DATTRNOLIST_S, attr);
+         lFreeElem(epp);
+         lFreeWhat(&what);
+         lFreeList(&qlp);
+         DRETURN(1);
+      }
+   }
+
    if (info_entry->pre_gdi_function == nullptr ||
       info_entry->pre_gdi_function(qlp, alpp)) {
       *alpp = ocs::gdi::Client::sge_gdi(info_entry->target, ocs::gdi::Command::SGE_GDI_MOD, sub_command, &qlp,
