@@ -103,9 +103,6 @@ namespace {
       static constexpr auto name = UU_name;                              ///< the key field
       static constexpr auto oticket = UU_oticket;                        ///< override tickets
       static constexpr auto fshare = UU_fshare;                          ///< functional shares
-      static constexpr auto usage = UU_usage;                            ///< the usage list
-      static constexpr auto version = UU_version;                        ///< the usage version
-      static constexpr auto project = UU_project;                        ///< the per project usage
       static constexpr auto consider = UU_consider_with_categories;      ///< used by categories
       static constexpr int filter = RQR_filter_users;                    ///< the resource quota filter
       static constexpr ev_event add_event = sgeE_USER_ADD;               ///< the add event
@@ -120,9 +117,6 @@ namespace {
       static constexpr auto name = PR_name;                              ///< the key field
       static constexpr auto oticket = PR_oticket;                        ///< override tickets
       static constexpr auto fshare = PR_fshare;                          ///< functional shares
-      static constexpr auto usage = PR_usage;                            ///< the usage list
-      static constexpr auto version = PR_version;                        ///< the usage version
-      static constexpr auto project = PR_project;                        ///< the per project usage
       static constexpr auto consider = PR_consider_with_categories;      ///< used by categories
       static constexpr int filter = RQR_filter_projects;                 ///< the resource quota filter
       static constexpr ev_event add_event = sgeE_PROJECT_ADD;            ///< the add event
@@ -193,6 +187,8 @@ project_verify_references(const ocs::tom::ConstElement<ocs::tom::PR> project, oc
 
 /** @brief Apply the attribute changes to a user or a project
  *
+ * The share tree usage (usage, project) is never taken from @p ep; see the comment in the body.
+ *
  * @tparam F UserFields or ProjectFields
  * @param alpp receives messages for the caller
  * @param modp the object to change, an empty one on add
@@ -260,17 +256,12 @@ ocs_userprj_mod(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<t
       }
    }
 
-   /* ---- UP_usage */
-   if (ep.template has<F::usage>()) {
-      modp.template set<F::usage>(ep.template get<F::usage>().clone("usage"));
-      modp.template add<F::version>(1);
-   }
-
-   /* ---- UP_project */
-   if (ep.template has<F::project>()) {
-      modp.template set<F::project>(ep.template get<F::project>().clone("project"));
-      modp.template add<F::version>(1);
-   }
+   /*
+    * UP_usage and UP_project are not taken from the request (CS-3728). They are spool-only fields: qconf neither
+    * shows nor accepts them, but the object it sends is built with the full descriptor, so both fields are always
+    * present and empty. Taking them over reset the accumulated share tree usage on every modify. Usage changes only
+    * through accounting, decay and qconf -clearusage, which has its own path.
+    */
 
    if constexpr (user_flag) {
       /* ---- UU_default_project */
