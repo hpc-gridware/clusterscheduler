@@ -790,7 +790,9 @@ attr_mod_obj_binding(lList **alpp, lListElem *new_ar, const lListElem *ar) {
  *
  * Modifies the sub-list @p attribute_name of @p this_elem as @p reduced_elem says; @p sub_cmd defines how the
  * changes are applied. For a list valued attribute (@p subsub_key is not NoName) each host's value list is merged
- * by attr_mod_sub_list(), otherwise the value is replaced. Errors are reported in @p answer_list.
+ * by attr_mod_sub_list(), otherwise the value is replaced. An entry of a complex entry list without a value only
+ * names an entry to remove: for any other change it is refused, before anything is modified (CS-3718). Errors
+ * are reported in @p answer_list.
  *
  * @param this_elem the cluster queue to change, CQ_Type
  * @param answer_list the answer list, AN_Type
@@ -822,6 +824,19 @@ cqueue_mod_sublist(lListElem *this_elem, lList **answer_list, lListElem *reduced
       lList *mod_list = lGetPosList(reduced_elem, pos);
       lList *org_list = lGetListRW(this_elem, attribute_name);
       lListElem *mod_elem;
+
+      if (sublist_value_name == ACELIST_value && !(sub_cmd & ocs::gdi::SubCommand::SGE_GDI_REMOVE)) {
+         for_each_rw(mod_elem, mod_list) {
+            const lListElem *ce;
+            for_each_ep(ce, lGetList(mod_elem, ACELIST_value)) {
+               if (lGetString(ce, CE_stringval) == nullptr) {
+                  ERROR(MSG_CQUEUE_CEVALUEMISSING_SS, lGetString(ce, CE_name), attribute_name_str);
+                  answer_list_add(answer_list, SGE_EVENT, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR);
+                  DRETURN(false);
+               }
+            }
+         }
+      }
 
       /* 
        * Delete all configuration lists except the default-configuration

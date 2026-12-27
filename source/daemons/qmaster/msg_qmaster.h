@@ -728,5 +728,8 @@
 
 // CS-3584: an unknown month name in a year calendar (same ID as in 9.2)
 #define MSG_PARSE_XISNOTAMONTH_S                   _MESSAGE(34044, _(SFQ " is not a month"))
+// CS-3718: an entry of a queue's complex entry list without a value is only good for naming an entry to remove
+// (same ID as in 9.2)
+#define MSG_CQUEUE_CEVALUEMISSING_SS               _MESSAGE(34052, _("denied: " SFQ " in " SFQ " has no value, write it as name=value"))
 
 // clang-format on

@@ -262,6 +262,9 @@ privileges. Find a description of *wc_queue_list* in xxqs_name_sxx_types(1).
 ## -dattr *obj_spec* *attr_name* *val* *obj_instance*
 Allows deleting specifications in a single configuration list attribute in multiple instances of an object with a
 single command. Find more information concerning *obj_spec* and *obj_instance* in the description of `-aattr`.
+*val* names the entries to be removed. In an attribute holding *name=value* pairs an entry can be named by its name
+alone (e.g., `mem_used,mem_free` for *load_thresholds*); for the queue a name without a value is accepted by
+`-dattr` only.
 
 ## -Dattr *obj_spec* *fname* *obj_instance*, ...
 Deletes attributes from an object. Similar to `-dattr` (see below) but the definition of the list

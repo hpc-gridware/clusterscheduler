@@ -32,9 +32,12 @@
  ************************************************************************/
 /*___INFO__MARK_END__*/
 
+#include <cctype>
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <string>
+#include <vector>
 
 #include "uti/sge_hostname.h"
 #include "uti/sge_log.h"
@@ -1232,30 +1235,88 @@ object_parse_list_from_string(lListElem *this_elem, lList **answer_list,
    DRETURN(ret);
 }
 
+/**
+ * @brief Parse a complex entry list and store it in the cluster queue attribute
+ *
+ * The entries are separated by commas or blanks. Each entry is a `name=value` pair, as in a complex
+ * request, or a name alone, which gives an entry without a value: qconf -dattr names the entries to
+ * remove that way, and qmaster refuses such an entry for every other change. An entry with an empty name
+ * or an empty value is an error, so is a text without entries. `NONE` or `UNDEFINED` as the first entry
+ * stands for an empty list.
+ *
+ * The entries used to be read as alternating names and values, split at blanks, commas and `=`, so that
+ * `a,b` became the entry `a=b` (CS-3718). Blanks around the `=` of an entry are still accepted
+ * (`np_load_avg = 1.75`), as that reading accepted them.
+ *
+ * @param this_elem the attribute element whose value is set
+ * @param answer_list receives the parse error
+ * @param name the field of @p this_elem that gets the list (CE_Type)
+ * @param string the text to parse
+ * @return true on success, false on a parse error
+ */
 bool
 object_parse_celist_from_string(lListElem *this_elem, lList **answer_list, int name, const char *string) {
    DENTER(TOP_LAYER);
-   static int rule[] = {CE_name, CE_stringval, 0};
-   bool ret = true;
 
-   if (this_elem != nullptr && string != nullptr) {
-      lList *tmp_list = nullptr;
-      int pos = lGetPosViaElem(this_elem, name, SGE_NO_ABORT);
-
-      if (!cull_parse_definition_list((char *) string, &tmp_list, "", CE_Type, rule)) {
-         lSetPosList(this_elem, pos, tmp_list);
-      } else {
-         lFreeList(&tmp_list);
-         answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_ERRORPARSINGVALUEFORNM_S,
-                                 string);
-         ret = false;
-      }
-   } else {
+   if (this_elem == nullptr || string == nullptr) {
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_ERRORPARSINGVALUEFORNM_S,
                               "<null>");
-      ret = false;
+      DRETURN(false);
    }
-   DRETURN(ret);
+   const int pos = lGetPosViaElem(this_elem, name, SGE_NO_ABORT);
+
+   // drop the blanks around each '=', so that "name = value" is one entry
+   std::string text;
+   for (const char *cp = string; *cp != '\0'; ++cp) {
+      if (std::isspace(static_cast<unsigned char>(*cp))) {
+         const char *next = cp;
+         while (std::isspace(static_cast<unsigned char>(*next))) {
+            ++next;
+         }
+         if (*next == '=' || (!text.empty() && text.back() == '=')) {
+            cp = next - 1;
+            continue;
+         }
+      }
+      text += *cp;
+   }
+
+   // split into entries at blanks and commas
+   static const char *const separators = " ,\t\n\f\r\v";
+   std::vector<std::string> entries;
+   size_t start = text.find_first_not_of(separators);
+   while (start != std::string::npos) {
+      const size_t end = text.find_first_of(separators, start);
+      entries.emplace_back(text.substr(start, end == std::string::npos ? std::string::npos : end - start));
+      start = end == std::string::npos ? std::string::npos : text.find_first_not_of(separators, end);
+   }
+   if (entries.empty()) {
+      answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_ERRORPARSINGVALUEFORNM_S,
+                              string);
+      DRETURN(false);
+   }
+   if (strcasecmp(entries.front().c_str(), NONE_STR) == 0 || strcasecmp(entries.front().c_str(), "UNDEFINED") == 0) {
+      lSetPosList(this_elem, pos, nullptr);
+      DRETURN(true);
+   }
+
+   lList *list = lCreateList("", CE_Type);
+   for (const std::string &entry : entries) {
+      const size_t equal = entry.find('=');
+      const std::string entry_name = entry.substr(0, equal);
+      if (entry_name.empty() || (equal != std::string::npos && equal + 1 == entry.size())) {
+         lFreeList(&list);
+         answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_ERRORPARSINGVALUEFORNM_S,
+                                 string);
+         DRETURN(false);
+      }
+      lListElem *ce = lAddElemStr(&list, CE_name, entry_name.c_str(), CE_Type);
+      if (equal != std::string::npos) {
+         lSetString(ce, CE_stringval, entry.substr(equal + 1).c_str());
+      }
+   }
+   lSetPosList(this_elem, pos, list);
+   DRETURN(true);
 }
 
 bool
