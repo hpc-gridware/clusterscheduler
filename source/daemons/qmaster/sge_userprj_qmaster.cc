@@ -77,6 +77,24 @@ static int
 do_add_auto_user(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lListElem *, lList **, monitoring_t *monitor);
 
 
+/** @brief Apply one attribute change to a user or a project
+ *
+ * The modifier of users (UU_Type) and projects (PR_Type), called from the generic GDI add/modify framework.
+ *
+ * @param packet the client request
+ * @param task the GDI task being answered
+ * @param alpp receives messages for the caller
+ * @param modp the object to change, an empty one on add
+ * @param ep the object holding the new values
+ * @param add 1 for add, 0 for modify
+ * @param ruser the requesting user
+ * @param rhost the requesting host
+ * @param object the table entry for this object type
+ * @param cmd the command being executed
+ * @param sub_command what kind of modification this is
+ * @param monitor for monitoring qmaster threads
+ * @return 0 on success, an error status otherwise
+ */
 int
 userprj_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lList **alpp, lListElem *modp, lListElem *ep, int add, const char *ruser,
             const char *rhost, gdi_object_t *object,
@@ -95,7 +113,6 @@ userprj_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lList **alpp, lListE
    int obj_version;
    int obj_project;
    const lList *master_userset_list = *ocs::DataStore::get_master_list(SGE_TYPE_USERSET);
-   const lList *obj_master_list;
 
    DENTER(TOP_LAYER);
 
@@ -108,7 +125,6 @@ userprj_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lList **alpp, lListE
       obj_usage = UU_usage;
       obj_version = UU_version;
       obj_project = UU_project;
-      obj_master_list = *ocs::DataStore::get_master_list(SGE_TYPE_USER);
    } else {
       // project
       obj_name = MSG_OBJ_PRJ;
@@ -118,7 +134,6 @@ userprj_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lList **alpp, lListE
       obj_usage = PR_usage;
       obj_version = PR_version;
       obj_project = PR_project;
-      obj_master_list = *ocs::DataStore::get_master_list(SGE_TYPE_PROJECT);
    }
 
    /* ---- UP_name */
@@ -129,9 +144,20 @@ userprj_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lList **alpp, lListE
          answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
          goto Error;
       }
-      /* may not add user/project with same name as an existing project/user */
-      if (lGetElemStr(obj_master_list, obj_key, userprj)) {
-         ERROR(MSG_UP_ALREADYEXISTS_SS, obj_name, userprj);
+      /*
+       * Users and projects share one namespace (sge_user(5), sge_project(5)): the share tree resolves
+       * a node name to a project first, so a user named like a project could never be a leaf. Hence a
+       * user may not take the name of a project and a project not the name of a user. The own type
+       * needs no check, the generic existence check refuses an add of an existing name before.
+       */
+      bool other_exists;
+      if (user_flag) {
+         other_exists = lGetElemStr(*ocs::DataStore::get_master_list(SGE_TYPE_PROJECT), PR_name, userprj) != nullptr;
+      } else {
+         other_exists = lGetElemStr(*ocs::DataStore::get_master_list(SGE_TYPE_USER), UU_name, userprj) != nullptr;
+      }
+      if (other_exists) {
+         ERROR(MSG_UP_ALREADYEXISTS_SS, user_flag ? MSG_OBJ_PRJ : MSG_OBJ_USER, userprj);
          answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
          goto Error;
       }

@@ -28,7 +28,9 @@ A project definition contains the following parameters:
 
 ## name
 
-The project name as defined for *project_name* in sge_types(1).
+The project name as defined for *project_name* in sge_types(1). Projects and users share one namespace: a project
+cannot be added under the name of an existing user, because a share tree node name is resolved to a project first
+(see xxqs_name_sxx_share_tree(5)).
 
 ## oticket
 
