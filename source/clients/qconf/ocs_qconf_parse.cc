@@ -35,6 +35,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <cerrno>
+#include <vector>
 #include <cctype>
 #include <fnmatch.h>
 #include <string>
@@ -126,6 +127,47 @@ static int qconf_is_manager_on_admin_host(const char *user, const char *host);
 
 static const char *write_attr_tmp_file(const char *name, const char *value, 
                                        const char *delimiter, dstring *error_message);
+
+/**
+ * @brief The list a user or project modify sends to qmaster, without the share tree usage (CS-3728)
+ *
+ * qconf neither shows the usage fields of a user or project nor reads them back, but an object read from a file or
+ * from the editor buffer has the full descriptor, so these fields are present and empty. qmaster takes over every
+ * field that is present, which reset the accumulated share tree usage on every modify. The list sent therefore has a
+ * reduced descriptor without them. qconf -clearusage sends the full object on purpose and does not use this.
+ *
+ * @param name the name of the list
+ * @param ep the object to send; freed here, its copy is in the returned list
+ * @param descr UU_Type or PR_Type
+ * @param usage_nm UU_usage or PR_usage
+ * @param project_nm UU_project or PR_project
+ * @param time_stamp_nm UU_usage_time_stamp or PR_usage_time_stamp
+ * @return the list to send, holding the one object
+ */
+static lList *
+qconf_userprj_mod_list(const char *name, lListElem *ep, const lDescr *descr, const int usage_nm, const int project_nm,
+                       const int time_stamp_nm) {
+   DENTER(TOP_LAYER);
+
+   lList *full = lCreateList(name, descr);
+   lAppendElem(full, ep);
+
+   std::vector<int> names;
+   for (int i = 0; descr[i].nm != NoName; i++) {
+      const int nm = descr[i].nm;
+      if (nm != usage_nm && nm != project_nm && nm != time_stamp_nm) {
+         names.push_back(nm);
+      }
+   }
+   names.push_back(NoName);
+
+   lEnumeration *what = lIntVector2What(descr, names.data());
+   lList *lp = lSelect(name, full, nullptr, what);
+   lFreeWhat(&what);
+   lFreeList(&full);
+
+   DRETURN(lp);
+}
 
 /***************************************************************************/
 static char **sge_parser_get_next(char **arg)
@@ -3566,8 +3608,7 @@ int sge_parse_qconf(char *argv[])
          } else {
             lFreeList(&lp);
             /* send it to qmaster */
-            lp = lCreateList("User list to modify", UU_Type); 
-            lAppendElem(lp, newep);
+            lp = qconf_userprj_mod_list("User list to modify", newep, UU_Type, UU_usage, UU_project, UU_usage_time_stamp);
             alp = ocs::gdi::Client::sge_gdi(ocs::gdi::Target::SGE_UU_LIST, ocs::gdi::Command::SGE_GDI_MOD, ocs::gdi::SubCommand::SGE_GDI_SUB_NONE, &lp, nullptr, nullptr);
             aep = lFirst(alp);
             answer_exit_if_not_recoverable(aep);
@@ -3628,8 +3669,7 @@ int sge_parse_qconf(char *argv[])
 
          /* send it to qmaster */
          lFreeList(&lp);
-         lp = lCreateList("Project list to modify", PR_Type); 
-         lAppendElem(lp, newep);
+         lp = qconf_userprj_mod_list("Project list to modify", newep, PR_Type, PR_usage, PR_project, PR_usage_time_stamp);
          alp = ocs::gdi::Client::sge_gdi(ocs::gdi::Target::SGE_PR_LIST, ocs::gdi::Command::SGE_GDI_MOD, ocs::gdi::SubCommand::SGE_GDI_SUB_NONE, &lp, nullptr, nullptr);
          sge_parse_return |= show_answer_list(alp);
          
@@ -3721,8 +3761,7 @@ int sge_parse_qconf(char *argv[])
 
          /* send it to qmaster */
          lFreeList(&lp);
-         lp = lCreateList("User list to modify", UU_Type); 
-         lAppendElem(lp, newep);
+         lp = qconf_userprj_mod_list("User list to modify", newep, UU_Type, UU_usage, UU_project, UU_usage_time_stamp);
          alp = ocs::gdi::Client::sge_gdi(ocs::gdi::Target::SGE_UU_LIST, ocs::gdi::Command::SGE_GDI_MOD, ocs::gdi::SubCommand::SGE_GDI_SUB_NONE, &lp, nullptr, nullptr);
          aep = lFirst(alp);
          answer_exit_if_not_recoverable(aep);
@@ -3824,8 +3863,7 @@ int sge_parse_qconf(char *argv[])
          lFreeList(&lp);
          
          /* send it to qmaster */
-         lp = lCreateList("Project list to modify", PR_Type); 
-         lAppendElem(lp, newep);
+         lp = qconf_userprj_mod_list("Project list to modify", newep, PR_Type, PR_usage, PR_project, PR_usage_time_stamp);
          alp = ocs::gdi::Client::sge_gdi(ocs::gdi::Target::SGE_PR_LIST, ocs::gdi::Command::SGE_GDI_MOD, ocs::gdi::SubCommand::SGE_GDI_SUB_NONE, &lp, nullptr, nullptr);
          sge_parse_return |= show_answer_list(alp);
          
