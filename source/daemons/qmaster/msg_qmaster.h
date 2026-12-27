@@ -732,4 +732,7 @@
 // (same ID as in 9.2)
 #define MSG_CQUEUE_CEVALUEMISSING_SS               _MESSAGE(34052, _("denied: " SFQ " in " SFQ " has no value, write it as name=value"))
 
+// CS-3710: a request carries the qmaster's own Munge sender identity - a reflected answer credential
+#define MSG_QMASTER_REFLECTEDCREDENTIAL_SS         _MESSAGE(34045, _("rejecting a request from host " SFQ " component " SFQ " that carries the qmaster's own credential (a reflected answer or event credential)"))
+
 // clang-format on

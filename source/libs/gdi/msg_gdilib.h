@@ -90,6 +90,8 @@
 #define MSG_GDI_GETGRGIDXFAILEDERRORX_U                  _MESSAGE(43120, _("unable to resolve group name for group ID, " sge_u32))
 #define MSG_GDI_SENDINGGDIREQUESTFAILED                  _MESSAGE(43121, _("failed sending gdi request"))
 #define MSG_GDI_RECEIVEGDIREQUESTFAILED_US               _MESSAGE(43122, _("failed receiving gdi request response for mid=" sge_u32 " (" SFN4 ")."))
+// CS-3710: an answer whose Munge credential does not identify the qmaster on the master host
+#define MSG_GDI_RECEIVEDANSWERFROMNONMASTER_SSS          _MESSAGE(43123, _("discarding a gdi answer whose credential (component " SFQ ", host " SFQ ") is not the qmaster credential of the master host " SFQ))
 #define MSG_GDI_REQUESTFORMATERROR                       _MESSAGE(43124, _("format error while packing gdi request"))
 #define MSG_GDI_UNEXPECTEDERRORWHILEPACKINGGDIREQUEST    _MESSAGE(43125, _("unexpected error while packing gdi request"))
 #define MSG_GDI_ERRORUNPACKINGGDIREQUEST_SSUS            _MESSAGE(43126, _("error unpacking gdi request from %s/%s/" sge_u32 ": " SFN))

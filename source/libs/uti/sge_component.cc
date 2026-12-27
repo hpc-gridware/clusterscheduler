@@ -1236,6 +1236,23 @@ component_get_auth_info() {
    // CS-3499: asked before the mutex is taken, the first call reads the bootstrap file, which logs its errors
    const bool use_munge = ocs::Bootstrap::has_security_mode(ocs::Bootstrap::BS_SEC_MODE_MUNGE);
 
+   // CS-3710: in Munge mode the payload is bound to its sender (program name + host) so a receiver
+   // can reject a credential replayed in the wrong direction. Both values are read before the
+   // mutex is taken: component_get_qualified_hostname() locks the same non-recursive mutex and
+   // would otherwise deadlock. They are constant for the life of the process.
+   const char *sender_prog = nullptr;
+   const char *sender_host = nullptr;
+   if (use_munge) {
+      sender_prog = component_get_component_name();
+      sender_host = component_get_qualified_hostname();
+      if (sender_prog == nullptr) {
+         sender_prog = "";
+      }
+      if (sender_host == nullptr) {
+         sender_host = "";
+      }
+   }
+
    sge_mutex_lock(COMPONENT_MUTEX_NAME, __func__, __LINE__, &component_ts0_data.mutex);
    sge_component_user_t *user = &component_ts0_data.users[component_ts0_data.current_user];
 
@@ -1300,9 +1317,21 @@ component_get_auth_info() {
          // we need to encode the auth info in every call to this function
          // even if the user information and the payload will never change
          // munge certificates are valid for a limited time only and for a single use
+         //
+         // CS-3710: bind the credential to its sender by appending the program name and host to the
+         // payload that is signed by Munge. This is done here (not in the cached base payload) so the
+         // sender identity always reflects the current security mode and the non-Munge format stays
+         // unchanged. The receiver finds the two values as the last two tokens of the payload.
+         constexpr char sep = static_cast<char>(0xff);
+         std::string munge_payload = *user->unencoded_auth_info;
+         munge_payload += sep;
+         munge_payload += sender_prog;
+         munge_payload += sep;
+         munge_payload += sender_host;
+
          char *munge_auth_info = nullptr;
          const munge_err_t err = ocs::uti::Munge::munge_encode_func(&munge_auth_info, nullptr,
-            user->unencoded_auth_info->c_str(), static_cast<int>(user->unencoded_auth_info->length() + 1));
+            munge_payload.c_str(), static_cast<int>(munge_payload.length() + 1));
          if (err != EMUNGE_SUCCESS) {
             sge_dstring_sprintf(&error_dstr, MSG_UTI_MUNGE_ENCODE_FAILED_S, ocs::uti::Munge::munge_strerror_func(err));
          } else {
@@ -1357,7 +1386,7 @@ component_get_auth_info() {
  * \param[out] grp_array Pointer to the array of supplementary group elements.
  */
 bool
-component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char *user, size_t user_len, gid_t *gid, char *group, size_t group_len, int *amount, ocs_grp_elem_t **grp_array) {
+component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char *user, size_t user_len, gid_t *gid, char *group, size_t group_len, int *amount, ocs_grp_elem_t **grp_array, char *sender_name, size_t sender_name_len, char *sender_host, size_t sender_host_len) {
    DENTER(TOP_LAYER);
 
    if (auth_info == nullptr) {
@@ -1414,6 +1443,11 @@ component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char
    const char *token;
    const char *next_token = sge_strtok_r(auth_buffer_str.c_str(), separator, &context);
    int pos = 0;
+   // CS-3710: in Munge mode two extra tokens follow the supplementary groups: the sender program
+   // name and the sender host. The leading tokens (uid, gid, user, group, amount, groups) keep their
+   // positions, so the non-Munge format is unchanged.
+   constexpr int amount_pos = 4;
+   constexpr int supp_base = 5;
    while ((token = next_token) != nullptr) {
       switch (pos) {
          case 0:
@@ -1487,21 +1521,30 @@ component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char
             }
             break;
          default:
+            // positions after the amount: first the supplementary groups, then - in Munge mode only
+            // (CS-3710) - two trailing tokens, the sender program name and the sender host
             if (amount != nullptr && grp_array != nullptr) {
-               // beginning from token 5 we will find the supplementary gids and group names
-               int idx = (pos - 5) / 2;
+               int idx = (pos - supp_base) / 2;
                if (idx < *amount) {
-                  if (pos % 2 == 1) {
+                  if ((pos - supp_base) % 2 == 0) {
                      gid_t supplementary_gid;
 
                      if (sscanf(token, gid_t_fmt, &supplementary_gid) == 1) {
-                        (*grp_array)[idx].id= supplementary_gid;
+                        (*grp_array)[idx].id = supplementary_gid;
                      } else {
                         sge_dstring_sprintf(error_dstr, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "failed parsing gid");
                         ret = false;
                      }
                   } else {
                      sge_strlcpy((*grp_array)[idx].name, token, sizeof((*grp_array)[idx].name));
+                  }
+               } else if (use_munge && pos == supp_base + 2 * (*amount)) {
+                  if (sender_name != nullptr) {
+                     sge_strlcpy(sender_name, token, sender_name_len);
+                  }
+               } else if (use_munge && pos == supp_base + 2 * (*amount) + 1) {
+                  if (sender_host != nullptr) {
+                     sge_strlcpy(sender_host, token, sender_host_len);
                   }
                } else {
                   sge_dstring_sprintf(error_dstr, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "too many IDs");
@@ -1521,11 +1564,12 @@ component_parse_auth_info(dstring *error_dstr, char *auth_info, uid_t *uid, char
    sge_free_saved_vars(context);
 
    if (ret) {
-      // beginning with v9.0.0 authinfo has to contain at least 5 token (uid, uname, git, gname, #grps)
-      if (pos < 4) {
+      // beginning with v9.0.0 authinfo has to contain at least uid, uname, gid, gname, #grps (and,
+      // in Munge mode, the sender program name and host before #grps) - CS-3710
+      if (pos < amount_pos) {
          sge_dstring_sprintf(error_dstr, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "old client tried to connect");
          ret = false;
-      } else if (amount != nullptr && (pos < (4 + (*amount) * 2))) {
+      } else if (amount != nullptr && (pos < (amount_pos + (*amount) * 2))) {
          sge_dstring_sprintf(error_dstr, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "unexpected amount of supplementary groups");
          ret = false;
       }

@@ -97,6 +97,7 @@
 #include <uti/sge_uidgid.h>
 
 #define MAX_USER_GROUP 512
+#define MAX_HOSTNAME (2*1024)
 typedef struct {
    char *head_ptr;
    char *cur_ptr;
@@ -111,6 +112,10 @@ typedef struct {
    char groupname[MAX_USER_GROUP];
    int grp_amount;
    ocs_grp_elem_t *grp_array;
+   // CS-3710: sender identity carried in the Munge auth_info (empty in non-Munge mode), used by the
+   // receiver to reject a credential replayed in the wrong direction
+   char sender_name[MAX_USER_GROUP];
+   char sender_host[MAX_HOSTNAME];
 
 } sge_pack_buffer;
 

@@ -261,7 +261,8 @@ init_packbuffer_from_buffer(sge_pack_buffer *pb, char *buf, u_long32 buflen, boo
       if (with_auth_info) {
          DSTRING_STATIC(error_dstr, MAX_STRING_SIZE);
          if (!component_parse_auth_info(&error_dstr, pb->auth_info, &pb->uid, pb->username, MAX_USER_GROUP,
-            &pb->gid, pb->groupname, MAX_USER_GROUP, &pb->grp_amount, &pb->grp_array)) {
+            &pb->gid, pb->groupname, MAX_USER_GROUP, &pb->grp_amount, &pb->grp_array,
+            pb->sender_name, MAX_USER_GROUP, pb->sender_host, MAX_HOSTNAME)) {
             ERROR(SFNMAX, sge_dstring_get_string(&error_dstr));
             DRETURN(PACK_AUTHINFO);
          }

@@ -637,6 +637,24 @@ ocs::gdi::ClientServerBase::sge_gdi_reresolve_check_user(sge_pack_buffer *pb, bo
    DRETURN(ret);
 }
 
+bool
+ocs::gdi::ClientServerBase::auth_info_sender_is(const sge_pack_buffer *pb, const char *prog, const char *host) {
+   if (pb == nullptr || prog == nullptr || host == nullptr) {
+      return false;
+   }
+   // the sender fields are only filled in Munge mode; empty values never match a real program/host
+   return strcmp(pb->sender_name, prog) == 0 && sge_hostcmp(pb->sender_host, host) == 0;
+}
+
+bool
+ocs::gdi::ClientServerBase::auth_info_sender_host_is(const sge_pack_buffer *pb, const char *host) {
+   if (pb == nullptr || host == nullptr || pb->sender_host[0] == '\0') {
+      return false;
+   }
+   // the sender host is only filled in Munge mode; an empty value never matches a real host
+   return sge_hostcmp(pb->sender_host, host) == 0;
+}
+
 #if defined(OCS_WITH_OPENSSL)
 int
 ocs::gdi::ClientServerBase::gdi_setup_tls_config(bool needs_client, bool is_server, lList **answer_list,

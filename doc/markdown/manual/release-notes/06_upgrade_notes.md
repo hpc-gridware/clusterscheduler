@@ -87,6 +87,22 @@ With the JSONL reporting file the dbwriter did not store the advance reservation
 ([CS-3666](https://hpc-gridware.atlassian.net/browse/CS-3666)). The dbwriter of 9.1.10 stores
 the advance reservation. Rows imported before the update are not changed.
 
+### Munge Authentication: Update the Whole Cluster at Once
+
+In the Munge security modes the credential a component attaches to a message now also identifies
+its sender, and the receiver checks it, so that a credential cannot be replayed in the wrong
+direction ([CS-3710](https://hpc-gridware.atlassian.net/browse/CS-3710)). The message format of
+9.1.10 and the format of earlier versions are not compatible: a component of 9.1.10 and a component
+of an older version do not accept each other's messages.
+
+A cluster which uses Munge authentication therefore cannot be updated by replacing one component
+after another while it keeps running. Shut the whole cluster down, update xxqs_name_sxx_qmaster(8),
+all execution daemons, all shadow hosts and the clients together, and start it again. Rolling
+updates are not possible with Munge authentication.
+
+Clusters which use the security mode *none* or TLS are not affected; their message format is
+unchanged, and they can be updated as before.
+
 ## v9.1.9
 
 ### JSV Protocol: What Changes for Own JSV Implementations

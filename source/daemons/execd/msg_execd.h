@@ -271,6 +271,10 @@
 #define MSG_EXECD_CONFIGLINEBREAK_S                      _MESSAGE(29250, _("the value of " SFQ " in the config file of the job contains a line break, the job is not started"))
 // CS-3709: a host that is not the master host announced the component name of the qmaster
 #define MSG_EXECD_QMASTERNAMEFROMNONMASTER_SS            _MESSAGE(29251, _("ignoring a message that announces the qmaster component name but comes from host " SFQ " instead of the master host " SFQ))
+// CS-3710: a qmaster message whose Munge credential does not identify the qmaster on the master host
+#define MSG_EXECD_QMASTERCREDMISMATCH_SS                 _MESSAGE(29252, _("ignoring a qmaster message from host " SFQ " whose credential is not the qmaster credential of the master host " SFQ))
+// CS-3710: a pe-task-start whose Munge credential does not match the sending host/component
+#define MSG_EXECD_PETASKCREDMISMATCH_SS                  _MESSAGE(29253, _("ignoring a pe task start order from host " SFQ " component " SFQ " whose credential does not match the sender"))
 
 // clang-format on
 

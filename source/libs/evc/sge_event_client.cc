@@ -2979,7 +2979,15 @@ get_event_list(sge_evc_class_t *thiz, int sync, lList **report_list, int *commli
       }
       ret = false;
    } else {
-      if (cull_unpack_list(&pb, report_list)) {
+      // CS-3710: in Munge mode require the event package to carry the qmaster's own sender identity,
+      // so a message from any other host cannot be mistaken for the qmaster's events.
+      const char *master_host = ocs::gdi::ClientBase::gdi_get_act_master_host(false);
+      if (ocs::Bootstrap::has_security_mode(ocs::Bootstrap::BS_SEC_MODE_MUNGE) &&
+          !ocs::gdi::ClientServerBase::auth_info_sender_is(&pb, prognames[QMASTER], master_host)) {
+         CRITICAL(MSG_EVC_EVENTSFROMNONMASTER_SSS, pb.sender_name, pb.sender_host,
+                  master_host != nullptr ? master_host : "");
+         ret = false;
+      } else if (cull_unpack_list(&pb, report_list)) {
          ERROR(SFNMAX, MSG_LIST_FAILEDINCULLUNPACKREPORT);
          ret = false;
       }
