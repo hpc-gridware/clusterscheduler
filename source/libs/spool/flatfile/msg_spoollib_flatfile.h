@@ -84,5 +84,11 @@
 #define MSG_FLATFILE_EMPTYJSON_S             _MESSAGE(62035, _("the JSON input " SFQ " is empty"))
 // CS-3484: the first field of an object is a number field without a value
 #define MSG_FLATFILE_NOVALUE_S               _MESSAGE(62036, _("attribute " SFQ " has no value"))
+// CS-3727: the share tree reader attaches the nodes by their id and childnodes values
+#define MSG_FLATFILE_STREE_DUPLICATEID_U     _MESSAGE(62037, _("share tree: node id " sge_u32 " is used by more than one node"))
+#define MSG_FLATFILE_STREE_UNKNOWNCHILD_UU   _MESSAGE(62038, _("share tree: node " sge_u32 " names child node " sge_u32 ", but no node has this id"))
+#define MSG_FLATFILE_STREE_TWOPARENTS_U      _MESSAGE(62039, _("share tree: node " sge_u32 " is named as child node more than once"))
+#define MSG_FLATFILE_STREE_ROOTASCHILD_U     _MESSAGE(62040, _("share tree: the root node " sge_u32 " is named as child node"))
+#define MSG_FLATFILE_STREE_UNREACHABLE_U     _MESSAGE(62041, _("share tree: node " sge_u32 " is not a child node of any node of the tree"))
 
 // clang-format on

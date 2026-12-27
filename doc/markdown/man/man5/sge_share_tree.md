@@ -32,7 +32,13 @@ The format of a share tree file is defined as follows:
 
 -   The attribute *type* defines, if a sharetree node references a user (type=0), or a project (type=1)
 
--   The attribute *childnodes* contains a comma separated list of child nodes to this node.
+-   The attribute *childnodes* contains a comma separated list of child nodes to this node, each given by its *id*,
+    or NONE.
+
+-   The first node of the file is the root node. The other nodes may follow in any order. The ids must be unique,
+    every node except the root must be named in the *childnodes* of exactly one node, and the root in none; a file
+    that breaks one of these rules is rejected. qconf(1) `-sstree` lists the nodes depth-first, each node followed
+    by its subtree, and numbers them anew from 0.
 
 -   The parameter *name* refers to an arbitrary name for the node or to a corresponding user 
     (see xxqs_name_sxx_user(5)) or project (see xxqs_name_sxx_project(5)) if the node is a leaf node of the share 

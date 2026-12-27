@@ -59,6 +59,7 @@
 #include <cstdio>
 #include <string>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -2037,6 +2038,153 @@ _spool_flatfile_read_object(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const 
    return object;
 }
 
+namespace {
+   /** @brief The share tree nodes read after the root, not yet attached to their parent (CS-3727) */
+   struct OcsTreeNodes {
+      uint32_t root_id{0};                               ///< the id of the root node
+      std::vector<ocs::tom::RawElementPtr> nodes;        ///< the nodes in file order; empty once attached
+      std::unordered_map<uint32_t, size_t> index;        ///< node id -> position in #nodes
+   };
+}
+
+/**
+ * @brief Replace the id-only child entries of a share tree node by the nodes they name, for its whole subtree
+ *
+ * A child entry names a node by its id. The node is taken out of @p tree and moved into the child list, so a
+ * node named a second time - by another parent, by itself or by a node of its own subtree - is found taken and
+ * rejected; that also rules out a cycle.
+ *
+ * @param answer_list receives the messages
+ * @param node the node whose child list is resolved
+ * @param children_row the row of the share tree's recursion field
+ * @param id_nm the field holding the node id
+ * @param tree the nodes not yet attached
+ * @return true if the subtree was attached; false after an error was added to @p answer_list
+ */
+static bool
+ocs_spool_link_tree_node(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::RawElement node,
+                         const spooling_field &children_row, const int id_nm, OcsTreeNodes &tree) {
+   DENTER(FLATFILE_LAYER);
+
+   const ocs::tom::ConstRawList ids = ocs_spool_row_get_list(children_row, node);
+   if (ids.empty()) {
+      DRETURN(true);
+   }
+
+   ocs::tom::RawListPtr children;
+   try {
+      children = ocs::tom::create_raw_list(ocs_spool_row_sub_descr(children_row));
+   } catch (const ocs::tom::ListCoreError &) {
+      // no memory: reported by the empty result below
+   }
+   if (!children) {
+      answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR, MSG_ERRORCREATINGOBJECT);
+      DRETURN(false);
+   }
+
+   for (const ocs::tom::ConstRawElement ep : ids) {
+      const uint32_t child_id = ep.get<uint32_t>(id_nm);
+      const auto it = tree.index.find(child_id);
+      if (it == tree.index.end()) {
+         if (child_id == tree.root_id) {
+            answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                    MSG_FLATFILE_STREE_ROOTASCHILD_U, child_id);
+         } else {
+            answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                    MSG_FLATFILE_STREE_UNKNOWNCHILD_UU, node.get<uint32_t>(id_nm), child_id);
+         }
+         DRETURN(false);
+      }
+      ocs::tom::RawElementPtr &child = tree.nodes[it->second];
+      if (!child) {
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                 MSG_FLATFILE_STREE_TWOPARENTS_U, child_id);
+         DRETURN(false);
+      }
+      children.get().push_back(std::move(child));
+   }
+
+   // the id-only entries are freed when the element takes the resolved list
+   const ocs::tom::RawList linked = children.get();
+   ocs_spool_row_set_list(children_row, node, std::move(children));
+
+   for (const ocs::tom::RawElement child : linked) {
+      if (!ocs_spool_link_tree_node(answer_list, child, children_row, id_nm, tree)) {
+         DRETURN(false);
+      }
+   }
+
+   DRETURN(true);
+}
+
+/**
+ * @brief Read the share tree nodes that follow the root record and attach each one to the node naming it
+ *
+ * sge_share_tree(5) gives every node an id and names the children of a node by these ids in childnodes, so the
+ * order of the records carries no meaning (CS-3727). The records after the root are read one by one without
+ * descending, up to the end of the input or of the object; then the child entries are resolved from the root on
+ * (ocs_spool_link_tree_node()). Every node but the root has to be named exactly once by a node of the tree.
+ *
+ * @param answer_list receives the messages
+ * @param root the root node, its record read, its child list holding the id-only entries (or none)
+ * @param descr the descriptor of a node
+ * @param instr the layout, the share tree's
+ * @param fields the rows that may occur, terminated by a `NoName` row
+ * @param children_row the row of the recursion field in @p fields
+ * @param token the current scanner token, advanced while reading
+ * @param end_token characters ending the object, nullptr for none
+ * @param parse_values whether to parse the attribute values
+ * @return true if every node was read and attached; false after an error was added to @p answer_list
+ */
+static bool
+ocs_spool_read_tree_nodes(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const ocs::tom::RawElement root,
+                          const ocs::tom::FieldDescr *descr, const spool_flatfile_instr *instr,
+                          const spooling_field *fields, const spooling_field &children_row, int *token,
+                          const char *end_token, bool parse_values) {
+   DENTER(FLATFILE_LAYER);
+
+   const int id_nm = instr->recursion_info.id_field;
+   OcsTreeNodes tree;
+   tree.root_id = root.get<uint32_t>(id_nm);
+
+   while (*token != 0 && !(is_delimiter(*token) && check_end_token(end_token, *spool_text))) {
+      // only the errors of this record decide whether a node was read or the input has ended
+      ocs::tom::ListPtr<ocs::tom::AN> node_answer_list;
+      ocs::tom::RawElementPtr node = _spool_flatfile_read_object(&node_answer_list, descr, root, instr, fields,
+                                                                 nullptr, token, end_token, parse_values);
+      const bool error = answer_list_has_error(&node_answer_list);
+      answer_list_append_list(answer_list, &node_answer_list);
+      if (error) {
+         DRETURN(false);
+      }
+      if (!node) {
+         break;
+      }
+
+      const uint32_t id = node.get().get<uint32_t>(id_nm);
+      if (id == tree.root_id || !tree.index.emplace(id, tree.nodes.size()).second) {
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                 MSG_FLATFILE_STREE_DUPLICATEID_U, id);
+         DRETURN(false);
+      }
+      tree.nodes.push_back(std::move(node));
+   }
+
+   if (!ocs_spool_link_tree_node(answer_list, root, children_row, id_nm, tree)) {
+      DRETURN(false);
+   }
+
+   for (const auto &node : tree.nodes) {
+      if (node) {
+         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                 MSG_FLATFILE_STREE_UNREACHABLE_U, node.get().get<uint32_t>(id_nm));
+         DRETURN(false);
+      }
+   }
+
+   DRETURN(true);
+}
+
 /**
  * @brief Read the fields of one object from the current scanner input into an element
  *
@@ -2377,6 +2525,12 @@ FF_DEBUG("empty list");
             *token = spool_lex();
 
             if (instr->recursion_info.recursion_field == nm) {
+               // CS-3727: for the root, read the nodes that follow; none may be there
+               if (!root && !ocs_spool_read_tree_nodes(answer_list, object, descr, instr, fields,
+                                                       fields[field_index], token, end_token, parse_values)) {
+                  stop = true;
+                  continue;
+               }
                record_end = true;
             }
             /* check for field end - we have to skip it later */
@@ -2425,14 +2579,9 @@ FF_DEBUG("empty list");
                                                                      nullptr, token,
                                                                      new_end_token.c_str(), parse_values,
                                                                      fields[field_index].name);
-               // the list stays reachable through the handle once the element holds it
-               const ocs::tom::RawList read_list = list.get();
-
                ocs_spool_row_set_list(fields[field_index], object, std::move(list));
 
                if (instr->recursion_info.recursion_field == nm) {
-                  const ocs::tom::RawElement rep = root ? root : object;
-
                   if (instr->field_delimiter != '\0') {
                      if (!is_delimiter(*token) &&
                          *spool_text != instr->field_delimiter) {
@@ -2448,17 +2597,16 @@ FF_DEBUG("skipping field delimiter");
                      *token = spool_lex();
                   }
 
-                  /* Read in the full element for each element in the list */
-                  for (const ocs::tom::RawElement ep : read_list) {
-                     /* We're passing in nullptr for the fields_out parameter
-                      * because we don't care about the fields read from sub
-                      * lists. */
-                     _spool_flatfile_read_live_object(answer_list, ep, nullptr, descr,
-                                                      rep, instr, fields, nullptr,
-                                                      token, end_token,
-                                                      parse_values);
+                  /* CS-3727: the list holds the ids of the children. The records were read in file order
+                   * before, the next one taken as the first child, so a file not in depth-first pre-order built
+                   * a different tree. For the root, every node that follows is read and attached by its id;
+                   * a node's own record ends with its child list. */
+                  if (!root && !ocs_spool_read_tree_nodes(answer_list, object, descr, instr, fields,
+                                                          fields[field_index], token, end_token, parse_values)) {
+                     stop = true;
+                     continue;
                   }
-                  
+
                   record_end = true;
                }
             }
