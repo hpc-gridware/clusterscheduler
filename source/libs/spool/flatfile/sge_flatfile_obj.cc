@@ -42,6 +42,7 @@
 #include "uti/sge_string.h"
 
 #include "sgeobj/cull/sge_resource_utilization_RUE_L.h"
+#include "sgeobj/msg_sgeobjlib.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_attr.h"
 #include "sgeobj/sge_calendar.h"
@@ -108,6 +109,8 @@ static int write_CQ_inter_attr_list(const lListElem *ep, int nm, dstring *buffer
 static int read_CQ_celist_attr_list(lListElem *ep, int nm, const char *buffer, lList **alp);
 static int write_CQ_celist_attr_list(const lListElem *ep, int nm, dstring *buffer, lList **alp);
 static int read_CQ_hostlist(lListElem *ep, int nm, const char *buffer, lList **alp);
+static int read_US_name_list(lListElem *ep, int nm, const char *buffer, lList **alp);
+static int read_PR_name_list(lListElem *ep, int nm, const char *buffer, lList **alp);
 static int write_CQ_hostlist(const lListElem *ep, int nm, dstring *buffer, lList **alp);
 static int write_CE_stringval(const lListElem *ep, int nm, dstring *buffer,
                        lList **alp);
@@ -552,8 +555,8 @@ spooling_field AR_fields[] = {
 spooling_field PE_fields[] = {
    {  PE_name,                                 20,   "pe_name",              false, nullptr, false, nullptr, nullptr},
    {  PE_slots,                                20,   "slots",                false, nullptr, false, nullptr, nullptr},
-   {  PE_user_list,                            20,   "user_lists",           false, US_sub_fields, false, nullptr, nullptr},
-   {  PE_xuser_list,                           20,   "xuser_lists",          false, US_sub_fields, false, nullptr, nullptr},
+   {  PE_user_list,                            20,   "user_lists",           false, US_sub_fields, false, nullptr, read_US_name_list},
+   {  PE_xuser_list,                           20,   "xuser_lists",          false, US_sub_fields, false, nullptr, read_US_name_list},
    {  PE_start_proc_args,                      20,   "start_proc_args",      false, nullptr, false, nullptr, nullptr},
    {  PE_stop_proc_args,                       20,   "stop_proc_args",       false, nullptr, false, nullptr, nullptr},
    {  PE_allocation_rule,                      20,   "allocation_rule",      false, nullptr, false, nullptr, nullptr},
@@ -719,11 +722,11 @@ spooling_field *sge_build_EH_field_list(bool spool, bool to_stdout,
       create_spooling_field(&fields[count++], EH_joker, 21, "joker", false, VA_sub_fields, false, &qconf_sub_name_value_comma_sfi, nullptr, nullptr);
    }
    
-   create_spooling_field(&fields[count++], EH_acl, 21, "user_lists", false, US_sub_fields, false, nullptr, nullptr, nullptr);
-   create_spooling_field(&fields[count++], EH_xacl, 21, "xuser_lists", false, US_sub_fields, false, nullptr, nullptr, nullptr);
+   create_spooling_field(&fields[count++], EH_acl, 21, "user_lists", false, US_sub_fields, false, nullptr, read_US_name_list, nullptr);
+   create_spooling_field(&fields[count++], EH_xacl, 21, "xuser_lists", false, US_sub_fields, false, nullptr, read_US_name_list, nullptr);
    
-   create_spooling_field(&fields[count++], EH_prj, 21, "projects", false, PR_sub_fields, false, nullptr, nullptr, nullptr);
-   create_spooling_field(&fields[count++], EH_xprj, 21, "xprojects", false, PR_sub_fields, false, nullptr, nullptr, nullptr);
+   create_spooling_field(&fields[count++], EH_prj, 21, "projects", false, PR_sub_fields, false, nullptr, read_PR_name_list, nullptr);
+   create_spooling_field(&fields[count++], EH_xprj, 21, "xprojects", false, PR_sub_fields, false, nullptr, read_PR_name_list, nullptr);
    create_spooling_field(&fields[count++], EH_usage_scaling_list, 21, "usage_scaling", false, HS_sub_fields, false, &qconf_sub_name_value_comma_sfi, nullptr, nullptr);
    create_spooling_field(&fields[count++], EH_report_variables, 21, "report_variables", false, STU_sub_fields, false, &qconf_sub_name_value_comma_sfi, nullptr, nullptr);
    create_spooling_field(&fields[count++], NoName, 21, nullptr, false, nullptr, false, nullptr, nullptr, nullptr);
@@ -1366,6 +1369,71 @@ static int read_CQ_hostlist(lListElem *ep, int nm, const char *buffer,
    }
 
    return 1;
+}
+
+/**
+ * @brief Read a list of names separated by blanks or commas into a list field
+ *
+ * The access list and project lists of the parallel environment and the execution host were read with the
+ * sublist layout of the file, which separates the entries by blanks only, so a comma separated list, as their
+ * manual pages describe it, was taken as one name (CS-3723). They are read now as the cluster queue reads its
+ * lists. `NONE` as the first name leaves the list unset, the empty list. The lists are still written blank
+ * separated.
+ *
+ * @param ep the object whose list is set
+ * @param nm the list field
+ * @param buffer the text of the value; nullptr, when the value is missing, is an error
+ * @param alp receives the parse error
+ * @param descr the descriptor of the list's elements
+ * @param key the name field of the list's elements
+ * @return 1 when the value was read, 0 on an error
+ */
+static int read_name_list(lListElem *ep, int nm, const char *buffer, lList **alp, const lDescr *descr, int key)
+{
+   if (buffer == nullptr) {
+      answer_list_add_sprintf(alp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_ERRORPARSINGVALUEFORNM_S, "<null>");
+      return 0;
+   }
+   lList *lp = nullptr;
+   lString2List(buffer, &lp, descr, key, "\t \v\r\n,");
+   if (lp == nullptr) {
+      answer_list_add_sprintf(alp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_ERRORPARSINGVALUEFORNM_S, buffer);
+      return 0;
+   }
+   if (strcasecmp(NONE_STR, lGetString(lFirst(lp), key)) != 0) {
+      lSetList(ep, nm, lp);
+   } else {
+      lFreeList(&lp);
+   }
+   return 1;
+}
+
+/**
+ * @brief Read an access list list (US_Type) separated by blanks or commas, see read_name_list() (CS-3723)
+ *
+ * @param ep the object whose list is set
+ * @param nm the list field
+ * @param buffer the text of the value
+ * @param alp receives the parse error
+ * @return 1 when the value was read, 0 on an error
+ */
+static int read_US_name_list(lListElem *ep, int nm, const char *buffer, lList **alp)
+{
+   return read_name_list(ep, nm, buffer, alp, US_Type, US_name);
+}
+
+/**
+ * @brief Read a project list (PR_Type) separated by blanks or commas, see read_name_list() (CS-3723)
+ *
+ * @param ep the object whose list is set
+ * @param nm the list field
+ * @param buffer the text of the value
+ * @param alp receives the parse error
+ * @return 1 when the value was read, 0 on an error
+ */
+static int read_PR_name_list(lListElem *ep, int nm, const char *buffer, lList **alp)
+{
+   return read_name_list(ep, nm, buffer, alp, PR_Type, PR_name);
 }
 
 static int write_CQ_hostlist(const lListElem *ep, int nm,
