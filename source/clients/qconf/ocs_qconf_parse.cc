@@ -7008,16 +7008,16 @@ static int qconf_modify_attribute(lList **alpp, int from_file, char ***spp,
          lFreeElem(epp);
          lFreeWhat(&what);
          lFreeList(&qlp);
-         lFreeList(&lp);
          DRETURN(1);
-      } else if (lGetNumberOfElem(lp) == 1) {
+      } else if (lGetNumberOfElem(lp) == 1 && info_entry->target == ocs::gdi::Target::TargetValue::SGE_CQ_LIST) {
          const lListElem *ep = lFirst(lp);
          int count = 1;
          int nm = 0;
 
-         /* Look for the list and see if it's nullptr.  These should all be very
-          * simple CULL structures which should only contain an lHostT and an
-          * lListT. */
+         /* A cluster queue's attribute is a list of values per host or host group: an element holds the host
+          * and the value, and a value list that is not set is NONE. Only there - in the lists of the other
+          * objects an element is the entry itself, e.g. an access list whose US_entries a request never sets,
+          * which made every -mattr on them fail (CS-3722). */
          for (nm = ep->descr[0].nm; nm != NoName; nm = ep->descr[count++].nm) {            
             if (lGetType(ep->descr, nm) == lListT) {
                // for CE_Type objects which are no RSMAPs CE_resource_map_list will be nullptr - this is OK
