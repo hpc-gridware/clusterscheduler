@@ -39,42 +39,14 @@ with a valid account but some of them require root/manager privileges.
 
 # OPTIONS
 
-## -aattr *obj_spec* *attr_name* *val* *obj_instance*, ...  
-Allows adding specifications to a single configuration list attribute in multiple instances of an object with a 
-single command. Currently supported objects are the queue, the host, the host group, the parallel environment, 
-the resource quota sets and the checkpointing interface configuration being specified as 
-*queue*, *exechost*, *hostgroup*, *pe*, *rqs* or *ckpt* in *obj_spec*. 
+## -aattr *obj_spec* *attr_name* *val* *obj_instance*,...
+Adds entries to the list attribute *attr_name* of each object named in *obj_instance*. An entry the attribute holds
+already is left unchanged and reported, the others are added. For an attribute that holds a single value the value
+is set. The queue *load_thresholds* is an example of a list attribute: entries are added with `-aattr`, changed with
+`-mattr`, removed with `-dattr`, and the whole list is replaced with `-rattr`; see ATTRIBUTE SWITCHES below for the objects, the value format and the exceptions. Requires root/manager privileges.
 
-For the *obj_spec* *queue* the *obj_instance* can be a cluster queue name, a queue domain name or a queue instance 
-name. Find more information concerning different queue names in xxqs_name_sxx_types(1). Depending on the type of 
-the *obj_instance* this adds to the cluster queues attribute sublist the cluster queues implicit default 
-configuration value or the queue domain configuration value or queue instance configuration value. 
-The queue *load_thresholds* parameter is an example of a list attribute. With the `-aattr` option, entries can be 
-added to such lists, while they can be deleted with `-dattr`, modified with `-mattr`, and replaced with `-rattr`. 
-
-For the *obj_spec* *rqs* the *obj_instance* is a unique identifier for a specific rule. The identifier consists 
-of a rule-set name and either the number of the rule in the list, or the name of the rule, separated by a /.  
-
-The name of the configuration list attribute to be enhanced is specified with *attr_name*, followed by the entries
-to be added in *val*. An entry is written as in the configuration file of the object: a *name=value* pair for an
-attribute holding such pairs (e.g., *complex_values* or *load_thresholds*), a name for an attribute holding names
-(e.g., *user_lists* or *hostlist*). *val* may hold several entries, quoted as one argument. An entry whose name the
-attribute holds already is left unchanged and reported, the other entries are added; use `-mattr` to change the value
-of an entry. The comma separated list of object instances (e.g., the list of queues) to which the changes have to be
-applied are specified at the end of the command.  
-
-The following restriction applies: For the *exechost* object the *load_values* attribute cannot be modified 
-(see xxqs_name_sxx_host_conf(5)). Requires root/manager privileges.
-
-## -Aattr *obj_spec* *fname* *obj_instance*, ...
-
-Adds attributes to an object.
-
-Similar to `-aattr` (see below) but takes specifications for the object attributes to be enhanced from file named
-*fname*. As opposed to `-aattr`, multiple attributes can be enhanced. Their specification has to be enlisted in
-*fname* following the file format of the corresponding object (see xxqs_name_sxx_queue_conf(5) for the queue, 
-for example). Entries the attributes hold already are left unchanged and reported, as with `-aattr`.
-Requires root/manager privileges.
+## -Aattr *obj_spec* *fname* *obj_instance*,...
+Adds entries to the attributes given in the file *fname*, as `-aattr` does for one attribute; see ATTRIBUTE SWITCHES below for the objects, the value format and the exceptions. Requires root/manager privileges.
 
 ## -acal *calendar_name*
 Adds a new calendar definition to the xxQS_NAMExx environment. Calendars are used in xxQS_NAMExx for defining
@@ -259,22 +231,17 @@ Clears all user and project usage from the share tree. All usage will be initial
 Cleans queue from jobs which haven't been reaped. Primarily a development tool. Requires root/manager/operator
 privileges. Find a description of *wc_queue_list* in xxqs_name_sxx_types(1).
 
-## -dattr *obj_spec* *attr_name* *val* *obj_instance*
-Allows deleting specifications in a single configuration list attribute in multiple instances of an object with a
-single command. Find more information concerning *obj_spec* and *obj_instance* in the description of `-aattr`.
-*val* names the entries to be removed. In an attribute holding *name=value* pairs an entry can be named by its name
-alone (e.g., `mem_used,mem_free` for *load_thresholds*); for the queue a name without a value is accepted by
-`-dattr` only. Entries can only be removed from a list: for an attribute that holds a single value (e.g., *slots*
-or *tmpdir* of a queue, *enabled* of a resource quota set) `-dattr` is refused and the object is left unchanged. The
-*when* of a checkpointing environment is the exception: the flag letters given are removed.
+## -dattr *obj_spec* *attr_name* *val* *obj_instance*,...
+Removes entries from the list attribute *attr_name* of each object named in *obj_instance*. An entry is named by its
+name: in an attribute holding *name=value* pairs a name alone is enough (e.g., `mem_used,mem_free` for
+*load_thresholds*), and a value given with it is not compared. An entry the attribute does not hold is reported, the
+others are removed. For an attribute that holds a single value (e.g., *slots* or *tmpdir* of a queue, *enabled* of a
+resource quota set) `-dattr` is refused and the object is left unchanged; the *when* of a checkpointing environment
+is the exception, the flag letters given are removed. See ATTRIBUTE SWITCHES below for the objects, the value format and the exceptions. Requires root/manager privileges.
 
-## -Dattr *obj_spec* *fname* *obj_instance*, ...
-Deletes attributes from an object. Similar to `-dattr` (see below) but the definition of the list
-attributes from which entries are to be deleted is contained in the file named *fname*. As opposed to `-dattr`,
-multiple attributes can be modified. Their specification has to be enlisted in *fname* following
-the file format of the corresponding object (see xxqs_name_sxx_queue_conf(5) for the queue, for example).
-The file is refused if it names an attribute holding a single value, as with `-dattr`.  
-Requires root/manager privileges.
+## -Dattr *obj_spec* *fname* *obj_instance*,...
+Removes entries from the attributes given in the file *fname*, as `-dattr` does for one attribute. The file is refused
+as a whole if it names an attribute holding a single value; see ATTRIBUTE SWITCHES below for the objects, the value format and the exceptions. Requires root/manager privileges.
 
 ## -dcal *calendar_name*,...
 Deletes the specified calendar definition from xxQS_NAMExx. Requires root/manager privileges.
@@ -367,16 +334,13 @@ supported to shut down the **scheduler** thread. The command will only be succes
 is running.`-ks` is an equivalent for `-kt scheduler`.
 Requires root/manager privileges.
 
-## -mattr *obj_spec* *attr_name* *val* *obj_instance*
-Allows changing a single configuration attribute in multiple instances of an object with a single command. Find more
-information concerning *obj_spec* and *obj_instance* in the description of `-aattr`
+## -mattr *obj_spec* *attr_name* *val* *obj_instance*,...
+Changes the value of entries of the list attribute *attr_name* of each object named in *obj_instance*. An entry the
+attribute does not hold is added and reported. `NONE` is refused for a list attribute, `-rattr NONE` empties it. For
+an attribute that holds a single value the value is set; see ATTRIBUTE SWITCHES below for the objects, the value format and the exceptions. Requires root/manager privileges.
 
-## -Mattr *obj_spec* *fname* *obj_instance*, ...
-Modifies attributes of an object. Similar to `-mattr` (see below) but takes specifications for the object attributes
-to be modified from file named *fname*. As opposed to `-mattr`, multiple attributes can be modified. Their
-specification has to be enlisted in *fname* following the file format of the corresponding object
-(see xxqs_name_sxx_queue_conf(5) for the queue, for example).  
-Requires root/manager privileges.
+## -Mattr *obj_spec* *fname* *obj_instance*,...
+Changes the attributes given in the file *fname*, as `-mattr` does for one attribute; see ATTRIBUTE SWITCHES below for the objects, the value format and the exceptions. Requires root/manager privileges.
 
 ## -mc
 The complex configuration (see xxqs_name_sxx_complex(5)) is retrieved, an editor is executed and on exit the
@@ -546,16 +510,11 @@ whereas `-purge` removes one or more overriding attribute settings from a cluste
 `-purge`, the entire attribute is deleted for the given queue instance or queue domain.
 
 ## -rattr *obj_spec* *attr_name* *val* *obj_instance*,...
+Replaces the value of the attribute *attr_name* of each object named in *obj_instance* by *val* as a whole; `NONE`
+empties a list attribute. See ATTRIBUTE SWITCHES below for the objects, the value format and the exceptions. Requires root/manager privileges.
 
-Allows replacing a single configuration list attribute in multiple instances of an object with a single command. 
-Find more information concerning *obj_spec* and *obj_instance* in the description of `-aattr`.
-Requires root/manager privilege.
-
-## -Rattr *obj_spec* *fname* *obj_instance*, ...
-Replace object attributes. Similar to `-rattr` (see below) but the definition of the list attributes whose content is
-to be replace is contained in the file named *fname*. As opposed to `-rattr`, multiple attributes can be modified.
-Their specification has to be enlisted in *fname* following the file format of the corresponding object
-(see xxqs_name_sxx_queue_conf(5) for the queue, for example). Requires root/manager privileges.
+## -Rattr *obj_spec* *fname* *obj_instance*,...
+Replaces the attributes given in the file *fname*, as `-rattr` does for one attribute; see ATTRIBUTE SWITCHES below for the objects, the value format and the exceptions. Requires root/manager privileges.
 
 ## -rsstnode *node_path*,...  
 Recursively shows the name and shares of the specified share tree node(s) and the names and shares of its child nodes. 
@@ -725,6 +684,83 @@ being selected in that run. Requires root/manager privileges.
 **Note** The reasons for job requirements being invalid with respect to resource availability of queues are 
 displayed using the format as described for the `qstat` *-F* option (see description of
 **Full Format** in section **OUTPUT FORMATS** of the qstat(1) manual page.
+
+# ATTRIBUTE SWITCHES
+
+The switches `-aattr`, `-mattr`, `-dattr` and `-rattr` change one attribute of one or more objects without
+opening an editor; `-Aattr`, `-Mattr`, `-Dattr` and `-Rattr` do the same for the attributes given in a file. All
+of them require root/manager privileges.
+
+```
+qconf -aattr|-mattr|-dattr|-rattr obj_spec attr_name val obj_instance,...
+qconf -Aattr|-Mattr|-Dattr|-Rattr obj_spec fname obj_instance,...
+```
+
+## Objects
+
+*obj_spec* names the object type, *obj_instance* the objects to change; several objects are given as a comma
+separated list.
+
+| *obj_spec* | Object | *obj_instance* | Attributes, see |
+|:--|:--|:--|:--|
+| `queue` | cluster queue | cluster queue, queue domain or queue instance | xxqs_name_sxx_queue_conf(5) |
+| `exechost` | execution host | host name, or `global` | xxqs_name_sxx_host_conf(5) |
+| `hostgroup` | host group | host group name | xxqs_name_sxx_hostgroup(5) |
+| `pe` | parallel environment | parallel environment name | xxqs_name_sxx_pe(5) |
+| `ckpt` | checkpointing environment | checkpointing environment name | xxqs_name_sxx_checkpoint(5) |
+| `resource_quota` | rule of a resource quota set | *set*/*rule* | xxqs_name_sxx_resource_quota(5) |
+
+Other objects, for example the cluster configuration, cannot be changed this way. The name of an object cannot
+be changed. The *load_values* of an execution host cannot be modified.
+
+## Value
+
+*val* is written as the attribute's value in the object's configuration file, quoted as one argument where it
+holds blanks. A list holds *name=value* pairs (e.g., *complex_values*, *load_thresholds*) or names (e.g.,
+*user_lists*, *hostlist*); write several entries separated by commas, except for the *hostlist* of a host group,
+whose entries are separated by blanks only (see xxqs_name_sxx_hostgroup(5)). `NONE` stands for the empty list.
+
+For a list each switch works entry by entry:
+
+| Switch | Entry the attribute holds | Entry the attribute does not hold |
+|:--|:--|:--|
+| `-aattr` | left unchanged, reported | added |
+| `-mattr` | value replaced | added, reported |
+| `-dattr` | removed | reported |
+| `-rattr` | the attribute is replaced by *val* as a whole | |
+
+A reported entry does not stop the others; `qconf` prints the report and exits with 0. `-dattr` finds an entry by
+its name: a value given with it is not compared, and a name alone is enough (e.g., `mem_used,mem_free`).
+`-mattr` refuses `NONE` for a list, use `-rattr NONE` to empty it.
+
+For an attribute that holds a single value (e.g., *slots* or *tmpdir* of a queue, *slots* of a parallel
+environment, *enabled* of a resource quota set) `-aattr`, `-mattr` and `-rattr` set the value, and `-dattr` is
+refused.
+
+## Queue domains and queue instances
+
+For a cluster queue the change applies to the queue's value, which holds for every host without one of its own.
+For a queue domain (*queue*@@*hostgroup*) or a queue instance (*queue*@*host*) it applies to the value for that
+host group or host. A queue that has no such value yet gets one with `-aattr`, `-mattr` or `-rattr`, made from
+*val* alone, not from the cluster queue's value; `-dattr` changes nothing then. `-purge` removes the value of a
+host group or host again.
+
+## Exceptions
+
+- The *when* of a checkpointing environment is a string of flag letters: `-aattr` and `-mattr` add the letters of
+  *val*, `-dattr` removes them, `-rattr` replaces the string.
+- For `resource_quota`, *obj_instance* names the resource quota set and one of its rules, by number or by name,
+  separated by a / (e.g., `max_slots/1`). The attributes are the rule's *limit*, written without the filters and
+  the `to` (e.g., `slots=4,h_vmem=1G`), and the set's *description* and *enabled*. The filters of a rule cannot be
+  changed this way.
+- For a queue, an entry without a value is accepted by `-dattr` only; for an execution host's *complex_values* it
+  is refused by every switch except `-dattr`.
+
+## Files
+
+`-Aattr`, `-Mattr`, `-Dattr` and `-Rattr` read the attributes from the file *fname*, one per line, in the file
+format of the object, e.g. xxqs_name_sxx_queue_conf(5) for a queue. Each attribute is changed as with the
+switch in lower case; a file that names an attribute `-dattr` would refuse is refused as a whole.
 
 # ENVIRONMENTAL VARIABLES
 
