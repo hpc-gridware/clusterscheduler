@@ -196,6 +196,15 @@ cqueue_verify_priority(lListElem *cqueue, lList **answer_list, lListElem *attr_e
    DRETURN(ret);
 }
 
+/**
+ * @brief Verify the processors value of a cluster queue attribute
+ *
+ * @param cqueue the cluster queue, CQ_Type
+ * @param answer_list receives the parse errors, AN_Type
+ * @param attr_elem the attribute element holding the processors string, ASTR_Type
+ * @param master_list unused
+ * @return true if the value can be parsed as a range list, else false
+ */
 bool
 cqueue_verify_processors(lListElem *cqueue, lList **answer_list, lListElem *attr_elem, const lList *master_list)
 {
@@ -206,12 +215,18 @@ cqueue_verify_processors(lListElem *cqueue, lList **answer_list, lListElem *attr
       const char *processors_string = lGetString(attr_elem, ASTR_value);
 
       if (processors_string != nullptr) {
-         lList *range_list = nullptr;
+         lList *range_list = nullptr;   // stays empty: the string is only parsed
 
-         range_list_parse_from_string(&range_list, answer_list, processors_string, JUST_PARSE, false, INF_ALLOWED);
-         if (*answer_list) {
+         /* CS-3724: the parser's own list decides, the caller's may already hold an entry of an earlier step
+          * of the same request (an info about a held list entry), which is no reason to refuse the value */
+         lList *parse_answer_list = nullptr;
+         range_list_parse_from_string(&range_list, &parse_answer_list, processors_string, JUST_PARSE, false,
+                                      INF_ALLOWED);
+         if (answer_list_has_error(&parse_answer_list)) {
             ret = false;
          }
+         answer_list_append_list(answer_list, &parse_answer_list);
+         lFreeList(&range_list);
       }
    }
    DRETURN(ret);
