@@ -76,51 +76,28 @@ static bool
 filter_diff_usersets_or_projects_scope(lList *filter_scope, int filter_nm, lList **scope_ref, int nm, const lDescr *dp,
                                        const lList *master_list);
 
-/****** sge_resource_quota_qmaster/rqs_mod() **************************************
-*  NAME
-*     rqs_mod() -- gdi callback function for modifing resource quota sets
-*
-*  SYNOPSIS
-*     int rqs_mod(lList **alpp, lListElem *new_rqs, lListElem *rqs, int add, 
-*     const char *ruser, const char *rhost, gdi_object_t *object, int 
-*     sub_command, monitoring_t *monitor) 
-*
-*  FUNCTION
-*     This function is called from the framework that
-*     add/modify/delete generic gdi objects.
-*     The purpose of this function is it to add new rqs 
-*     objects or modify existing resource quota sets.
-*
-*  INPUTS
-*     lList **alpp          - reference to an answer list
-*     lListElem *new_rqs    - if a new rqs object will be created by this
-*                             function, then new_rqs is a newly initialized
-*                             CULL object.
-*                             if this function was called due to a modify request
-*                             than new_rqs will contain the old data
-*     lListElem *rqs        - a reduced rqs object which contains all
-*                             necessary information to create a new object
-*                             or modify parts of an existing one
-*     int add               - 1 if a new element should be added to the master list
-*                             0 to modify an existing object
-*     const char *ruser     - username who invoked this gdi request
-*     const char *rhost     - hostname of where the gdi request was invoked
-*     gdi_object_t *object  - structure of the gdi framework which contains
-*                             additional information to perform the request
-*     int sub_command       - how should we handle sublist elements
-*              SGE_GDI_CHANGE - modify sublist elements
-*              SGE_GDI_APPEND - add elements to a sublist
-*              SGE_GDI_REMOVE - remove sublist elements
-*              SGE_GDI_SET - replace the complete sublist                        
-*     monitoring_t *monitor - monitoring structure
-*
-*  RESULT
-*     int - 0 on success
-*           STATUS_EUNKNOWN if an error occurred
-*
-*  NOTES
-*     MT-NOTE: rqs_mod() is MT safe 
-*******************************************************************************/
+/** @brief GDI callback for adding or modifying a resource quota set
+ *
+ * Called from the framework that adds, modifies and deletes generic GDI objects. sub_command says how the
+ * rules list is handled: SGE_GDI_CHANGE modifies, SGE_GDI_APPEND adds, SGE_GDI_REMOVE removes and
+ * SGE_GDI_SET replaces rules.
+ *
+ * @param packet the client request
+ * @param task the GDI task being answered
+ * @param alpp receives messages for the caller
+ * @param new_rqs on add a newly initialized resource quota set, on modify the one holding the old data
+ * @param rqs reduced resource quota set holding what is to be created or changed
+ * @param add 1 for add, 0 for modify
+ * @param ruser the requesting user
+ * @param rhost the requesting host
+ * @param object the table entry for this object type
+ * @param cmd the command being executed
+ * @param sub_command what kind of modification this is
+ * @param monitor for monitoring qmaster threads
+ * @return 0 on success, STATUS_EUNKNOWN if an error occurred
+ *
+ * @note MT-NOTE: rqs_mod() is MT safe
+ */
 int
 rqs_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lList **alpp, lListElem *new_rqs, lListElem *rqs, int add, const char *ruser,
         const char *rhost, gdi_object_t *object, ocs::gdi::Command::Cmd cmd, ocs::gdi::SubCommand::SubCmd sub_command, monitoring_t *monitor) {
@@ -167,8 +144,10 @@ rqs_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lList **alpp, lListElem 
             lListElem *new_rule = rqs_rule_locate(new_rule_list, lGetString(rule, RQR_name));
             if (new_rule != nullptr) {
                /* ---- RQR_limit */
-               attr_mod_sub_list(alpp, new_rule, RQR_limit, RQRL_name, rule, cmd,
-                                 sub_command, SGE_ATTR_RQSRULES, SGE_OBJ_RQS, 0, nullptr);
+               if (!attr_mod_sub_list(alpp, new_rule, RQR_limit, RQRL_name, rule, cmd,
+                                      sub_command, SGE_ATTR_RQSRULES, SGE_OBJ_RQS, 0, nullptr)) {
+                  goto ERROR;
+               }
             } else {
                ERROR(SFNMAX, MSG_RESOURCEQUOTA_NORULEDEFINED);
                answer_list_add(alpp, SGE_EVENT, STATUS_ESEMANTIC,

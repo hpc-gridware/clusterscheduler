@@ -66,6 +66,24 @@ static char object_name[] = "parallel environment";
 
 static void pe_update_categories(const lListElem *new_pe, const lListElem *old_pe, u_long64 gdi_session);
 
+/** @brief Apply one attribute change to a parallel environment
+ *
+ * The modifier of parallel environments, called from the generic GDI add/modify framework.
+ *
+ * @param packet the client request
+ * @param task the GDI task being answered
+ * @param alpp receives messages for the caller
+ * @param new_pe the parallel environment as it is to become, an empty one on add
+ * @param pe the reduced element the client sent; its user lists are consumed
+ * @param add 1 for add, 0 for modify
+ * @param ruser the requesting user
+ * @param rhost the requesting host
+ * @param object the table entry for this object type
+ * @param cmd the command being executed
+ * @param sub_command what kind of modification this is
+ * @param monitor for monitoring qmaster threads
+ * @return 0 on success, STATUS_EUNKNOWN or another error status otherwise
+ */
 int
 pe_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lList **alpp, lListElem *new_pe, lListElem *pe, /* reduced */
        int add, const char *ruser, const char *rhost, gdi_object_t *object,
@@ -120,8 +138,10 @@ pe_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lList **alpp, lListElem *
          goto ERROR;
       }
 
-      attr_mod_sub_list(alpp, new_pe, PE_user_list, US_name, pe, cmd, sub_command,
-                        SGE_ATTR_USER_LISTS, SGE_OBJ_PE, 0, nullptr);
+      if (!attr_mod_sub_list(alpp, new_pe, PE_user_list, US_name, pe, cmd, sub_command,
+                             SGE_ATTR_USER_LISTS, SGE_OBJ_PE, 0, nullptr)) {
+         goto ERROR;
+      }
    }
 
    /* ---- PE_xuser_list */
@@ -132,8 +152,10 @@ pe_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lList **alpp, lListElem *
       if (userset_list_validate_acl_list(lGetList(pe, PE_xuser_list), alpp, master_userset_list) != STATUS_OK) {
          goto ERROR;
       }
-      attr_mod_sub_list(alpp, new_pe, PE_xuser_list, US_name, pe, cmd, sub_command,
-                        SGE_ATTR_XUSER_LISTS, SGE_OBJ_PE, 0, nullptr);
+      if (!attr_mod_sub_list(alpp, new_pe, PE_xuser_list, US_name, pe, cmd, sub_command,
+                             SGE_ATTR_XUSER_LISTS, SGE_OBJ_PE, 0, nullptr)) {
+         goto ERROR;
+      }
    }
 
    if (lGetPosViaElem(pe, PE_xuser_list, SGE_NO_ABORT) >= 0 ||

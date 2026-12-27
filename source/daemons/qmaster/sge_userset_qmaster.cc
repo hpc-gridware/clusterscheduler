@@ -574,40 +574,26 @@ void userset_update_categories(const lList *added, const lList *removed, u_long6
    DRETURN_VOID;
 }
 
-/****** sge_userset_qmaster/userset_mod() **************************************
-*  NAME
-*     userset_mod() -- gdi callback function for adding/modifing a userset
-*
-*  SYNOPSIS
-*     int userset_mod(sge_gdi_ctx_class_t *ctx, lList **alpp, lListElem 
-*     *new_userset, lListElem *userset, int add, const char *ruser, const char 
-*     *rhost, gdi_object_t *object, int sub_command, monitoring_t *monitor) 
-*
-*  FUNCTION
-*     This function is called from the generic gdi framework when a userset is
-*     added or modified.
-*
-*  INPUTS
-*     ocs::gdi::Client::sge_gdi_ctx_class_t *ctx - gdi context
-*     lList **alpp             - answer list
-*     lListElem *new_userset   - if add it's an empty userset that needs to
-*                                be filled
-*                                if mod it's the actual stored userset
-*     lListElem *userset       - reduced userset object with new/modified values
-*     int add                  - 1 for gdi add
-*                                0 for gdi mod
-*     const char *ruser        - user who invoked the gdi request
-*     const char *rhost        - host where the gid request was invoked
-*     gdi_object_t *object     - structure of the gdi framework
-*     int sub_command          - requested sub_commands
-*     monitoring_t *monitor    - monitoring structure
-*
-*  RESULT
-*     int - 0 on success
-*           STATUS_EUNKNOWN if an error occurred
-*  NOTES
-*     MT-NOTE: userset_mod() is not MT safe, needs global lock 
-*******************************************************************************/
+/** @brief GDI callback for adding or modifying a userset
+ *
+ * This function is called from the generic GDI framework when a userset is added or modified.
+ *
+ * @param packet the client request
+ * @param task the GDI task being answered
+ * @param alpp receives messages for the caller
+ * @param new_userset on add an empty userset to be filled, on modify the stored userset
+ * @param userset reduced userset object with the new or modified values; its entries are consumed
+ * @param add 1 for add, 0 for modify
+ * @param ruser the requesting user
+ * @param rhost the requesting host
+ * @param object the table entry for this object type
+ * @param cmd the command being executed
+ * @param sub_command what kind of modification this is
+ * @param monitor for monitoring qmaster threads
+ * @return 0 on success, STATUS_EUNKNOWN if an error occurred
+ *
+ * @note MT-NOTE: userset_mod() is not MT safe, needs global lock
+ */
 int userset_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lList **alpp, lListElem *new_userset,
                 lListElem *userset, int add, const char *ruser,
                 const char *rhost, gdi_object_t *object,
@@ -651,9 +637,12 @@ int userset_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lList **alpp, lL
          goto ERROR;
       }
    }
-   /* ---- US_entries */
-   attr_mod_sub_list(alpp, new_userset, US_entries,
-                     UE_name, userset, cmd, sub_command, SGE_ATTR_USER_LISTS, object->object_name, 0, nullptr);
+   /* ---- US_entries: a request without the list leaves the entries alone */
+   if (lGetPosViaElem(userset, US_entries, SGE_NO_ABORT) >= 0 &&
+       !attr_mod_sub_list(alpp, new_userset, US_entries,
+                          UE_name, userset, cmd, sub_command, SGE_ATTR_USER_LISTS, object->object_name, 0, nullptr)) {
+      goto ERROR;
+   }
    /* interpret user/group names */
    if (userset_validate_entries(new_userset, alpp) != STATUS_OK) {
       goto ERROR;

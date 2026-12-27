@@ -464,41 +464,29 @@ attr_mod_time_str(lList **alpp, lListElem *qep, lListElem *new_ep, int nm, char 
    DRETURN(0);
 }
 
-/****** sge_utility_qmaster/attr_mod_sub_list() ********************************
-*  NAME
-*     attr_mod_sub_list() -- This function modifies a certain configuration sublist 
-*
-*  SYNOPSIS
-*     bool attr_mod_sub_list(lList **alpp, lListElem *this_elem, int 
-*     this_elem_name, int this_elem_primary_key, lListElem *delta_elem, int 
-*     sub_command, const char *sub_list_name, const char *object_name, int 
-*     no_info) 
-*
-*  FUNCTION
-*     This function modifies a certain configuration sublist of "this_elem".
-*     Possible errors will be reported in answer_list "alpp". The reduced_elem 
-*     "delta_elem" will be used to identify the changes which have been made.
-*     "sub_command" defines how these changes should be applied to "this_elem".
-*
-*  INPUTS
-*     lList **alpp              - The AN_Type, answer_list
-*     lListElem *this_elem      - The target object element, CQ_Type 
-*     int this_elem_name        - The name of the list elemet (lList) 
-*     int this_elem_primary_key - The primary field for sublist 
-*     lListElem *delta_elem     - The source (probably reduced) list of the elements, CQ_Type 
-*     int sub_command           - The add, modify, remove command, GDI subcommand
-*     const char *sub_list_name - The sublist name
-*     const char *object_name   - The target object name
-*     int no_info               - Skip or add the info messages 
-*     bool *changed             - Report back if changes have been made (may be nullptr)
-*
-*  RESULT
-*     bool - true, the success
-*
-*  NOTES
-*     MT-NOTE: attr_mod_sub_list() is MT safe 
-*
-*******************************************************************************/
+/**
+ * @brief Modify a configuration sub-list of an object
+ *
+ * Modifies the sub-list @p this_elem_name of @p this_elem as the request @p delta_elem says. @p sub_cmd defines how
+ * the request is applied: change replaces held elements and adds the others, append adds the elements whose key is
+ * not held yet (a held key is reported and skipped, the other keys are still applied, CS-3717), remove removes the
+ * held ones, and without one of them the whole sub-list is replaced. Errors are reported in @p alpp.
+ *
+ * @param alpp the answer list, AN_Type
+ * @param this_elem the target object element
+ * @param this_elem_name the name of the sub-list field
+ * @param this_elem_primary_key the primary key field of the sub-list elements
+ * @param delta_elem the request (probably a reduced element); elements merged are moved out of its sub-list
+ * @param cmd the GDI command
+ * @param sub_cmd the add, modify, remove command, GDI sub-command
+ * @param sub_list_name the sub-list name, for the messages
+ * @param object_name the target object name, for the messages
+ * @param no_info skip (1) or add (0) the info messages
+ * @param changed reports back whether the sub-list was changed (may be nullptr)
+ * @return false if the request lacks the sub-list or an element holds no key, else true
+ *
+ * @note MT-NOTE: attr_mod_sub_list() is MT safe
+ */
 bool
 attr_mod_sub_list(lList **alpp, lListElem *this_elem, int this_elem_name, int this_elem_primary_key,
                   const lListElem *delta_elem, ocs::gdi::Command::Cmd cmd, ocs::gdi::SubCommand::SubCmd sub_cmd,
@@ -576,10 +564,10 @@ attr_mod_sub_list(lList **alpp, lListElem *this_elem, int this_elem_name, int th
                      restart_loop = 1;
                      break;
                   } else if (sub_cmd & ocs::gdi::SubCommand::SGE_GDI_APPEND) {
+                     // a held key is reported and skipped, no reason to drop the keys after it (CS-3717)
                      if (!no_info) {
                         INFO(MSG_OBJECT_ALREADYEXIN_SSS, rstring, sub_list_name, object_name);
                         answer_list_add(alpp, SGE_EVENT, STATUS_OK, ANSWER_QUALITY_INFO);
-                        ret = false;
                      }
 
                      new_sub_elem = lDechainElem(reduced_sublist, reduced_element);
@@ -797,55 +785,28 @@ attr_mod_obj_binding(lList **alpp, lListElem *new_ar, const lListElem *ar) {
 }
 
 
-/****** sgeobj/cqueue/cqueue_mod_sublist() ***********************************
-*  NAME
-*     cqueue_mod_sublist() -- modify cqueues configuration sublist 
-*
-*  SYNOPSIS
-*     bool 
-*     cqueue_mod_sublist(lListElem *this_elem, lList **answer_list, 
-*                        lListElem *reduced_elem, int sub_command, 
-*                        int attribute_name, int sublist_host_name, 
-*                        int sublist_value_name, int subsub_key, 
-*                        const char *attribute_name_str, 
-*                        const char *object_name_str) 
-*
-*  FUNCTION
-*     This function modifies a certain configuration sublist of "this_elem".
-*     Possible errors will be reported in "answer_list". "reduced_elem"
-*     will be used to identify the changes which have been done.
-*     "sub_command" defines how these changes should be applied to 
-*     "this_elem". "sublist_value_name" is the sublist of "this_elem" which
-*     should be modified whereas "subsub_key" defines the attribute
-*     which containes the primary key of that sublist. "attribute_name_str"
-*     is the name of the cqueue attribute which will be modified with
-*     this operation. It will be used for error output. "object_name_str"
-*     is the name of the cqueue which will be modified by this operation.
-*      
-*
-*  INPUTS
-*     lListElem *this_elem           - CQ_Type 
-*     lList **answer_list            - AN_Type 
-*     lListElem *reduced_elem        - reduced CQ_Type element 
-*     int sub_command                - GDI subcommand 
-*     int attribute_name             - CULL attribute name (CQ_Type)
-*     int sublist_host_name          - CULL sublist attribute name
-*                                      depend on sublist of CQ_Type 
-*     int sublist_value_name         - CULL sublist attribute name of that
-*                                      field which containes the value of
-*                                      the attribute to be modified.
-*     int subsub_key                 - CULL sublist attribute key
-*     const char *attribute_name_str - string used for user output 
-*     const char *object_name_str    - cqueue name 
-*
-*  RESULT
-*     bool - error state
-*        true  - success
-*        false - error
-*
-*  NOTES
-*     MT-NOTE: cqueue_mod_sublist() is MT safe 
-*******************************************************************************/
+/**
+ * @brief Modify a host or domain specific configuration sub-list of a cluster queue
+ *
+ * Modifies the sub-list @p attribute_name of @p this_elem as @p reduced_elem says; @p sub_cmd defines how the
+ * changes are applied. For a list valued attribute (@p subsub_key is not NoName) each host's value list is merged
+ * by attr_mod_sub_list(), otherwise the value is replaced. Errors are reported in @p answer_list.
+ *
+ * @param this_elem the cluster queue to change, CQ_Type
+ * @param answer_list the answer list, AN_Type
+ * @param reduced_elem the request, reduced CQ_Type element
+ * @param cmd the GDI command
+ * @param sub_cmd the GDI sub-command
+ * @param attribute_name the CULL attribute name in CQ_Type
+ * @param sublist_host_name the host field of the sub-list elements
+ * @param sublist_value_name the value field of the sub-list elements
+ * @param subsub_key the key field of a list valued attribute, NoName otherwise
+ * @param attribute_name_str the attribute name, for the messages
+ * @param object_name_str the cluster queue name, for the messages
+ * @return true on success, false on an error
+ *
+ * @note MT-NOTE: cqueue_mod_sublist() is MT safe
+ */
 bool
 cqueue_mod_sublist(lListElem *this_elem, lList **answer_list, lListElem *reduced_elem,
                    ocs::gdi::Command::Cmd cmd, ocs::gdi::SubCommand::SubCmd sub_cmd,
@@ -937,8 +898,11 @@ cqueue_mod_sublist(lListElem *this_elem, lList **answer_list, lListElem *reduced
           */
          if (org_elem != nullptr) {
             if (subsub_key != NoName) {
-               attr_mod_sub_list(answer_list, org_elem, sublist_value_name, subsub_key, mod_elem, cmd, sub_cmd,
-                                 attribute_name_str, object_name_str, 0, nullptr);
+               if (!attr_mod_sub_list(answer_list, org_elem, sublist_value_name, subsub_key, mod_elem, cmd, sub_cmd,
+                                      attribute_name_str, object_name_str, 0, nullptr)) {
+                  ret = false;
+                  break;
+               }
             } else {
                object_replace_any_type(org_elem, sublist_value_name, mod_elem);
             }

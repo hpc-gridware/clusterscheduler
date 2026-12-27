@@ -72,6 +72,22 @@ hgroup_commit(lListElem *hgroup, u_long64 gdi_session);
 static void
 hgroup_rollback(lListElem *this_elem);
 
+/** @brief Apply the hostlist of a modify request to a host group
+ *
+ * Merges the hostlist of the request into the host group according to sub_command, resolves the added host
+ * names, refuses a change that would create a cycle of host groups and collects which hosts were added and
+ * removed and which host groups contain this one.
+ *
+ * @param hgroup the host group as it is to become
+ * @param answer_list receives messages for the caller
+ * @param reduced_elem the reduced host group the client sent
+ * @param cmd the command being executed
+ * @param sub_command what kind of modification this is
+ * @param add_hosts receives the hosts added to the host group
+ * @param rem_hosts receives the hosts removed from the host group
+ * @param occupant_groups receives the host groups that contain this one
+ * @return true on success, false if the change was refused
+ */
 static bool
 hgroup_mod_hostlist(lListElem *hgroup, lList **answer_list, lListElem *reduced_elem,
                     ocs::gdi::Command::Cmd cmd, ocs::gdi::SubCommand::SubCmd sub_command, lList **add_hosts,
@@ -94,9 +110,9 @@ hgroup_mod_hostlist(lListElem *hgroup, lList **answer_list, lListElem *reduced_e
             ret &= href_list_resolve_hostnames(list, answer_list, true);
          }
          if (ret) {
-            attr_mod_sub_list(answer_list, hgroup, HGRP_host_list, HR_name,
-                              reduced_elem, cmd, sub_command, SGE_ATTR_HOSTLIST,
-                              SGE_OBJ_HGROUP, 0, nullptr);
+            ret &= attr_mod_sub_list(answer_list, hgroup, HGRP_host_list, HR_name,
+                                     reduced_elem, cmd, sub_command, SGE_ATTR_HOSTLIST,
+                                     SGE_OBJ_HGROUP, 0, nullptr);
             href_list = lGetList(hgroup, HGRP_host_list);
          }
          if (ret) {

@@ -496,8 +496,10 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lList **alpp, lListElem
 
       /* ---- EH_scaling_list */
       if (lGetPosViaElem(ep, EH_scaling_list, SGE_NO_ABORT) >= 0) {
-         attr_mod_sub_list(alpp, new_host, EH_scaling_list, HS_name, ep, cmd,
-                           sub_command, SGE_ATTR_LOAD_SCALING, SGE_OBJ_EXECHOST, 0, &changed);
+         if (!attr_mod_sub_list(alpp, new_host, EH_scaling_list, HS_name, ep, cmd,
+                                sub_command, SGE_ATTR_LOAD_SCALING, SGE_OBJ_EXECHOST, 0, &changed)) {
+            goto ERROR;
+         }
          if (verify_scaling_list(alpp, new_host) != STATUS_OK) {
             goto ERROR;
          }
@@ -526,8 +528,10 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lList **alpp, lListElem
          if (userset_list_validate_acl_list(lGetList(ep, EH_acl), alpp, master_userset_list) != STATUS_OK) {
             goto ERROR;
          }
-         attr_mod_sub_list(alpp, new_host, EH_acl, US_name, ep, cmd,
-                           sub_command, SGE_ATTR_USER_LISTS, SGE_OBJ_EXECHOST, 0, &changed);
+         if (!attr_mod_sub_list(alpp, new_host, EH_acl, US_name, ep, cmd,
+                                sub_command, SGE_ATTR_USER_LISTS, SGE_OBJ_EXECHOST, 0, &changed)) {
+            goto ERROR;
+         }
          if (changed) {
             acl_changed = true;
             update_qversion = true;
@@ -541,9 +545,11 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lList **alpp, lListElem
          if (userset_list_validate_acl_list(lGetList(ep, EH_xacl), alpp, master_userset_list) != STATUS_OK) {
             goto ERROR;
          }
-         attr_mod_sub_list(alpp, new_host, EH_xacl, US_name, ep, cmd,
-                           sub_command, SGE_ATTR_XUSER_LISTS,
-                           SGE_OBJ_EXECHOST, 0, &changed);
+         if (!attr_mod_sub_list(alpp, new_host, EH_xacl, US_name, ep, cmd,
+                                sub_command, SGE_ATTR_XUSER_LISTS,
+                                SGE_OBJ_EXECHOST, 0, &changed)) {
+            goto ERROR;
+         }
          if (changed) {
             acl_changed = true;
             update_qversion = true;
@@ -559,9 +565,11 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lList **alpp, lListElem
                                  host) != STATUS_OK) {
             goto ERROR;
          }
-         attr_mod_sub_list(alpp, new_host, EH_prj, PR_name, ep, cmd,
-                           sub_command, SGE_ATTR_PROJECTS,
-                           SGE_OBJ_EXECHOST, 0, &changed);
+         if (!attr_mod_sub_list(alpp, new_host, EH_prj, PR_name, ep, cmd,
+                                sub_command, SGE_ATTR_PROJECTS,
+                                SGE_OBJ_EXECHOST, 0, &changed)) {
+            goto ERROR;
+         }
          if (changed) {
             update_qversion = true;
          }
@@ -575,9 +583,11 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lList **alpp, lListElem
                                  host) != STATUS_OK) {
             goto ERROR;
          }
-         attr_mod_sub_list(alpp, new_host, EH_xprj, PR_name, ep, cmd,
-                           sub_command, SGE_ATTR_XPROJECTS,
-                           SGE_OBJ_EXECHOST, 0, &changed);
+         if (!attr_mod_sub_list(alpp, new_host, EH_xprj, PR_name, ep, cmd,
+                                sub_command, SGE_ATTR_XPROJECTS,
+                                SGE_OBJ_EXECHOST, 0, &changed)) {
+            goto ERROR;
+         }
          if (changed) {
             update_qversion = true;
          }
@@ -585,8 +595,10 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lList **alpp, lListElem
 
       /* ---- EH_usage_scaling_list */
       if (lGetPosViaElem(ep, EH_usage_scaling_list, SGE_NO_ABORT) >= 0) {
-         attr_mod_sub_list(alpp, new_host, EH_usage_scaling_list, HS_name, ep, cmd,
-                           sub_command, SGE_ATTR_USAGE_SCALING, SGE_OBJ_EXECHOST, 0, &changed);
+         if (!attr_mod_sub_list(alpp, new_host, EH_usage_scaling_list, HS_name, ep, cmd,
+                                sub_command, SGE_ATTR_USAGE_SCALING, SGE_OBJ_EXECHOST, 0, &changed)) {
+            goto ERROR;
+         }
          if (changed) {
             update_qversion = true;
          }
@@ -611,9 +623,11 @@ host_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, lList **alpp, lListElem
             }
          }
 
-         attr_mod_sub_list(alpp, new_host, EH_report_variables, STU_name, ep, cmd,
-                           sub_command, "report_variables",
-                           SGE_OBJ_EXECHOST, 0, nullptr);
+         if (!attr_mod_sub_list(alpp, new_host, EH_report_variables, STU_name, ep, cmd,
+                                sub_command, "report_variables",
+                                SGE_OBJ_EXECHOST, 0, nullptr)) {
+            goto ERROR;
+         }
       }
 
       if (acl_changed) {
