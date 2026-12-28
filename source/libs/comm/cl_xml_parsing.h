@@ -57,6 +57,8 @@
 
 #include <arpa/inet.h>
 
+#include "comm/ocs_Endpoint.h"
+
 #define CL_DEFINE_MAX_MESSAGE_LENGTH                 1024 * 1024 * 1024   ///< Largest message the commlib accepts, 1 GB - a longer one is refused rather than allocated
 
 
@@ -323,95 +325,6 @@
 #define CL_CCRM_MESSAGE_SIZE                         27   ///< Length of the CCRM format string without its parameters, for sizing the buffer
 /** @} */
 
-/** @brief Who a participant is
- *
- * The identification triple `comp_host`, `comp_name`, `comp_id` is what makes
- * an endpoint unique in a cluster - two components of the same name and id on
- * the same host are the same endpoint, and a service refuses the second with
- * #CL_CRM_CS_ENDPOINT_NOT_UNIQUE.
- *
- * An endpoint owns its names. It is made with cl_com_create_endpoint() or cl_com_dup_endpoint() (or `new`) and
- * freed with cl_com_free_endpoint(). A lookup does not need one: the lists take an ocs::comm::EndpointKey, which
- * only views the names.
- */
-struct cl_com_endpoint_t {
-   std::string comp_host;     ///< Host the component runs on
-   std::string comp_name;     ///< Component name, e.g. `"qmaster"`
-   unsigned long comp_id{0};  ///< Component id
-   struct in_addr addr{};     ///< Resolved address of `comp_host`
-   std::string hash_id;       ///< Address, name and id as one string, the key of the endpoint indexes; empty: no key
-};
-
-namespace ocs::comm {
-
-   /** @brief Longest component name an endpoint may carry */
-   inline constexpr std::size_t ENDPOINT_MAX_NAME_LENGTH = 256;
-
-   /**
-    * @brief Room for an endpoint key built on the stack: two numbers, two separators and a name of at most
-    *        #ENDPOINT_MAX_NAME_LENGTH characters fit with room to spare
-    */
-   using EndpointKeyBuffer = std::array<char, 512>;
-
-   /**
-    * @brief The key of an endpoint in the commlib endpoint indexes, `addr:name:id`, written into a buffer
-    *
-    * The parts are separated, so that different endpoints get different keys (CS-3347): the address and the id
-    * are numbers without a `:`, so the first and the last `:` delimit the name, whatever it contains. A name too
-    * long for the buffer gives a truncated key; it matches no stored key, because a stored endpoint's name is at
-    * most #ENDPOINT_MAX_NAME_LENGTH characters long.
-    *
-    * @param buffer where the key is written
-    * @param addr the resolved address
-    * @param comp_name the component name
-    * @param comp_id the component id
-    * @return the key, a view into the buffer
-    */
-   std::string_view format_endpoint_key(EndpointKeyBuffer &buffer, const struct in_addr &addr,
-                                        std::string_view comp_name, unsigned long comp_id) noexcept;
-
-   /**
-    * @brief An endpoint to look up: views of the names, nothing owned
-    *
-    * The send path looks the receiver up with the caller's component name and the resolved host name; a key
-    * views them, so a send copies no name. A key made from a stored endpoint views that endpoint's members and
-    * must not outlive it.
-    */
-   struct EndpointKey {
-      std::string_view comp_host;   ///< Host the component runs on
-      std::string_view comp_name;   ///< Component name
-      unsigned long comp_id{0};     ///< Component id
-      struct in_addr addr{};        ///< Resolved address of `comp_host`
-      std::string_view hash_id;     ///< The index key; empty: the endpoint is compared along the list
-
-      /** @brief An empty key */
-      EndpointKey() = default;
-
-      /**
-       * @brief A key of its parts
-       * @param host host the component runs on
-       * @param name component name
-       * @param id component id
-       * @param address resolved address of the host
-       * @param key the index key, see format_endpoint_key(); empty to compare along the list
-       */
-      EndpointKey(const std::string_view host, const std::string_view name, const unsigned long id,
-                  const struct in_addr &address, const std::string_view key) noexcept
-         : comp_host(host), comp_name(name), comp_id(id), addr(address), hash_id(key) {
-      }
-
-      /**
-       * @brief The key of a stored endpoint, viewing its members (implicit, so that an endpoint can be passed
-       *        where a key is expected)
-       * @param endpoint the endpoint; it must outlive the key
-       */
-      EndpointKey(const cl_com_endpoint_t &endpoint) noexcept   // NOLINT(google-explicit-constructor)
-         : comp_host(endpoint.comp_host), comp_name(endpoint.comp_name), comp_id(endpoint.comp_id),
-           addr(endpoint.addr), hash_id(endpoint.hash_id) {
-      }
-   };
-
-} // namespace ocs::comm
 
 
 /** @brief Payload encoding a client asks for in its CM */
@@ -598,17 +511,6 @@ const char *cl_com_get_mih_df_string(cl_xml_mih_data_format_t df);
 const char *cl_com_get_mih_mat_string(cl_xml_ack_type_t mat);
 
 
-/* endpoint helper functions */
-cl_com_endpoint_t *cl_com_create_endpoint(const char *comp_host,
-                                          const char *comp_name,
-                                          unsigned long comp_id,
-                                          const struct in_addr *in_addr);
-
-cl_com_endpoint_t *cl_com_dup_endpoint(const cl_com_endpoint_t *endpoint);
-
-int cl_com_free_endpoint(cl_com_endpoint_t **endpoint);
-
-std::string cl_create_endpoint_string(const cl_com_endpoint_t &endpoint);
 
 
 /* xml parsing functions */

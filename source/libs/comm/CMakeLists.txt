@@ -27,6 +27,7 @@ set(LIBRARY_SOURCES
         cl_xml_parsing.cc
         ocs_ApplicationErrorList.cc
         ocs_HostAliasList.cc
+        ocs_Endpoint.cc
         ocs_EndpointList.cc
         ocs_FdList.cc
         ocs_HandleList.cc
