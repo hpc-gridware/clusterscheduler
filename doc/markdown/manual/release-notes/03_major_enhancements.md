@@ -62,6 +62,10 @@ qsub -l container -pe openmpi.pe 6 -par 2 -cwd -v OCS_IMAGE=/shared/images/openm
 
 The example works with MUNGE authentication and TLS encryption.
 
+It also supports jobs with GPUs. The user adds the GPU request, e.g. `-l NVIDIA_GPUS=1`, and on every node the
+job uses the GPUs which were granted there. `NVIDIA_GPUS` and `AMD_GPUS` are supported by default, other names
+of resource maps can be configured. A job script shows how to run PyTorch on several nodes.
+
 The directory `$SGE_ROOT/containerruntimes`, which also contains an example for enroot, was missing in the
 packages up to now.
 
