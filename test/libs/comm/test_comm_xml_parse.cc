@@ -191,13 +191,13 @@ ocs_test_cm_parse(const std::string &dst_host, const std::string &rdata_host, co
                   std::unique_ptr<cl_com_CM_t> &msg) {
    const char *fmt = CL_CONNECT_MESSAGE;
    const int length = snprintf(nullptr, 0, fmt, CL_CONNECT_MESSAGE_VERSION, CL_CONNECT_MESSAGE_DATA_FORMAT_BIN,
-                               CL_CONNECT_MESSAGE_DATA_FLOW_MESSAGE, dst_host.c_str(), "qmaster", 1L,
-                               rdata_host.c_str(), rdata_comp.c_str(), 4711L, 6444L,
+                               CL_CONNECT_MESSAGE_DATA_FLOW_MESSAGE, dst_host.c_str(), "qmaster", 1UL,
+                               rdata_host.c_str(), rdata_comp.c_str(), 4711UL, 6444UL,
                                CL_CONNECT_MESSAGE_AUTOCLOSE_DISABLED);
    std::string buffer(static_cast<std::size_t>(length) + 1, '\0');
    snprintf(buffer.data(), buffer.size(), fmt, CL_CONNECT_MESSAGE_VERSION, CL_CONNECT_MESSAGE_DATA_FORMAT_BIN,
-            CL_CONNECT_MESSAGE_DATA_FLOW_MESSAGE, dst_host.c_str(), "qmaster", 1L, rdata_host.c_str(),
-            rdata_comp.c_str(), 4711L, 6444L, CL_CONNECT_MESSAGE_AUTOCLOSE_DISABLED);
+            CL_CONNECT_MESSAGE_DATA_FLOW_MESSAGE, dst_host.c_str(), "qmaster", 1UL, rdata_host.c_str(),
+            rdata_comp.c_str(), 4711UL, 6444UL, CL_CONNECT_MESSAGE_AUTOCLOSE_DISABLED);
    msg.reset();
    const int ret = cl_xml_parse_CM(reinterpret_cast<unsigned char *>(buffer.data()),
                                    static_cast<unsigned long>(length), msg);
@@ -219,10 +219,10 @@ ocs_test_crm_parse(const std::string &rdata_host, const std::string &params, std
    const char *fmt = CL_CONNECT_RESPONSE_MESSAGE;
    const int length = snprintf(nullptr, 0, fmt, CL_CONNECT_RESPONSE_MESSAGE_VERSION,
                                CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, "ok", rdata_host.c_str(), "qmaster",
-                               1L, params.c_str());
+                               1UL, params.c_str());
    std::string buffer(static_cast<std::size_t>(length) + 1, '\0');
    snprintf(buffer.data(), buffer.size(), fmt, CL_CONNECT_RESPONSE_MESSAGE_VERSION,
-            CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, "ok", rdata_host.c_str(), "qmaster", 1L,
+            CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, "ok", rdata_host.c_str(), "qmaster", 1UL,
             params.c_str());
    msg.reset();
    const int ret = cl_xml_parse_CRM(reinterpret_cast<unsigned char *>(buffer.data()),
@@ -431,7 +431,7 @@ struct OcsTestMihCase {
    int written;                     ///< Real MIH length
 };
 
-/** @brief Minimal, typical and maximal MIH values; %ld prints ULONG_MAX as -1, the computed size counts 20 digits */
+/** @brief Minimal, typical and maximal MIH values; ULONG_MAX is written with all its 20 digits (CS-3742) */
 static const OcsTestMihCase ocs_test_mih_cases[] = {
    {"min", 0, 0, CL_MIH_DF_BIN, CL_MIH_MAT_NAK, 0, 0, "<gmsh><dl>97</dl></gmsh>",
     "<mih version=\"0.1\"><mid>0</mid><dl>0</dl><df>bin</df><mat>nak</mat><tag>0</tag><rid>0</rid></mih>",
@@ -440,8 +440,9 @@ static const OcsTestMihCase ocs_test_mih_cases[] = {
     "<mih version=\"0.1\"><mid>42</mid><dl>1024</dl><df>xml</df><mat>ack</mat><tag>7</tag><rid>41</rid></mih>",
     25, 102, 102},
    {"max", ULONG_MAX, ULONG_MAX, CL_MIH_DF_SIRM, CL_MIH_MAT_SYNC, ULONG_MAX, ULONG_MAX, "<gmsh><dl>175</dl></gmsh>",
-    "<mih version=\"0.1\"><mid>-1</mid><dl>-1</dl><df>sirm</df><mat>sync</mat><tag>-1</tag><rid>-1</rid></mih>",
-    25, 175, 103},
+    "<mih version=\"0.1\"><mid>18446744073709551615</mid><dl>18446744073709551615</dl><df>sirm</df><mat>sync</mat>"
+    "<tag>18446744073709551615</tag><rid>18446744073709551615</rid></mih>",
+    25, 175, 175},
 };
 
 /**
@@ -533,8 +534,9 @@ static const OcsTestCmCase ocs_test_cm_cases[] = {
     0, 25, 206, 206},
    {"max", CL_CM_DF_XML, CL_CM_CT_STREAM, CL_CM_AC_DISABLED, "h", "c", ULONG_MAX, "r", "q", ULONG_MAX, ULONG_MAX,
     "<gmsh><dl>214</dl></gmsh><cm version=\"0.4\"><df>xml</df><ct>stream</ct>"
-    "<dst host=\"h\" comp=\"c\" id=\"-1\"></dst><rdata host=\"r\" comp=\"q\" id=\"-1\"></rdata>"
-    "<port>-1</port><ac>disabled</ac></cm>", 54, 25, 214, 160},
+    "<dst host=\"h\" comp=\"c\" id=\"18446744073709551615\"></dst>"
+    "<rdata host=\"r\" comp=\"q\" id=\"18446744073709551615\"></rdata>"
+    "<port>18446744073709551615</port><ac>disabled</ac></cm>", 0, 25, 214, 214},
    {"raw names", CL_CM_DF_BIN, CL_CM_CT_MESSAGE, CL_CM_AC_ENABLED, "a&b", "<x>", 2, "c\"d", "e'f", 3, 1,
     "<gmsh><dl>165</dl></gmsh><cm version=\"0.4\"><df>bin</df><ct>message</ct><dst host=\"a&b\" comp=\"<x>\" id=\"2\">"
     "</dst><rdata host=\"c\"d\" comp=\"e'f\" id=\"3\"></rdata><port>1</port><ac>enabled</ac></cm>", 0, 25, 165, 165},
@@ -628,7 +630,7 @@ static const OcsTestCrmCase ocs_test_crm_cases[] = {
     "</params></crm>", 0, 25, 166, 166},
    {"max", CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED, "denied", "h", "q", ULONG_MAX, "p",
     "<gmsh><dl>143</dl></gmsh><crm version=\"0.3\"><cs condition=\"access denied\">denied</cs>"
-    "<rdata host=\"h\" comp=\"q\" id=\"-1\"></rdata><params>p</params></crm>", 18, 25, 143, 125},
+    "<rdata host=\"h\" comp=\"q\" id=\"18446744073709551615\"></rdata><params>p</params></crm>", 0, 25, 143, 143},
    {"special", CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_READY, "not <ready>", "s", "q", 5,
     "a&b<c>d\"e'f\ng\rh\ti",
     "<gmsh><dl>184</dl></gmsh><crm version=\"0.3\"><cs condition=\"service not ready\">not <ready></cs>"
@@ -713,11 +715,11 @@ struct OcsTestAmCase {
    unsigned long computed;   ///< Computed size, the payload size
 };
 
-/** @brief AM value sets: 0, typical, ULONG_MAX (written as -1, sized for 20 digits) */
+/** @brief AM value sets: 0, typical, ULONG_MAX (written and sized with 20 digits) */
 static const OcsTestAmCase ocs_test_am_cases[] = {
    {0, "<am version=\"0.1\"><mid>0</mid></am>", 35},
    {4711, "<am version=\"0.1\"><mid>4711</mid></am>", 38},
-   {ULONG_MAX, "<am version=\"0.1\"><mid>-1</mid></am>", 54},
+   {ULONG_MAX, "<am version=\"0.1\"><mid>18446744073709551615</mid></am>", 54},
 };
 
 /**
@@ -778,9 +780,10 @@ static const OcsTestSirmCase ocs_test_sirm_cases[] = {
     "<brm>0</brm><bwm>0</bwm></messages><connections><noc>0</noc></connections><status>0</status></application>"
     "<info></info></sirm>", 225},
    {"max", ULONG_MAX, true, "x",
-    "<sirm version=\"0.1\"><mid>-1</mid><starttime>-1</starttime><runtime>-1</runtime><application><messages>"
-    "<brm>-1</brm><bwm>-1</bwm></messages><connections><noc>-1</noc></connections><status>-1</status>"
-    "</application><info>x</info></sirm>", 359},
+    "<sirm version=\"0.1\"><mid>18446744073709551615</mid><starttime>18446744073709551615</starttime>"
+    "<runtime>18446744073709551615</runtime><application><messages><brm>18446744073709551615</brm>"
+    "<bwm>18446744073709551615</bwm></messages><connections><noc>18446744073709551615</noc></connections>"
+    "<status>18446744073709551615</status></application><info>x</info></sirm>", 359},
    {"special", 1, false, "a&b<c>d\"e'f\ng\rh\ti",
     "<sirm version=\"0.1\"><mid>1</mid><starttime>2</starttime><runtime>3</runtime><application><messages>"
     "<brm>4</brm><bwm>5</bwm></messages><connections><noc>6</noc></connections><status>7</status></application>"
@@ -833,7 +836,7 @@ ocs_test_wire_sirm(bool &bytes_ok, bool &size_ok) {
  * @brief Every control message is written byte for byte as its format string defines it [T15-T23]
  *
  * The expectations are written from the format macros, not produced by the writers. Values: 0 and empty names,
- * typical values, ULONG_MAX - which %ld writes as -1 - and the XML special characters.
+ * typical values, ULONG_MAX - written with all its 20 digits since CS-3742 - and the XML special characters.
  *
  * @return nothing; CHECK records the results
  */
@@ -871,8 +874,8 @@ test_wire_bytes() {
 /**
  * @brief The computed size of every control message against its real length, and the error codes [T24-T31]
  *
- * Today the two agree except for numbers above LONG_MAX: the size counts the `%lu` digits, the text has the `%ld`
- * form `-1`. That difference is pinned, not fixed.
+ * The two agree for every value set. Until CS-3742 they differed for numbers above LONG_MAX: the size counted the
+ * `%lu` digits, the text had the `%ld` form `-1`.
  *
  * @return nothing; CHECK records the results
  */
@@ -883,21 +886,21 @@ test_wire_sizes() {
    bool bytes_ok = false;
    bool size_ok = false;
    ocs_test_wire_mih(gmsh_ok, bytes_ok, size_ok);
-   CHECK(24, "COMM-XML: MIH: GMSH dl is the computed size; it is the real length but for ULONG_MAX (175 to 103)",
+   CHECK(24, "COMM-XML: MIH: GMSH dl is the computed size, and it is the real length also for ULONG_MAX",
          size_ok);
    ocs_test_wire_cm(bytes_ok, size_ok);
-   CHECK(25, "COMM-XML: CM: the computed size is the real length but for ULONG_MAX (214 to 160)", size_ok);
+   CHECK(25, "COMM-XML: CM: the computed size is the real length, also for ULONG_MAX", size_ok);
    ocs_test_wire_crm(bytes_ok, size_ok);
-   CHECK(26, "COMM-XML: CRM: the computed size is the real length but for ULONG_MAX (143 to 125)", size_ok);
+   CHECK(26, "COMM-XML: CRM: the computed size is the real length, also for ULONG_MAX", size_ok);
    ocs_test_wire_am(bytes_ok, size_ok);
-   CHECK(27, "COMM-XML: AM: the payload size is the real length but for ULONG_MAX (54 to 36)", size_ok);
+   CHECK(27, "COMM-XML: AM: the payload size is the real length, also for ULONG_MAX", size_ok);
    bool sim_ok = false;
    bool ccm_ok = false;
    bool ccrm_ok = false;
    ocs_test_wire_version_only(sim_ok, ccm_ok, ccrm_ok, size_ok);
    CHECK(28, "COMM-XML: SIM, CCM, CCRM: the payload size is the real length", size_ok);
    ocs_test_wire_sirm(bytes_ok, size_ok);
-   CHECK(29, "COMM-XML: SIRM: the payload size is the real length but for ULONG_MAX (359 to 233)", size_ok);
+   CHECK(29, "COMM-XML: SIRM: the payload size is the real length, also for ULONG_MAX", size_ok);
 
    // a buffer one byte short of message, GMSH and NUL is refused before anything is written
    bool overflow_ok = true;
@@ -956,8 +959,13 @@ test_wire_sizes() {
 static bool
 ocs_test_round_trip_mih() {
    bool ok = true;
-   // the numbers come back, but ULONG_MAX, written as -1, is read as 0
-   for (const OcsTestMihCase &c : ocs_test_mih_cases) {
+   // the numbers come back, ULONG_MAX included; a dl above the commlib limit is refused, as it was not before
+   // CS-3742, when %ld wrote it as -1 and the parser read 0
+   const OcsTestMihCase at_limit = {"max ids, dl at the limit", ULONG_MAX, CL_DEFINE_MAX_MESSAGE_LENGTH,
+                                    CL_MIH_DF_BIN, CL_MIH_MAT_ACK, ULONG_MAX, ULONG_MAX, "", "", 0, 0, 0};
+   std::vector<OcsTestMihCase> cases(std::begin(ocs_test_mih_cases), std::end(ocs_test_mih_cases));
+   cases.push_back(at_limit);
+   for (const OcsTestMihCase &c : cases) {
       const std::string what = std::string("MIH ") + c.name;
       ocs_xml_format_result sizes;
       std::string gmsh;
@@ -967,23 +975,26 @@ ocs_test_round_trip_mih() {
       std::vector<unsigned char> copy = ocs_test_parse_copy(mih);
       std::unique_ptr<cl_com_MIH_t> parsed;
       const int ret = cl_xml_parse_MIH(copy.data(), mih.size(), parsed);
+      if (c.dl > CL_DEFINE_MAX_MESSAGE_LENGTH) {
+         ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_MAX_MESSAGE_LENGTH_ERROR) && ok;
+         continue;
+      }
       ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && ok;
       if (parsed == nullptr) {
          ok = false;
          continue;
       }
-      const bool max = c.mid == ULONG_MAX;
       ok = ocs_test_same_text(what + " version", parsed->version.value_or("null"), "0.1") && ok;
       ok = ocs_test_same_number(what + " mid", static_cast<long long>(parsed->mid),
-                                max ? 0 : static_cast<long long>(c.mid)) && ok;
+                                static_cast<long long>(c.mid)) && ok;
       ok = ocs_test_same_number(what + " dl", static_cast<long long>(parsed->dl),
-                                max ? 0 : static_cast<long long>(c.dl)) && ok;
+                                static_cast<long long>(c.dl)) && ok;
       ok = ocs_test_same_number(what + " df", parsed->df, c.df) && ok;
       ok = ocs_test_same_number(what + " mat", parsed->mat, c.mat) && ok;
       ok = ocs_test_same_number(what + " tag", static_cast<long long>(parsed->tag),
-                                max ? 0 : static_cast<long long>(c.tag)) && ok;
+                                static_cast<long long>(c.tag)) && ok;
       ok = ocs_test_same_number(what + " rid", static_cast<long long>(parsed->rid),
-                                max ? 0 : static_cast<long long>(c.rid)) && ok;
+                                static_cast<long long>(c.rid)) && ok;
    }
 
    // cm and crm are written, but not read back - the parser does not know them
@@ -1040,18 +1051,17 @@ ocs_test_round_trip_cm() {
          ok = parsed != nullptr && ok;
          continue;
       }
-      // ULONG_MAX, written as -1, is read as 0
-      const bool max = c.port == ULONG_MAX;
+      // ULONG_MAX is read back as ULONG_MAX
       ok = ocs_test_same_text(what + " version", parsed->version.value_or("null"), "0.4") && ok;
       ok = ocs_test_same_number(what + " df", parsed->df, c.df) && ok;
       ok = ocs_test_same_number(what + " ct", parsed->ct, c.ct) && ok;
       ok = ocs_test_same_number(what + " ac", parsed->ac, c.ac) && ok;
       ok = ocs_test_same_number(what + " port", static_cast<long long>(parsed->port),
-                                max ? 0 : static_cast<long long>(c.port)) && ok;
-      ok = ocs_test_same_endpoint(what + " dst", parsed->dst,
-                                  ocs_test_endpoint(c.dst_host, c.dst_comp, max ? 0 : c.dst_id)) && ok;
+                                static_cast<long long>(c.port)) && ok;
+      ok = ocs_test_same_endpoint(what + " dst", parsed->dst, ocs_test_endpoint(c.dst_host, c.dst_comp, c.dst_id)) &&
+           ok;
       ok = ocs_test_same_endpoint(what + " rdata", parsed->rdata,
-                                  ocs_test_endpoint(c.rdata_host, c.rdata_comp, max ? 0 : c.rdata_id)) && ok;
+                                  ocs_test_endpoint(c.rdata_host, c.rdata_comp, c.rdata_id)) && ok;
    }
    return ok;
 }
@@ -1117,10 +1127,10 @@ ocs_test_round_trip_crm() {
    // empty params leave the field unset
    ok = ocs_test_round_trip_one_crm("CRM min", "", "", ocs_test_endpoint("", "", 0), "", CL_CRM_CS_UNDEFINED,
                                     ocs_test_endpoint("", "", 0), nullptr) && ok;
-   // ULONG_MAX, written as -1, is read as 0
+   // ULONG_MAX is read back as ULONG_MAX
    ok = ocs_test_round_trip_one_crm("CRM max", CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED, "denied",
                                     ocs_test_endpoint("h", "q", ULONG_MAX), "p", CL_CRM_CS_DENIED,
-                                    ocs_test_endpoint("h", "q", 0), "p") && ok;
+                                    ocs_test_endpoint("h", "q", ULONG_MAX), "p") && ok;
    // the params come back escaped: the parser and its caller do not unescape them
    const char *special = "a&b<c>d\"e'f\ng\rh\ti";
    const char *escaped = "a&amp;b&lt;c&gt;d&quot;e&apos;f&#x0D;g&#x0A;h&#x09;i";
@@ -1148,8 +1158,8 @@ ocs_test_round_trip_am() {
       const int ret = cl_xml_parse_AM(copy.data(), static_cast<unsigned long>(written), parsed);
       ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && ok;
       ok = parsed != nullptr && ocs_test_same_text(what + " version", parsed->version.value_or("null"), "0.1") &&
-           ocs_test_same_number(what + " mid", static_cast<long long>(parsed->mid),
-                                c.mid == ULONG_MAX ? 0 : static_cast<long long>(c.mid)) && ok;
+           ocs_test_same_number(what + " mid", static_cast<long long>(parsed->mid), static_cast<long long>(c.mid)) &&
+           ok;
    }
    return ok;
 }
@@ -1186,12 +1196,12 @@ ocs_test_round_trip_sirm() {
       unsigned long in[7];       ///< What is written
       const char *info_in;       ///< Info written
    };
-   // ULONG_MAX, written as -1, is read as 0; the info is unescaped by the parser
+   // ULONG_MAX is read back as ULONG_MAX; the info is unescaped by the parser
    const Expected cases[] = {
       {"typical", {42, 1700000000, 3600, 3, 4, 5, 1}, "qmaster running", {42, 1700000000, 3600, 3, 4, 5, 1},
        "qmaster running"},
       {"min", {0, 0, 0, 0, 0, 0, 0}, "", {0, 0, 0, 0, 0, 0, 0}, ""},
-      {"max", {0, 0, 0, 0, 0, 0, 0}, "x",
+      {"max", {ULONG_MAX, ULONG_MAX, ULONG_MAX, ULONG_MAX, ULONG_MAX, ULONG_MAX, ULONG_MAX}, "x",
        {ULONG_MAX, ULONG_MAX, ULONG_MAX, ULONG_MAX, ULONG_MAX, ULONG_MAX, ULONG_MAX}, "x"},
       {"special", {1, 2, 3, 4, 5, 6, 7}, "a&b<c>d\"e'f\ng\rh\ti", {1, 2, 3, 4, 5, 6, 7}, "a&b<c>d\"e'f\ng\rh\ti"},
    };
@@ -1248,15 +1258,15 @@ static const OcsTestEscape ocs_test_escapes[] = {
 /**
  * @brief Every control message comes back from its parser with the fields it was written with [T32-T37]
  *
- * Except where today's code loses them, which is pinned: ULONG_MAX is read as 0, df `cm` and `crm` are read as
- * undefined, CRM params stay escaped, a CM with undefined enums is refused.
+ * ULONG_MAX included (CS-3742). Except where today's code loses them, which is pinned: df `cm` and `crm` are read
+ * as undefined, CRM params stay escaped, a CM with undefined enums is refused.
  *
  * @return nothing; CHECK records the results
  */
 static void
 test_round_trip() {
    printf("\n--- COMM-XML: parse(write(x)) (CS-3741) ---\n");
-   CHECK(32, "COMM-XML: MIH round trip, every df and mat", ocs_test_round_trip_mih());
+   CHECK(32, "COMM-XML: MIH round trip, every df and mat; a dl above the limit is refused", ocs_test_round_trip_mih());
    CHECK(33, "COMM-XML: CM round trip", ocs_test_round_trip_cm());
    CHECK(34, "COMM-XML: CRM round trip, every condition", ocs_test_round_trip_crm());
    CHECK(35, "COMM-XML: AM round trip", ocs_test_round_trip_am());
@@ -1389,24 +1399,24 @@ int main(int argc, char *argv[]) {
        {"write every message with 0 and empty names, typical values and ULONG_MAX, the CRM params and SIRM info "
         "with & < > \" ' \\n \\r \\t, the CM names with XML characters",
         "compare the bytes sent with the ones written from the format macros"},
-       "every message is the pinned text; for ULONG_MAX it is written as -1 and the bytes behind it are NULs of the "
-       "zero-filled buffer (CM, CRM) or the NUL vsnprintf() wrote (payloads)",
+       "every message is the pinned text; ULONG_MAX is written with all its 20 digits (CS-3742), no NULs are sent "
+       "behind a message",
        {}, {15, 16, 17, 18, 19, 20, 21, 22, 23}, test_wire_bytes},
       {"XML-07", "computed size against the written length (CS-3741)",
-       "the size every writer computes from the *_SIZE constant equals what it writes, except where it does not "
-       "today; a buffer too small is refused",
+       "the size every writer computes from the *_SIZE constant equals what it writes; a buffer too small is "
+       "refused",
        {"write every message and compare the computed size, the GMSH dl and the snprintf() result",
         "write CM, CRM and the GMSH of a MIH into a buffer of exactly size and of size + 1 bytes",
         "write a SIRM without info text"},
-       "sizes as pinned: equal for all values but ULONG_MAX, where 18 bytes per number are counted too many; "
-       "STREAM_BUFFER_OVERFLOW without the byte for the NUL; CL_RETVAL_PARAMS without info text",
+       "sizes as pinned: equal for all values, ULONG_MAX included (CS-3742); STREAM_BUFFER_OVERFLOW without the "
+       "byte for the NUL; CL_RETVAL_PARAMS without info text",
        {}, {24, 25, 26, 27, 28, 29, 30, 31}, test_wire_sizes},
       {"XML-08", "parse(write(x)) for every control message (CS-3741)",
        "every message comes back from its parser with the fields it was written with, or with today's losses",
        {"write each message as in XML-06, every MIH df and mat and every CRM condition", "parse a fresh copy of "
         "the bytes the receiver reads"},
-       "the fields are the written ones; ULONG_MAX is read as 0, df cm and crm as undefined, CRM params stay "
-       "escaped, a CM with undefined enums is refused",
+       "the fields are the written ones, ULONG_MAX included (CS-3742); df cm and crm are read as undefined, CRM "
+       "params stay escaped, a CM with undefined enums is refused",
        {}, {32, 33, 34, 35, 36, 37}, test_round_trip},
       {"XML-09", "XML escapes (CS-3741)",
        "cl_com_transformString2XML() and cl_com_transformXML2String() map the special characters as pinned, "

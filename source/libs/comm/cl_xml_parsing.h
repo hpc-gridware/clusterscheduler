@@ -77,7 +77,7 @@
  * @endcode
  * @{
  */
-#define CL_GMSH_MESSAGE      "<gmsh><dl>%ld</dl></gmsh>"   ///< The GMSH as a format string
+#define CL_GMSH_MESSAGE      "<gmsh><dl>%lu</dl></gmsh>"   ///< The GMSH as a format string
 #define CL_GMSH_MESSAGE_SIZE 22   ///< Length of the GMSH format string without its parameters, for sizing the buffer
 /** @} */
 
@@ -115,7 +115,7 @@
  * @endcode
  * @{
  */
-#define CL_MIH_MESSAGE          "<mih version=\"%s\"><mid>%ld</mid><dl>%ld</dl><df>%s</df><mat>%s</mat><tag>%ld</tag><rid>%ld</rid></mih>"   ///< The MIH as a format string
+#define CL_MIH_MESSAGE          "<mih version=\"%s\"><mid>%lu</mid><dl>%lu</dl><df>%s</df><mat>%s</mat><tag>%lu</tag><rid>%lu</rid></mih>"   ///< The MIH as a format string
 #define CL_MIH_MESSAGE_VERSION  "0.1"   ///< Protocol version this side writes into the MIH
 #define CL_MIH_MESSAGE_SIZE     87   ///< Length of the MIH format string without its parameters, for sizing the buffer
 #define CL_MIH_MESSAGE_ACK_TYPE_NAK     "nak"   ///< Acknowledge type `nak`: not acknowledged at all
@@ -146,7 +146,7 @@
  * @endcode
  * @{
  */
-#define CL_AM_MESSAGE       "<am version=\"%s\"><mid>%ld</mid></am>"   ///< The AM as a format string
+#define CL_AM_MESSAGE       "<am version=\"%s\"><mid>%lu</mid></am>"   ///< The AM as a format string
 #define CL_AM_MESSAGE_VERSION "0.1"   ///< Protocol version this side writes into the AM
 #define CL_AM_MESSAGE_SIZE  34   ///< Length of the AM format string without its parameters, for sizing the buffer
 /** @} */
@@ -184,7 +184,7 @@
  * @endcode
  * @{
  */
-#define CL_CONNECT_MESSAGE         "<cm version=\"%s\"><df>%s</df><ct>%s</ct><dst host=\"%s\" comp=\"%s\" id=\"%ld\"></dst><rdata host=\"%s\" comp=\"%s\" id=\"%ld\"></rdata><port>%ld</port><ac>%s</ac></cm>"   ///< The CM as a format string
+#define CL_CONNECT_MESSAGE         "<cm version=\"%s\"><df>%s</df><ct>%s</ct><dst host=\"%s\" comp=\"%s\" id=\"%lu\"></dst><rdata host=\"%s\" comp=\"%s\" id=\"%lu\"></rdata><port>%lu</port><ac>%s</ac></cm>"   ///< The CM as a format string
 #define CL_CONNECT_MESSAGE_VERSION "0.4"   ///< Protocol version this side writes into the CM
 #define CL_CONNECT_MESSAGE_SIZE   100 + 33   ///< Length of the CM format string without its parameters, for sizing the buffer
 #define CL_CONNECT_MESSAGE_DATA_FORMAT_BIN    "bin"   ///< The client asks for binary payload
@@ -228,7 +228,7 @@
  * @endcode
  * @{
  */
-#define CL_CONNECT_RESPONSE_MESSAGE                              "<crm version=\"%s\"><cs condition=\"%s\">%s</cs><rdata host=\"%s\" comp=\"%s\" id=\"%ld\"></rdata><params>%s</params></crm>"   ///< The CRM as a format string
+#define CL_CONNECT_RESPONSE_MESSAGE                              "<crm version=\"%s\"><cs condition=\"%s\">%s</cs><rdata host=\"%s\" comp=\"%s\" id=\"%lu\"></rdata><params>%s</params></crm>"   ///< The CRM as a format string
 #define CL_CONNECT_RESPONSE_MESSAGE_VERSION                      "0.3"   ///< Protocol version this side writes into the CRM
 #define CL_CONNECT_RESPONSE_MESSAGE_SIZE                         101   ///< Length of the CRM format string without its parameters, for sizing the buffer
 #define CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK         "connected"   ///< The service admits the client
@@ -289,7 +289,7 @@
  * @endcode
  * @{
  */
-#define CL_SIRM_MESSAGE            "<sirm version=\"%s\"><mid>%ld</mid><starttime>%ld</starttime><runtime>%ld</runtime><application><messages><brm>%ld</brm><bwm>%ld</bwm></messages><connections><noc>%ld</noc></connections><status>%ld</status></application><info>%s</info></sirm>"   ///< The SIRM as a format string
+#define CL_SIRM_MESSAGE            "<sirm version=\"%s\"><mid>%lu</mid><starttime>%lu</starttime><runtime>%lu</runtime><application><messages><brm>%lu</brm><bwm>%lu</bwm></messages><connections><noc>%lu</noc></connections><status>%lu</status></application><info>%s</info></sirm>"   ///< The SIRM as a format string
 #define CL_SIRM_MESSAGE_VERSION    "0.1"   ///< Protocol version this side writes into the SIRM
 #define CL_SIRM_MESSAGE_SIZE       218   ///< Length of the SIRM format string without its parameters, for sizing the buffer
 /** @} */

@@ -313,7 +313,7 @@ format(const char *format, ...) {
 static std::string
 cm_message() {
    return format(CL_CONNECT_MESSAGE, CL_CONNECT_MESSAGE_VERSION, "bin", CL_CONNECT_MESSAGE_DATA_FLOW_MESSAGE,
-                 "server.example.com", "qmaster", 1L, "client.example.com", "qsub", 4711L, 6444L,
+                 "server.example.com", "qmaster", 1UL, "client.example.com", "qsub", 4711UL, 6444UL,
                  CL_CONNECT_MESSAGE_AUTOCLOSE_ENABLED);
 }
 
@@ -324,7 +324,7 @@ static std::string
 crm_message() {
    return format(CL_CONNECT_RESPONSE_MESSAGE, CL_CONNECT_RESPONSE_MESSAGE_VERSION,
                  CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED, "access denied", "client.example.com",
-                 "qsub", 4711L, "gdi_timeout=60:gdi_retries=0");
+                 "qsub", 4711UL, "gdi_timeout=60:gdi_retries=0");
 }
 
 /** @brief A MIH as the commlib sends it
@@ -332,8 +332,8 @@ crm_message() {
  */
 static std::string
 mih_message() {
-   return format(CL_MIH_MESSAGE, CL_MIH_MESSAGE_VERSION, 42L, 1024L, CL_MIH_MESSAGE_DATA_FORMAT_BIN,
-                 CL_MIH_MESSAGE_ACK_TYPE_SYNC, 7L, 41L);
+   return format(CL_MIH_MESSAGE, CL_MIH_MESSAGE_VERSION, 42UL, 1024UL, CL_MIH_MESSAGE_DATA_FORMAT_BIN,
+                 CL_MIH_MESSAGE_ACK_TYPE_SYNC, 7UL, 41UL);
 }
 
 /** @brief Compare the hash of a message type with the pinned one and print it if it differs
@@ -389,10 +389,10 @@ test_connect_messages() {
  */
 static void
 test_status_messages() {
-   const std::string am = format(CL_AM_MESSAGE, CL_AM_MESSAGE_VERSION, 4711L);
+   const std::string am = format(CL_AM_MESSAGE, CL_AM_MESSAGE_VERSION, 4711UL);
    const std::string sim = format(CL_SIM_MESSAGE, CL_SIM_MESSAGE_VERSION);
-   const std::string sirm = format(CL_SIRM_MESSAGE, CL_SIRM_MESSAGE_VERSION, 42L, 1700000000L, 3600L, 3L, 4L, 5L, 0L,
-                                   "qmaster &lt;running&gt;");
+   const std::string sirm = format(CL_SIRM_MESSAGE, CL_SIRM_MESSAGE_VERSION, 42UL, 1700000000UL, 3600UL, 3UL, 4UL,
+                                   5UL, 0UL, "qmaster &lt;running&gt;");
    CHECK(11, "AM: every prefix and damaged variant parses as before",
          same("AM", fingerprint("AM", am, parse_am), 0x5215383b1651f916ULL));
    CHECK(12, "SIM: every prefix and damaged variant parses as before",
@@ -537,7 +537,8 @@ test_gmsh_incremental() {
       {"<gmsh><dl>0</dl></gmsh>", ocs_test_gmsh_expected(0, 23)},
       {"<gmsh><dl>18446744073709551615</dl></gmsh>", ocs_test_gmsh_expected(ULONG_MAX, 42)},
       {"<gmsh><dl>18446744073709551616</dl></gmsh>", ocs_test_gmsh_expected(0, 42)},   // out of range
-      {"<gmsh><dl>-1</dl></gmsh>", ocs_test_gmsh_expected(0, 24)},                     // ULONG_MAX as %ld writes it
+      // a sign is no digit: "-1", the form %ld wrote ULONG_MAX in before CS-3742, is read as 0
+      {"<gmsh><dl>-1</dl></gmsh>", ocs_test_gmsh_expected(0, 24)},
       {"<gmsh><dl> 7</dl></gmsh>", ocs_test_gmsh_expected(7, 24)},                     // leading space skipped
    };
    bool values_ok = true;
