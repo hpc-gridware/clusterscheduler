@@ -90,5 +90,7 @@
 #define MSG_FLATFILE_STREE_TWOPARENTS_U      _MESSAGE(62039, _("share tree: node " sge_u32 " is named as child node more than once"))
 #define MSG_FLATFILE_STREE_ROOTASCHILD_U     _MESSAGE(62040, _("share tree: the root node " sge_u32 " is named as child node"))
 #define MSG_FLATFILE_STREE_UNREACHABLE_U     _MESSAGE(62041, _("share tree: node " sge_u32 " is not a child node of any node of the tree"))
+#define MSG_RSMAP_SHARED_BAD_VALUE_SSS       _MESSAGE(62042, _("RSMAP " SFQ " id " SFQ ": shared=" SFQ " is not valid, it must be a number greater than 0"))
+#define MSG_RSMAP_SHARED_REPEATED_SS         _MESSAGE(62043, _("RSMAP " SFQ " id " SFQ ": an id given with shared= must appear only once"))
 
 // clang-format on

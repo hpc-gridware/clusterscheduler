@@ -26,6 +26,7 @@
 #include <cctype>
 #include <cstring>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -38,8 +39,10 @@
 #include "uti/sge_string.h"
 
 
+#include "sgeobj/msg_sgeobjlib.h"
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_centry.h"
+#include "sgeobj/sge_centry_rsmap.h"
 #include "sgeobj/sge_conf.h"
 #include "sgeobj/sge_host.h"
 #include "sgeobj/sge_range.h"
@@ -106,17 +109,24 @@ properties_equal(const ocs::tom::ConstList<ocs::tom::CE> a, const ocs::tom::Cons
  * n ids is read in O(n) instead of O(n^2) string comparisons. RESL_value is not unique; for an id held twice in a
  * list the complex entry holds already, the first element in list order is found, as by searching the list.
  *
+ * An id given with shared=N is stored once with the count N, which is what N repetitions of the
+ * id store. Such an id must not appear a second time, neither with nor without shared=: the count
+ * would then be the sum of two statements about the same id.
+ *
  * @param centry      the complex entry whose CE_resource_map_list is being built
  * @param id          the RSMAP id to add
  * @param properties  the property list (CE) to attach to the RESL; an
  *                    empty handle means "no properties"; consumed
+ * @param shared      the value of shared= given with the id, 0 if none was given
+ * @param shared_ids  the ids given with shared= so far; the id is added if shared is not 0
  * @param alpp        answer list for conflict messages
  * @param rsmap_name  the enclosing RSMAP complex name, used only for error text
  * @return            true on success (id added or matched); false on
- *                    duplicate-id characteristic conflict
+ *                    duplicate-id characteristic conflict or on a repeated id given with shared=
  */
 static bool
 store_resl(const ocs::tom::Element<ocs::tom::CE> centry, const char *id, ocs::tom::ListPtr<ocs::tom::CE> &&properties,
+           const uint32_t shared, std::set<std::string> &shared_ids,
            ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *rsmap_name) {
    auto incoming = std::move(properties);
    const auto resl = centry.find_first_in_rw<CE_resource_map_list, RESL_value>(id);
@@ -125,11 +135,21 @@ store_resl(const ocs::tom::Element<ocs::tom::CE> centry, const char *id, ocs::to
       if (!added) {
          return true;  // allocation failure is not this function's error to report
       }
-      added.add<RESL_amount>(1);
+      added.add<RESL_amount>(shared > 0 ? shared : 1);
       if (incoming) {
          added.set<RESL_properties>(std::move(incoming));
       }
+      if (shared > 0) {
+         shared_ids.insert(id);
+      }
       return true;
+   }
+
+   // a repeated id: refused if it was given with shared= at either occurrence
+   if (shared > 0 || (!shared_ids.empty() && shared_ids.count(id) > 0)) {
+      answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                              MSG_RSMAP_SHARED_REPEATED_SS, rsmap_name, id);
+      return false;
    }
 
    // duplicate id: incoming characteristics (if any) must match stored ones
@@ -217,6 +237,12 @@ parse_id_characteristics(const char *token, std::string &id_out, ocs::tom::ListP
       const char *value = eq + 1;
       if (!props) {
          props = ocs::tom::ListPtr<ocs::tom::CE>::create("properties");
+      } else if (props->find_first<CE_name>(name)) {
+         // CE_name is a unique key of the list, a second element of the name would throw
+         answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                 MSG_RSMAP_CHARACTERISTIC_DUPLICATE_SSS,
+                                 rsmap_name, id_out.c_str(), name);
+         return std::nullopt;
       }
       auto cep = ocs::tom::ElementPtr<ocs::tom::CE>::create();
       cep->set<CE_name>(name);
@@ -225,6 +251,57 @@ parse_id_characteristics(const char *token, std::string &id_out, ocs::tom::ListP
    }
 
    return std::optional<ocs::tom::ListPtr<ocs::tom::CE>>(std::move(props));
+}
+
+/**
+ * @brief take the shared= keyword out of the characteristics of an id
+ *
+ * shared=N says how many jobs or tasks can share the id. It is not a characteristic: it is
+ * removed from the list and returned, and the reader stores it as the count of the id. The list
+ * is freed when nothing else is left in it. Without DENTER, as the other helpers of the field
+ * reader.
+ *
+ * @param properties  in/out characteristics parsed from the brackets of the id, may be an empty
+ *                    handle
+ * @param id          the id, used only for error text
+ * @param shared      out: the value of shared=, 0 if the brackets hold none
+ * @param alpp        answer list for error messages
+ * @param rsmap_name  the enclosing RSMAP complex name, used only for error text
+ * @return            false if shared= is given more than once or its value is not a number
+ *                    between 1 and 4294967295
+ */
+static bool
+take_shared(ocs::tom::ListPtr<ocs::tom::CE> &properties, const std::string &id, uint32_t &shared,
+            ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *rsmap_name) {
+   shared = 0;
+   if (!properties) {
+      return true;
+   }
+
+   while (const auto prop = properties->find_first<CE_name>(RSMAP_PARAM_SHARED)) {
+      if (shared > 0) {
+         answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                 MSG_RSMAP_CHARACTERISTIC_DUPLICATE_SSS, rsmap_name, id.c_str(),
+                                 RSMAP_PARAM_SHARED);
+         return false;
+      }
+      const char *value = prop.get<CE_stringval>();
+      const bool digits = value != nullptr && *value != '\0' && strlen(value) <= 10 &&
+                          strspn(value, "0123456789") == strlen(value);
+      const unsigned long long n = digits ? strtoull(value, nullptr, 10) : 0;
+      if (n == 0 || n > UINT32_MAX) {
+         answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                                 MSG_RSMAP_SHARED_BAD_VALUE_SSS, rsmap_name, id.c_str(),
+                                 value != nullptr ? value : "");
+         return false;
+      }
+      shared = static_cast<uint32_t>(n);
+      properties->erase(prop);
+   }
+   if (properties->empty()) {
+      properties = ocs::tom::ListPtr<ocs::tom::CE>();
+   }
+   return true;
 }
 
 /**
@@ -257,6 +334,11 @@ read_CE_stringval_host(const ocs::tom::Element<ocs::tom::CE> centry, const char 
     * RESL_properties list; the centry-list lookup and type-checking happen
     * later, on the qmaster side, in centry_check_rsmap / centry_elem_validate.
     * Characteristics on a range (e.g. 1-3[foo=bar]) are rejected.
+    * The keyword shared=N in the brackets says that N jobs or tasks can share an id, e.g.
+    *    gpu=8(0[shared=4] 1[shared=4])
+    *    gpu=8(0-1[shared=4])
+    * It is stored as the count of the id, as the repeated ids "0 0 0 0 1 1 1 1" are, and the
+    * amount counts the shared instances. Unlike characteristics, it is allowed on a range.
     *
     * Any whitespace inside a [...] block is stripped up front. The flatfile
     * scanner turns a '\\' + <newline> line-continuation into a single space,
@@ -325,6 +407,8 @@ read_CE_stringval_host(const ocs::tom::Element<ocs::tom::CE> centry, const char 
          }
          // 64 bit (CS-3478): a range up to 4294967295 alone holds more ids than a uint32_t counts
          uint64_t num_ids = 0;
+         // the ids given with shared=, they must not be repeated
+         std::set<std::string> shared_ids;
          do {
             token_buffer.assign(*id_token);
             token = token_buffer.c_str();
@@ -348,7 +432,8 @@ read_CE_stringval_host(const ocs::tom::Element<ocs::tom::CE> centry, const char 
                if (num_ids + range_ids <= amount) {
                   for (uint32_t id = range_start;; id += range_step) {
                      std::string id_str{std::to_string(id)};
-                     if (!store_resl(centry, id_str.c_str(), ocs::tom::ListPtr<ocs::tom::CE>(), alpp, rsmap_name)) {
+                     if (!store_resl(centry, id_str.c_str(), ocs::tom::ListPtr<ocs::tom::CE>(), 0,
+                                     shared_ids, alpp, rsmap_name)) {
                         stored = false;
                         break;
                      }
@@ -371,6 +456,11 @@ read_CE_stringval_host(const ocs::tom::Element<ocs::tom::CE> centry, const char 
                   break;
                }
                auto properties = std::move(*parsed);
+               uint32_t shared = 0;
+               if (!take_shared(properties, id_str, shared, alpp, rsmap_name)) {
+                  ret = 0;
+                  break;
+               }
                // Reject characteristics attached to a range which covers more than one id,
                // like "1-3[foo=bar]": the block would have to belong to all three instances
                // and there is no sense in which it does.
@@ -382,25 +472,59 @@ read_CE_stringval_host(const ocs::tom::Element<ocs::tom::CE> centry, const char 
                // CUDA_VISIBLE_DEVICES takes, and the short form "gpu=4" creates exactly those.
                // The writer already emits an identifier carrying characteristics on its own
                // instead of folding it into a range, see write_CE_stringval_host().
+               //
+               // A range with only shared= is allowed: every id of the range can be shared, e.g.
+               // "0-7[shared=4]". It is stored and counted like the bare range above, every id
+               // with the count given by shared=.
                if (has_characteristics &&
                    range_parse_get_ids(id_str.c_str(), 0, range_start, range_end, range_step)) {
-                  if (range_start != range_end) {
+                  if (range_start != range_end && (properties || shared == 0)) {
                      answer_list_add_sprintf(alpp, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
                                              MSG_RSMAP_CHARACTERISTIC_ON_RANGE_SS,
                                              rsmap_name, token);
                      ret = 0;
                      break;
                   }
+                  if (range_start != range_end) {
+                     // at most 4294967296 ids times at most 4294967295 fits in 64 bit
+                     const uint64_t range_ids =
+                           (uint64_t{range_end} - range_start) / range_step + 1;
+                     const uint64_t instances = range_ids * shared;
+                     bool stored = true;
+                     if (num_ids + instances <= amount) {
+                        for (uint32_t id = range_start;; id += range_step) {
+                           const std::string range_id{std::to_string(id)};
+                           if (!store_resl(centry, range_id.c_str(),
+                                           ocs::tom::ListPtr<ocs::tom::CE>(), shared, shared_ids,
+                                           alpp, rsmap_name)) {
+                              stored = false;
+                              break;
+                           }
+                           if (range_end - id < range_step) {
+                              break;
+                           }
+                        }
+                     }
+                     if (!stored) {
+                        ret = 0;
+                        break;
+                     }
+                     // two such ranges could exceed 64 bit, the count stops at the maximum
+                     num_ids = (UINT64_MAX - num_ids < instances) ? UINT64_MAX
+                                                                  : num_ids + instances;
+                     continue;
+                  }
                   // Store it under the identifier the range expands to rather than under the
                   // text which was written, so that "3-3[...]" and "3[...]" are one instance
                   // and not two. A bare "0" expands to itself and is unaffected.
                   id_str = std::to_string(range_start);
                }
-               if (!store_resl(centry, id_str.c_str(), std::move(properties), alpp, rsmap_name)) {
+               if (!store_resl(centry, id_str.c_str(), std::move(properties), shared, shared_ids,
+                               alpp, rsmap_name)) {
                   ret = 0;
                   break;
                }
-               num_ids++;
+               num_ids += (shared > 0) ? shared : 1;
             }
          } while ((id_token = tok.next(" )")));
 
@@ -445,8 +569,43 @@ ocs_rsmap_id_is_number(const char *const id, long &number) {
    return false;
 }
 
+/**
+ * @brief append the shared= keyword with its value to a string
+ *
+ * @param str     the string to append to
+ * @param amount  how many jobs or tasks can share the id
+ */
 static void
-store_item(std::string &str_out, const std::string_view &str_new, const uint32_t amount) {
+append_shared(std::string &str, const uint32_t amount) {
+   str += RSMAP_PARAM_SHARED;
+   str += '=';
+   str += std::to_string(amount);
+}
+
+/**
+ * @brief write an id or a range of ids which is held amount times
+ *
+ * The repeated form writes it amount times, the compact form once with shared=amount, e.g.
+ * "0 0 0 0" or "0[shared=4]".
+ *
+ * @param str_out  the output string, entries are separated by a blank
+ * @param str_new  the id or range to write
+ * @param amount   how often the id is held
+ * @param compact  true for the compact form
+ */
+static void
+store_item(std::string &str_out, const std::string_view &str_new, const uint32_t amount,
+           const bool compact) {
+   if (compact && amount > 1) {
+      if (!str_out.empty()) {
+         str_out += ' ';
+      }
+      str_out += str_new;
+      str_out += RSMAP_CHARACTERISTICS_OPEN;
+      append_shared(str_out, amount);
+      str_out += RSMAP_CHARACTERISTICS_CLOSE;
+      return;
+   }
    for (uint32_t i = 0; i < amount; i++) {
       if (!str_out.empty()) {
          str_out += ' ';
@@ -455,20 +614,34 @@ store_item(std::string &str_out, const std::string_view &str_new, const uint32_t
    }
 }
 
+/**
+ * @brief write a pending range of numeric ids and start a new one
+ *
+ * A range of at least 3 ids is written as a range, fewer ids are written one by one. In the
+ * compact form a range of shared ids is written as a range from 2 ids on, "0-1[shared=4]" being
+ * shorter than "0[shared=4] 1[shared=4]".
+ *
+ * @param str_out      the output string
+ * @param range_start  in/out: first id of the range, set to range_new
+ * @param range_last   in/out: last id of the range, set to range_new
+ * @param amount       how often every id of the range is held
+ * @param range_new    first id of the next range, -1 if none
+ * @param compact      true for the compact form
+ */
 static void
-store_range(std::string &str_out, long &range_start, long &range_last, uint32_t amount, const long range_new) {
-   // range ended - if it has at least 3 elements
-   // then write it as range
-   if (range_last - range_start > 1) {
+store_range(std::string &str_out, long &range_start, long &range_last, uint32_t amount,
+            const long range_new, const bool compact) {
+   const long min_distance = (compact && amount > 1) ? 1 : 2;
+   if (range_last - range_start >= min_distance) {
       std::string str_range{};
       str_range += std::to_string(range_start);
       str_range += '-';
       str_range += std::to_string(range_last);
-      store_item(str_out, str_range, amount);
+      store_item(str_out, str_range, amount, compact);
    } else {
       // write it as individual entries
       for (long i = range_start; i <= range_last; ++i) {
-         store_item(str_out, std::to_string(i), amount);
+         store_item(str_out, std::to_string(i), amount, compact);
       }
    }
    range_start = range_last = range_new;
@@ -481,12 +654,12 @@ store_range(std::string &str_out, long &range_start, long &range_last, uint32_t 
  *
  * @param centry    the complex entry representing a complex_value
  * @param buffer    receives the text, appended
- * @param alp       for returning errors, unused
+ * @param compact   write an id held more than once as id[shared=N] instead of repeating it
  * @return          #OCS_SPOOL_WRITE_DONE, the field always has a text
  */
-ocs_spool_write_result
-write_CE_stringval_host(const ocs::tom::ConstElement<ocs::tom::CE> centry, std::string &buffer,
-                        [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alp) {
+static ocs_spool_write_result
+write_CE_stringval_host_form(const ocs::tom::ConstElement<ocs::tom::CE> centry, std::string &buffer,
+                             const bool compact) {
    DENTER(TOP_LAYER);
 
    std::string str_out{};
@@ -522,6 +695,8 @@ write_CE_stringval_host(const ocs::tom::ConstElement<ocs::tom::CE> centry, std::
        * emitted individually. Characteristics themselves are sorted ascending
        * by CE_name (same convention as centry_list_sort) before emission; the
        * stored element order is not modified.
+       * In the compact form an id held N > 1 times is written once with shared=N after the
+       * characteristics, e.g. "0 0 0 0 1 1 1 1" as "0-1[shared=4]".
        */
       const auto resource_map = centry.get<CE_resource_map_list>();
       if (!resource_map.empty()) {
@@ -539,7 +714,7 @@ write_CE_stringval_host(const ocs::tom::ConstElement<ocs::tom::CE> centry, std::
             if (has_props) {
                // flush any pending range before emitting a characteristic-bearing id
                if (range_start != -1) {
-                  store_range(str_out, range_start, range_last, range_amount, -1);
+                  store_range(str_out, range_start, range_last, range_amount, -1, compact);
                }
 
                // build "id[k1=v1;k2=v2;...]" with characteristics sorted asc by CE_name
@@ -562,8 +737,12 @@ write_CE_stringval_host(const ocs::tom::ConstElement<ocs::tom::CE> centry, std::
                   decorated += '=';
                   decorated += pairs[i].second;
                }
+               if (compact && amount > 1) {
+                  decorated += RSMAP_CHARACTERISTIC_SEPARATOR;
+                  append_shared(decorated, amount);
+               }
                decorated += RSMAP_CHARACTERISTICS_CLOSE;
-               store_item(str_out, decorated, amount);
+               store_item(str_out, decorated, compact ? 1 : amount, compact);
             } else if (ocs_rsmap_id_is_number(str_value, range_current)) {
                // can belong to a range
                if (range_start == -1) {
@@ -581,7 +760,8 @@ write_CE_stringval_host(const ocs::tom::ConstElement<ocs::tom::CE> centry, std::
                      range_last = range_current;
                   } else {
                      // store and start a new range
-                     store_range(str_out, range_start, range_last, range_amount, range_current);
+                     store_range(str_out, range_start, range_last, range_amount, range_current,
+                                 compact);
                      range_amount = amount;
                   }
                }
@@ -589,16 +769,16 @@ write_CE_stringval_host(const ocs::tom::ConstElement<ocs::tom::CE> centry, std::
                // it is a name
                // if we have stored range values, then add the range to our output list
                if (range_start != -1) {
-                  store_range(str_out, range_start, range_last, range_amount, -1);
+                  store_range(str_out, range_start, range_last, range_amount, -1, compact);
                }
 
                // add the non number value to our output list
-               store_item(str_out, str_value, amount);
+               store_item(str_out, str_value, amount, compact);
             }
          }
          // we might end up having stored range values, add the range to our output list
          if (range_start != -1) {
-            store_range(str_out, range_start, range_last, range_amount, -1);
+            store_range(str_out, range_start, range_last, range_amount, -1, compact);
          }
 
          // add the RSMAP entries to the output buffer
@@ -611,3 +791,41 @@ write_CE_stringval_host(const ocs::tom::ConstElement<ocs::tom::CE> centry, std::
    DRETURN(OCS_SPOOL_WRITE_DONE);
 }
 
+/**
+ * @brief write an entry of complex_values for qconf
+ *
+ * With the per-instance characteristics (GCS) an id held more than once is written in the compact
+ * form id[shared=N]. Without them the brackets are not available and the ids are repeated.
+ *
+ * @param centry    the complex entry representing a complex_value
+ * @param buffer    receives the text, appended
+ * @param alp       for returning errors, unused
+ * @return          #OCS_SPOOL_WRITE_DONE, the field always has a text
+ */
+ocs_spool_write_result
+write_CE_stringval_host(const ocs::tom::ConstElement<ocs::tom::CE> centry, std::string &buffer,
+                        [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alp) {
+#if defined(WITH_EXTENSIONS)
+   return write_CE_stringval_host_form(centry, buffer, true);
+#else
+   return write_CE_stringval_host_form(centry, buffer, false);
+#endif
+}
+
+/**
+ * @brief write an entry of complex_values for classic spooling
+ *
+ * An id held more than once is repeated, as in the releases before shared=N, so that the spool
+ * files stay readable for them.
+ *
+ * @param centry    the complex entry representing a complex_value
+ * @param buffer    receives the text, appended
+ * @param alp       for returning errors, unused
+ * @return          #OCS_SPOOL_WRITE_DONE, the field always has a text
+ */
+ocs_spool_write_result
+write_CE_stringval_host_spool(const ocs::tom::ConstElement<ocs::tom::CE> centry,
+                              std::string &buffer,
+                              [[maybe_unused]] ocs::tom::ListPtr<ocs::tom::AN> *alp) {
+   return write_CE_stringval_host_form(centry, buffer, false);
+}

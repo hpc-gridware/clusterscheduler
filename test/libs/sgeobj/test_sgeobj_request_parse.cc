@@ -526,6 +526,15 @@ test_reserved_names() {
       ep.reset();
    }
 
+   /* shared= of the resource map definition is a keyword as well */
+   ep = make_complex("shared", "sh");
+   answer_list = nullptr;
+   check_int("T54b", "the keyword shared is accepted as complex name",
+             centry_elem_validate(*ep, ocs::tom::ConstList<ocs::tom::CE>(), &answer_list) ? 1 : 0,
+             1);
+   answer_list.reset();
+   ep.reset();
+
    ep = make_complex("something", "same");
    answer_list = nullptr;
    check_int("T55", "a keyword is accepted as shortcut",
@@ -549,7 +558,7 @@ test_reserved_names() {
    const struct {
       const char *name;
       const char *shortcut;
-   } complexes[] = {{"bind", "ctb"}, {"gpu_model", "gm"}};
+   } complexes[] = {{"bind", "ctb"}, {"gpu_model", "gm"}, {"shared", "sh"}};
    for (const auto &c : complexes) {
       ocs::tom::Element<ocs::tom::CE> cep = master->emplace_back<CE_name>(c.name);
       cep.set<CE_shortcut>(c.shortcut);
@@ -568,6 +577,8 @@ test_reserved_names() {
       {"T57", "bind", "a keyword is refused as characteristic", 0},
       {"T57b", "ctb", "a shortcut resolving to a keyword is refused as characteristic", 0},
       {"T57c", "gm", "an ordinary characteristic is accepted", 1},
+      {"T57d", "shared", "the keyword shared is refused as characteristic", 0},
+      {"T57e", "sh", "a shortcut resolving to shared is refused as characteristic", 0},
    };
    for (const auto &c : chars) {
       ep = make_rsmap_with_characteristic(c.char_name);
@@ -598,6 +609,9 @@ test_parameter_values_and_defaults() {
    /* distinct= is reserved so the grammar has room for it, and refused until it exists */
    check_int("T63", "distinct is refused as not yet supported",
              fill("gpu=4[distinct=id]", centries), -1);
+
+   /* shared= belongs to the definition of a resource map, not to a request */
+   check_int("T63b", "shared is refused in a request", fill("gpu=4[shared=2]", centries), -1);
 
    /* a default value must be an amount. requestable YES is the case with no other validation,
       so it is the one worth pinning */

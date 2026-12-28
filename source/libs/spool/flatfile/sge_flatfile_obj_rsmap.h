@@ -59,3 +59,7 @@ bool read_CE_stringval_host(ocs::tom::Element<ocs::tom::CE> centry, const char *
 ocs_spool_write_result
 write_CE_stringval_host(ocs::tom::ConstElement<ocs::tom::CE> centry, std::string &buffer,
                         ocs::tom::ListPtr<ocs::tom::AN> *alp);
+
+ocs_spool_write_result
+write_CE_stringval_host_spool(ocs::tom::ConstElement<ocs::tom::CE> centry, std::string &buffer,
+                              ocs::tom::ListPtr<ocs::tom::AN> *alp);

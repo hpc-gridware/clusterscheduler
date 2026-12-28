@@ -108,18 +108,23 @@ run_reader(const ocs::tom::Element<ocs::tom::CE> ce, const char *input, ocs::tom
 }
 
 /**
- * @brief Write a complex entry back out the way the flatfile spooler does
+ * @brief Write a complex entry back out the way qconf or classic spooling does
  *
  * Returns what it produced, so that a value can be read in and written out again.
  *
  * @param ce the complex entry
+ * @param spool false for the qconf form, true for the classic spooling form
  * @return the written value
  */
 static std::string
-run_writer(const ocs::tom::ConstElement<ocs::tom::CE> ce) {
+run_writer(const ocs::tom::ConstElement<ocs::tom::CE> ce, const bool spool = false) {
    std::string out;
    ocs::tom::ListPtr<ocs::tom::AN> alp;
-   write_CE_stringval_host(ce, out, &alp);
+   if (spool) {
+      write_CE_stringval_host_spool(ce, out, &alp);
+   } else {
+      write_CE_stringval_host(ce, out, &alp);
+   }
    alp.reset();
    return out;
 }
@@ -132,7 +137,7 @@ run_writer(const ocs::tom::ConstElement<ocs::tom::CE> ce) {
  * @return what the writer produced, or "<reader rejected>"
  */
 static std::string
-round_trip(const char *input) {
+round_trip(const char *input, const bool spool = false) {
    auto ce = make_rsmap_ce("gpu");
    ocs::tom::ListPtr<ocs::tom::AN> alp;
    if (run_reader(*ce, input, &alp) != 1) {
@@ -140,7 +145,7 @@ round_trip(const char *input) {
       alp.reset();
       return "<reader rejected>";
    }
-   std::string out = run_writer(*ce);
+   std::string out = run_writer(*ce, spool);
    ce.reset();
    alp.reset();
    return out;
@@ -169,14 +174,19 @@ find_prop(const ocs::tom::ConstElement<ocs::tom::RESL> resl, const char *name) {
 /* ------------------------------------------------------------------ */
 
 /* An id which occurs more than once describes N-way sharing of one device,
- * and the count is part of the configuration. Writing has to repeat the id,
- * not collapse the map to the set of distinct ids. */
+ * and the count is part of the configuration. Classic spooling has to repeat
+ * the id, not collapse the map to the set of distinct ids. Without the
+ * per-instance characteristics (OCS) qconf writes the same. */
 static int
 test_write_repeated_id() {
    T_START("write_repeated_id");
+   T_ASSERT(round_trip("4(0 0 0 1)", true) == "4(0 0 0 1)");
+   T_ASSERT(round_trip("4(0 0 1 1)", true) == "4(0 0 1 1)");
+   T_ASSERT(round_trip("3(A A B)", true) == "3(A A B)");
+#if !defined(WITH_EXTENSIONS)
    T_ASSERT(round_trip("4(0 0 0 1)") == "4(0 0 0 1)");
-   T_ASSERT(round_trip("4(0 0 1 1)") == "4(0 0 1 1)");
    T_ASSERT(round_trip("3(A A B)") == "3(A A B)");
+#endif
    return 0;
 }
 
@@ -186,10 +196,16 @@ test_write_repeated_id() {
 static int
 test_write_range_compaction() {
    T_START("write_range_compaction");
+   T_ASSERT(round_trip("4(1-4)", true) == "4(1-4)");
+   T_ASSERT(round_trip("6(0 0 1 1 2 2)", true) == "6(0-2 0-2)");
+   T_ASSERT(round_trip("5(0 0 1 2 2)", true) == "5(0 0 1 2 2)");
+   T_ASSERT(round_trip("2(A B)", true) == "2(A B)");
    T_ASSERT(round_trip("4(1-4)") == "4(1-4)");
-   T_ASSERT(round_trip("6(0 0 1 1 2 2)") == "6(0-2 0-2)");
-   T_ASSERT(round_trip("5(0 0 1 2 2)") == "5(0 0 1 2 2)");
    T_ASSERT(round_trip("2(A B)") == "2(A B)");
+   T_ASSERT(round_trip("2(0 1)") == "2(0 1)");
+#if !defined(WITH_EXTENSIONS)
+   T_ASSERT(round_trip("6(0 0 1 1 2 2)") == "6(0-2 0-2)");
+#endif
    return 0;
 }
 
@@ -715,6 +731,25 @@ test_reject_missing_eq() {
 }
 
 /**
+ * @brief A characteristic given twice for one id is rejected, not thrown on
+ * @return 0 if every assertion held, 1 otherwise
+ */
+static int
+test_reject_repeated_characteristic() {
+   T_START("reject_repeated_characteristic");
+   auto ce = make_rsmap_ce("gpu");
+   ocs::tom::ListPtr<ocs::tom::AN> alp;
+
+   T_ASSERT(run_reader(*ce, "1(gpu0[memory=80G,memory=40G])", &alp) == 0);
+   T_ASSERT(alp != nullptr);
+   T_ASSERT(!ce->get<CE_resource_map_list>());
+
+   ce.reset();
+   alp.reset();
+   return 0;
+}
+
+/**
  * @brief Characteristics on a range of ids are rejected
  * @return 0 if every assertion held, 1 otherwise
  */
@@ -764,6 +799,169 @@ test_characteristics_on_numeric_id() {
 
    ce.reset();
    alp.reset();
+   return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* shared=N: N jobs or tasks can share an id (GCS only)                 */
+/* ------------------------------------------------------------------ */
+
+/**
+ * @brief Read a value which has to be accepted and return the count of one id
+ *
+ * @param input the value
+ * @param id the id
+ * @param ids if not nullptr, receives the number of ids stored
+ * @return the count of the id, 0 if the value is refused or the id does not exist
+ */
+static uint32_t
+shared_count(const char *input, const char *id, int *ids = nullptr) {
+   auto ce = make_rsmap_ce("gpu");
+   ocs::tom::ListPtr<ocs::tom::AN> alp;
+   uint32_t count = 0;
+   if (run_reader(*ce, input, &alp) == 1 && alp == nullptr) {
+      const auto resl = ce->find_first_in<CE_resource_map_list, RESL_value>(id);
+      if (resl != nullptr) {
+         count = resl.get<RESL_amount>();
+      }
+      if (ids != nullptr) {
+         *ids = static_cast<int>(ce->get<CE_resource_map_list>().size());
+      }
+   }
+   ce.reset();
+   alp.reset();
+   return count;
+}
+
+/**
+ * @brief Read a value which has to be refused
+ *
+ * The reader must report an error and leave no partial resource map behind.
+ *
+ * @param input the value
+ * @return true if the value was refused that way
+ */
+static bool
+shared_refused(const char *input) {
+   auto ce = make_rsmap_ce("gpu");
+   ocs::tom::ListPtr<ocs::tom::AN> alp;
+   const bool refused = run_reader(*ce, input, &alp) == 0 && alp != nullptr &&
+                        !ce->get<CE_resource_map_list>();
+   ce.reset();
+   alp.reset();
+   return refused;
+}
+
+/**
+ * @brief shared=N is stored as the count of the id, the same as N repetitions
+ *
+ * It is not a characteristic. The amount counts the shared instances.
+ *
+ * @return 0 if every assertion held, 1 otherwise
+ */
+static int
+test_shared_parse() {
+   T_START("shared_parse");
+   int ids = 0;
+   T_ASSERT(shared_count("8(0[shared=4] 1[shared=4])", "1", &ids) == 4);
+   T_ASSERT(ids == 2);
+   T_ASSERT(shared_count("32(0-7[shared=4])", "7", &ids) == 4);
+   T_ASSERT(ids == 8);
+   T_ASSERT(shared_count("8(0 0 0 0 1[shared=4])", "0") == 4);
+   T_ASSERT(shared_count("1(0[shared=1])", "0") == 1);
+   T_ASSERT(shared_count("5(A[shared=3] B B)", "A") == 3);
+   T_ASSERT(shared_count("2(0-1[ shared = 1 ])", "1") == 1);
+
+   /* shared= is taken out of the characteristics */
+   auto ce = make_rsmap_ce("gpu");
+   ocs::tom::ListPtr<ocs::tom::AN> alp;
+   T_ASSERT(run_reader(*ce, "8(0[device=/dev/nvidia0,shared=4] 1[shared=4,device=/dev/nvidia1])",
+                       &alp) == 1);
+   ocs::tom::ConstElement<ocs::tom::RESL> resl =
+         ce->find_first_in<CE_resource_map_list, RESL_value>("1");
+   T_ASSERT(resl != nullptr);
+   T_ASSERT(resl.get<RESL_amount>() == 4);
+   T_ASSERT(resl.get<RESL_properties>().size() == 1);
+   T_ASSERT(find_prop(resl, "shared") == nullptr);
+   T_ASSERT(find_prop(resl, "device") != nullptr);
+   ce.reset();
+   alp.reset();
+
+   /* with shared= as the only entry no properties list is left */
+   ce = make_rsmap_ce("gpu");
+   T_ASSERT(run_reader(*ce, "2(gpu0[shared=2])", &alp) == 1);
+   resl = ce->find_first_in<CE_resource_map_list, RESL_value>("gpu0");
+   T_ASSERT(resl != nullptr);
+   T_ASSERT(resl.get<RESL_properties>() == nullptr);
+   ce.reset();
+   alp.reset();
+   return 0;
+}
+
+/**
+ * @brief Values with shared= which are refused
+ *
+ * Values which are not a number > 0, shared= given twice, an id given with shared= and repeated,
+ * a range with characteristics besides shared= and an amount which does not count the shared
+ * instances.
+ *
+ * @return 0 if every assertion held, 1 otherwise
+ */
+static int
+test_shared_reject() {
+   T_START("shared_reject");
+   T_ASSERT(shared_refused("4(0[shared=0] 1-3)"));
+   T_ASSERT(shared_refused("4(0[shared=x])"));
+   T_ASSERT(shared_refused("4(0[shared=])"));
+   T_ASSERT(shared_refused("4(0[shared=-4])"));
+   T_ASSERT(shared_refused("4(0[shared=+4])"));
+   T_ASSERT(shared_refused("4(0[shared=4G])"));
+   T_ASSERT(shared_refused("4(0[shared=4294967296])"));
+   T_ASSERT(shared_refused("4(0[shared=2,shared=2])"));
+   T_ASSERT(shared_refused("4(0 0[shared=3])"));
+   T_ASSERT(shared_refused("4(0[shared=3] 0)"));
+   T_ASSERT(shared_refused("4(0[shared=2] 0[shared=2])"));
+   T_ASSERT(shared_refused("4(0[shared=2] 0-1)"));
+   T_ASSERT(shared_refused("6(0-1 1[shared=4])"));
+   T_ASSERT(shared_refused("6(0-2[shared=2] 1[shared=2])"));
+   T_ASSERT(shared_refused("8(0-1[device=/dev/nvidia0,shared=4])"));
+   T_ASSERT(shared_refused("4(0[shared=4] 1)"));
+   T_ASSERT(shared_refused("8(0-7[shared=4])"));
+   T_ASSERT(shared_refused("4(0[shared=4294967295] 1-4294967295[shared=4294967295])"));
+   return 0;
+}
+
+/**
+ * @brief qconf writes an id held more than once as id[shared=N], classic spooling repeats it
+ *
+ * shared= follows the sorted characteristics. Both forms read back to the same map.
+ *
+ * @return 0 if every assertion held, 1 otherwise
+ */
+static int
+test_shared_write() {
+   T_START("shared_write");
+   T_ASSERT(round_trip("8(0 0 0 0 1 1 1 1)") == "8(0-1[shared=4])");
+   T_ASSERT(round_trip("8(0-1[shared=4])", true) == "8(0 0 0 0 1 1 1 1)");
+   T_ASSERT(round_trip("12(0-2[shared=4])", true) == "12(0-2 0-2 0-2 0-2)");
+   T_ASSERT(round_trip("8(0-1 0-1 0-1 0-1)") == "8(0-1[shared=4])");
+   T_ASSERT(round_trip("32(0-7[shared=4])") == "32(0-7[shared=4])");
+   T_ASSERT(round_trip("4(0 0 0 1)") == "4(0[shared=3] 1)");
+   T_ASSERT(round_trip("4(0 0 1 1)") == "4(0-1[shared=2])");
+   T_ASSERT(round_trip("3(A A B)") == "3(A[shared=2] B)");
+   T_ASSERT(round_trip("6(0 0 1 1 2 2)") == "6(0-2[shared=2])");
+   T_ASSERT(round_trip("5(0 0 1 2 2)") == "5(0[shared=2] 1 2[shared=2])");
+   T_ASSERT(round_trip("7(0 0 1 1 2 3 4)") == "7(0-1[shared=2] 2-4)");
+   T_ASSERT(round_trip("1(0[shared=1])") == "1(0)");
+   T_ASSERT(round_trip("2(gpu0[memory=80G] gpu0[memory=80G])") ==
+            "2(gpu0[memory=80G,shared=2])");
+   T_ASSERT(round_trip("8(0[shared=4,device=/dev/nvidia0] 1[device=/dev/nvidia1,shared=4])") ==
+            "8(0[device=/dev/nvidia0,shared=4] 1[device=/dev/nvidia1,shared=4])");
+   T_ASSERT(round_trip("4(0[device=/dev/nvidia0,shared=4])", true) ==
+            "4(0[device=/dev/nvidia0] 0[device=/dev/nvidia0] 0[device=/dev/nvidia0] "
+            "0[device=/dev/nvidia0])");
+   T_ASSERT(round_trip("4(0[device=/dev/nvidia0] 0[device=/dev/nvidia0] 0[device=/dev/nvidia0] "
+                       "0[device=/dev/nvidia0])") == "4(0[device=/dev/nvidia0,shared=4])");
    return 0;
 }
 
@@ -1108,6 +1306,16 @@ test_characteristics_rejected_in_ocs() {
 
    ce.reset();
    alp.reset();
+
+   /* so is shared=, which is written in the brackets */
+   ce = make_rsmap_ce("gpu");
+   alp = nullptr;
+   T_ASSERT(run_reader(*ce, "4(0[shared=4])", &alp) == 0);
+   T_ASSERT(alp != nullptr);
+   T_ASSERT(!ce->get<CE_resource_map_list>());
+
+   ce.reset();
+   alp.reset();
    return 0;
 }
 #endif /* !WITH_EXTENSIONS */
@@ -1153,6 +1361,7 @@ int main(int argc, char **argv) {
    test_mixed_with_and_without_characteristics();
    test_reject_unclosed_bracket();
    test_reject_missing_eq();
+   test_reject_repeated_characteristic();
    test_reject_characteristics_on_range();
    test_characteristics_on_numeric_id();
    test_duplicate_matching_characteristics();
@@ -1161,6 +1370,9 @@ int main(int argc, char **argv) {
    test_reject_duplicate_bare_vs_annotated();
    test_reject_duplicate_annotated_vs_range();
    test_whitespace_inside_brackets();
+   test_shared_parse();
+   test_shared_reject();
+   test_shared_write();
 #else
    test_characteristics_rejected_in_ocs();
 #endif

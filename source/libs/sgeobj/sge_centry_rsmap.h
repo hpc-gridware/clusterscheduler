@@ -57,6 +57,14 @@ extern const char *const RSMAP_REQUEST_PARAM_DISTINCT;
 extern const char *const RSMAP_REQUEST_PARAM_BIND;
 
 /**
+ * The keyword of a resource map definition saying how many jobs or tasks can share an id, e.g.
+ * gpu=8(0[shared=4] 1[shared=4]). It is not a characteristic: the reader stores it as the count
+ * of the id. It is a keyword inside the brackets like the request parameters, and it is refused
+ * in a request.
+ */
+extern const char *const RSMAP_PARAM_SHARED;
+
+/**
  * The values scope= takes: how far a same= constraint reaches. "host" is the default and what
  * same= has always meant.
  */

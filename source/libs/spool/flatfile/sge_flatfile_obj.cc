@@ -141,6 +141,7 @@ static constexpr unsigned OCS_SPOOL_V_SHOW_MORE = 1u << 4;  ///< an execution ho
 static constexpr unsigned OCS_SPOOL_V_HOSTLIST = 1u << 5;   ///< a cluster queue with its host list
 static constexpr unsigned OCS_SPOOL_V_QU_SHOW = 1u << 6;    ///< a queue instance as `qconf -sq` shows it
 static constexpr unsigned OCS_SPOOL_V_QU_FILE = 1u << 7;    ///< a queue instance as it is spooled
+static constexpr unsigned OCS_SPOOL_V_EH_QCONF = 1u << 8;   ///< an execution host as qconf shows and reads it
 /** @} */
 
 /* *INDENT-OFF* */
@@ -225,6 +226,13 @@ static constexpr std::tuple ocs_spool_CE_sub{
 static constexpr std::tuple ocs_spool_CE_host_sub{
    OcsSpoolField<CE_name>{"name", 11},
    OcsSpoolField<CE_stringval>{"value", 11, nullptr, read_CE_stringval_host, write_CE_stringval_host},
+};
+
+/* host level consumables in the spool file: an RSMAP id held more than once is repeated instead
+ * of written as id[shared=N], so that the spool files stay readable for older releases */
+static constexpr std::tuple ocs_spool_CE_host_spool_sub{
+   OcsSpoolField<CE_name>{"name", 11},
+   OcsSpoolField<CE_stringval>{"value", 11, nullptr, read_CE_stringval_host, write_CE_stringval_host_spool},
 };
 
 static constexpr std::tuple ocs_spool_RUE_sub{
@@ -656,11 +664,13 @@ static constexpr std::tuple ocs_spool_STN_table{
  * its value by a blank and a formatted date and time could not be read back;
  * qconf -se with more info shows it formatted. It is not part of the field
  * list qconf -Ae and qconf -Me use, as it is not meant to be edited by hand.
- * The variants of the two rows exclude each other. */
+ * The variants of the two rows exclude each other. The complex values have two rows as well:
+ * qconf shows an RSMAP id held more than once as id[shared=N], the spool file repeats it. */
 static constexpr std::tuple ocs_spool_EH_table{
    OcsSpoolField<EH_name>{"hostname", 21},
    OcsSpoolField<EH_scaling_list, ocs_spool_HS_sub>{"load_scaling", 21, COMMA_SFI},
-   OcsSpoolField<EH_consumable_config_list, ocs_spool_CE_host_sub>{"complex_values", 21, COMMA_SFI},
+   OcsSpoolField<EH_consumable_config_list, ocs_spool_CE_host_sub>{"complex_values", 21, COMMA_SFI, nullptr, nullptr, OCS_SPOOL_V_EH_QCONF},
+   OcsSpoolField<EH_consumable_config_list, ocs_spool_CE_host_spool_sub>{"complex_values", 21, COMMA_SFI, nullptr, nullptr, OCS_SPOOL_V_SPOOL},
    OcsSpoolField<EH_resource_utilization, ocs_spool_RUE_sub>{"complex_values_actual", 21, COMMA_SFI, nullptr, nullptr, OCS_SPOOL_V_MORE_INFO},
    OcsSpoolField<EH_load_list, ocs_spool_HL_sub>{"load_values", 21, COMMA_SFI, nullptr, nullptr, OCS_SPOOL_V_LOADS},
    OcsSpoolField<EH_processors>{"processors", 21, nullptr, nullptr, nullptr, OCS_SPOOL_V_LOADS},
@@ -908,6 +918,8 @@ spooling_field *sge_build_EH_field_list(const bool spool, const bool to_stdout, 
 
    if (spool) {
       variant = ocs::uti::set_bits(variant, OCS_SPOOL_V_SPOOL);
+   } else {
+      variant = ocs::uti::set_bits(variant, OCS_SPOOL_V_EH_QCONF);
    }
    if (more_info) {
       variant = ocs::uti::set_bits(variant, OCS_SPOOL_V_MORE_INFO);

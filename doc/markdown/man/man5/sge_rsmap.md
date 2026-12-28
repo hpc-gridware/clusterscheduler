@@ -52,7 +52,8 @@ The value in a host's *complex_values* (see xxqs_name_sxx_host_conf(5)) has the 
     <name>=<amount>(<id-spec> <id-spec> ...)
 
 where each *id-spec* is a bare identifier (`gpu0`), an integer range (`1-3`, expanded to individual
-ids when it is read), or an identifier followed by a characteristics block. The *amount* must equal
+ids when it is read), or an identifier followed by a characteristics block. An identifier or a range
+may be followed by the keyword *shared*, see Sharing an identifier below. The *amount* must equal
 the number of instances the list contains. A list holds at most 1048576 instances, the upper bound of
 *MAX_RSMAP_IDS* (see xxqs_name_sxx_conf(5)); a larger *amount* is rejected.
 
@@ -88,6 +89,32 @@ If any occurrence of a repeated identifier carries characteristics, every occurr
 same set; the comparison ignores their order. A bare occurrence and an annotated occurrence of the
 same identifier are rejected. Repeating an identical annotation is accepted and deduplicated.
 
+## Sharing an identifier
+
+The keyword *shared*=*N* in the brackets after an identifier says that *N* jobs or tasks can share
+it. It is the short form of repeating the identifier *N* times:
+
+    gpu=8(0[shared=4] 1[shared=4])
+    gpu=8(0-1[shared=4])
+    gpu=8(0[devices=/dev/nvidia0:rw,shared=4] 1[devices=/dev/nvidia1:rw,shared=4])
+
+The first two define the same instances as `gpu=8(0 0 0 0 1 1 1 1)`, the third adds the
+characteristics. The *amount* counts the shared instances: 8 identifiers with *shared*=4 need an
+amount of 32. *N* is a number greater than 0, *shared*=1 is the default.
+
+*shared* is not a characteristic. Unlike a characteristic it may be given on a range, and every
+identifier of the range can then be shared *N* times. A range carrying characteristics besides
+*shared* is still rejected. An identifier given with *shared* must appear only once in the list;
+repeating it, with or without *shared*, is rejected.
+
+Both forms are accepted when a value is read. qconf(1) displays an identifier held more than once
+in the short form, with *shared* after the characteristics, and joins consecutive numbers with the
+same count into a range: `gpu=8(0 0 0 0 1 1 1 1)` is displayed as `gpu=8(0-1[shared=4])`. Classic
+spooling keeps writing the repeated identifiers.
+
+*shared* is available in Gridware Cluster Scheduler only. Open Cluster Scheduler keeps the repeated
+identifiers.
+
 # CHARACTERISTICS
 
 A characteristic attaches typed metadata to one instance: the device files of a GPU, its on-board
@@ -102,7 +129,7 @@ Each *char-name* must itself be a complex, defined before it is used. The refere
 supplies the type, so `memory=80G` is read as *MEMORY* and `bandwidth=100000` as *INT*. A complex of
 type *RSMAP* cannot be used as a characteristic, and a definition naming one is rejected. The
 parameter names of a resource map request, `id`, `same`, `scope`, `distinct` and `bind`, cannot be
-used as a *char-name* either, see REQUESTING A RESOURCE MAP below. A
+used as a *char-name* either, see REQUESTING A RESOURCE MAP below, nor can the keyword `shared`. A
 *char-value* may contain any byte except `,`, `]`, whitespace, `=`, `(` and `)`; there is no quoting
 or escape mechanism.
 
@@ -169,8 +196,10 @@ A request may carry a list of parameters in brackets after the amount:
 Quote the request. A shell would otherwise read the brackets as a file name pattern.
 
 The parameters are separated by commas and combine: an instance has to satisfy all of them. The
-names `id`, `same`, `scope`, `distinct` and `bind` are keywords. Any other name is read as a
-complex and matched against the characteristic of that name, as described further below. A complex
+names `id`, `same`, `scope`, `distinct` and `bind` are keywords. `shared` is a keyword as well; it
+belongs to the configuration of a resource map on a host and is refused in a request. Any other name
+is read as a complex and matched against the characteristic of that name, as described further
+below. A complex
 may carry one of the keywords as its name, but it is then an ordinary resource which cannot be used
 as a characteristic.
 
