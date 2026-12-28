@@ -410,8 +410,8 @@ struct cl_com_GMSH_t {
 
 /** @brief A parsed CM - what a client says when it connects
  *
- * Made by cl_xml_parse_CM() and owned by the caller's `std::unique_ptr`. A field the message does not carry keeps
- * its default; an optional field is not set.
+ * Filled by ocs_xml_parse_cm() into a value of the caller, or made by cl_xml_parse_CM() and owned by the caller's
+ * `std::unique_ptr`. A field the message does not carry keeps its default; an optional field is not set.
  */
 struct cl_com_CM_t {
    std::optional<std::string> version;              ///< Protocol version the client speaks
@@ -426,8 +426,8 @@ struct cl_com_CM_t {
 
 /** @brief A parsed CRM - the service's answer to a CM
  *
- * Made by cl_xml_parse_CRM() and owned by the caller's `std::unique_ptr`. An optional field the message does not
- * carry is not set.
+ * Filled by ocs_xml_parse_crm() into a value of the caller, or made by cl_xml_parse_CRM() and owned by the caller's
+ * `std::unique_ptr`. An optional field the message does not carry is not set.
  */
 struct cl_com_CRM_t {
    std::optional<std::string> version;                          ///< Protocol version the service speaks
@@ -441,8 +441,8 @@ struct cl_com_CRM_t {
 
 /** @brief A parsed MIH - the header of every message
  *
- * Made by cl_xml_parse_MIH() and owned by the caller's `std::unique_ptr`. A field the header does not carry keeps
- * its default.
+ * Filled by ocs_xml_parse_mih() into a value of the caller, or made by cl_xml_parse_MIH() and owned by the caller's
+ * `std::unique_ptr`. A field the header does not carry keeps its default.
  */
 struct cl_com_MIH_t {
    std::optional<std::string> version;          ///< Protocol version
@@ -456,7 +456,8 @@ struct cl_com_MIH_t {
 
 /** @brief A parsed AM - an acknowledgement
  *
- * Made by cl_xml_parse_AM() and owned by the caller's `std::unique_ptr`.
+ * Filled by ocs_xml_parse_am() into a value of the caller, or made by cl_xml_parse_AM() and owned by the
+ * caller's `std::unique_ptr`.
  */
 struct cl_com_AM_t {
    std::optional<std::string> version;   ///< Protocol version, not set if the message carries none
@@ -465,7 +466,8 @@ struct cl_com_AM_t {
 
 /** @brief A parsed SIM - a status request, carrying nothing but its version
  *
- * Made by cl_xml_parse_SIM() and owned by the caller's `std::unique_ptr`.
+ * Filled by ocs_xml_parse_sim() into a value of the caller, or made by cl_xml_parse_SIM() and owned by the
+ * caller's `std::unique_ptr`.
  */
 struct cl_com_SIM_t {
    std::optional<std::string> version;   ///< Protocol version, not set if the message carries none
@@ -473,8 +475,9 @@ struct cl_com_SIM_t {
 
 /** @brief A parsed SIRM - what `qping` prints
  *
- * The counters come from the answering side's #cl_com_handle_statistic_t. Made by cl_xml_parse_SIRM() and owned
- * by a `std::unique_ptr`: the message it answers holds it, cl_commlib_get_endpoint_status() hands it to the caller.
+ * The counters come from the answering side's #cl_com_handle_statistic_t. Filled by ocs_xml_parse_sirm() into a
+ * value of the caller, or made by cl_xml_parse_SIRM() and owned by a `std::unique_ptr`: the message it answers holds
+ * it, cl_commlib_get_endpoint_status() hands it to the caller.
  * A counter the message does not carry is 0.
  */
 struct cl_com_SIRM_t {
@@ -492,7 +495,8 @@ struct cl_com_SIRM_t {
 
 /** @brief A parsed CCM - a request to close, carrying nothing but its version
  *
- * Made by cl_xml_parse_CCM() and owned by the caller's `std::unique_ptr`.
+ * Filled by ocs_xml_parse_ccm() into a value of the caller, or made by cl_xml_parse_CCM() and owned by the
+ * caller's `std::unique_ptr`.
  */
 struct cl_com_CCM_t {
    std::optional<std::string> version;   ///< Protocol version, not set if the message carries none
@@ -500,7 +504,8 @@ struct cl_com_CCM_t {
 
 /** @brief A parsed CCRM - the answer confirming a close
  *
- * Made by cl_xml_parse_CCRM() and owned by the caller's `std::unique_ptr`.
+ * Filled by ocs_xml_parse_ccrm() into a value of the caller, or made by cl_xml_parse_CCRM() and owned by the
+ * caller's `std::unique_ptr`.
  */
 struct cl_com_CCRM_t {
    std::optional<std::string> version;   ///< Protocol version, not set if the message carries none
@@ -518,19 +523,35 @@ const char *cl_com_get_mih_mat_string(cl_xml_ack_type_t mat);
 int cl_xml_parse_GMSH(unsigned char *buffer, unsigned long buffer_length, cl_com_GMSH_t *header,
                       unsigned long *used_buffer_length);
 
+int ocs_xml_parse_cm(unsigned char *buffer, unsigned long buffer_length, cl_com_CM_t &message);
+
 int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_CM_t> &message);
+
+int ocs_xml_parse_crm(unsigned char *buffer, unsigned long buffer_length, cl_com_CRM_t &message);
 
 int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_CRM_t> &message);
 
+int ocs_xml_parse_mih(unsigned char *buffer, unsigned long buffer_length, cl_com_MIH_t &message);
+
 int cl_xml_parse_MIH(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_MIH_t> &message);
+
+int ocs_xml_parse_am(unsigned char *buffer, unsigned long buffer_length, cl_com_AM_t &message);
 
 int cl_xml_parse_AM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_AM_t> &message);
 
+int ocs_xml_parse_sim(unsigned char *buffer, unsigned long buffer_length, cl_com_SIM_t &message);
+
 int cl_xml_parse_SIM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_SIM_t> &message);
+
+int ocs_xml_parse_sirm(unsigned char *buffer, unsigned long buffer_length, cl_com_SIRM_t &message);
 
 int cl_xml_parse_SIRM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_SIRM_t> &message);
 
+int ocs_xml_parse_ccm(unsigned char *buffer, unsigned long buffer_length, cl_com_CCM_t &message);
+
 int cl_xml_parse_CCM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_CCM_t> &message);
+
+int ocs_xml_parse_ccrm(unsigned char *buffer, unsigned long buffer_length, cl_com_CCRM_t &message);
 
 int cl_xml_parse_CCRM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_CCRM_t> &message);
 

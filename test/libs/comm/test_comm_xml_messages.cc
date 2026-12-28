@@ -29,7 +29,8 @@
  * or a parsed field shows. `-v` prints the lines.
  *
  * Two further scenarios pin the wire format before the writers change (CS-3741): the incremental protocol of the
- * GMSH parser, and every parser run on every message type. Their expectations are literal lines.
+ * GMSH parser, and every parser run on every message type. Their expectations are literal lines. A last one runs
+ * the inputs of the fingerprint scenarios through the value parsers and their `std::unique_ptr` bridges.
  */
 
 #include <climits>
@@ -819,6 +820,406 @@ test_cross_type_matrix() {
 }
 
 /**
+ * @brief An endpoint with every field, for comparing two parse results
+ * @param endpoint the endpoint
+ * @return `null` if it is not set, else host, name, id, address and key
+ */
+static std::string
+ocs_test_dump(const std::optional<cl_com_endpoint_t> &endpoint) {
+   if (!endpoint) {
+      return "null";
+   }
+   return "{" + text(endpoint->comp_host.c_str()) + "," + text(endpoint->comp_name.c_str()) + "," +
+          std::to_string(endpoint->comp_id) + "," + std::to_string(endpoint->addr.s_addr) + "," +
+          text(endpoint->hash_id.c_str()) + "}";
+}
+
+/**
+ * @brief Every field of a parsed CM, for comparing two parse results
+ * @param m the message
+ * @return the fields as one line
+ */
+static std::string
+ocs_test_dump(const cl_com_CM_t &m) {
+   return "v=" + text(m.version) + " df=" + std::to_string(m.df) + " ct=" + std::to_string(m.ct) +
+          " ac=" + std::to_string(m.ac) + " port=" + std::to_string(m.port) + " dst=" + ocs_test_dump(m.dst) +
+          " rdata=" + ocs_test_dump(m.rdata);
+}
+
+/**
+ * @brief Every field of a parsed CRM, for comparing two parse results
+ * @param m the message
+ * @return the fields as one line
+ */
+static std::string
+ocs_test_dump(const cl_com_CRM_t &m) {
+   return "v=" + text(m.version) + " cs=" + std::to_string(m.cs_condition) + " text=" + text(m.cs_text) +
+          " formats=" + text(m.formats.c_str()) + " rdata=" + ocs_test_dump(m.rdata) + " params=" + text(m.params);
+}
+
+/**
+ * @brief Every field of a parsed MIH, for comparing two parse results
+ * @param m the message
+ * @return the fields as one line
+ */
+static std::string
+ocs_test_dump(const cl_com_MIH_t &m) {
+   return "v=" + text(m.version) + " mid=" + std::to_string(m.mid) + " dl=" + std::to_string(m.dl) +
+          " df=" + std::to_string(m.df) + " mat=" + std::to_string(m.mat) + " tag=" + std::to_string(m.tag) +
+          " rid=" + std::to_string(m.rid);
+}
+
+/**
+ * @brief Every field of a parsed AM, for comparing two parse results
+ * @param m the message
+ * @return the fields as one line
+ */
+static std::string
+ocs_test_dump(const cl_com_AM_t &m) {
+   return "v=" + text(m.version) + " mid=" + std::to_string(m.mid);
+}
+
+/**
+ * @brief Every field of a parsed SIM, for comparing two parse results
+ * @param m the message
+ * @return the fields as one line
+ */
+static std::string
+ocs_test_dump(const cl_com_SIM_t &m) {
+   return "v=" + text(m.version);
+}
+
+/**
+ * @brief Every field of a parsed SIRM, for comparing two parse results
+ * @param m the message
+ * @return the fields as one line
+ */
+static std::string
+ocs_test_dump(const cl_com_SIRM_t &m) {
+   return "v=" + text(m.version) + " mid=" + std::to_string(m.mid) + " start=" + std::to_string(m.starttime) +
+          " run=" + std::to_string(m.runtime) + " brm=" + std::to_string(m.application_messages_brm) +
+          " bwm=" + std::to_string(m.application_messages_bwm) +
+          " noc=" + std::to_string(m.application_connections_noc) +
+          " status=" + std::to_string(m.application_status) + " info=" + text(m.info);
+}
+
+/**
+ * @brief Every field of a parsed CCM, for comparing two parse results
+ * @param m the message
+ * @return the fields as one line
+ */
+static std::string
+ocs_test_dump(const cl_com_CCM_t &m) {
+   return "v=" + text(m.version);
+}
+
+/**
+ * @brief Every field of a parsed CCRM, for comparing two parse results
+ * @param m the message
+ * @return the fields as one line
+ */
+static std::string
+ocs_test_dump(const cl_com_CCRM_t &m) {
+   return "v=" + text(m.version);
+}
+
+/**
+ * @brief An endpoint with every field set, for a message that is parsed into again
+ * @return the endpoint
+ */
+static cl_com_endpoint_t
+ocs_test_stale_endpoint() {
+   cl_com_endpoint_t endpoint;
+   endpoint.comp_host = "stale.example.com";
+   endpoint.comp_name = "stale";
+   endpoint.comp_id = 99;
+   endpoint.addr.s_addr = 0x01020304;
+   endpoint.hash_id = "stale-key";
+   return endpoint;
+}
+
+/**
+ * @brief A CM with every field away from its default, as a value left from an earlier parse
+ * @return the message
+ */
+static cl_com_CM_t
+ocs_test_stale_cm() {
+   cl_com_CM_t m;
+   m.version = "stale";
+   m.df = CL_CM_DF_XML;
+   m.ct = CL_CM_CT_STREAM;
+   m.ac = CL_CM_AC_DISABLED;
+   m.port = 1;
+   m.dst = ocs_test_stale_endpoint();
+   m.rdata = ocs_test_stale_endpoint();
+   return m;
+}
+
+/**
+ * @brief A CRM with every field away from its default, as a value left from an earlier parse
+ * @return the message
+ */
+static cl_com_CRM_t
+ocs_test_stale_crm() {
+   cl_com_CRM_t m;
+   m.version = "stale";
+   m.cs_condition = CL_CRM_CS_NOT_READY;
+   m.cs_text = "stale text";
+   m.formats = "stale formats";
+   m.rdata = ocs_test_stale_endpoint();
+   m.params = "stale=1";
+   return m;
+}
+
+/**
+ * @brief A MIH with every field away from its default, as a value left from an earlier parse
+ * @return the message
+ */
+static cl_com_MIH_t
+ocs_test_stale_mih() {
+   cl_com_MIH_t m;
+   m.version = "stale";
+   m.mid = 1;
+   m.dl = 2;
+   m.df = CL_MIH_DF_SIRM;
+   m.mat = CL_MIH_MAT_NAK;
+   m.tag = 3;
+   m.rid = 4;
+   return m;
+}
+
+/**
+ * @brief An AM with every field away from its default, as a value left from an earlier parse
+ * @return the message
+ */
+static cl_com_AM_t
+ocs_test_stale_am() {
+   cl_com_AM_t m;
+   m.version = "stale";
+   m.mid = 1;
+   return m;
+}
+
+/**
+ * @brief A SIRM with every field away from its default, as a value left from an earlier parse
+ * @return the message
+ */
+static cl_com_SIRM_t
+ocs_test_stale_sirm() {
+   cl_com_SIRM_t m;
+   m.version = "stale";
+   m.mid = 1;
+   m.starttime = 2;
+   m.runtime = 3;
+   m.application_messages_brm = 4;
+   m.application_messages_bwm = 5;
+   m.application_connections_noc = 6;
+   m.application_status = 7;
+   m.info = "stale info";
+   return m;
+}
+
+/**
+ * @brief A message that carries nothing but its version, with the version set, as left from an earlier parse
+ * @tparam T the message type
+ * @return the message
+ */
+template<typename T>
+static T
+ocs_test_stale_version_only() {
+   T m;
+   m.version = "stale";
+   return m;
+}
+
+/**
+ * @brief The inputs of the fingerprint scenarios: a message, every prefix of it and every variant with one byte
+ *        replaced by one of `"<>/=` or removed
+ * @param message the message as the commlib writes it
+ * @return the inputs with their names, in the order fingerprint() parses them
+ */
+static std::vector<std::pair<std::string, std::string>>
+ocs_test_variants(const std::string &message) {
+   std::vector<std::pair<std::string, std::string>> variants;
+   for (std::size_t length = 0; length <= message.size(); ++length) {
+      variants.emplace_back("prefix " + std::to_string(length), message.substr(0, length));
+   }
+   for (std::size_t pos = 0; pos < message.size(); ++pos) {
+      for (const char replacement : std::string("\"<>/=")) {
+         std::string damaged = message;
+         damaged[pos] = replacement;
+         variants.emplace_back("pos " + std::to_string(pos) + " '" + replacement + "'", damaged);
+      }
+      std::string shortened = message;
+      shortened.erase(pos, 1);
+      variants.emplace_back("pos " + std::to_string(pos) + " removed", shortened);
+   }
+   return variants;
+}
+
+/**
+ * @brief The result of one parse for comparing: return code, every field, and the buffer afterwards
+ * @param ret the return code
+ * @param fields the fields as ocs_test_dump() writes them, or `null` for no message
+ * @param buffer the buffer after the parse
+ * @return one line
+ */
+static std::string
+ocs_test_parse_result(const int ret, const std::string &fields, const std::vector<unsigned char> &buffer) {
+   std::string bytes;
+   for (const unsigned char c : buffer) {
+      char hex[3];
+      snprintf(hex, sizeof(hex), "%02x", c);
+      bytes += hex;
+   }
+   return std::to_string(ret) + " " + fields + " buffer=" + bytes;
+}
+
+/**
+ * @brief Parse every input of a fingerprint scenario with the bridge and with the value parser and compare
+ *
+ * Each input is parsed from three fresh copies: by the bridge into a new `std::unique_ptr`, by the value parser
+ * into a default value, and by the value parser into @p stale. Bridge and fresh value must give the same return
+ * code, fields and buffer bytes; so must the stale value and the fresh one, which shows that no field of an earlier
+ * parse survives.
+ *
+ * @tparam T the parsed message type
+ * @param name the message type, for the printed lines
+ * @param message the message as the commlib writes it
+ * @param bridge the parser that allocates the message
+ * @param value the parser that fills a value of the caller
+ * @param stale a value with every field set, parsed into again
+ * @param[out] reuse_ok set to false if a parse into @p stale differs from one into a fresh value
+ * @return true if bridge and value parser agree on every input
+ */
+template<typename T>
+static bool
+ocs_test_bridge_equivalence(const char *name, const std::string &message,
+                            int (*bridge)(unsigned char *, unsigned long, std::unique_ptr<T> &),
+                            int (*value)(unsigned char *, unsigned long, T &), const T &stale, bool &reuse_ok) {
+   bool ok = true;
+   for (const auto &[what, bytes] : ocs_test_variants(message)) {
+      std::vector<unsigned char> bridge_buffer(bytes.begin(), bytes.end());
+      bridge_buffer.push_back('\0');
+      std::vector<unsigned char> value_buffer = bridge_buffer;
+      std::vector<unsigned char> stale_buffer = bridge_buffer;
+
+      std::unique_ptr<T> owned;
+      const int bridge_ret = bridge(bridge_buffer.data(), bytes.size(), owned);
+      const std::string by_bridge = ocs_test_parse_result(bridge_ret, owned ? ocs_test_dump(*owned) : "null",
+                                                          bridge_buffer);
+      T fresh;
+      const int value_ret = value(value_buffer.data(), bytes.size(), fresh);
+      const std::string by_value = ocs_test_parse_result(value_ret, ocs_test_dump(fresh), value_buffer);
+      T reused = stale;
+      const int stale_ret = value(stale_buffer.data(), bytes.size(), reused);
+      const std::string by_stale = ocs_test_parse_result(stale_ret, ocs_test_dump(reused), stale_buffer);
+
+      if (verbose || by_bridge != by_value) {
+         printf("   %s%s %s: bridge %s, value %s\n", by_bridge == by_value ? "" : "DIFF ", name, what.c_str(),
+                by_bridge.c_str(), by_value.c_str());
+      }
+      if (by_stale != by_value) {
+         printf("   DIFF %s %s: reused value %s, fresh value %s\n", name, what.c_str(), by_stale.c_str(),
+                by_value.c_str());
+         reuse_ok = false;
+      }
+      ok = by_bridge == by_value && ok;
+   }
+   return ok;
+}
+
+/**
+ * @brief The parameter checks of a bridge and its value parser
+ *
+ * No buffer is refused by both, the bridge leaving its message null; a set message is refused by the bridge and
+ * left as it is. The value parser resets its value also when it refuses.
+ *
+ * @tparam T the parsed message type
+ * @param bridge the parser that allocates the message
+ * @param value the parser that fills a value of the caller
+ * @param stale a value with every field set
+ * @return true if all checks hold
+ */
+template<typename T>
+static bool
+ocs_test_bridge_params(int (*bridge)(unsigned char *, unsigned long, std::unique_ptr<T> &),
+                       int (*value)(unsigned char *, unsigned long, T &), const T &stale) {
+   unsigned char buffer[] = "<x></x>";
+   std::unique_ptr<T> none;
+   const bool no_buffer = bridge(nullptr, sizeof(buffer) - 1, none) == CL_RETVAL_PARAMS && none == nullptr;
+   auto set = std::make_unique<T>(stale);
+   const T *const before = set.get();
+   const bool already_set = bridge(buffer, sizeof(buffer) - 1, set) == CL_RETVAL_PARAMS && set.get() == before &&
+                            ocs_test_dump(*set) == ocs_test_dump(stale) &&
+                            std::string(reinterpret_cast<char *>(buffer)) == "<x></x>";
+   T reused = stale;
+   const bool value_no_buffer = value(nullptr, sizeof(buffer) - 1, reused) == CL_RETVAL_PARAMS &&
+                                ocs_test_dump(reused) == ocs_test_dump(T{});
+   return no_buffer && already_set && value_no_buffer;
+}
+
+/**
+ * @brief The bridges give what the value parsers give, and a reused value keeps nothing of before [T41-T50]
+ *
+ * Runs every input of the fingerprint scenarios T02-T06 and T11-T13 through cl_xml_parse_X() and
+ * ocs_xml_parse_x() (CS-3741).
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_value_parsers() {
+   const std::string am = format(CL_AM_MESSAGE, CL_AM_MESSAGE_VERSION, 4711UL);
+   const std::string sim = format(CL_SIM_MESSAGE, CL_SIM_MESSAGE_VERSION);
+   const std::string sirm = format(CL_SIRM_MESSAGE, CL_SIRM_MESSAGE_VERSION, 42UL, 1700000000UL, 3600UL, 3UL, 4UL,
+                                   5UL, 0UL, "qmaster &lt;running&gt;");
+   const std::string ccm = format(CL_CCM_MESSAGE, CL_CCM_MESSAGE_VERSION);
+   const std::string ccrm = format(CL_CCRM_MESSAGE, CL_CCRM_MESSAGE_VERSION);
+   bool reuse_ok = true;
+
+   CHECK(41, "CM: bridge and value parser give the same code, fields and buffer on every input",
+         ocs_test_bridge_equivalence<cl_com_CM_t>("CM", cm_message(), cl_xml_parse_CM, ocs_xml_parse_cm,
+                                                  ocs_test_stale_cm(), reuse_ok));
+   CHECK(42, "CRM: bridge and value parser give the same code, fields and buffer on every input",
+         ocs_test_bridge_equivalence<cl_com_CRM_t>("CRM", crm_message(), cl_xml_parse_CRM, ocs_xml_parse_crm,
+                                                   ocs_test_stale_crm(), reuse_ok));
+   CHECK(43, "MIH: bridge and value parser give the same code, fields and buffer on every input",
+         ocs_test_bridge_equivalence<cl_com_MIH_t>("MIH", mih_message(), cl_xml_parse_MIH, ocs_xml_parse_mih,
+                                                   ocs_test_stale_mih(), reuse_ok));
+   CHECK(44, "CCM: bridge and value parser give the same code, fields and buffer on every input",
+         ocs_test_bridge_equivalence<cl_com_CCM_t>("CCM", ccm, cl_xml_parse_CCM, ocs_xml_parse_ccm,
+                                                   ocs_test_stale_version_only<cl_com_CCM_t>(), reuse_ok));
+   CHECK(45, "CCRM: bridge and value parser give the same code, fields and buffer on every input",
+         ocs_test_bridge_equivalence<cl_com_CCRM_t>("CCRM", ccrm, cl_xml_parse_CCRM, ocs_xml_parse_ccrm,
+                                                    ocs_test_stale_version_only<cl_com_CCRM_t>(), reuse_ok));
+   CHECK(46, "AM: bridge and value parser give the same code, fields and buffer on every input",
+         ocs_test_bridge_equivalence<cl_com_AM_t>("AM", am, cl_xml_parse_AM, ocs_xml_parse_am, ocs_test_stale_am(),
+                                                  reuse_ok));
+   CHECK(47, "SIM: bridge and value parser give the same code, fields and buffer on every input",
+         ocs_test_bridge_equivalence<cl_com_SIM_t>("SIM", sim, cl_xml_parse_SIM, ocs_xml_parse_sim,
+                                                   ocs_test_stale_version_only<cl_com_SIM_t>(), reuse_ok));
+   CHECK(48, "SIRM: bridge and value parser give the same code, fields and buffer on every input",
+         ocs_test_bridge_equivalence<cl_com_SIRM_t>("SIRM", sirm, cl_xml_parse_SIRM, ocs_xml_parse_sirm,
+                                                    ocs_test_stale_sirm(), reuse_ok));
+   CHECK(49, "a value filled by an earlier parse gives the same result as a fresh one on every input", reuse_ok);
+
+   const bool params_ok =
+           ocs_test_bridge_params<cl_com_CM_t>(cl_xml_parse_CM, ocs_xml_parse_cm, ocs_test_stale_cm()) &&
+           ocs_test_bridge_params<cl_com_CRM_t>(cl_xml_parse_CRM, ocs_xml_parse_crm, ocs_test_stale_crm()) &&
+           ocs_test_bridge_params<cl_com_MIH_t>(cl_xml_parse_MIH, ocs_xml_parse_mih, ocs_test_stale_mih()) &&
+           ocs_test_bridge_params<cl_com_CCM_t>(cl_xml_parse_CCM, ocs_xml_parse_ccm,
+                                                ocs_test_stale_version_only<cl_com_CCM_t>()) &&
+           ocs_test_bridge_params<cl_com_CCRM_t>(cl_xml_parse_CCRM, ocs_xml_parse_ccrm,
+                                                 ocs_test_stale_version_only<cl_com_CCRM_t>()) &&
+           ocs_test_bridge_params<cl_com_AM_t>(cl_xml_parse_AM, ocs_xml_parse_am, ocs_test_stale_am()) &&
+           ocs_test_bridge_params<cl_com_SIM_t>(cl_xml_parse_SIM, ocs_xml_parse_sim,
+                                                ocs_test_stale_version_only<cl_com_SIM_t>()) &&
+           ocs_test_bridge_params<cl_com_SIRM_t>(cl_xml_parse_SIRM, ocs_xml_parse_sirm, ocs_test_stale_sirm());
+   CHECK(50, "no buffer or a set message is refused by the bridges as before; a value parser resets its value",
+         params_ok);
+}
+
+/**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
  * @param argv argument vector
@@ -861,6 +1262,14 @@ int main(int argc, char *argv[]) {
        {"parse a fresh copy of each valid message with each parser"},
        "one line per parser and message type with return code and filled fields equals the pinned one",
        {}, {31, 32, 33, 34, 35, 36, 37, 38}, test_cross_type_matrix},
+      {"XMLMSG-05", "value parsers against the bridges (CS-3741)",
+       "each ocs_xml_parse_* gives the same return code, fields and buffer bytes as the cl_xml_parse_* bridge on "
+       "it, also into a value filled by an earlier parse; the bridges keep their parameter checks",
+       {"parse every input of the fingerprint scenarios with the bridge, into a fresh value and into a value with "
+        "every field set, each from a fresh copy", "call bridges and value parsers without buffer, and the bridges "
+        "with a message already set"},
+       "the three results of every input are equal; refused calls leave the message as before",
+       {}, {41, 42, 43, 44, 45, 46, 47, 48, 49, 50}, test_value_parsers},
    });
 
    cl_com_cleanup_commlib();
