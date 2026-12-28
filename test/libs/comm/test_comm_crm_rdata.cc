@@ -35,6 +35,9 @@
  *
  * CRMRDATA-05 (CS-3462, CS-3470): a CRM whose `<rdata>` names another host than the client's is refused like the
  * others, with CL_RETVAL_LOCAL_HOSTNAME_ERROR and both host names in the text of the application error.
+ *
+ * CRMRDATA-06/07 (CS-3743): the escaped value of a parameter and the escaped status text of a CRM reach the
+ * parameter list and the application error unescaped.
  */
 
 #include <atomic>
@@ -141,6 +144,19 @@ ocs_test_parameter_set() {
    return cl_com_get_parameter_list_value(TEST_PARAMETER, &value) == CL_RETVAL_OK;
 }
 
+/**
+ * @brief The value of the parameter a CRM handed over
+ * @return the value of TEST_PARAMETER, the empty string if it is not set
+ */
+static std::string
+ocs_test_parameter_value() {
+   std::string value;
+   if (cl_com_get_parameter_list_value(TEST_PARAMETER, &value) != CL_RETVAL_OK) {
+      value.clear();
+   }
+   return value;
+}
+
 /** @brief Connect a client to a service that answers with the given CRM and wait for the outcome
  *
  * The client waits until the commlib reports an error, or, with @p comp_id 0, until it took over a component id.
@@ -237,13 +253,16 @@ test_denied_without_rdata() {
 }
 
 /**
- * @brief The CRM of CRMRDATA-03 to 05: carries rdata with a component id and a parameter
+ * @brief The CRM of CRMRDATA-03 to 07: carries rdata with a component id and a parameter
  * @param condition the connection status of the CRM
  * @param rdata_host the host rdata names; nullptr names the host the client resolved for itself
+ * @param text the status text as it is on the wire, escaped
+ * @param value the value of TEST_PARAMETER as it is on the wire, escaped
  * @return the CRM
  */
 static std::string
-ocs_test_crm_with_rdata(const char *const condition, const char *const rdata_host = nullptr) {
+ocs_test_crm_with_rdata(const char *const condition, const char *const rdata_host = nullptr,
+                        const char *const text = "text", const char *const value = "17") {
    // the client compares the host in rdata with its own, so it names the host the client resolved for itself
    std::string host = rdata_host != nullptr ? rdata_host : "";
    if (rdata_host == nullptr && cl_com_gethostname(&host, nullptr, nullptr, nullptr) != CL_RETVAL_OK) {
@@ -251,8 +270,8 @@ ocs_test_crm_with_rdata(const char *const condition, const char *const rdata_hos
       host = "localhost";
    }
    return std::string("<crm version=\"" CL_CONNECT_RESPONSE_MESSAGE_VERSION "\"><cs condition=\"") + condition +
-          "\">text</cs><rdata host=\"" + host + "\" comp=\"server\" id=\"7\"></rdata><params>" + TEST_PARAMETER +
-          "=17</params></crm>";
+          "\">" + text + "</cs><rdata host=\"" + host + "\" comp=\"server\" id=\"7\"></rdata><params>" +
+          TEST_PARAMETER + "=" + value + "</params></crm>";
 }
 
 /**
@@ -306,6 +325,44 @@ test_connected_with_other_host() {
 }
 
 /**
+ * @brief An admitting CRM hands over a parameter value with XML escapes unescaped [T13-T14]
+ *
+ * The CRM is written by hand, every escape of the table in its value (`&#x0D;` is `\n`, `&#x0A;` is `\r`, the
+ * table swaps them on purpose).
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_connected_with_escaped_param() {
+   cl_com_remove_parameter_list_value(TEST_PARAMETER);
+   const bool ran = ocs_test_connect(ocs_test_crm_with_rdata(CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, nullptr,
+                                                             "ok", "a&amp;b&lt;c&gt;d&quot;e&apos;f&#x0D;g&#x0A;h"
+                                                             "&#x09;i"),
+                                     0);
+   const std::string value = ocs_test_parameter_value();
+   CHECK(13, "the service answered the client with an admitting CRM with an escaped parameter value", ran);
+   CHECK(14, "the client takes over the parameter value unescaped (CS-3743)",
+         client_comp_id == 7 && client_error == 0 && value == "a&b<c>d\"e'f\ng\rh\ti");
+   cl_com_remove_parameter_list_value(TEST_PARAMETER);
+}
+
+/**
+ * @brief A denying CRM reports its status text unescaped [T15-T16]
+ * @return nothing; CHECK records the results
+ */
+static void
+test_denied_with_escaped_text() {
+   cl_com_remove_parameter_list_value(TEST_PARAMETER);
+   const bool ran = ocs_test_connect(ocs_test_crm_with_rdata(CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED,
+                                                             nullptr, "not &lt;allowed&gt; &amp; &quot;denied&quot;"),
+                                     0);
+   CHECK(15, "the service answered the client with a denying CRM with an escaped status text", ran);
+   CHECK(16, "the client reports CL_RETVAL_ACCESS_DENIED with the status text unescaped (CS-3743)",
+         reported_error == CL_RETVAL_ACCESS_DENIED &&
+         reported_info.find("not <allowed> & \"denied\"") != std::string::npos);
+}
+
+/**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
  * @param argv argument vector
@@ -349,6 +406,16 @@ int main(int argc, char *argv[]) {
        "the client reports CL_RETVAL_LOCAL_HOSTNAME_ERROR with both host names, keeps component id 0, the parameter "
        "is not set",
        {}, {10, 11, 12}, test_connected_with_other_host},
+      {"CRMRDATA-06", "an escaped parameter value of a connect response is unescaped (CS-3743)",
+       "the service escapes its parameters, the client resolves the escapes before it sets the parameter",
+       {"as CRMRDATA-04, the parameter value is written with every XML escape"},
+       "the client takes over component id 7 and the parameter with its value unescaped",
+       {}, {13, 14}, test_connected_with_escaped_param},
+      {"CRMRDATA-07", "an escaped status text of a connect response is unescaped (CS-3743)",
+       "the service escapes its status text, the client reports it unescaped",
+       {"as CRMRDATA-03, the status text is written with XML escapes"},
+       "the client reports CL_RETVAL_ACCESS_DENIED with the unescaped status text",
+       {}, {15, 16}, test_denied_with_escaped_text},
    });
 
    cl_com_cleanup_commlib();

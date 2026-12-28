@@ -546,8 +546,8 @@ int cl_com_transformXML2String(const char *input, std::string *output);
  * and what is sent; the writers expose it next to what snprintf() really wrote, so that a test can compare the two
  * (CS-3741). They do not check that the two agree.
  *
- * Only the parameters of a CRM and the info text of a SIRM are escaped with cl_com_transformString2XML(); the host
- * and component names of a CM and a CRM go out as they are.
+ * Free text is escaped with cl_com_transformString2XML() and unescaped by the parsers: the host and component names
+ * of a CM and a CRM, the status text and the parameters of a CRM (CS-3743) and the info text of a SIRM.
  * @{
  */
 

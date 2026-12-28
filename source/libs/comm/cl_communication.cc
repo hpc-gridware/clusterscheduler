@@ -4514,7 +4514,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                           (int) connection->local->comp_id);
          }
 
-         // here we fetch the parameter from crm_message,
+         // here we fetch the parameter from crm_message, unescaped by cl_xml_parse_CRM() (CS-3743),
          // parse it into tokens and
          // set the parameter list values
          if (crm_message->params && !crm_message->params->empty()) {

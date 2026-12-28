@@ -42,6 +42,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <utility>
 
 #include "comm/cl_commlib.h"
 #include "comm/lists/cl_lists.h"
@@ -90,6 +91,11 @@ static const cl_xml_sequence_t cl_com_sequence_array[CL_XML_SEQUENCE_ARRAY_SIZE]
         {'"',  "&quot;", 6}, /* quote */
         {'\'', "&apos;", 6}  /* apostrophe */
 };
+
+/** @brief Length of the longest sequence in `cl_com_sequence_array`: an escaped text is at most this many times
+ *         longer than the plain one
+ */
+static constexpr std::size_t OCS_XML_LONGEST_SEQUENCE = 6;
 
 
 static bool cl_xml_parse_is_version(const char *buffer, unsigned long start, unsigned long buffer_length);
@@ -405,17 +411,19 @@ ocs_xml_text_until_nul(const unsigned char *const buffer, const unsigned long be
  * @brief Read the next quoted value of an endpoint tag
  *
  * Skips the text up to the next `"`, then reads up to the closing `"`, which is consumed. A value without its
- * closing quote ends at @p end. Like the C strings it replaces, a value ends at a NUL in it.
+ * closing quote ends at @p end. Like the C strings it replaces, a value ends at a NUL in it. The value is returned
+ * as it is on the wire, XML escape sequences are not resolved.
  *
  * @param buffer the message
  * @param[in,out] i the position to start at; set behind the value
  * @param end the last position that belongs to the tag
  * @param[out] value the value
- * @return true if a value was read, false if it is longer than ocs::comm::ENDPOINT_MAX_NAME_LENGTH characters
+ * @param max_length the most characters the value may have on the wire
+ * @return true if a value was read, false if it is longer than @p max_length characters
  */
 static bool
 ocs_xml_parse_quoted_value(const unsigned char *const buffer, unsigned long &i, const unsigned long end,
-                           std::string &value) {
+                           std::string &value, const std::size_t max_length = ocs::comm::ENDPOINT_MAX_NAME_LENGTH) {
    value.clear();
    bool in_value = false;
    while (i <= end) {
@@ -429,7 +437,7 @@ ocs_xml_parse_quoted_value(const unsigned char *const buffer, unsigned long &i, 
          continue;
       }
       if (in_value) {
-         if (value.size() >= ocs::comm::ENDPOINT_MAX_NAME_LENGTH) {
+         if (value.size() >= max_length) {
             return false;
          }
          value.push_back(c);
@@ -441,23 +449,49 @@ ocs_xml_parse_quoted_value(const unsigned char *const buffer, unsigned long &i, 
 }
 
 /**
+ * @brief Read an escaped name of an endpoint tag and resolve its XML escape sequences
+ *
+ * The limit applies to the name as it is meant, not to its escaped form on the wire, which may be up to
+ * #OCS_XML_LONGEST_SEQUENCE times longer (CS-3743).
+ *
+ * @param buffer the message
+ * @param[in,out] i the position to start at; set behind the value
+ * @param end the last position that belongs to the tag
+ * @param[out] name the name, unescaped with cl_com_transformXML2String()
+ * @return true on success, false if the name is longer than ocs::comm::ENDPOINT_MAX_NAME_LENGTH characters
+ */
+static bool
+ocs_xml_parse_escaped_name(const unsigned char *const buffer, unsigned long &i, const unsigned long end,
+                           std::string &name) {
+   std::string escaped;
+   if (!ocs_xml_parse_quoted_value(buffer, i, end, escaped,
+                                   ocs::comm::ENDPOINT_MAX_NAME_LENGTH * OCS_XML_LONGEST_SEQUENCE) ||
+       cl_com_transformXML2String(escaped.c_str(), &name) != CL_RETVAL_OK) {
+      return false;
+   }
+   return name.size() <= ocs::comm::ENDPOINT_MAX_NAME_LENGTH;
+}
+
+/**
  * @brief Read the host, the component name and the component id of an endpoint tag
  *
- * Until CS-3574 a value was cut at 254 characters and its rest shifted the following values.
+ * Until CS-3574 a value was cut at 254 characters and its rest shifted the following values. Host and component
+ * name are unescaped since CS-3743, the writers escape them.
  *
  * @param buffer the message
  * @param begin the first position of the tag's attributes
  * @param end the last position of the tag's attributes
  * @param[out] endpoint receives host, name and id
- * @return true on success, false if a value is longer than ocs::comm::ENDPOINT_MAX_NAME_LENGTH characters
+ * @return true on success, false if a name is longer than ocs::comm::ENDPOINT_MAX_NAME_LENGTH characters once
+ *         unescaped, or the id longer than that on the wire
  */
 static bool
 ocs_xml_parse_endpoint(const unsigned char *const buffer, const unsigned long begin, const unsigned long end,
                        cl_com_endpoint_t &endpoint) {
    unsigned long i = begin;
    std::string id;
-   if (!ocs_xml_parse_quoted_value(buffer, i, end, endpoint.comp_host) ||
-       !ocs_xml_parse_quoted_value(buffer, i, end, endpoint.comp_name) ||
+   if (!ocs_xml_parse_escaped_name(buffer, i, end, endpoint.comp_host) ||
+       !ocs_xml_parse_escaped_name(buffer, i, end, endpoint.comp_name) ||
        !ocs_xml_parse_quoted_value(buffer, i, end, id)) {
       return false;
    }
@@ -466,6 +500,9 @@ ocs_xml_parse_endpoint(const unsigned char *const buffer, const unsigned long be
 }
 
 /** @brief Parse a client's connect message out of a buffer
+ *
+ * Host and component names of `dst` and `rdata` are unescaped (CS-3743).
+ *
  * @param buffer the received bytes
  * @param buffer_length how many
  * @param message must be empty; receives the parsed message, which a failed parse may leave partly filled
@@ -671,6 +708,10 @@ int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, std::uni
 }
 
 /** @brief Parse a service's connect answer out of a buffer
+ *
+ * The status text, the host and component name of `rdata` and the parameters are unescaped (CS-3743); the
+ * parameters are left as one `name=value:name=value` string for cl_com_connection_complete_request() to split.
+ *
  * @param buffer the received bytes
  * @param buffer_length how many
  * @param message must be empty; receives the parsed message, which a failed parse may leave partly filled
@@ -789,8 +830,15 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, std::un
       }
       // the text follows the '>' of the opening tag, it is kept in full (CS-3574)
       i++;
-      // up to the first NUL, the parser writes one over every '>' it passes
-      message->cs_text = i <= cs_end ? ocs_xml_text_until_nul(buffer, i, cs_end) : std::string();
+      // up to the first NUL, the parser writes one over every '>' it passes; the writer escapes every '>' in the
+      // text, so only a damaged message is cut there. The escape sequences are resolved (CS-3743).
+      const std::string escaped_text = i <= cs_end ? ocs_xml_text_until_nul(buffer, i, cs_end) : std::string();
+      std::string cs_text;
+      const int ret_val = cl_com_transformXML2String(escaped_text.c_str(), &cs_text);
+      if (ret_val != CL_RETVAL_OK) {
+         return ret_val;
+      }
+      message->cs_text = std::move(cs_text);
    }
 
    /* get rdata */
@@ -804,8 +852,17 @@ int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, std::un
 
    /* get env params */
    if (params_begin > 0 && params_end >= params_begin) {
-      // kept in full, it was cut at 254 characters before CS-3574
-      message->params = ocs_xml_text_until_nul(buffer, params_begin, params_end);
+      // kept in full, it was cut at 254 characters before CS-3574. Unescaped as a whole since CS-3743: the escape
+      // sequences contain neither the ':' between two parameters nor the '=' between name and value, and resolve
+      // to neither, so splitting the unescaped text gives the same parameters as unescaping each part of the split.
+      // A ':' or '=' in a name or value cannot be sent, as before.
+      const std::string escaped_params = ocs_xml_text_until_nul(buffer, params_begin, params_end);
+      std::string params;
+      const int ret_val = cl_com_transformXML2String(escaped_params.c_str(), &params);
+      if (ret_val != CL_RETVAL_OK) {
+         return ret_val;
+      }
+      message->params = std::move(params);
    }
 
    message->formats = "not supported";
@@ -1528,13 +1585,33 @@ int cl_xml_parse_SIM(unsigned char *buffer, unsigned long buffer_length, std::un
 }
 
 /**
+ * @brief Escape the host and the component name of an endpoint for the attributes of a CM or CRM
+ *
+ * Both are escaped with cl_com_transformString2XML(), the counterpart of ocs_xml_parse_endpoint() (CS-3743).
+ *
+ * @param endpoint the endpoint
+ * @param[out] host receives the escaped host name
+ * @param[out] comp receives the escaped component name
+ * @return #CL_RETVAL_OK, or the error of cl_com_transformString2XML()
+ */
+static int
+ocs_xml_escape_endpoint(const cl_com_endpoint_t &endpoint, std::string &host, std::string &comp) {
+   int ret_val = cl_com_transformString2XML(endpoint.comp_host.c_str(), &host);
+   if (ret_val == CL_RETVAL_OK) {
+      ret_val = cl_com_transformString2XML(endpoint.comp_name.c_str(), &comp);
+   }
+   return ret_val;
+}
+
+/**
  * @brief Write the GMSH and the CM of a client into a buffer
  *
  * The CM is sized from #CL_CONNECT_MESSAGE_SIZE plus the lengths of its values, the GMSH from
  * #CL_GMSH_MESSAGE_SIZE plus the length of that size. The GMSH is written at the start of the buffer, the CM at
  * offset `result.gmsh_size`; what is to be sent is `result.gmsh_size + result.message_size` bytes. Host and
- * component names are not escaped. A data format, connection type or autoclose value that is undefined is
- * written as the empty string.
+ * component names are escaped with cl_com_transformString2XML() and counted with their escaped lengths (CS-3743);
+ * a name without XML special characters is written as before. A data format, connection type or autoclose value
+ * that is undefined is written as the empty string.
  *
  * @param buffer the write buffer of the connection
  * @param buffer_size its size
@@ -1545,8 +1622,8 @@ int cl_xml_parse_SIM(unsigned char *buffer, unsigned long buffer_length, std::un
  * @param rdata the client itself, written as `rdata`
  * @param port the service port of the client
  * @param[out] result receives the computed sizes, also on an overflow, and the snprintf() results
- * @return #CL_RETVAL_OK, or #CL_RETVAL_STREAM_BUFFER_OVERFLOW if both do not fit with a terminating NUL; nothing
- *         is written then
+ * @return #CL_RETVAL_OK, #CL_RETVAL_STREAM_BUFFER_OVERFLOW if both do not fit with a terminating NUL, or the error
+ *         of cl_com_transformString2XML(); nothing is written then
  */
 int ocs_xml_format_cm(unsigned char *buffer, const unsigned long buffer_size, const cl_xml_data_format_t df,
                       const cl_xml_connection_type_t ct, const cl_xml_connection_autoclose_t ac,
@@ -1557,6 +1634,19 @@ int ocs_xml_format_cm(unsigned char *buffer, const unsigned long buffer_size, co
    const char *autoclose = "";
 
    result = ocs_xml_format_result{};
+
+   std::string dst_host;
+   std::string dst_comp;
+   std::string rdata_host;
+   std::string rdata_comp;
+   int ret_val = ocs_xml_escape_endpoint(dst, dst_host, dst_comp);
+   if (ret_val == CL_RETVAL_OK) {
+      ret_val = ocs_xml_escape_endpoint(rdata, rdata_host, rdata_comp);
+   }
+   if (ret_val != CL_RETVAL_OK) {
+      return ret_val;
+   }
+
    unsigned long connect_message_size = CL_CONNECT_MESSAGE_SIZE;
 
    if (df == CL_CM_DF_BIN) {
@@ -1582,12 +1672,12 @@ int ocs_xml_format_cm(unsigned char *buffer, const unsigned long buffer_size, co
    }
    connect_message_size += strlen(autoclose);
 
-   connect_message_size += rdata.comp_host.size();
-   connect_message_size += rdata.comp_name.size();
+   connect_message_size += rdata_host.size();
+   connect_message_size += rdata_comp.size();
    connect_message_size += cl_util_get_ulong_number_length(rdata.comp_id);
 
-   connect_message_size += dst.comp_host.size();
-   connect_message_size += dst.comp_name.size();
+   connect_message_size += dst_host.size();
+   connect_message_size += dst_comp.size();
    connect_message_size += cl_util_get_ulong_number_length(dst.comp_id);
 
    const unsigned long gmsh_message_size =
@@ -1605,11 +1695,11 @@ int ocs_xml_format_cm(unsigned char *buffer, const unsigned long buffer_size, co
                                      CL_CONNECT_MESSAGE_VERSION,
                                      format_type,
                                      flow_type,
-                                     dst.comp_host.c_str(),
-                                     dst.comp_name.c_str(),
+                                     dst_host.c_str(),
+                                     dst_comp.c_str(),
                                      dst.comp_id,
-                                     rdata.comp_host.c_str(),
-                                     rdata.comp_name.c_str(),
+                                     rdata_host.c_str(),
+                                     rdata_comp.c_str(),
                                      rdata.comp_id,
                                      port,
                                      autoclose);
@@ -1619,11 +1709,12 @@ int ocs_xml_format_cm(unsigned char *buffer, const unsigned long buffer_size, co
 /**
  * @brief Write the GMSH and the CRM of a service into a buffer
  *
- * The parameters are escaped with cl_com_transformString2XML() (its result is not checked, as before); status,
- * status text, host and component name are not. The CRM is sized from #CL_CONNECT_RESPONSE_MESSAGE_SIZE plus the
- * lengths of its values, the GMSH from #CL_GMSH_MESSAGE_SIZE plus the length of that size. The GMSH is written at
- * the start of the buffer, the CRM at offset `result.gmsh_size`; what is to be sent is
- * `result.gmsh_size + result.message_size` bytes.
+ * The status text, the host and component name and the parameters are escaped with cl_com_transformString2XML()
+ * (CS-3743, before only the parameters were, without checking the result); the condition is one of the constant
+ * strings and written as it is. Text without XML special characters is written as before. The CRM is sized from
+ * #CL_CONNECT_RESPONSE_MESSAGE_SIZE plus the escaped lengths of its values, the GMSH from #CL_GMSH_MESSAGE_SIZE plus
+ * the length of that size. The GMSH is written at the start of the buffer, the CRM at offset `result.gmsh_size`;
+ * what is to be sent is `result.gmsh_size + result.message_size` bytes.
  *
  * @param buffer the write buffer of the connection
  * @param buffer_size its size
@@ -1632,22 +1723,36 @@ int ocs_xml_format_cm(unsigned char *buffer, const unsigned long buffer_size, co
  * @param rdata the service itself, written as `rdata`
  * @param params the parameter list of the service, not yet escaped
  * @param[out] result receives the computed sizes, also on an overflow, and the snprintf() results
- * @return #CL_RETVAL_OK, or #CL_RETVAL_STREAM_BUFFER_OVERFLOW if both do not fit with a terminating NUL; nothing
- *         is written then
+ * @return #CL_RETVAL_OK, #CL_RETVAL_STREAM_BUFFER_OVERFLOW if both do not fit with a terminating NUL, or the error
+ *         of cl_com_transformString2XML(), e.g. #CL_RETVAL_PARAMS for no status text or no parameters; nothing is
+ *         written then
  */
 int ocs_xml_format_crm(unsigned char *buffer, const unsigned long buffer_size, const char *connection_status,
                        const char *connection_status_text, const cl_com_endpoint_t &rdata, const char *params,
                        ocs_xml_format_result &result) {
-   std::string xml_params;
-   cl_com_transformString2XML(params, &xml_params);
-
    result = ocs_xml_format_result{};
+
+   std::string xml_status_text;
+   std::string xml_host;
+   std::string xml_comp;
+   std::string xml_params;
+   int ret_val = cl_com_transformString2XML(connection_status_text, &xml_status_text);
+   if (ret_val == CL_RETVAL_OK) {
+      ret_val = ocs_xml_escape_endpoint(rdata, xml_host, xml_comp);
+   }
+   if (ret_val == CL_RETVAL_OK) {
+      ret_val = cl_com_transformString2XML(params, &xml_params);
+   }
+   if (ret_val != CL_RETVAL_OK) {
+      return ret_val;
+   }
+
    unsigned long connect_response_message_size = CL_CONNECT_RESPONSE_MESSAGE_SIZE;
    connect_response_message_size += strlen(connection_status);
-   connect_response_message_size += strlen(connection_status_text);
+   connect_response_message_size += xml_status_text.size();
 
-   connect_response_message_size += rdata.comp_host.size();
-   connect_response_message_size += rdata.comp_name.size();
+   connect_response_message_size += xml_host.size();
+   connect_response_message_size += xml_comp.size();
    connect_response_message_size += cl_util_get_ulong_number_length(rdata.comp_id);
 
    connect_response_message_size += xml_params.size();
@@ -1669,9 +1774,9 @@ int ocs_xml_format_crm(unsigned char *buffer, const unsigned long buffer_size, c
                                      buffer_size - gmsh_message_size, CL_CONNECT_RESPONSE_MESSAGE,
                                      CL_CONNECT_RESPONSE_MESSAGE_VERSION,
                                      connection_status,
-                                     connection_status_text,
-                                     rdata.comp_host.c_str(),
-                                     rdata.comp_name.c_str(),
+                                     xml_status_text.c_str(),
+                                     xml_host.c_str(),
+                                     xml_comp.c_str(),
                                      rdata.comp_id,
                                      xml_params.c_str());
    return CL_RETVAL_OK;

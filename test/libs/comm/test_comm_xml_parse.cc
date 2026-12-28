@@ -234,10 +234,11 @@ ocs_test_crm_parse(const std::string &rdata_host, const std::string &params, std
 }
 
 /**
- * @brief The endpoint fields of a CM are read exactly, an over-long one is refused [T08-T11]
+ * @brief The endpoint fields of a CM are read exactly, an over-long one is refused [T08-T11, T42-T43]
  *
  * Until CS-3574 the parser copied at most 254 characters of a field and left the rest with its closing quote in the
- * buffer; the next field then started at that quote, so comp_name and comp_id were read from the wrong text.
+ * buffer; the next field then started at that quote, so comp_name and comp_id were read from the wrong text. Since
+ * CS-3743 the names are unescaped and the limit applies to the unescaped name.
  *
  * @return nothing; CHECK records the results
  */
@@ -265,6 +266,20 @@ test_cm_field_length() {
    const std::string long_comp(300, 'c');
    ret = ocs_test_cm_parse("dsthost", "clienthost", long_comp, msg);
    CHECK(11, "COMM-XML: a CM with a component name of 300 characters is refused", ret != CL_RETVAL_OK);
+
+   // the limit applies to the unescaped name (CS-3743): ENDPOINT_MAX_NAME_LENGTH '&' are 5 times as long on the wire
+   std::string escaped_longest;
+   for (std::size_t i = 0; i < ocs::comm::ENDPOINT_MAX_NAME_LENGTH; ++i) {
+      escaped_longest += "&amp;";
+   }
+   ret = ocs_test_cm_parse("dsthost", escaped_longest, "qsub", msg);
+   CHECK(42, "COMM-XML: a host name of ENDPOINT_MAX_NAME_LENGTH escaped characters is read in full, unescaped",
+         ret == CL_RETVAL_OK && msg != nullptr && msg->rdata &&
+         msg->rdata->comp_host == std::string(ocs::comm::ENDPOINT_MAX_NAME_LENGTH, '&') &&
+         msg->rdata->comp_name == "qsub" && msg->rdata->comp_id == 4711);
+   ret = ocs_test_cm_parse("dsthost", "clienthost", escaped_longest + "&lt;", msg);
+   CHECK(43, "COMM-XML: a component name of ENDPOINT_MAX_NAME_LENGTH + 1 escaped characters is refused",
+         ret != CL_RETVAL_OK);
 }
 
 /**
@@ -518,7 +533,10 @@ struct OcsTestCmCase {
    int written;                        ///< Real CM length
 };
 
-/** @brief CM value sets: undefined enums, empty names, typical, ULONG_MAX, names with XML characters (not escaped) */
+/**
+ * @brief CM value sets: undefined enums, empty names, typical, ULONG_MAX, names with XML characters - escaped since
+ *        CS-3743
+ */
 static const OcsTestCmCase ocs_test_cm_cases[] = {
    {"undefined", CL_CM_DF_UNDEFINED, CL_CM_CT_UNDEFINED, CL_CM_AC_UNDEFINED, "", "", 0, "", "", 0, 0,
     "<gmsh><dl>136</dl></gmsh><cm version=\"0.4\"><df></df><ct></ct><dst host=\"\" comp=\"\" id=\"0\"></dst>"
@@ -537,9 +555,10 @@ static const OcsTestCmCase ocs_test_cm_cases[] = {
     "<dst host=\"h\" comp=\"c\" id=\"18446744073709551615\"></dst>"
     "<rdata host=\"r\" comp=\"q\" id=\"18446744073709551615\"></rdata>"
     "<port>18446744073709551615</port><ac>disabled</ac></cm>", 0, 25, 214, 214},
-   {"raw names", CL_CM_DF_BIN, CL_CM_CT_MESSAGE, CL_CM_AC_ENABLED, "a&b", "<x>", 2, "c\"d", "e'f", 3, 1,
-    "<gmsh><dl>165</dl></gmsh><cm version=\"0.4\"><df>bin</df><ct>message</ct><dst host=\"a&b\" comp=\"<x>\" id=\"2\">"
-    "</dst><rdata host=\"c\"d\" comp=\"e'f\" id=\"3\"></rdata><port>1</port><ac>enabled</ac></cm>", 0, 25, 165, 165},
+   {"escaped names", CL_CM_DF_BIN, CL_CM_CT_MESSAGE, CL_CM_AC_ENABLED, "a&b", "<x>", 2, "c\"d", "e'f", 3, 1,
+    "<gmsh><dl>185</dl></gmsh><cm version=\"0.4\"><df>bin</df><ct>message</ct>"
+    "<dst host=\"a&amp;b\" comp=\"&lt;x&gt;\" id=\"2\"></dst><rdata host=\"c&quot;d\" comp=\"e&apos;f\" id=\"3\">"
+    "</rdata><port>1</port><ac>enabled</ac></cm>", 0, 25, 185, 185},
 };
 
 /**
@@ -616,8 +635,8 @@ struct OcsTestCrmCase {
 };
 
 /**
- * @brief CRM value sets: empty, typical, ULONG_MAX, XML characters - escaped in the params (`\n` as `&#x0D;`, `\r`
- *        as `&#x0A;`, the table is swapped), not in the status text
+ * @brief CRM value sets: empty, typical, ULONG_MAX, XML characters - escaped in the status text, the host, the
+ *        component name (since CS-3743) and the params (`\n` as `&#x0D;`, `\r` as `&#x0A;`, the table is swapped)
  */
 static const OcsTestCrmCase ocs_test_crm_cases[] = {
    {"min", "", "", "", "", 0, "",
@@ -631,11 +650,11 @@ static const OcsTestCrmCase ocs_test_crm_cases[] = {
    {"max", CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED, "denied", "h", "q", ULONG_MAX, "p",
     "<gmsh><dl>143</dl></gmsh><crm version=\"0.3\"><cs condition=\"access denied\">denied</cs>"
     "<rdata host=\"h\" comp=\"q\" id=\"18446744073709551615\"></rdata><params>p</params></crm>", 0, 25, 143, 143},
-   {"special", CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_READY, "not <ready>", "s", "q", 5,
+   {"special", CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_READY, "not <ready>", "s&t", "<q>", 5,
     "a&b<c>d\"e'f\ng\rh\ti",
-    "<gmsh><dl>184</dl></gmsh><crm version=\"0.3\"><cs condition=\"service not ready\">not <ready></cs>"
-    "<rdata host=\"s\" comp=\"q\" id=\"5\"></rdata>"
-    "<params>a&amp;b&lt;c&gt;d&quot;e&apos;f&#x0D;g&#x0A;h&#x09;i</params></crm>", 0, 25, 184, 184},
+    "<gmsh><dl>204</dl></gmsh><crm version=\"0.3\"><cs condition=\"service not ready\">not &lt;ready&gt;</cs>"
+    "<rdata host=\"s&amp;t\" comp=\"&lt;q&gt;\" id=\"5\"></rdata>"
+    "<params>a&amp;b&lt;c&gt;d&quot;e&apos;f&#x0D;g&#x0A;h&#x09;i</params></crm>", 0, 25, 204, 204},
 };
 
 /**
@@ -854,8 +873,9 @@ test_wire_bytes() {
    // the GMSH in front of a CM or CRM is part of their pinned bytes
    CHECK(15, "COMM-XML: the GMSH in front of a MIH, CM and CRM is written as pinned", gmsh_ok && cm_ok && crm_ok);
    CHECK(16, "COMM-XML: the MIH is written as pinned for min, typical and max values", mih_ok);
-   CHECK(17, "COMM-XML: the CM is written as pinned, host and component names unescaped", cm_ok);
-   CHECK(18, "COMM-XML: the CRM is written as pinned, only the params escaped", crm_ok);
+   CHECK(17, "COMM-XML: the CM is written as pinned, host and component names escaped (CS-3743)", cm_ok);
+   CHECK(18, "COMM-XML: the CRM is written as pinned, status text, host, component name and params escaped "
+             "(CS-3743)", crm_ok);
    bool am_ok = false;
    ocs_test_wire_am(am_ok, size_ok);
    CHECK(19, "COMM-XML: the AM is written as pinned for 0, 4711 and ULONG_MAX", am_ok);
@@ -1025,17 +1045,25 @@ ocs_test_round_trip_mih() {
    return ok;
 }
 
+/** @brief A host or component name with every XML special character, written escaped and read back unchanged */
+static const char *const OCS_TEST_SPECIAL_NAME = "a&b<c>d\"e'f\ng\rh\ti";
+
 /**
  * @brief Parse the CM cases back as the service reads them: the computed number of bytes behind the GMSH
+ *
+ * Also a CM with every XML special character in all four names, which come back unchanged since CS-3743.
+ *
  * @return true if every parse gives the pinned fields
  */
 static bool
 ocs_test_round_trip_cm() {
    bool ok = true;
-   for (const OcsTestCmCase &c : ocs_test_cm_cases) {
-      if (strcmp(c.name, "raw names") == 0) {
-         continue;   // the unescaped quote in a name breaks the message; its bytes are pinned, its parse is not
-      }
+   const OcsTestCmCase all_special = {"all special names", CL_CM_DF_XML, CL_CM_CT_STREAM, CL_CM_AC_DISABLED,
+                                      OCS_TEST_SPECIAL_NAME, OCS_TEST_SPECIAL_NAME, 8, OCS_TEST_SPECIAL_NAME,
+                                      OCS_TEST_SPECIAL_NAME, 9, 6444, "", 0, 0, 0, 0};
+   std::vector<OcsTestCmCase> cases(std::begin(ocs_test_cm_cases), std::end(ocs_test_cm_cases));
+   cases.push_back(all_special);
+   for (const OcsTestCmCase &c : cases) {
       const std::string what = std::string("CM ") + c.name;
       std::vector<unsigned char> buffer;
       ocs_xml_format_result sizes;
@@ -1075,7 +1103,7 @@ ocs_test_round_trip_cm() {
  * @param params the parameters written, not escaped
  * @param cs the condition expected
  * @param expected_rdata the endpoint expected
- * @param expected_params the parameters expected as the parser leaves them (still escaped), nullptr: not set
+ * @param expected_params the parameters expected, unescaped by the parser since CS-3743, nullptr: not set
  * @return true if the parse gives these fields
  */
 static bool
@@ -1104,7 +1132,7 @@ ocs_test_round_trip_one_crm(const std::string &what, const char *status, const c
 }
 
 /**
- * @brief Parse CRMs back: every condition, empty values, ULONG_MAX and escaped params
+ * @brief Parse CRMs back: every condition, empty values, ULONG_MAX and XML special characters
  * @return true if every parse gives the pinned fields
  */
 static bool
@@ -1131,14 +1159,15 @@ ocs_test_round_trip_crm() {
    ok = ocs_test_round_trip_one_crm("CRM max", CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED, "denied",
                                     ocs_test_endpoint("h", "q", ULONG_MAX), "p", CL_CRM_CS_DENIED,
                                     ocs_test_endpoint("h", "q", ULONG_MAX), "p") && ok;
-   // the params come back escaped: the parser and its caller do not unescape them
-   const char *special = "a&b<c>d\"e'f\ng\rh\ti";
-   const char *escaped = "a&amp;b&lt;c&gt;d&quot;e&apos;f&#x0D;g&#x0A;h&#x09;i";
-   ok = ocs_test_round_trip_one_crm("CRM special", CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, "ok", service,
-                                    special, CL_CRM_CS_CONNECTED, service, escaped) && ok;
-   std::string unescaped;
-   cl_com_transformXML2String(escaped, &unescaped);
-   ok = ocs_test_same_text("CRM special params unescaped", unescaped, special) && ok;
+   // status text, host, component name and params come back unchanged, the parser unescapes them (CS-3743)
+   const cl_com_endpoint_t special_service = ocs_test_endpoint(OCS_TEST_SPECIAL_NAME, OCS_TEST_SPECIAL_NAME, 5);
+   ok = ocs_test_round_trip_one_crm("CRM special", CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED,
+                                    OCS_TEST_SPECIAL_NAME, special_service, OCS_TEST_SPECIAL_NAME, CL_CRM_CS_DENIED,
+                                    special_service, OCS_TEST_SPECIAL_NAME) && ok;
+   // escaping touches neither ':' nor '=', so special characters in names and values keep the parameter syntax
+   const char *const special_params = "a&b=<1>:c\"d=e'f\ng\rh\ti";
+   ok = ocs_test_round_trip_one_crm("CRM special params", CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, "ok",
+                                    service, special_params, CL_CRM_CS_CONNECTED, service, special_params) && ok;
    return ok;
 }
 
@@ -1258,8 +1287,9 @@ static const OcsTestEscape ocs_test_escapes[] = {
 /**
  * @brief Every control message comes back from its parser with the fields it was written with [T32-T37]
  *
- * ULONG_MAX included (CS-3742). Except where today's code loses them, which is pinned: df `cm` and `crm` are read
- * as undefined, CRM params stay escaped, a CM with undefined enums is refused.
+ * ULONG_MAX included (CS-3742), XML special characters in CM and CRM names, the CRM status text and the CRM params
+ * included (CS-3743). Except where today's code loses them, which is pinned: df `cm` and `crm` are read as
+ * undefined, a CM with undefined enums is refused.
  *
  * @return nothing; CHECK records the results
  */
@@ -1267,8 +1297,9 @@ static void
 test_round_trip() {
    printf("\n--- COMM-XML: parse(write(x)) (CS-3741) ---\n");
    CHECK(32, "COMM-XML: MIH round trip, every df and mat; a dl above the limit is refused", ocs_test_round_trip_mih());
-   CHECK(33, "COMM-XML: CM round trip", ocs_test_round_trip_cm());
-   CHECK(34, "COMM-XML: CRM round trip, every condition", ocs_test_round_trip_crm());
+   CHECK(33, "COMM-XML: CM round trip, names with XML special characters unchanged", ocs_test_round_trip_cm());
+   CHECK(34, "COMM-XML: CRM round trip, every condition; status text, names and params with XML special characters "
+             "unchanged", ocs_test_round_trip_crm());
    CHECK(35, "COMM-XML: AM round trip", ocs_test_round_trip_am());
    CHECK(36, "COMM-XML: SIM, CCM and CCRM round trip",
          ocs_test_round_trip_version<cl_com_SIM_t>("SIM", ocs_xml_format_sim(), cl_xml_parse_SIM) &&
@@ -1383,9 +1414,11 @@ int main(int argc, char *argv[]) {
        "cl_xml_parse_CM() reads host, component name and id of both endpoints exactly and refuses a field longer "
        "than a host name may be",
        {"format CMs as the commlib sends them: short names, a host of ENDPOINT_MAX_NAME_LENGTH characters, a host and "
-        "a component name of 300 characters", "parse them"},
-       "the short and the longest host are read exactly, the CMs with a 300 character field are refused",
-       {}, {8, 9, 10, 11}, test_cm_field_length},
+        "a component name of 300 characters", "the longest host and one name longer, made of escaped characters",
+        "parse them"},
+       "the short and the longest host are read exactly, also escaped (CS-3743), the CMs with a longer field are "
+       "refused",
+       {}, {8, 9, 10, 11, 42, 43}, test_cm_field_length},
       {"XML-05", "fields of a connect response (CS-3574)",
        "cl_xml_parse_CRM() keeps parameters of any length and refuses a host longer than a host name may be",
        {"format a CRM with parameters of more than 254 characters", "format a CRM with a host of 300 characters",
@@ -1395,9 +1428,10 @@ int main(int argc, char *argv[]) {
        {}, {12, 13, 14}, test_crm_field_length},
       {"XML-06", "wire bytes of the control messages (CS-3741)",
        "the writers put GMSH, MIH, CM, CRM, AM, SIM, SIRM, CCM and CCRM on the wire byte for byte as the format "
-       "strings define them; only CRM params and SIRM info are escaped",
+       "strings define them; CM and CRM names, the CRM status text and params and the SIRM info are escaped "
+       "(CS-3743)",
        {"write every message with 0 and empty names, typical values and ULONG_MAX, the CRM params and SIRM info "
-        "with & < > \" ' \\n \\r \\t, the CM names with XML characters",
+        "with & < > \" ' \\n \\r \\t, the CM and CRM names and the CRM status text with XML characters",
         "compare the bytes sent with the ones written from the format macros"},
        "every message is the pinned text; ULONG_MAX is written with all its 20 digits (CS-3742), no NULs are sent "
        "behind a message",
@@ -1415,8 +1449,8 @@ int main(int argc, char *argv[]) {
        "every message comes back from its parser with the fields it was written with, or with today's losses",
        {"write each message as in XML-06, every MIH df and mat and every CRM condition", "parse a fresh copy of "
         "the bytes the receiver reads"},
-       "the fields are the written ones, ULONG_MAX included (CS-3742); df cm and crm are read as undefined, CRM "
-       "params stay escaped, a CM with undefined enums is refused",
+       "the fields are the written ones, ULONG_MAX and XML special characters included (CS-3742, CS-3743); df cm "
+       "and crm are read as undefined, a CM with undefined enums is refused",
        {}, {32, 33, 34, 35, 36, 37}, test_round_trip},
       {"XML-09", "XML escapes (CS-3741)",
        "cl_com_transformString2XML() and cl_com_transformXML2String() map the special characters as pinned, "
