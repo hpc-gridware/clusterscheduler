@@ -37,6 +37,7 @@
  */
 
 #include <algorithm>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -1523,5 +1524,351 @@ int cl_xml_parse_SIM(unsigned char *buffer, unsigned long buffer_length, std::un
 #if CL_DO_XML_DEBUG
    DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(ocs_xml_text(message->version)));
 #endif
+   return CL_RETVAL_OK;
+}
+
+/**
+ * @brief Write the GMSH and the CM of a client into a buffer
+ *
+ * The CM is sized from #CL_CONNECT_MESSAGE_SIZE plus the lengths of its values, the GMSH from
+ * #CL_GMSH_MESSAGE_SIZE plus the length of that size. The GMSH is written at the start of the buffer, the CM at
+ * offset `result.gmsh_size`; what is to be sent is `result.gmsh_size + result.message_size` bytes. Host and
+ * component names are not escaped. A data format, connection type or autoclose value that is undefined is
+ * written as the empty string.
+ *
+ * @param buffer the write buffer of the connection
+ * @param buffer_size its size
+ * @param df the payload encoding the client asks for
+ * @param ct stream or message oriented
+ * @param ac whether the service may close the connection
+ * @param dst the service the client connects to, written as `dst`
+ * @param rdata the client itself, written as `rdata`
+ * @param port the service port of the client
+ * @param[out] result receives the computed sizes, also on an overflow, and the snprintf() results
+ * @return #CL_RETVAL_OK, or #CL_RETVAL_STREAM_BUFFER_OVERFLOW if both do not fit with a terminating NUL; nothing
+ *         is written then
+ */
+int ocs_xml_format_cm(unsigned char *buffer, const unsigned long buffer_size, const cl_xml_data_format_t df,
+                      const cl_xml_connection_type_t ct, const cl_xml_connection_autoclose_t ac,
+                      const cl_com_endpoint_t &dst, const cl_com_endpoint_t &rdata, const unsigned long port,
+                      ocs_xml_format_result &result) {
+   const char *format_type = "";
+   const char *flow_type = "";
+   const char *autoclose = "";
+
+   result = ocs_xml_format_result{};
+   unsigned long connect_message_size = CL_CONNECT_MESSAGE_SIZE;
+
+   if (df == CL_CM_DF_BIN) {
+      format_type = CL_CONNECT_MESSAGE_DATA_FORMAT_BIN;
+   } else if (df == CL_CM_DF_XML) {
+      format_type = CL_CONNECT_MESSAGE_DATA_FORMAT_XML;
+   }
+   connect_message_size = connect_message_size + strlen(format_type);
+
+   if (ct == CL_CM_CT_STREAM) {
+      flow_type = CL_CONNECT_MESSAGE_DATA_FLOW_STREAM;
+   } else if (ct == CL_CM_CT_MESSAGE) {
+      flow_type = CL_CONNECT_MESSAGE_DATA_FLOW_MESSAGE;
+   }
+   connect_message_size += strlen(flow_type);
+
+   /* add port length and length of auto close */
+   connect_message_size += cl_util_get_ulong_number_length(port);
+   if (ac == CL_CM_AC_ENABLED) {
+      autoclose = CL_CONNECT_MESSAGE_AUTOCLOSE_ENABLED;
+   } else if (ac == CL_CM_AC_DISABLED) {
+      autoclose = CL_CONNECT_MESSAGE_AUTOCLOSE_DISABLED;
+   }
+   connect_message_size += strlen(autoclose);
+
+   connect_message_size += rdata.comp_host.size();
+   connect_message_size += rdata.comp_name.size();
+   connect_message_size += cl_util_get_ulong_number_length(rdata.comp_id);
+
+   connect_message_size += dst.comp_host.size();
+   connect_message_size += dst.comp_name.size();
+   connect_message_size += cl_util_get_ulong_number_length(dst.comp_id);
+
+   const unsigned long gmsh_message_size =
+      CL_GMSH_MESSAGE_SIZE + cl_util_get_ulong_number_length(connect_message_size);
+   result.gmsh_size = gmsh_message_size;
+   result.message_size = connect_message_size;
+
+   if (buffer_size < (connect_message_size + gmsh_message_size + 1)) {
+      return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
+   }
+   result.gmsh_written = snprintf(reinterpret_cast<char *>(buffer), buffer_size, CL_GMSH_MESSAGE,
+                                  connect_message_size);
+   result.message_written = snprintf(reinterpret_cast<char *>(&buffer[gmsh_message_size]),
+                                     buffer_size - gmsh_message_size, CL_CONNECT_MESSAGE,
+                                     CL_CONNECT_MESSAGE_VERSION,
+                                     format_type,
+                                     flow_type,
+                                     dst.comp_host.c_str(),
+                                     dst.comp_name.c_str(),
+                                     dst.comp_id,
+                                     rdata.comp_host.c_str(),
+                                     rdata.comp_name.c_str(),
+                                     rdata.comp_id,
+                                     port,
+                                     autoclose);
+   return CL_RETVAL_OK;
+}
+
+/**
+ * @brief Write the GMSH and the CRM of a service into a buffer
+ *
+ * The parameters are escaped with cl_com_transformString2XML() (its result is not checked, as before); status,
+ * status text, host and component name are not. The CRM is sized from #CL_CONNECT_RESPONSE_MESSAGE_SIZE plus the
+ * lengths of its values, the GMSH from #CL_GMSH_MESSAGE_SIZE plus the length of that size. The GMSH is written at
+ * the start of the buffer, the CRM at offset `result.gmsh_size`; what is to be sent is
+ * `result.gmsh_size + result.message_size` bytes.
+ *
+ * @param buffer the write buffer of the connection
+ * @param buffer_size its size
+ * @param connection_status the condition, e.g. #CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK
+ * @param connection_status_text the text that goes with it
+ * @param rdata the service itself, written as `rdata`
+ * @param params the parameter list of the service, not yet escaped
+ * @param[out] result receives the computed sizes, also on an overflow, and the snprintf() results
+ * @return #CL_RETVAL_OK, or #CL_RETVAL_STREAM_BUFFER_OVERFLOW if both do not fit with a terminating NUL; nothing
+ *         is written then
+ */
+int ocs_xml_format_crm(unsigned char *buffer, const unsigned long buffer_size, const char *connection_status,
+                       const char *connection_status_text, const cl_com_endpoint_t &rdata, const char *params,
+                       ocs_xml_format_result &result) {
+   std::string xml_params;
+   cl_com_transformString2XML(params, &xml_params);
+
+   result = ocs_xml_format_result{};
+   unsigned long connect_response_message_size = CL_CONNECT_RESPONSE_MESSAGE_SIZE;
+   connect_response_message_size += strlen(connection_status);
+   connect_response_message_size += strlen(connection_status_text);
+
+   connect_response_message_size += rdata.comp_host.size();
+   connect_response_message_size += rdata.comp_name.size();
+   connect_response_message_size += cl_util_get_ulong_number_length(rdata.comp_id);
+
+   connect_response_message_size += xml_params.size();
+
+   const unsigned long gmsh_message_size =
+      CL_GMSH_MESSAGE_SIZE + cl_util_get_ulong_number_length(connect_response_message_size);
+   result.gmsh_size = gmsh_message_size;
+   result.message_size = connect_response_message_size;
+
+   if (buffer_size < (gmsh_message_size + connect_response_message_size + 1)) {
+      return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
+   }
+
+   // the sizes were checked against buffer_size above, so nothing is cut
+   result.gmsh_written = snprintf(reinterpret_cast<char *>(buffer), buffer_size, CL_GMSH_MESSAGE,
+                                  connect_response_message_size);
+
+   result.message_written = snprintf(reinterpret_cast<char *>(&buffer[gmsh_message_size]),
+                                     buffer_size - gmsh_message_size, CL_CONNECT_RESPONSE_MESSAGE,
+                                     CL_CONNECT_RESPONSE_MESSAGE_VERSION,
+                                     connection_status,
+                                     connection_status_text,
+                                     rdata.comp_host.c_str(),
+                                     rdata.comp_name.c_str(),
+                                     rdata.comp_id,
+                                     xml_params.c_str());
+   return CL_RETVAL_OK;
+}
+
+/**
+ * @brief Size a MIH and write the GMSH announcing it into a buffer
+ *
+ * The first half of sending a message header: the GMSH goes out on its own, the MIH is written into the same
+ * buffer by ocs_xml_format_mih() once the GMSH is sent, and then sent with its real length (`strlen()`), not with
+ * the computed one. The MIH is sized from #CL_MIH_MESSAGE_SIZE plus the lengths of its values, the GMSH from
+ * #CL_GMSH_MESSAGE_SIZE plus the length of that size.
+ *
+ * @param buffer the write buffer of the connection
+ * @param buffer_size its size
+ * @param mid the message id
+ * @param dl the length of the payload
+ * @param df the data format
+ * @param mat the acknowledge type
+ * @param tag the tag of the application
+ * @param rid the id of the message this one answers
+ * @param[out] result receives the computed sizes, also on an overflow, and the snprintf() result of the GMSH;
+ *             `message_written` stays -1
+ * @return #CL_RETVAL_OK, or #CL_RETVAL_STREAM_BUFFER_OVERFLOW if the MIH or the GMSH does not fit with a
+ *         terminating NUL; nothing is written then
+ */
+int ocs_xml_format_mih_gmsh(unsigned char *buffer, const unsigned long buffer_size, const unsigned long mid,
+                            const unsigned long dl, const cl_xml_mih_data_format_t df, const cl_xml_ack_type_t mat,
+                            const unsigned long tag, const unsigned long rid, ocs_xml_format_result &result) {
+   result = ocs_xml_format_result{};
+   unsigned long mih_message_size = CL_MIH_MESSAGE_SIZE;
+   mih_message_size += cl_util_get_ulong_number_length(mid);
+   mih_message_size += cl_util_get_ulong_number_length(dl);
+   mih_message_size += strlen(cl_com_get_mih_df_string(df));
+   mih_message_size += strlen(cl_com_get_mih_mat_string(mat));
+   mih_message_size += cl_util_get_ulong_number_length(tag);
+   mih_message_size += cl_util_get_ulong_number_length(rid);
+   result.message_size = mih_message_size;
+
+   if (buffer_size < (mih_message_size + 1)) {
+      return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
+   }
+
+   const unsigned long gmsh_message_size = CL_GMSH_MESSAGE_SIZE + cl_util_get_ulong_number_length(mih_message_size);
+   result.gmsh_size = gmsh_message_size;
+   if (buffer_size < (gmsh_message_size + 1)) {
+      return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
+   }
+   result.gmsh_written = snprintf(reinterpret_cast<char *>(buffer), buffer_size, CL_GMSH_MESSAGE, mih_message_size);
+   return CL_RETVAL_OK;
+}
+
+/**
+ * @brief Write a MIH into a buffer
+ *
+ * The second half of sending a message header, see ocs_xml_format_mih_gmsh(). The caller sends `strlen()` of the
+ * buffer, which is the returned length unless the buffer was too small.
+ *
+ * @param buffer the write buffer of the connection
+ * @param buffer_size its size
+ * @param mid the message id
+ * @param dl the length of the payload
+ * @param df the data format
+ * @param mat the acknowledge type
+ * @param tag the tag of the application
+ * @param rid the id of the message this one answers
+ * @return what snprintf() returned: the real length of the MIH
+ */
+int ocs_xml_format_mih(unsigned char *buffer, const unsigned long buffer_size, const unsigned long mid,
+                       const unsigned long dl, const cl_xml_mih_data_format_t df, const cl_xml_ack_type_t mat,
+                       const unsigned long tag, const unsigned long rid) {
+   return snprintf(reinterpret_cast<char *>(buffer),
+                   buffer_size,
+                   CL_MIH_MESSAGE,
+                   CL_MIH_MESSAGE_VERSION,
+                   mid,
+                   dl,
+                   cl_com_get_mih_df_string(df),
+                   cl_com_get_mih_mat_string(mat),
+                   tag,
+                   rid);
+}
+
+/**
+ * @brief Format the text of a protocol message into a payload
+ *
+ * The callers compute the length from the format and its arguments, as the protocol defines it. The payload has
+ * exactly that length, whatever vsnprintf() wrote: a longer text is cut, a shorter one leaves the rest of the
+ * payload behind its NUL as the allocation left it.
+ *
+ * @param size the length of the text, without the terminating NUL; more than 0
+ * @param[out] written receives what vsnprintf() returned, the real length of the text; may be nullptr
+ * @param format the printf() format of the message, e.g. #CL_AM_MESSAGE
+ * @param ... its arguments
+ * @return the payload of @p size bytes; out of memory terminates the process
+ */
+[[gnu::format(printf, 3, 4)]] static ocs::ByteBuffer
+ocs_xml_format_payload(const unsigned long size, int *written, const char *format, ...) {
+   ocs::ByteBuffer payload(size + 1);   // room for the NUL vsnprintf() writes; it is not sent
+   va_list args;
+   va_start(args, format);
+   const int length = vsnprintf(payload.data(), size + 1, format, args);
+   va_end(args);
+   payload.resize(size);
+   if (written != nullptr) {
+      *written = length;
+   }
+   return payload;
+}
+
+/**
+ * @brief The payload of an acknowledgement (AM)
+ *
+ * Sized from #CL_AM_MESSAGE_SIZE plus the length of the id.
+ *
+ * @param mid the id of the acknowledged message
+ * @param[out] written receives the real length of the text; may be nullptr
+ * @return the payload, its size is the computed length
+ */
+ocs::ByteBuffer ocs_xml_format_am(const unsigned long mid, int *written) {
+   const unsigned long ack_message_size = CL_AM_MESSAGE_SIZE + cl_util_get_ulong_number_length(mid);
+   return ocs_xml_format_payload(ack_message_size, written, CL_AM_MESSAGE, CL_AM_MESSAGE_VERSION, mid);
+}
+
+/**
+ * @brief The payload of a status request (SIM), #CL_SIM_MESSAGE_SIZE bytes
+ * @param[out] written receives the real length of the text; may be nullptr
+ * @return the payload, its size is the computed length
+ */
+ocs::ByteBuffer ocs_xml_format_sim(int *written) {
+   return ocs_xml_format_payload(CL_SIM_MESSAGE_SIZE, written, CL_SIM_MESSAGE, CL_SIM_MESSAGE_VERSION);
+}
+
+/**
+ * @brief The payload of a close request (CCM), #CL_CCM_MESSAGE_SIZE bytes
+ * @param[out] written receives the real length of the text; may be nullptr
+ * @return the payload, its size is the computed length
+ */
+ocs::ByteBuffer ocs_xml_format_ccm(int *written) {
+   return ocs_xml_format_payload(CL_CCM_MESSAGE_SIZE, written, CL_CCM_MESSAGE, CL_CCM_MESSAGE_VERSION);
+}
+
+/**
+ * @brief The payload of a close answer (CCRM), #CL_CCRM_MESSAGE_SIZE bytes
+ * @param[out] written receives the real length of the text; may be nullptr
+ * @return the payload, its size is the computed length
+ */
+ocs::ByteBuffer ocs_xml_format_ccrm(int *written) {
+   return ocs_xml_format_payload(CL_CCRM_MESSAGE_SIZE, written, CL_CCRM_MESSAGE, CL_CCRM_MESSAGE_VERSION);
+}
+
+/**
+ * @brief The payload of a status answer (SIRM)
+ *
+ * The info text is escaped with cl_com_transformString2XML(). Sized from #CL_SIRM_MESSAGE_SIZE plus the lengths of
+ * the numbers and of the escaped text.
+ *
+ * @param mid the id of the SIM being answered
+ * @param starttime when this component started
+ * @param runtime how long it has been running
+ * @param brm messages received but not read by the application
+ * @param bwm messages waiting to be sent
+ * @param noc number of connections
+ * @param status status the application reports
+ * @param infotext text the application reports, not yet escaped
+ * @param[out] payload receives the payload, its size is the computed length; untouched on an error
+ * @param[out] written receives the real length of the text; may be nullptr
+ * @return #CL_RETVAL_OK, or the error of cl_com_transformString2XML() (#CL_RETVAL_PARAMS for no @p infotext)
+ */
+int ocs_xml_format_sirm(const unsigned long mid, const unsigned long starttime, const unsigned long runtime,
+                        const unsigned long brm, const unsigned long bwm, const unsigned long noc,
+                        const unsigned long status, const char *infotext, ocs::ByteBuffer &payload, int *written) {
+   std::string xml_infotext;
+   const int ret_val = cl_com_transformString2XML(infotext, &xml_infotext);
+   if (ret_val != CL_RETVAL_OK) {
+      return ret_val;
+   }
+
+   unsigned long sirm_message_size = CL_SIRM_MESSAGE_SIZE; /* already contains sizeof version */
+   sirm_message_size += cl_util_get_ulong_number_length(mid);
+   sirm_message_size += cl_util_get_ulong_number_length(starttime);
+   sirm_message_size += cl_util_get_ulong_number_length(runtime);
+   sirm_message_size += cl_util_get_ulong_number_length(brm);
+   sirm_message_size += cl_util_get_ulong_number_length(bwm);
+   sirm_message_size += cl_util_get_ulong_number_length(noc);
+   sirm_message_size += cl_util_get_ulong_number_length(status);
+   sirm_message_size += xml_infotext.size();
+
+   payload = ocs_xml_format_payload(sirm_message_size, written, CL_SIRM_MESSAGE,
+                                    CL_SIRM_MESSAGE_VERSION,
+                                    mid,
+                                    starttime,
+                                    runtime,
+                                    brm,
+                                    bwm,
+                                    noc,
+                                    status,
+                                    xml_infotext.c_str());
    return CL_RETVAL_OK;
 }

@@ -3977,11 +3977,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
       }
 
       if (connection->connection_sub_state == CL_COM_READ_INIT_CRM) {
-         std::string params;
          const char *connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK;
          const char *connection_status_text = MSG_CL_TCP_FW_CONNECTION_STATUS_TEXT_OK;
-         unsigned long connect_response_message_size = 0;
-         unsigned long gmsh_message_size = 0;
 
          DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_READ_INIT_CRM");
 
@@ -4207,47 +4204,23 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             }
          }
 
-         {
-            std::string tmp_str;
-            const int tmp_retval = cl_com_get_parameter_list_string(&tmp_str);
-            if (tmp_retval != CL_RETVAL_OK) {
-               return tmp_retval;
-            }
-            cl_com_transformString2XML(tmp_str.c_str(), &params);
+         std::string params;
+         const int params_retval = cl_com_get_parameter_list_string(&params);
+         if (params_retval != CL_RETVAL_OK) {
+            return params_retval;
          }
 
-         connect_response_message_size = CL_CONNECT_RESPONSE_MESSAGE_SIZE;
-         connect_response_message_size += strlen(connection_status);
-         connect_response_message_size += strlen(connection_status_text);
-
-         connect_response_message_size += connection->remote->comp_host.size();
-         connect_response_message_size += connection->remote->comp_name.size();
-         connect_response_message_size += cl_util_get_ulong_number_length(connection->remote->comp_id);
-
-         connect_response_message_size += params.size();
-
-         gmsh_message_size = CL_GMSH_MESSAGE_SIZE + cl_util_get_ulong_number_length(connect_response_message_size);
-
-         if (connection->data_buffer_size < (gmsh_message_size + connect_response_message_size + 1)) {
-            return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
+         // the GMSH and the CRM, written by the same code the wire format tests call (CS-3741)
+         ocs_xml_format_result crm_sizes;
+         const int format_retval = ocs_xml_format_crm(connection->data_write_buffer.get(), connection->data_buffer_size,
+                                                      connection_status, connection_status_text, *connection->remote,
+                                                      params.c_str(), crm_sizes);
+         if (format_retval != CL_RETVAL_OK) {
+            return format_retval;
          }
-
-         // the sizes were checked against data_buffer_size above, so nothing is cut
-         snprintf((char *) connection->data_write_buffer.get(), connection->data_buffer_size, CL_GMSH_MESSAGE,
-                  connect_response_message_size);
-
-         snprintf((char *) &((connection->data_write_buffer.get())[gmsh_message_size]),
-                  connection->data_buffer_size - gmsh_message_size, CL_CONNECT_RESPONSE_MESSAGE,
-                  CL_CONNECT_RESPONSE_MESSAGE_VERSION,
-                  connection_status,
-                  connection_status_text,
-                  connection->remote->comp_host.c_str(),
-                  connection->remote->comp_name.c_str(),
-                  connection->remote->comp_id,
-                  params.c_str());
          connection->data_write_buffer_pos = 0;
          connection->data_write_buffer_processed = 0;
-         connection->data_write_buffer_to_send = gmsh_message_size + connect_response_message_size;
+         connection->data_write_buffer_to_send = crm_sizes.gmsh_size + crm_sizes.message_size;
          gettimeofday(&now, nullptr);
          connection->write_buffer_timeout_time = now.tv_sec + timeout;
          connection->data_write_flag = CL_COM_DATA_READY;
@@ -4337,13 +4310,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 
 
       if (connection->connection_sub_state == CL_COM_SEND_INIT) {
-         unsigned long connect_message_size = 0;
-         unsigned long gmsh_message_size = 0;
          unsigned long local_service_port_number = 0;
          int service_port = 0;
-         const char *format_type = "";
-         const char *flow_type = "";
-         const char *autoclose = "";
 
          DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_SEND_INIT");
 
@@ -4357,64 +4325,19 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          gettimeofday(&now, nullptr);
          connection->write_buffer_timeout_time = now.tv_sec + timeout;
 
-         connect_message_size = CL_CONNECT_MESSAGE_SIZE;
-
-         if (connection->data_format_type == CL_CM_DF_BIN) {
-            format_type = CL_CONNECT_MESSAGE_DATA_FORMAT_BIN;
-         } else if (connection->data_format_type == CL_CM_DF_XML) {
-            format_type = CL_CONNECT_MESSAGE_DATA_FORMAT_XML;
+         // the GMSH and the CM, written by the same code the wire format tests call (CS-3741)
+         ocs_xml_format_result cm_sizes;
+         retval = ocs_xml_format_cm(connection->data_write_buffer.get(), connection->data_buffer_size,
+                                    connection->data_format_type, connection->data_flow_type,
+                                    connection->auto_close_type, *connection->remote, *connection->local,
+                                    local_service_port_number, cm_sizes);
+         if (retval != CL_RETVAL_OK) {
+            return retval;
          }
-         connect_message_size = connect_message_size + strlen(format_type);
-
-         if (connection->data_flow_type == CL_CM_CT_STREAM) {
-            flow_type = CL_CONNECT_MESSAGE_DATA_FLOW_STREAM;
-         } else if (connection->data_flow_type == CL_CM_CT_MESSAGE) {
-            flow_type = CL_CONNECT_MESSAGE_DATA_FLOW_MESSAGE;
-         }
-         connect_message_size += strlen(flow_type);
-
-         /* add port length and length of auto close */
-         connect_message_size += cl_util_get_ulong_number_length(local_service_port_number);
-         if (connection->auto_close_type == CL_CM_AC_ENABLED) {
-            autoclose = CL_CONNECT_MESSAGE_AUTOCLOSE_ENABLED;
-         } else if (connection->auto_close_type == CL_CM_AC_DISABLED) {
-            autoclose = CL_CONNECT_MESSAGE_AUTOCLOSE_DISABLED;
-         }
-         connect_message_size += strlen(autoclose);
-
-         connect_message_size += connection->local->comp_host.size();
-         connect_message_size += connection->local->comp_name.size();
-         connect_message_size += cl_util_get_ulong_number_length(connection->local->comp_id);
-
-         connect_message_size += connection->remote->comp_host.size();
-         connect_message_size += connection->remote->comp_name.size();
-         connect_message_size += cl_util_get_ulong_number_length(connection->remote->comp_id);
-
-         gmsh_message_size = CL_GMSH_MESSAGE_SIZE + cl_util_get_ulong_number_length(connect_message_size);
-
-         if (connection->data_buffer_size < (connect_message_size + gmsh_message_size + 1)) {
-            return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
-         }
-         snprintf((char *) connection->data_write_buffer.get(), connection->data_buffer_size, CL_GMSH_MESSAGE,
-                  connect_message_size);
-         snprintf((char *) &((connection->data_write_buffer.get())[gmsh_message_size]),
-                  connection->data_buffer_size - gmsh_message_size, CL_CONNECT_MESSAGE,
-                  CL_CONNECT_MESSAGE_VERSION,
-                  format_type,
-                  flow_type,
-                  connection->remote->comp_host.c_str(),
-                  connection->remote->comp_name.c_str(),
-                  connection->remote->comp_id,
-                  connection->local->comp_host.c_str(),
-                  connection->local->comp_name.c_str(),
-                  connection->local->comp_id,
-                  local_service_port_number,
-                  autoclose
-         );
 
          connection->data_write_buffer_pos = 0;
          connection->data_write_buffer_processed = 0;
-         connection->data_write_buffer_to_send = connect_message_size + gmsh_message_size;
+         connection->data_write_buffer_to_send = cm_sizes.message_size + cm_sizes.gmsh_size;
          connection->data_write_flag = CL_COM_DATA_READY;
          connection->connection_sub_state = CL_COM_SEND_CM;
       }

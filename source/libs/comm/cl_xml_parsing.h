@@ -58,6 +58,7 @@
 #include <arpa/inet.h>
 
 #include "comm/ocs_Endpoint.h"
+#include "uti/ocs_ByteBuffer.h"
 
 #define CL_DEFINE_MAX_MESSAGE_LENGTH                 1024 * 1024 * 1024   ///< Largest message the commlib accepts, 1 GB - a longer one is refused rather than allocated
 
@@ -536,3 +537,53 @@ int cl_xml_parse_CCRM(unsigned char *buffer, unsigned long buffer_length, std::u
 int cl_com_transformString2XML(const char *input, std::string *output);
 
 int cl_com_transformXML2String(const char *input, std::string *output);
+
+
+/** @name Writers - the control messages as the commlib puts them on the wire
+ *
+ * Every writer sizes its message by hand, from the `*_SIZE` constant of the message plus the lengths of the
+ * values, and then formats it with the format string of the message. The computed size is what the GMSH announces
+ * and what is sent; the writers expose it next to what snprintf() really wrote, so that a test can compare the two
+ * (CS-3741). They do not check that the two agree.
+ *
+ * Only the parameters of a CRM and the info text of a SIRM are escaped with cl_com_transformString2XML(); the host
+ * and component names of a CM and a CRM go out as they are.
+ * @{
+ */
+
+/** @brief What a writer of a GMSH and its message computed, and what it wrote */
+struct ocs_xml_format_result {
+   unsigned long gmsh_size{0};    ///< Length of the GMSH as computed; the message is written at this offset
+   unsigned long message_size{0}; ///< Length of the message as computed - the `dl` written into the GMSH
+   int gmsh_written{-1};          ///< What snprintf() returned for the GMSH, its real length; -1: not written
+   int message_written{-1};       ///< What snprintf() returned for the message, its real length; -1: not written
+};
+
+int ocs_xml_format_cm(unsigned char *buffer, unsigned long buffer_size, cl_xml_data_format_t df,
+                      cl_xml_connection_type_t ct, cl_xml_connection_autoclose_t ac, const cl_com_endpoint_t &dst,
+                      const cl_com_endpoint_t &rdata, unsigned long port, ocs_xml_format_result &result);
+
+int ocs_xml_format_crm(unsigned char *buffer, unsigned long buffer_size, const char *connection_status,
+                       const char *connection_status_text, const cl_com_endpoint_t &rdata, const char *params,
+                       ocs_xml_format_result &result);
+
+int ocs_xml_format_mih_gmsh(unsigned char *buffer, unsigned long buffer_size, unsigned long mid, unsigned long dl,
+                            cl_xml_mih_data_format_t df, cl_xml_ack_type_t mat, unsigned long tag, unsigned long rid,
+                            ocs_xml_format_result &result);
+
+int ocs_xml_format_mih(unsigned char *buffer, unsigned long buffer_size, unsigned long mid, unsigned long dl,
+                       cl_xml_mih_data_format_t df, cl_xml_ack_type_t mat, unsigned long tag, unsigned long rid);
+
+ocs::ByteBuffer ocs_xml_format_am(unsigned long mid, int *written = nullptr);
+
+ocs::ByteBuffer ocs_xml_format_sim(int *written = nullptr);
+
+ocs::ByteBuffer ocs_xml_format_ccm(int *written = nullptr);
+
+ocs::ByteBuffer ocs_xml_format_ccrm(int *written = nullptr);
+
+int ocs_xml_format_sirm(unsigned long mid, unsigned long starttime, unsigned long runtime, unsigned long brm,
+                        unsigned long bwm, unsigned long noc, unsigned long status, const char *infotext,
+                        ocs::ByteBuffer &payload, int *written = nullptr);
+
+/** @} */

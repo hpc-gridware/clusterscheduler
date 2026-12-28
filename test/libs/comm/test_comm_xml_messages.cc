@@ -27,8 +27,12 @@
  * fields the parser filled. The lines are hashed (FNV-1a, 64 bit); the hash of each message type is compared with
  * the one the parsers gave before their results became owned objects (CS-3262), so any difference in a return code
  * or a parsed field shows. `-v` prints the lines.
+ *
+ * Two further scenarios pin the wire format before the writers change (CS-3741): the incremental protocol of the
+ * GMSH parser, and every parser run on every message type. Their expectations are literal lines.
  */
 
+#include <climits>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -37,6 +41,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "comm/cl_commlib.h"
@@ -396,6 +401,422 @@ test_status_messages() {
          same("SIRM", fingerprint("SIRM", sirm, parse_sirm), 0x5692bb432be0fe26ULL));
 }
 
+/** @brief The GMSH the incremental scenarios feed: dl 133, 25 bytes */
+static const char *const OCS_TEST_GMSH = "<gmsh><dl>133</dl></gmsh>";
+
+/**
+ * @brief Run cl_xml_parse_GMSH() and write its result as one line
+ *
+ * The parser reads one byte beyond the length (`<=` loop), so the buffer must hold it; the caller in
+ * cl_tcp_framework.cc puts a NUL there.
+ *
+ * @param buffer the bytes, changed by the parser, with at least one byte behind @p length
+ * @param length how many
+ * @return `ret=<code> dl=<dl> used=<used length>`
+ */
+static std::string
+ocs_test_gmsh_line(unsigned char *buffer, const unsigned long length) {
+   cl_com_GMSH_t header{};
+   header.dl = 4711;   // the parser resets it
+   unsigned long used = 4711;
+   const int ret = cl_xml_parse_GMSH(buffer, length, &header, &used);
+   return "ret=" + std::to_string(ret - CL_RETVAL_OK) + " dl=" + std::to_string(header.dl) +
+          " used=" + std::to_string(used);
+}
+
+/**
+ * @brief The expected line of a GMSH parse that returns CL_RETVAL_OK
+ * @param dl the dl expected
+ * @param used the used length expected
+ * @return the line
+ */
+static std::string
+ocs_test_gmsh_expected(const unsigned long dl, const unsigned long used) {
+   return "ret=0 dl=" + std::to_string(dl) + " used=" + std::to_string(used);
+}
+
+/**
+ * @brief Parse a fresh copy of a text as GMSH, with a NUL behind it as the caller provides
+ * @param text the text
+ * @return the line of the parse
+ */
+static std::string
+ocs_test_gmsh_parse(const std::string &text) {
+   std::vector<unsigned char> buffer(text.begin(), text.end());
+   buffer.push_back('\0');
+   return ocs_test_gmsh_line(buffer.data(), text.size());
+}
+
+/**
+ * @brief Compare a parse line with the expected one and print both if they differ
+ * @param what the case
+ * @param line the line of the parse
+ * @param expected the expected line
+ * @return true if they are equal
+ */
+static bool
+ocs_test_same_line(const std::string &what, const std::string &line, const std::string &expected) {
+   if (verbose || line != expected) {
+      printf("   %s%s: %s%s%s\n", line == expected ? "" : "DIFF ", what.c_str(), line.c_str(),
+             line == expected ? "" : ", expected ", line == expected ? "" : expected.c_str());
+   }
+   return line == expected;
+}
+
+/**
+ * @brief The incremental protocol of cl_xml_parse_GMSH(): prefixes, damaged bytes, feeding, values [T21-T25]
+ *
+ * The parser always returns CL_RETVAL_OK; `used == 0` means the closing `</gmsh>` was not seen. The expectations
+ * are worked out from the parser as it is. A damaged closing tag can leave dl set with used 0, a damaged `<` of
+ * `</dl>` resets the start of dl. Parsing the same buffer again as it grows loses dl, because the parser writes a
+ * NUL over every `>` it passes - the caller parses once, when the header is complete.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_gmsh_incremental() {
+   const std::string gmsh = OCS_TEST_GMSH;
+
+   bool prefix_ok = true;
+   for (std::size_t length = 0; length <= gmsh.size(); ++length) {
+      // dl needs the '>' of "</dl>" (index 17), used the '>' of "</gmsh>" (index 24)
+      const unsigned long dl = length >= 18 ? 133 : 0;
+      const unsigned long used = length == 25 ? 25 : 0;
+      prefix_ok = ocs_test_same_line("GMSH prefix " + std::to_string(length),
+                                     ocs_test_gmsh_parse(gmsh.substr(0, length)), ocs_test_gmsh_expected(dl, used)) &&
+                  prefix_ok;
+   }
+   CHECK(21, "GMSH: every prefix gives dl once </dl> is complete and used only for the whole header", prefix_ok);
+
+   // replaced by 'X', per position: {dl, used}
+   const std::pair<unsigned long, unsigned long> replaced[] = {
+      {133, 25}, {133, 25}, {133, 25}, {133, 25}, {133, 25}, {133, 25},   // <gmsh>: not needed
+      {0, 25}, {0, 25}, {0, 25}, {0, 25},                                  // <dl>: no start of dl
+      {0, 25}, {1, 25}, {13, 25},                                          // the digits: read up to the first non-digit
+      {0, 25}, {0, 25}, {0, 25}, {0, 25}, {0, 25},                         // </dl>: no end of dl
+      {133, 0}, {133, 0}, {133, 0}, {133, 0}, {133, 0}, {133, 0}, {133, 0} // </gmsh>: not closed
+   };
+   bool replaced_ok = true;
+   for (std::size_t pos = 0; pos < gmsh.size(); ++pos) {
+      std::string damaged = gmsh;
+      damaged[pos] = 'X';
+      replaced_ok = ocs_test_same_line("GMSH pos " + std::to_string(pos) + " 'X'", ocs_test_gmsh_parse(damaged),
+                                       ocs_test_gmsh_expected(replaced[pos].first, replaced[pos].second)) &&
+                    replaced_ok;
+   }
+   CHECK(22, "GMSH: every one-byte replacement gives the pinned dl and used length", replaced_ok);
+
+   // removed, per position: {dl, used}; the whole header is 24 bytes then
+   const std::pair<unsigned long, unsigned long> removed[] = {
+      {133, 24}, {133, 24}, {133, 24}, {133, 24}, {133, 24}, {133, 24},   // <gmsh>: not needed
+      {0, 24}, {0, 24}, {0, 24}, {0, 24},                                  // <dl>: no start of dl
+      {33, 24}, {13, 24}, {13, 24},                                        // the digits
+      {0, 24}, {0, 24}, {0, 24}, {0, 24}, {0, 24},                         // </dl>: no end of dl
+      {133, 0}, {133, 0}, {133, 0}, {133, 0}, {133, 0}, {133, 0}, {133, 0} // </gmsh>: not closed
+   };
+   bool removed_ok = true;
+   for (std::size_t pos = 0; pos < gmsh.size(); ++pos) {
+      std::string shortened = gmsh;
+      shortened.erase(pos, 1);
+      removed_ok = ocs_test_same_line("GMSH pos " + std::to_string(pos) + " removed", ocs_test_gmsh_parse(shortened),
+                                      ocs_test_gmsh_expected(removed[pos].first, removed[pos].second)) && removed_ok;
+   }
+   CHECK(23, "GMSH: every one-byte removal gives the pinned dl and used length", removed_ok);
+
+   // byte by byte into one buffer, parsed in place after every byte
+   bool fed_ok = true;
+   std::vector<unsigned char> buffer(gmsh.size() + 1, '\0');
+   for (std::size_t length = 1; length <= gmsh.size(); ++length) {
+      buffer[length - 1] = static_cast<unsigned char>(gmsh[length - 1]);
+      fed_ok = ocs_test_same_line("GMSH fed " + std::to_string(length), ocs_test_gmsh_line(buffer.data(), length),
+                                  ocs_test_gmsh_expected(0, length == 25 ? 25 : 0)) && fed_ok;
+   }
+   CHECK(24, "GMSH: parsed again while it grows, the header is closed but dl is lost", fed_ok);
+
+   const std::pair<const char *, std::string> values[] = {
+      {"<gmsh><dl>0</dl></gmsh>", ocs_test_gmsh_expected(0, 23)},
+      {"<gmsh><dl>18446744073709551615</dl></gmsh>", ocs_test_gmsh_expected(ULONG_MAX, 42)},
+      {"<gmsh><dl>18446744073709551616</dl></gmsh>", ocs_test_gmsh_expected(0, 42)},   // out of range
+      {"<gmsh><dl>-1</dl></gmsh>", ocs_test_gmsh_expected(0, 24)},                     // ULONG_MAX as %ld writes it
+      {"<gmsh><dl> 7</dl></gmsh>", ocs_test_gmsh_expected(7, 24)},                     // leading space skipped
+   };
+   bool values_ok = true;
+   for (const auto &[text, expected] : values) {
+      values_ok = ocs_test_same_line(std::string("GMSH ") + text, ocs_test_gmsh_parse(text), expected) && values_ok;
+   }
+   cl_com_GMSH_t header{};
+   unsigned long used = 0;
+   std::string text = gmsh;
+   values_ok = cl_xml_parse_GMSH(reinterpret_cast<unsigned char *>(text.data()), text.size(), nullptr, &used) ==
+               CL_RETVAL_PARAMS &&
+               cl_xml_parse_GMSH(nullptr, text.size(), &header, &used) == CL_RETVAL_PARAMS && values_ok;
+   CHECK(25, "GMSH: 0, ULONG_MAX, out of range, -1 and a leading space give the pinned dl; no header is refused",
+         values_ok);
+}
+
+/** @brief One valid message of every type, for the cross-type matrix */
+static const std::pair<const char *, const char *> ocs_test_matrix_messages[] = {
+   {"GMSH", "<gmsh><dl>133</dl></gmsh>"},
+   {"MIH", "<mih version=\"0.1\"><mid>42</mid><dl>1024</dl><df>bin</df><mat>sync</mat><tag>7</tag><rid>41</rid>"
+           "</mih>"},
+   {"CM", "<cm version=\"0.4\"><df>bin</df><ct>message</ct><dst host=\"server.example.com\" comp=\"qmaster\" id=\"1\">"
+          "</dst><rdata host=\"client.example.com\" comp=\"qsub\" id=\"4711\"></rdata><port>6444</port>"
+          "<ac>enabled</ac></cm>"},
+   {"CRM", "<crm version=\"0.3\"><cs condition=\"connected\">ok</cs><rdata host=\"server.example.com\" "
+           "comp=\"qmaster\" id=\"1\"></rdata><params>gdi_timeout=60</params></crm>"},
+   {"AM", "<am version=\"0.1\"><mid>4711</mid></am>"},
+   {"SIM", "<sim version=\"0.1\"></sim>"},
+   {"SIRM", "<sirm version=\"0.1\"><mid>42</mid><starttime>1700000000</starttime><runtime>3600</runtime>"
+            "<application><messages><brm>3</brm><bwm>4</bwm></messages><connections><noc>5</noc></connections>"
+            "<status>1</status></application><info>qmaster running</info></sirm>"},
+   {"CCM", "<ccm version=\"0.1\"></ccm>"},
+   {"CCRM", "<ccrm version=\"0.1\"></ccrm>"},
+};
+
+/**
+ * @brief The name of a parser's return code in a matrix line
+ * @param ret the return code
+ * @return `ok`, `unknown`, or the number
+ */
+static std::string
+ocs_test_ret_name(const int ret) {
+   if (ret == CL_RETVAL_OK) {
+      return "ok";
+   }
+   if (ret == CL_RETVAL_UNKNOWN) {
+      return "unknown";
+   }
+   return std::to_string(ret);
+}
+
+/**
+ * @brief Append a field name to the list of filled fields
+ * @param filled the list so far
+ * @param name the field
+ * @param set whether it was filled
+ * @return nothing
+ */
+static void
+ocs_test_filled(std::string &filled, const char *name, const bool set) {
+   if (set) {
+      filled += filled.empty() ? name : std::string(",") + name;
+   }
+}
+
+/**
+ * @brief The matrix line of a parse: return code and the fields that were filled, also by a failed parse
+ * @param ret the return code
+ * @param filled the filled fields
+ * @return `<ret> filled=<fields>` or `<ret> filled=-`
+ */
+static std::string
+ocs_test_matrix_line(const int ret, const std::string &filled) {
+   return ocs_test_ret_name(ret) + " filled=" + (filled.empty() ? "-" : filled);
+}
+
+/**
+ * @brief cl_xml_parse_CM() as a matrix line
+ * @param buffer the bytes, changed by the parser
+ * @param length how many
+ * @return the line
+ */
+static std::string
+ocs_test_matrix_cm(unsigned char *buffer, const unsigned long length) {
+   std::unique_ptr<cl_com_CM_t> m;
+   const int ret = cl_xml_parse_CM(buffer, length, m);
+   std::string filled;
+   if (m != nullptr) {
+      ocs_test_filled(filled, "v", m->version.has_value());
+      ocs_test_filled(filled, "df", m->df != CL_CM_DF_UNDEFINED);
+      ocs_test_filled(filled, "ct", m->ct != CL_CM_CT_UNDEFINED);
+      ocs_test_filled(filled, "ac", m->ac != CL_CM_AC_UNDEFINED);
+      ocs_test_filled(filled, "port", m->port != 0);
+      ocs_test_filled(filled, "dst", m->dst.has_value());
+      ocs_test_filled(filled, "rdata", m->rdata.has_value());
+   }
+   return ocs_test_matrix_line(ret, filled);
+}
+
+/**
+ * @brief cl_xml_parse_CRM() as a matrix line
+ * @param buffer the bytes, changed by the parser
+ * @param length how many
+ * @return the line
+ */
+static std::string
+ocs_test_matrix_crm(unsigned char *buffer, const unsigned long length) {
+   std::unique_ptr<cl_com_CRM_t> m;
+   const int ret = cl_xml_parse_CRM(buffer, length, m);
+   std::string filled;
+   if (m != nullptr) {
+      ocs_test_filled(filled, "v", m->version.has_value());
+      ocs_test_filled(filled, "cs", m->cs_condition != CL_CRM_CS_UNDEFINED);
+      ocs_test_filled(filled, "text", m->cs_text.has_value());
+      ocs_test_filled(filled, "rdata", m->rdata.has_value());
+      ocs_test_filled(filled, "params", m->params.has_value());
+   }
+   return ocs_test_matrix_line(ret, filled);
+}
+
+/**
+ * @brief cl_xml_parse_MIH() as a matrix line
+ * @param buffer the bytes, changed by the parser
+ * @param length how many
+ * @return the line
+ */
+static std::string
+ocs_test_matrix_mih(unsigned char *buffer, const unsigned long length) {
+   std::unique_ptr<cl_com_MIH_t> m;
+   const int ret = cl_xml_parse_MIH(buffer, length, m);
+   std::string filled;
+   if (m != nullptr) {
+      ocs_test_filled(filled, "v", m->version.has_value());
+      ocs_test_filled(filled, "mid", m->mid != 0);
+      ocs_test_filled(filled, "dl", m->dl != 0);
+      ocs_test_filled(filled, "df", m->df != CL_MIH_DF_UNDEFINED);
+      ocs_test_filled(filled, "mat", m->mat != CL_MIH_MAT_UNDEFINED);
+      ocs_test_filled(filled, "tag", m->tag != 0);
+      ocs_test_filled(filled, "rid", m->rid != 0);
+   }
+   return ocs_test_matrix_line(ret, filled);
+}
+
+/**
+ * @brief cl_xml_parse_AM() as a matrix line
+ * @param buffer the bytes, changed by the parser
+ * @param length how many
+ * @return the line
+ */
+static std::string
+ocs_test_matrix_am(unsigned char *buffer, const unsigned long length) {
+   std::unique_ptr<cl_com_AM_t> m;
+   const int ret = cl_xml_parse_AM(buffer, length, m);
+   std::string filled;
+   if (m != nullptr) {
+      ocs_test_filled(filled, "v", m->version.has_value());
+      ocs_test_filled(filled, "mid", m->mid != 0);
+   }
+   return ocs_test_matrix_line(ret, filled);
+}
+
+/**
+ * @brief A parser of a message that carries nothing but its version, as a matrix line
+ * @tparam T the parsed message type
+ * @param parse the parser
+ * @param buffer the bytes, changed by the parser
+ * @param length how many
+ * @return the line
+ */
+template<typename T>
+static std::string
+ocs_test_matrix_version(int (*parse)(unsigned char *, unsigned long, std::unique_ptr<T> &), unsigned char *buffer,
+                        const unsigned long length) {
+   std::unique_ptr<T> m;
+   const int ret = parse(buffer, length, m);
+   std::string filled;
+   if (m != nullptr) {
+      ocs_test_filled(filled, "v", m->version.has_value());
+   }
+   return ocs_test_matrix_line(ret, filled);
+}
+
+/**
+ * @brief cl_xml_parse_SIRM() as a matrix line
+ * @param buffer the bytes, changed by the parser
+ * @param length how many
+ * @return the line
+ */
+static std::string
+ocs_test_matrix_sirm(unsigned char *buffer, const unsigned long length) {
+   std::unique_ptr<cl_com_SIRM_t> m;
+   const int ret = cl_xml_parse_SIRM(buffer, length, m);
+   std::string filled;
+   if (m != nullptr) {
+      ocs_test_filled(filled, "v", m->version.has_value());
+      ocs_test_filled(filled, "mid", m->mid != 0);
+      ocs_test_filled(filled, "start", m->starttime != 0);
+      ocs_test_filled(filled, "run", m->runtime != 0);
+      ocs_test_filled(filled, "brm", m->application_messages_brm != 0);
+      ocs_test_filled(filled, "bwm", m->application_messages_bwm != 0);
+      ocs_test_filled(filled, "noc", m->application_connections_noc != 0);
+      ocs_test_filled(filled, "status", m->application_status != 0);
+      ocs_test_filled(filled, "info", m->info.has_value());
+   }
+   return ocs_test_matrix_line(ret, filled);
+}
+
+/**
+ * @brief Run one parser over every message of the matrix and compare each line with the pinned one
+ * @param parser_name the parser, for the lines
+ * @param parse the parser
+ * @param expected the pinned line per message, in the order of #ocs_test_matrix_messages
+ * @return true if every line is the pinned one
+ */
+static bool
+ocs_test_matrix_row(const char *parser_name, const Parser &parse, const std::vector<std::string> &expected) {
+   bool ok = true;
+   std::size_t i = 0;
+   for (const auto &[message_name, message] : ocs_test_matrix_messages) {
+      std::vector<unsigned char> buffer(message, message + strlen(message));
+      buffer.push_back('\0');
+      const std::string line = parse(buffer.data(), strlen(message));
+      ok = ocs_test_same_line(std::string(parser_name) + " on " + message_name, line, expected.at(i)) && ok;
+      ++i;
+   }
+   return ok;
+}
+
+/**
+ * @brief Every parser on every message type: return code and filled fields as pinned [T31-T38]
+ *
+ * The parsers look for their tags wherever they are, so most of them accept any message and fill what shares a
+ * tag name (mid, dl, df, rdata) plus the version. Only the CM parser refuses: it requires `<port>`. A failed parse
+ * leaves what it filled before the check.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_cross_type_matrix() {
+   //                 GMSH   MIH    CM     CRM    AM     SIM    SIRM   CCM    CCRM
+   CHECK(31, "matrix: cl_xml_parse_CM() refuses every other type, keeping a df it found",
+         ocs_test_matrix_row("CM", ocs_test_matrix_cm,
+                             {"unknown filled=-", "unknown filled=df", "ok filled=v,df,ct,ac,port,dst,rdata",
+                              "unknown filled=-", "unknown filled=-", "unknown filled=-", "unknown filled=-",
+                              "unknown filled=-", "unknown filled=-"}));
+   CHECK(32, "matrix: cl_xml_parse_CRM() accepts every type, reading the version and the rdata of a CM",
+         ocs_test_matrix_row("CRM", ocs_test_matrix_crm,
+                             {"ok filled=-", "ok filled=v", "ok filled=v,rdata", "ok filled=v,cs,text,rdata,params",
+                              "ok filled=v", "ok filled=v", "ok filled=v", "ok filled=v", "ok filled=v"}));
+   CHECK(33, "matrix: cl_xml_parse_MIH() accepts every type, reading dl, df and mid where they appear",
+         ocs_test_matrix_row("MIH", ocs_test_matrix_mih,
+                             {"ok filled=dl", "ok filled=v,mid,dl,df,mat,tag,rid", "ok filled=v,df", "ok filled=v",
+                              "ok filled=v,mid", "ok filled=v", "ok filled=v,mid", "ok filled=v", "ok filled=v"}));
+   CHECK(34, "matrix: cl_xml_parse_AM() accepts every type, reading mid where it appears",
+         ocs_test_matrix_row("AM", ocs_test_matrix_am,
+                             {"ok filled=-", "ok filled=v,mid", "ok filled=v", "ok filled=v", "ok filled=v,mid",
+                              "ok filled=v", "ok filled=v,mid", "ok filled=v", "ok filled=v"}));
+   const std::vector<std::string> version_only = {"ok filled=-", "ok filled=v", "ok filled=v", "ok filled=v",
+                                                  "ok filled=v", "ok filled=v", "ok filled=v", "ok filled=v",
+                                                  "ok filled=v"};
+   CHECK(35, "matrix: cl_xml_parse_SIM() accepts every type, reading the version",
+         ocs_test_matrix_row("SIM", [](unsigned char *b, const unsigned long l) {
+            return ocs_test_matrix_version<cl_com_SIM_t>(cl_xml_parse_SIM, b, l);
+         }, version_only));
+   CHECK(36, "matrix: cl_xml_parse_SIRM() accepts every type, reading mid where it appears",
+         ocs_test_matrix_row("SIRM", ocs_test_matrix_sirm,
+                             {"ok filled=-", "ok filled=v,mid", "ok filled=v", "ok filled=v", "ok filled=v,mid",
+                              "ok filled=v", "ok filled=v,mid,start,run,brm,bwm,noc,status,info", "ok filled=v",
+                              "ok filled=v"}));
+   CHECK(37, "matrix: cl_xml_parse_CCM() accepts every type, reading the version",
+         ocs_test_matrix_row("CCM", [](unsigned char *b, const unsigned long l) {
+            return ocs_test_matrix_version<cl_com_CCM_t>(cl_xml_parse_CCM, b, l);
+         }, version_only));
+   CHECK(38, "matrix: cl_xml_parse_CCRM() accepts every type, reading the version",
+         ocs_test_matrix_row("CCRM", [](unsigned char *b, const unsigned long l) {
+            return ocs_test_matrix_version<cl_com_CCRM_t>(cl_xml_parse_CCRM, b, l);
+         }, version_only));
+}
+
 /**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
@@ -425,6 +846,20 @@ int main(int argc, char *argv[]) {
         "removed"},
        "the hash over all parses of each type equals the pinned one",
        {}, {11, 12, 13}, test_status_messages},
+      {"XMLMSG-03", "incremental protocol of the GMSH parser (CS-3741)",
+       "cl_xml_parse_GMSH() always returns CL_RETVAL_OK and reports with dl and the used length how much of the "
+       "header it has seen; it reads one byte beyond the length",
+       {"parse every prefix of a GMSH, every variant with one byte replaced by X or removed, each from a fresh copy "
+        "with a NUL behind it", "feed the GMSH byte by byte into one buffer and parse it in place after every byte",
+        "parse the dl values 0, ULONG_MAX, ULONG_MAX + 1, -1 and \" 7\"; parse without header or buffer"},
+       "return code, dl and used length are the pinned ones",
+       {}, {21, 22, 23, 24, 25}, test_gmsh_incremental},
+      {"XMLMSG-04", "every parser on every message type (CS-3741)",
+       "each cl_xml_parse_* but the GMSH parser, run on a valid message of each of the nine types, returns the "
+       "pinned code and fills the pinned fields",
+       {"parse a fresh copy of each valid message with each parser"},
+       "one line per parser and message type with return code and filled fields equals the pinned one",
+       {}, {31, 32, 33, 34, 35, 36, 37, 38}, test_cross_type_matrix},
    });
 
    cl_com_cleanup_commlib();

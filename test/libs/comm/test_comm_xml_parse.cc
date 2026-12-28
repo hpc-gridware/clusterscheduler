@@ -20,6 +20,9 @@
 
 /** @file
  * @brief Unit tests for xml parse in `libs/comm`
+ *
+ * Also pins the wire format the commlib writes (CS-3741): the bytes of every control message, its computed size
+ * against its real length, and what the parsers make of it again.
  */
 
 /*
@@ -36,10 +39,14 @@
  * (SIGSEGV); post-fix the clamp skips the call and the parser returns cleanly.
  */
 
+#include <climits>
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 #include <unistd.h>
 #include <sys/mman.h>
 
@@ -293,6 +300,1048 @@ test_crm_field_length() {
          msg == nullptr || !msg->params || msg->params->size() < sizeof(closing_first));
 }
 
+/** @brief Size of the zero-filled write buffer the writers of a GMSH and its message get in these tests */
+static constexpr unsigned long OCS_TEST_WRITE_BUFFER_SIZE = 4096;
+
+/**
+ * @brief A text with every byte that is not printable shown as `\xHH`, for a failure message
+ * @param text the text, may contain NUL
+ * @return the visible form
+ */
+static std::string
+ocs_test_visible(const std::string &text) {
+   std::string visible;
+   for (const char c : text) {
+      const auto byte = static_cast<unsigned char>(c);
+      if (byte >= 0x20 && byte < 0x7f) {
+         visible.push_back(c);
+      } else {
+         char hex[8];
+         snprintf(hex, sizeof(hex), "\\x%02x", byte);
+         visible += hex;
+      }
+   }
+   return visible;
+}
+
+/**
+ * @brief Compare a text with its expectation and print both if they differ
+ * @param what what is compared, for the failure message
+ * @param actual the text that came out
+ * @param expected the text expected
+ * @return true if they are equal
+ */
+static bool
+ocs_test_same_text(const std::string &what, const std::string &actual, const std::string &expected) {
+   if (actual != expected) {
+      printf("   %s:\n      got      \"%s\"\n      expected \"%s\"\n", what.c_str(), ocs_test_visible(actual).c_str(),
+             ocs_test_visible(expected).c_str());
+   }
+   return actual == expected;
+}
+
+/**
+ * @brief Compare a number with its expectation and print both if they differ
+ * @param what what is compared, for the failure message
+ * @param actual the number that came out
+ * @param expected the number expected
+ * @return true if they are equal
+ */
+static bool
+ocs_test_same_number(const std::string &what, const long long actual, const long long expected) {
+   if (actual != expected) {
+      printf("   %s: got %lld, expected %lld\n", what.c_str(), actual, expected);
+   }
+   return actual == expected;
+}
+
+/**
+ * @brief An endpoint with host, component name and id
+ * @param host the host
+ * @param name the component name
+ * @param id the component id
+ * @return the endpoint
+ */
+static cl_com_endpoint_t
+ocs_test_endpoint(const char *host, const char *name, const unsigned long id) {
+   cl_com_endpoint_t endpoint;
+   endpoint.comp_host = host;
+   endpoint.comp_name = name;
+   endpoint.comp_id = id;
+   return endpoint;
+}
+
+/**
+ * @brief Compare a parsed endpoint with the one expected
+ * @param what what is compared, for the failure message
+ * @param actual the parsed endpoint, not set if the parser did not fill it
+ * @param expected the endpoint expected
+ * @return true if it is set and host, name and id are equal
+ */
+static bool
+ocs_test_same_endpoint(const std::string &what, const std::optional<cl_com_endpoint_t> &actual,
+                       const cl_com_endpoint_t &expected) {
+   if (!actual) {
+      printf("   %s: not set\n", what.c_str());
+      return false;
+   }
+   bool ok = ocs_test_same_text(what + " host", actual->comp_host, expected.comp_host);
+   ok = ocs_test_same_text(what + " comp", actual->comp_name, expected.comp_name) && ok;
+   ok = ocs_test_same_number(what + " id", static_cast<long long>(actual->comp_id),
+                             static_cast<long long>(expected.comp_id)) && ok;
+   return ok;
+}
+
+/**
+ * @brief The bytes a connection sends after a writer of a GMSH and its message: GMSH size plus message size
+ * @param buffer the write buffer
+ * @param sizes what the writer computed
+ * @return the bytes, NULs included
+ */
+static std::string
+ocs_test_sent(const std::vector<unsigned char> &buffer, const ocs_xml_format_result &sizes) {
+   return {reinterpret_cast<const char *>(buffer.data()), sizes.gmsh_size + sizes.message_size};
+}
+
+/**
+ * @brief A copy of bytes with a NUL behind them, for a parser, which writes into what it reads
+ * @param bytes the bytes
+ * @return the copy
+ */
+static std::vector<unsigned char>
+ocs_test_parse_copy(const std::string &bytes) {
+   std::vector<unsigned char> copy(bytes.begin(), bytes.end());
+   copy.push_back('\0');
+   return copy;
+}
+
+/** @brief A MIH and the GMSH announcing it, with the bytes and sizes pinned from #CL_MIH_MESSAGE */
+struct OcsTestMihCase {
+   const char *name;                ///< The value set
+   unsigned long mid;               ///< Message id
+   unsigned long dl;                ///< Payload length
+   cl_xml_mih_data_format_t df;     ///< Data format
+   cl_xml_ack_type_t mat;           ///< Acknowledge type
+   unsigned long tag;               ///< Tag
+   unsigned long rid;               ///< Response id
+   const char *gmsh;                ///< The GMSH as written
+   const char *mih;                 ///< The MIH as written and sent (strlen())
+   unsigned long gmsh_size;         ///< Computed GMSH length
+   unsigned long message_size;      ///< Computed MIH length, the dl of the GMSH
+   int written;                     ///< Real MIH length
+};
+
+/** @brief Minimal, typical and maximal MIH values; %ld prints ULONG_MAX as -1, the computed size counts 20 digits */
+static const OcsTestMihCase ocs_test_mih_cases[] = {
+   {"min", 0, 0, CL_MIH_DF_BIN, CL_MIH_MAT_NAK, 0, 0, "<gmsh><dl>97</dl></gmsh>",
+    "<mih version=\"0.1\"><mid>0</mid><dl>0</dl><df>bin</df><mat>nak</mat><tag>0</tag><rid>0</rid></mih>",
+    24, 97, 97},
+   {"typical", 42, 1024, CL_MIH_DF_XML, CL_MIH_MAT_ACK, 7, 41, "<gmsh><dl>102</dl></gmsh>",
+    "<mih version=\"0.1\"><mid>42</mid><dl>1024</dl><df>xml</df><mat>ack</mat><tag>7</tag><rid>41</rid></mih>",
+    25, 102, 102},
+   {"max", ULONG_MAX, ULONG_MAX, CL_MIH_DF_SIRM, CL_MIH_MAT_SYNC, ULONG_MAX, ULONG_MAX, "<gmsh><dl>175</dl></gmsh>",
+    "<mih version=\"0.1\"><mid>-1</mid><dl>-1</dl><df>sirm</df><mat>sync</mat><tag>-1</tag><rid>-1</rid></mih>",
+    25, 175, 103},
+};
+
+/**
+ * @brief Write a MIH as the commlib does: GMSH first, then the MIH into the same buffer
+ * @param c the values
+ * @param[out] sizes what ocs_xml_format_mih_gmsh() computed
+ * @param[out] gmsh the GMSH bytes as sent (computed GMSH size)
+ * @param[out] mih the MIH bytes as sent (strlen())
+ * @param[out] written what ocs_xml_format_mih() returned
+ * @return what ocs_xml_format_mih_gmsh() returned
+ */
+static int
+ocs_test_write_mih(const OcsTestMihCase &c, ocs_xml_format_result &sizes, std::string &gmsh, std::string &mih,
+                   int &written) {
+   std::vector<unsigned char> buffer(OCS_TEST_WRITE_BUFFER_SIZE, 0);
+   const int ret = ocs_xml_format_mih_gmsh(buffer.data(), buffer.size(), c.mid, c.dl, c.df, c.mat, c.tag, c.rid,
+                                           sizes);
+   gmsh.assign(reinterpret_cast<const char *>(buffer.data()), sizes.gmsh_size);
+   written = ocs_xml_format_mih(buffer.data(), buffer.size(), c.mid, c.dl, c.df, c.mat, c.tag, c.rid);
+   mih = reinterpret_cast<const char *>(buffer.data());
+   return ret;
+}
+
+/**
+ * @brief Write every MIH case and compare bytes and sizes with the pinned ones
+ * @param[out] gmsh_ok whether every GMSH is the pinned one
+ * @param[out] bytes_ok whether every MIH is the pinned one
+ * @param[out] size_ok whether every computed and real size is the pinned one
+ * @return nothing
+ */
+static void
+ocs_test_wire_mih(bool &gmsh_ok, bool &bytes_ok, bool &size_ok) {
+   gmsh_ok = bytes_ok = size_ok = true;
+   for (const OcsTestMihCase &c : ocs_test_mih_cases) {
+      const std::string what = std::string("MIH ") + c.name;
+      ocs_xml_format_result sizes;
+      std::string gmsh;
+      std::string mih;
+      int written = 0;
+      const int ret = ocs_test_write_mih(c, sizes, gmsh, mih, written);
+      gmsh_ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && gmsh_ok;
+      gmsh_ok = ocs_test_same_text(what + " GMSH", gmsh, c.gmsh) && gmsh_ok;
+      bytes_ok = ocs_test_same_text(what, mih, c.mih) && bytes_ok;
+      size_ok = ocs_test_same_number(what + " gmsh_size", static_cast<long long>(sizes.gmsh_size),
+                                     static_cast<long long>(c.gmsh_size)) && size_ok;
+      size_ok = ocs_test_same_number(what + " gmsh_written", sizes.gmsh_written,
+                                     static_cast<long long>(c.gmsh_size)) && size_ok;
+      size_ok = ocs_test_same_number(what + " message_size (dl)", static_cast<long long>(sizes.message_size),
+                                     static_cast<long long>(c.message_size)) && size_ok;
+      size_ok = ocs_test_same_number(what + " message_written", sizes.message_written, -1) && size_ok;
+      size_ok = ocs_test_same_number(what + " written", written, c.written) && size_ok;
+      size_ok = ocs_test_same_number(what + " sent", static_cast<long long>(mih.size()), c.written) && size_ok;
+   }
+}
+
+/** @brief A CM and its GMSH, with the bytes and sizes pinned from #CL_CONNECT_MESSAGE */
+struct OcsTestCmCase {
+   const char *name;                   ///< The value set
+   cl_xml_data_format_t df;            ///< Data format
+   cl_xml_connection_type_t ct;        ///< Connection type
+   cl_xml_connection_autoclose_t ac;   ///< Autoclose
+   const char *dst_host;               ///< dst host
+   const char *dst_comp;               ///< dst component name
+   unsigned long dst_id;               ///< dst component id
+   const char *rdata_host;             ///< rdata host
+   const char *rdata_comp;             ///< rdata component name
+   unsigned long rdata_id;             ///< rdata component id
+   unsigned long port;                 ///< Service port
+   const char *wire;                   ///< GMSH and CM as written
+   unsigned long padding;              ///< NULs sent behind them, computed minus real length
+   unsigned long gmsh_size;            ///< Computed GMSH length
+   unsigned long message_size;         ///< Computed CM length
+   int written;                        ///< Real CM length
+};
+
+/** @brief CM value sets: undefined enums, empty names, typical, ULONG_MAX, names with XML characters (not escaped) */
+static const OcsTestCmCase ocs_test_cm_cases[] = {
+   {"undefined", CL_CM_DF_UNDEFINED, CL_CM_CT_UNDEFINED, CL_CM_AC_UNDEFINED, "", "", 0, "", "", 0, 0,
+    "<gmsh><dl>136</dl></gmsh><cm version=\"0.4\"><df></df><ct></ct><dst host=\"\" comp=\"\" id=\"0\"></dst>"
+    "<rdata host=\"\" comp=\"\" id=\"0\"></rdata><port>0</port><ac></ac></cm>", 0, 25, 136, 136},
+   {"min", CL_CM_DF_XML, CL_CM_CT_STREAM, CL_CM_AC_DISABLED, "", "", 0, "", "", 0, 0,
+    "<gmsh><dl>153</dl></gmsh><cm version=\"0.4\"><df>xml</df><ct>stream</ct><dst host=\"\" comp=\"\" id=\"0\"></dst>"
+    "<rdata host=\"\" comp=\"\" id=\"0\"></rdata><port>0</port><ac>disabled</ac></cm>", 0, 25, 153, 153},
+   {"typical", CL_CM_DF_BIN, CL_CM_CT_MESSAGE, CL_CM_AC_ENABLED, "server.example.com", "qmaster", 1,
+    "client.example.com", "qsub", 4711, 6444,
+    "<gmsh><dl>206</dl></gmsh><cm version=\"0.4\"><df>bin</df><ct>message</ct>"
+    "<dst host=\"server.example.com\" comp=\"qmaster\" id=\"1\"></dst>"
+    "<rdata host=\"client.example.com\" comp=\"qsub\" id=\"4711\"></rdata><port>6444</port><ac>enabled</ac></cm>",
+    0, 25, 206, 206},
+   {"max", CL_CM_DF_XML, CL_CM_CT_STREAM, CL_CM_AC_DISABLED, "h", "c", ULONG_MAX, "r", "q", ULONG_MAX, ULONG_MAX,
+    "<gmsh><dl>214</dl></gmsh><cm version=\"0.4\"><df>xml</df><ct>stream</ct>"
+    "<dst host=\"h\" comp=\"c\" id=\"-1\"></dst><rdata host=\"r\" comp=\"q\" id=\"-1\"></rdata>"
+    "<port>-1</port><ac>disabled</ac></cm>", 54, 25, 214, 160},
+   {"raw names", CL_CM_DF_BIN, CL_CM_CT_MESSAGE, CL_CM_AC_ENABLED, "a&b", "<x>", 2, "c\"d", "e'f", 3, 1,
+    "<gmsh><dl>165</dl></gmsh><cm version=\"0.4\"><df>bin</df><ct>message</ct><dst host=\"a&b\" comp=\"<x>\" id=\"2\">"
+    "</dst><rdata host=\"c\"d\" comp=\"e'f\" id=\"3\"></rdata><port>1</port><ac>enabled</ac></cm>", 0, 25, 165, 165},
+};
+
+/**
+ * @brief Write a CM case into a zero-filled buffer
+ * @param c the values
+ * @param[out] buffer the write buffer
+ * @param[out] sizes what ocs_xml_format_cm() computed and wrote
+ * @return what ocs_xml_format_cm() returned
+ */
+static int
+ocs_test_write_cm(const OcsTestCmCase &c, std::vector<unsigned char> &buffer, ocs_xml_format_result &sizes) {
+   buffer.assign(OCS_TEST_WRITE_BUFFER_SIZE, 0);
+   return ocs_xml_format_cm(buffer.data(), buffer.size(), c.df, c.ct, c.ac,
+                            ocs_test_endpoint(c.dst_host, c.dst_comp, c.dst_id),
+                            ocs_test_endpoint(c.rdata_host, c.rdata_comp, c.rdata_id), c.port, sizes);
+}
+
+/**
+ * @brief Compare the computed and written sizes of a GMSH and its message with the pinned ones
+ * @param what the case, for the failure message
+ * @param sizes what the writer computed and wrote
+ * @param gmsh_size the pinned GMSH size, which is also its real length in every case
+ * @param message_size the pinned computed message size
+ * @param written the pinned real message length
+ * @return true if all are equal
+ */
+static bool
+ocs_test_same_sizes(const std::string &what, const ocs_xml_format_result &sizes, const unsigned long gmsh_size,
+                    const unsigned long message_size, const int written) {
+   bool ok = ocs_test_same_number(what + " gmsh_size", static_cast<long long>(sizes.gmsh_size),
+                                  static_cast<long long>(gmsh_size));
+   ok = ocs_test_same_number(what + " gmsh_written", sizes.gmsh_written, static_cast<long long>(gmsh_size)) && ok;
+   ok = ocs_test_same_number(what + " message_size (dl)", static_cast<long long>(sizes.message_size),
+                             static_cast<long long>(message_size)) && ok;
+   ok = ocs_test_same_number(what + " message_written", sizes.message_written, written) && ok;
+   return ok;
+}
+
+/**
+ * @brief Write every CM case and compare bytes and sizes with the pinned ones
+ * @param[out] bytes_ok whether every GMSH and CM, and the NULs sent behind them, are the pinned ones
+ * @param[out] size_ok whether every computed and real size is the pinned one
+ * @return nothing
+ */
+static void
+ocs_test_wire_cm(bool &bytes_ok, bool &size_ok) {
+   bytes_ok = size_ok = true;
+   for (const OcsTestCmCase &c : ocs_test_cm_cases) {
+      const std::string what = std::string("CM ") + c.name;
+      std::vector<unsigned char> buffer;
+      ocs_xml_format_result sizes;
+      const int ret = ocs_test_write_cm(c, buffer, sizes);
+      bytes_ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && bytes_ok;
+      bytes_ok = ocs_test_same_text(what, ocs_test_sent(buffer, sizes),
+                                    std::string(c.wire) + std::string(c.padding, '\0')) && bytes_ok;
+      size_ok = ocs_test_same_sizes(what, sizes, c.gmsh_size, c.message_size, c.written) && size_ok;
+   }
+}
+
+/** @brief A CRM and its GMSH, with the bytes and sizes pinned from #CL_CONNECT_RESPONSE_MESSAGE */
+struct OcsTestCrmCase {
+   const char *name;             ///< The value set
+   const char *status;           ///< Condition
+   const char *text;             ///< Status text
+   const char *host;             ///< rdata host
+   const char *comp;             ///< rdata component name
+   unsigned long id;             ///< rdata component id
+   const char *params;           ///< Parameters, not escaped
+   const char *wire;             ///< GMSH and CRM as written
+   unsigned long padding;        ///< NULs sent behind them, computed minus real length
+   unsigned long gmsh_size;      ///< Computed GMSH length
+   unsigned long message_size;   ///< Computed CRM length
+   int written;                  ///< Real CRM length
+};
+
+/**
+ * @brief CRM value sets: empty, typical, ULONG_MAX, XML characters - escaped in the params (`\n` as `&#x0D;`, `\r`
+ *        as `&#x0A;`, the table is swapped), not in the status text
+ */
+static const OcsTestCrmCase ocs_test_crm_cases[] = {
+   {"min", "", "", "", "", 0, "",
+    "<gmsh><dl>102</dl></gmsh><crm version=\"0.3\"><cs condition=\"\"></cs><rdata host=\"\" comp=\"\" id=\"0\">"
+    "</rdata><params></params></crm>", 0, 25, 102, 102},
+   {"typical", CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, "ok", "server.example.com", "qmaster", 1,
+    "gdi_timeout=60:gdi_retries=0",
+    "<gmsh><dl>166</dl></gmsh><crm version=\"0.3\"><cs condition=\"connected\">ok</cs>"
+    "<rdata host=\"server.example.com\" comp=\"qmaster\" id=\"1\"></rdata><params>gdi_timeout=60:gdi_retries=0"
+    "</params></crm>", 0, 25, 166, 166},
+   {"max", CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED, "denied", "h", "q", ULONG_MAX, "p",
+    "<gmsh><dl>143</dl></gmsh><crm version=\"0.3\"><cs condition=\"access denied\">denied</cs>"
+    "<rdata host=\"h\" comp=\"q\" id=\"-1\"></rdata><params>p</params></crm>", 18, 25, 143, 125},
+   {"special", CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_READY, "not <ready>", "s", "q", 5,
+    "a&b<c>d\"e'f\ng\rh\ti",
+    "<gmsh><dl>184</dl></gmsh><crm version=\"0.3\"><cs condition=\"service not ready\">not <ready></cs>"
+    "<rdata host=\"s\" comp=\"q\" id=\"5\"></rdata>"
+    "<params>a&amp;b&lt;c&gt;d&quot;e&apos;f&#x0D;g&#x0A;h&#x09;i</params></crm>", 0, 25, 184, 184},
+};
+
+/**
+ * @brief Write a CRM into a zero-filled buffer
+ * @param status the condition
+ * @param text the status text
+ * @param rdata the service
+ * @param params the parameters, not escaped
+ * @param[out] buffer the write buffer
+ * @param[out] sizes what ocs_xml_format_crm() computed and wrote
+ * @return what ocs_xml_format_crm() returned
+ */
+static int
+ocs_test_write_crm(const char *status, const char *text, const cl_com_endpoint_t &rdata, const char *params,
+                   std::vector<unsigned char> &buffer, ocs_xml_format_result &sizes) {
+   buffer.assign(OCS_TEST_WRITE_BUFFER_SIZE, 0);
+   return ocs_xml_format_crm(buffer.data(), buffer.size(), status, text, rdata, params, sizes);
+}
+
+/**
+ * @brief Write every CRM case and compare bytes and sizes with the pinned ones
+ * @param[out] bytes_ok whether every GMSH and CRM, and the NULs sent behind them, are the pinned ones
+ * @param[out] size_ok whether every computed and real size is the pinned one
+ * @return nothing
+ */
+static void
+ocs_test_wire_crm(bool &bytes_ok, bool &size_ok) {
+   bytes_ok = size_ok = true;
+   for (const OcsTestCrmCase &c : ocs_test_crm_cases) {
+      const std::string what = std::string("CRM ") + c.name;
+      std::vector<unsigned char> buffer;
+      ocs_xml_format_result sizes;
+      const int ret = ocs_test_write_crm(c.status, c.text, ocs_test_endpoint(c.host, c.comp, c.id), c.params, buffer,
+                                         sizes);
+      bytes_ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && bytes_ok;
+      bytes_ok = ocs_test_same_text(what, ocs_test_sent(buffer, sizes),
+                                    std::string(c.wire) + std::string(c.padding, '\0')) && bytes_ok;
+      size_ok = ocs_test_same_sizes(what, sizes, c.gmsh_size, c.message_size, c.written) && size_ok;
+   }
+}
+
+/**
+ * @brief Compare a payload with the pinned bytes and sizes
+ *
+ * The payload has the computed size. Where the real text is shorter, only the text and the NUL vsnprintf() wrote
+ * behind it are compared; the rest of the payload is what the allocation left there.
+ *
+ * @param what the case, for the failure message
+ * @param payload the payload
+ * @param written what the writer reported as the real length
+ * @param expected the pinned text
+ * @param computed the pinned computed size
+ * @param[in,out] bytes_ok cleared if the bytes differ
+ * @param[in,out] size_ok cleared if a size differs
+ * @return nothing
+ */
+static void
+ocs_test_check_payload(const std::string &what, const ocs::ByteBuffer &payload, const int written,
+                       const std::string &expected, const unsigned long computed, bool &bytes_ok, bool &size_ok) {
+   size_ok = ocs_test_same_number(what + " computed size", static_cast<long long>(payload.size()),
+                                  static_cast<long long>(computed)) && size_ok;
+   size_ok = ocs_test_same_number(what + " written", written, static_cast<long long>(expected.size())) && size_ok;
+   if (payload.size() == expected.size()) {
+      bytes_ok = ocs_test_same_text(what, std::string(payload.data(), payload.size()), expected) && bytes_ok;
+   } else if (payload.size() > expected.size()) {
+      bytes_ok = ocs_test_same_text(what, std::string(payload.data(), expected.size() + 1),
+                                    expected + std::string(1, '\0')) && bytes_ok;
+   } else {
+      bytes_ok = ocs_test_same_text(what, std::string(payload.data(), payload.size()), expected) && bytes_ok;
+   }
+}
+
+/** @brief An AM with its bytes and computed size pinned from #CL_AM_MESSAGE */
+struct OcsTestAmCase {
+   unsigned long mid;        ///< The acknowledged id
+   const char *wire;         ///< The text written
+   unsigned long computed;   ///< Computed size, the payload size
+};
+
+/** @brief AM value sets: 0, typical, ULONG_MAX (written as -1, sized for 20 digits) */
+static const OcsTestAmCase ocs_test_am_cases[] = {
+   {0, "<am version=\"0.1\"><mid>0</mid></am>", 35},
+   {4711, "<am version=\"0.1\"><mid>4711</mid></am>", 38},
+   {ULONG_MAX, "<am version=\"0.1\"><mid>-1</mid></am>", 54},
+};
+
+/**
+ * @brief Write every AM case and compare bytes and sizes with the pinned ones
+ * @param[out] bytes_ok whether every text is the pinned one
+ * @param[out] size_ok whether every computed and real size is the pinned one
+ * @return nothing
+ */
+static void
+ocs_test_wire_am(bool &bytes_ok, bool &size_ok) {
+   bytes_ok = size_ok = true;
+   for (const OcsTestAmCase &c : ocs_test_am_cases) {
+      int written = -1;
+      const ocs::ByteBuffer payload = ocs_xml_format_am(c.mid, &written);
+      ocs_test_check_payload("AM " + std::to_string(c.mid), payload, written, c.wire, c.computed, bytes_ok, size_ok);
+   }
+}
+
+/**
+ * @brief Write SIM, CCM and CCRM and compare bytes and sizes with the pinned ones
+ * @param[out] sim_ok whether the SIM is the pinned one
+ * @param[out] ccm_ok whether the CCM is the pinned one
+ * @param[out] ccrm_ok whether the CCRM is the pinned one
+ * @param[out] size_ok whether every computed and real size is the pinned one
+ * @return nothing
+ */
+static void
+ocs_test_wire_version_only(bool &sim_ok, bool &ccm_ok, bool &ccrm_ok, bool &size_ok) {
+   sim_ok = ccm_ok = ccrm_ok = size_ok = true;
+   int written = -1;
+   ocs::ByteBuffer payload = ocs_xml_format_sim(&written);
+   ocs_test_check_payload("SIM", payload, written, "<sim version=\"0.1\"></sim>", 25, sim_ok, size_ok);
+   written = -1;
+   payload = ocs_xml_format_ccm(&written);
+   ocs_test_check_payload("CCM", payload, written, "<ccm version=\"0.1\"></ccm>", 25, ccm_ok, size_ok);
+   written = -1;
+   payload = ocs_xml_format_ccrm(&written);
+   ocs_test_check_payload("CCRM", payload, written, "<ccrm version=\"0.1\"></ccrm>", 27, ccrm_ok, size_ok);
+   // the writers do not need the length pointer
+   size_ok = ocs_test_same_number("SIM without length", static_cast<long long>(ocs_xml_format_sim().size()), 25) &&
+             size_ok;
+}
+
+/** @brief A SIRM with its bytes and computed size pinned from #CL_SIRM_MESSAGE */
+struct OcsTestSirmCase {
+   const char *name;           ///< The value set
+   unsigned long value;        ///< mid, starttime, runtime, brm, bwm, noc and status are value + 0 ... value + 6
+   bool same_value;            ///< all seven are value instead
+   const char *info;           ///< Info text, not escaped
+   const char *wire;           ///< The text written
+   unsigned long computed;     ///< Computed size, the payload size
+};
+
+/** @brief SIRM value sets: zeros and empty info, ULONG_MAX, all XML characters in the info (escaped) */
+static const OcsTestSirmCase ocs_test_sirm_cases[] = {
+   {"min", 0, true, "",
+    "<sirm version=\"0.1\"><mid>0</mid><starttime>0</starttime><runtime>0</runtime><application><messages>"
+    "<brm>0</brm><bwm>0</bwm></messages><connections><noc>0</noc></connections><status>0</status></application>"
+    "<info></info></sirm>", 225},
+   {"max", ULONG_MAX, true, "x",
+    "<sirm version=\"0.1\"><mid>-1</mid><starttime>-1</starttime><runtime>-1</runtime><application><messages>"
+    "<brm>-1</brm><bwm>-1</bwm></messages><connections><noc>-1</noc></connections><status>-1</status>"
+    "</application><info>x</info></sirm>", 359},
+   {"special", 1, false, "a&b<c>d\"e'f\ng\rh\ti",
+    "<sirm version=\"0.1\"><mid>1</mid><starttime>2</starttime><runtime>3</runtime><application><messages>"
+    "<brm>4</brm><bwm>5</bwm></messages><connections><noc>6</noc></connections><status>7</status></application>"
+    "<info>a&amp;b&lt;c&gt;d&quot;e&apos;f&#x0D;g&#x0A;h&#x09;i</info></sirm>", 277},
+};
+
+/**
+ * @brief The seven numbers of a SIRM case
+ * @param c the case
+ * @param i which, 0 for mid ... 6 for status
+ * @return the number
+ */
+static unsigned long
+ocs_test_sirm_value(const OcsTestSirmCase &c, const unsigned long i) {
+   return c.same_value ? c.value : c.value + i;
+}
+
+/** @brief The typical SIRM, as qping gets it */
+static const char *const OCS_TEST_SIRM_TYPICAL =
+   "<sirm version=\"0.1\"><mid>42</mid><starttime>1700000000</starttime><runtime>3600</runtime><application>"
+   "<messages><brm>3</brm><bwm>4</bwm></messages><connections><noc>5</noc></connections><status>1</status>"
+   "</application><info>qmaster running</info></sirm>";
+
+/**
+ * @brief Write every SIRM case and compare bytes and sizes with the pinned ones
+ * @param[out] bytes_ok whether every text is the pinned one
+ * @param[out] size_ok whether every computed and real size is the pinned one
+ * @return nothing
+ */
+static void
+ocs_test_wire_sirm(bool &bytes_ok, bool &size_ok) {
+   bytes_ok = size_ok = true;
+   ocs::ByteBuffer payload;
+   int written = -1;
+   int ret = ocs_xml_format_sirm(42, 1700000000, 3600, 3, 4, 5, 1, "qmaster running", payload, &written);
+   bytes_ok = ocs_test_same_number("SIRM typical ret", ret, CL_RETVAL_OK) && bytes_ok;
+   ocs_test_check_payload("SIRM typical", payload, written, OCS_TEST_SIRM_TYPICAL, 253, bytes_ok, size_ok);
+   for (const OcsTestSirmCase &c : ocs_test_sirm_cases) {
+      const std::string what = std::string("SIRM ") + c.name;
+      written = -1;
+      ret = ocs_xml_format_sirm(ocs_test_sirm_value(c, 0), ocs_test_sirm_value(c, 1), ocs_test_sirm_value(c, 2),
+                                ocs_test_sirm_value(c, 3), ocs_test_sirm_value(c, 4), ocs_test_sirm_value(c, 5),
+                                ocs_test_sirm_value(c, 6), c.info, payload, &written);
+      bytes_ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && bytes_ok;
+      ocs_test_check_payload(what, payload, written, c.wire, c.computed, bytes_ok, size_ok);
+   }
+}
+
+/**
+ * @brief Every control message is written byte for byte as its format string defines it [T15-T23]
+ *
+ * The expectations are written from the format macros, not produced by the writers. Values: 0 and empty names,
+ * typical values, ULONG_MAX - which %ld writes as -1 - and the XML special characters.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_wire_bytes() {
+   printf("\n--- COMM-XML: wire bytes of the control messages (CS-3741) ---\n");
+   bool gmsh_ok = false;
+   bool mih_ok = false;
+   bool cm_ok = false;
+   bool crm_ok = false;
+   bool size_ok = false;
+   ocs_test_wire_mih(gmsh_ok, mih_ok, size_ok);
+   ocs_test_wire_cm(cm_ok, size_ok);
+   ocs_test_wire_crm(crm_ok, size_ok);
+   // the GMSH in front of a CM or CRM is part of their pinned bytes
+   CHECK(15, "COMM-XML: the GMSH in front of a MIH, CM and CRM is written as pinned", gmsh_ok && cm_ok && crm_ok);
+   CHECK(16, "COMM-XML: the MIH is written as pinned for min, typical and max values", mih_ok);
+   CHECK(17, "COMM-XML: the CM is written as pinned, host and component names unescaped", cm_ok);
+   CHECK(18, "COMM-XML: the CRM is written as pinned, only the params escaped", crm_ok);
+   bool am_ok = false;
+   ocs_test_wire_am(am_ok, size_ok);
+   CHECK(19, "COMM-XML: the AM is written as pinned for 0, 4711 and ULONG_MAX", am_ok);
+   bool sim_ok = false;
+   bool ccm_ok = false;
+   bool ccrm_ok = false;
+   ocs_test_wire_version_only(sim_ok, ccm_ok, ccrm_ok, size_ok);
+   CHECK(20, "COMM-XML: the SIM is written as pinned", sim_ok);
+   bool sirm_ok = false;
+   ocs_test_wire_sirm(sirm_ok, size_ok);
+   CHECK(21, "COMM-XML: the SIRM is written as pinned, the info escaped", sirm_ok);
+   CHECK(22, "COMM-XML: the CCM is written as pinned", ccm_ok);
+   CHECK(23, "COMM-XML: the CCRM is written as pinned", ccrm_ok);
+}
+
+/**
+ * @brief The computed size of every control message against its real length, and the error codes [T24-T31]
+ *
+ * Today the two agree except for numbers above LONG_MAX: the size counts the `%lu` digits, the text has the `%ld`
+ * form `-1`. That difference is pinned, not fixed.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_wire_sizes() {
+   printf("\n--- COMM-XML: computed size against the written length (CS-3741) ---\n");
+   bool gmsh_ok = false;
+   bool bytes_ok = false;
+   bool size_ok = false;
+   ocs_test_wire_mih(gmsh_ok, bytes_ok, size_ok);
+   CHECK(24, "COMM-XML: MIH: GMSH dl is the computed size; it is the real length but for ULONG_MAX (175 to 103)",
+         size_ok);
+   ocs_test_wire_cm(bytes_ok, size_ok);
+   CHECK(25, "COMM-XML: CM: the computed size is the real length but for ULONG_MAX (214 to 160)", size_ok);
+   ocs_test_wire_crm(bytes_ok, size_ok);
+   CHECK(26, "COMM-XML: CRM: the computed size is the real length but for ULONG_MAX (143 to 125)", size_ok);
+   ocs_test_wire_am(bytes_ok, size_ok);
+   CHECK(27, "COMM-XML: AM: the payload size is the real length but for ULONG_MAX (54 to 36)", size_ok);
+   bool sim_ok = false;
+   bool ccm_ok = false;
+   bool ccrm_ok = false;
+   ocs_test_wire_version_only(sim_ok, ccm_ok, ccrm_ok, size_ok);
+   CHECK(28, "COMM-XML: SIM, CCM, CCRM: the payload size is the real length", size_ok);
+   ocs_test_wire_sirm(bytes_ok, size_ok);
+   CHECK(29, "COMM-XML: SIRM: the payload size is the real length but for ULONG_MAX (359 to 233)", size_ok);
+
+   // a buffer one byte short of message, GMSH and NUL is refused before anything is written
+   bool overflow_ok = true;
+   const OcsTestCmCase &cm = ocs_test_cm_cases[2];
+   for (const unsigned long spare : {0UL, 1UL}) {
+      const std::string what = "CM in a buffer of size + " + std::to_string(spare);
+      std::vector<unsigned char> buffer(cm.gmsh_size + cm.message_size + spare, 0);
+      ocs_xml_format_result sizes;
+      const int ret = ocs_xml_format_cm(buffer.data(), buffer.size(), cm.df, cm.ct, cm.ac,
+                                        ocs_test_endpoint(cm.dst_host, cm.dst_comp, cm.dst_id),
+                                        ocs_test_endpoint(cm.rdata_host, cm.rdata_comp, cm.rdata_id), cm.port, sizes);
+      overflow_ok = ocs_test_same_number(what, ret, spare == 0 ? CL_RETVAL_STREAM_BUFFER_OVERFLOW : CL_RETVAL_OK) &&
+                    overflow_ok;
+      overflow_ok = ocs_test_same_number(what + " first byte", buffer[0], spare == 0 ? 0 : '<') && overflow_ok;
+      overflow_ok = ocs_test_same_number(what + " message_size", static_cast<long long>(sizes.message_size),
+                                         static_cast<long long>(cm.message_size)) && overflow_ok;
+   }
+   const OcsTestCrmCase &crm = ocs_test_crm_cases[1];
+   for (const unsigned long spare : {0UL, 1UL}) {
+      const std::string what = "CRM in a buffer of size + " + std::to_string(spare);
+      std::vector<unsigned char> buffer(crm.gmsh_size + crm.message_size + spare, 0);
+      ocs_xml_format_result sizes;
+      const int ret = ocs_xml_format_crm(buffer.data(), buffer.size(), crm.status, crm.text,
+                                         ocs_test_endpoint(crm.host, crm.comp, crm.id), crm.params, sizes);
+      overflow_ok = ocs_test_same_number(what, ret, spare == 0 ? CL_RETVAL_STREAM_BUFFER_OVERFLOW : CL_RETVAL_OK) &&
+                    overflow_ok;
+      overflow_ok = ocs_test_same_number(what + " first byte", buffer[0], spare == 0 ? 0 : '<') && overflow_ok;
+   }
+   // the MIH and its GMSH are checked one by one, each against the whole buffer
+   const OcsTestMihCase &mih = ocs_test_mih_cases[1];
+   for (const unsigned long spare : {0UL, 1UL}) {
+      const std::string what = "MIH in a buffer of size + " + std::to_string(spare);
+      std::vector<unsigned char> buffer(mih.message_size + spare, 0);
+      ocs_xml_format_result sizes;
+      const int ret = ocs_xml_format_mih_gmsh(buffer.data(), buffer.size(), mih.mid, mih.dl, mih.df, mih.mat,
+                                              mih.tag, mih.rid, sizes);
+      overflow_ok = ocs_test_same_number(what, ret, spare == 0 ? CL_RETVAL_STREAM_BUFFER_OVERFLOW : CL_RETVAL_OK) &&
+                    overflow_ok;
+      overflow_ok = ocs_test_same_number(what + " gmsh_written", sizes.gmsh_written,
+                                         spare == 0 ? -1 : static_cast<long long>(mih.gmsh_size)) && overflow_ok;
+   }
+   CHECK(30, "COMM-XML: CM, CRM and the GMSH of a MIH need size + 1 bytes, else STREAM_BUFFER_OVERFLOW and nothing "
+             "written", overflow_ok);
+
+   ocs::ByteBuffer untouched;
+   int written = -1;
+   const int ret = ocs_xml_format_sirm(1, 2, 3, 4, 5, 6, 7, nullptr, untouched, &written);
+   CHECK(31, "COMM-XML: a SIRM without info text is refused with CL_RETVAL_PARAMS, nothing written",
+         ret == CL_RETVAL_PARAMS && untouched.size() == 0 && written == -1);
+}
+
+/**
+ * @brief Parse the MIH cases and every data format and acknowledge type back
+ * @return true if every parse gives the pinned fields
+ */
+static bool
+ocs_test_round_trip_mih() {
+   bool ok = true;
+   // the numbers come back, but ULONG_MAX, written as -1, is read as 0
+   for (const OcsTestMihCase &c : ocs_test_mih_cases) {
+      const std::string what = std::string("MIH ") + c.name;
+      ocs_xml_format_result sizes;
+      std::string gmsh;
+      std::string mih;
+      int written = 0;
+      ocs_test_write_mih(c, sizes, gmsh, mih, written);
+      std::vector<unsigned char> copy = ocs_test_parse_copy(mih);
+      std::unique_ptr<cl_com_MIH_t> parsed;
+      const int ret = cl_xml_parse_MIH(copy.data(), mih.size(), parsed);
+      ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && ok;
+      if (parsed == nullptr) {
+         ok = false;
+         continue;
+      }
+      const bool max = c.mid == ULONG_MAX;
+      ok = ocs_test_same_text(what + " version", parsed->version.value_or("null"), "0.1") && ok;
+      ok = ocs_test_same_number(what + " mid", static_cast<long long>(parsed->mid),
+                                max ? 0 : static_cast<long long>(c.mid)) && ok;
+      ok = ocs_test_same_number(what + " dl", static_cast<long long>(parsed->dl),
+                                max ? 0 : static_cast<long long>(c.dl)) && ok;
+      ok = ocs_test_same_number(what + " df", parsed->df, c.df) && ok;
+      ok = ocs_test_same_number(what + " mat", parsed->mat, c.mat) && ok;
+      ok = ocs_test_same_number(what + " tag", static_cast<long long>(parsed->tag),
+                                max ? 0 : static_cast<long long>(c.tag)) && ok;
+      ok = ocs_test_same_number(what + " rid", static_cast<long long>(parsed->rid),
+                                max ? 0 : static_cast<long long>(c.rid)) && ok;
+   }
+
+   // cm and crm are written, but not read back - the parser does not know them
+   const std::pair<cl_xml_mih_data_format_t, cl_xml_mih_data_format_t> formats[] = {
+      {CL_MIH_DF_UNDEFINED, CL_MIH_DF_UNDEFINED}, {CL_MIH_DF_BIN, CL_MIH_DF_BIN}, {CL_MIH_DF_XML, CL_MIH_DF_XML},
+      {CL_MIH_DF_AM, CL_MIH_DF_AM}, {CL_MIH_DF_SIM, CL_MIH_DF_SIM}, {CL_MIH_DF_SIRM, CL_MIH_DF_SIRM},
+      {CL_MIH_DF_CCM, CL_MIH_DF_CCM}, {CL_MIH_DF_CCRM, CL_MIH_DF_CCRM}, {CL_MIH_DF_CM, CL_MIH_DF_UNDEFINED},
+      {CL_MIH_DF_CRM, CL_MIH_DF_UNDEFINED},
+   };
+   const std::pair<cl_xml_ack_type_t, cl_xml_ack_type_t> acks[] = {
+      {CL_MIH_MAT_UNDEFINED, CL_MIH_MAT_UNDEFINED}, {CL_MIH_MAT_NAK, CL_MIH_MAT_NAK}, {CL_MIH_MAT_ACK, CL_MIH_MAT_ACK},
+      {CL_MIH_MAT_SYNC, CL_MIH_MAT_SYNC},
+   };
+   for (const auto &[df, expected_df] : formats) {
+      for (const auto &[mat, expected_mat] : acks) {
+         const std::string what = std::string("MIH df=") + cl_com_get_mih_df_string(df) + " mat=" +
+                                  cl_com_get_mih_mat_string(mat);
+         std::vector<unsigned char> buffer(OCS_TEST_WRITE_BUFFER_SIZE, 0);
+         const int written = ocs_xml_format_mih(buffer.data(), buffer.size(), 1, 2, df, mat, 3, 4);
+         std::unique_ptr<cl_com_MIH_t> parsed;
+         const int ret = cl_xml_parse_MIH(buffer.data(), static_cast<unsigned long>(written), parsed);
+         ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && ok;
+         ok = parsed != nullptr && ocs_test_same_number(what + " df", parsed->df, expected_df) &&
+              ocs_test_same_number(what + " mat", parsed->mat, expected_mat) && parsed->mid == 1 && parsed->dl == 2 &&
+              parsed->tag == 3 && parsed->rid == 4 && ok;
+      }
+   }
+   return ok;
+}
+
+/**
+ * @brief Parse the CM cases back as the service reads them: the computed number of bytes behind the GMSH
+ * @return true if every parse gives the pinned fields
+ */
+static bool
+ocs_test_round_trip_cm() {
+   bool ok = true;
+   for (const OcsTestCmCase &c : ocs_test_cm_cases) {
+      if (strcmp(c.name, "raw names") == 0) {
+         continue;   // the unescaped quote in a name breaks the message; its bytes are pinned, its parse is not
+      }
+      const std::string what = std::string("CM ") + c.name;
+      std::vector<unsigned char> buffer;
+      ocs_xml_format_result sizes;
+      ocs_test_write_cm(c, buffer, sizes);
+      const std::string sent = ocs_test_sent(buffer, sizes).substr(sizes.gmsh_size);
+      std::vector<unsigned char> copy = ocs_test_parse_copy(sent);
+      std::unique_ptr<cl_com_CM_t> parsed;
+      const int ret = cl_xml_parse_CM(copy.data(), sent.size(), parsed);
+      // undefined data format, connection type and autoclose are written as empty strings and refused
+      const bool undefined = c.df == CL_CM_DF_UNDEFINED;
+      ok = ocs_test_same_number(what + " ret", ret, undefined ? CL_RETVAL_UNKNOWN : CL_RETVAL_OK) && ok;
+      if (undefined || parsed == nullptr) {
+         ok = parsed != nullptr && ok;
+         continue;
+      }
+      // ULONG_MAX, written as -1, is read as 0
+      const bool max = c.port == ULONG_MAX;
+      ok = ocs_test_same_text(what + " version", parsed->version.value_or("null"), "0.4") && ok;
+      ok = ocs_test_same_number(what + " df", parsed->df, c.df) && ok;
+      ok = ocs_test_same_number(what + " ct", parsed->ct, c.ct) && ok;
+      ok = ocs_test_same_number(what + " ac", parsed->ac, c.ac) && ok;
+      ok = ocs_test_same_number(what + " port", static_cast<long long>(parsed->port),
+                                max ? 0 : static_cast<long long>(c.port)) && ok;
+      ok = ocs_test_same_endpoint(what + " dst", parsed->dst,
+                                  ocs_test_endpoint(c.dst_host, c.dst_comp, max ? 0 : c.dst_id)) && ok;
+      ok = ocs_test_same_endpoint(what + " rdata", parsed->rdata,
+                                  ocs_test_endpoint(c.rdata_host, c.rdata_comp, max ? 0 : c.rdata_id)) && ok;
+   }
+   return ok;
+}
+
+/**
+ * @brief Write a CRM, parse it back as the client reads it and compare the fields
+ * @param what the case, for the failure message
+ * @param status the condition written
+ * @param text the status text written
+ * @param rdata the service written
+ * @param params the parameters written, not escaped
+ * @param cs the condition expected
+ * @param expected_rdata the endpoint expected
+ * @param expected_params the parameters expected as the parser leaves them (still escaped), nullptr: not set
+ * @return true if the parse gives these fields
+ */
+static bool
+ocs_test_round_trip_one_crm(const std::string &what, const char *status, const char *text,
+                            const cl_com_endpoint_t &rdata, const char *params, const cl_xml_connection_status_t cs,
+                            const cl_com_endpoint_t &expected_rdata, const char *expected_params) {
+   std::vector<unsigned char> buffer;
+   ocs_xml_format_result sizes;
+   ocs_test_write_crm(status, text, rdata, params, buffer, sizes);
+   const std::string sent = ocs_test_sent(buffer, sizes).substr(sizes.gmsh_size);
+   std::vector<unsigned char> copy = ocs_test_parse_copy(sent);
+   std::unique_ptr<cl_com_CRM_t> parsed;
+   const int ret = cl_xml_parse_CRM(copy.data(), sent.size(), parsed);
+   bool ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK);
+   if (parsed == nullptr) {
+      return false;
+   }
+   ok = ocs_test_same_text(what + " version", parsed->version.value_or("null"), "0.3") && ok;
+   ok = ocs_test_same_number(what + " cs", parsed->cs_condition, cs) && ok;
+   ok = ocs_test_same_text(what + " text", parsed->cs_text.value_or("null"), text) && ok;
+   ok = ocs_test_same_endpoint(what + " rdata", parsed->rdata, expected_rdata) && ok;
+   ok = ocs_test_same_text(what + " params", parsed->params.value_or("null"),
+                           expected_params == nullptr ? "null" : expected_params) && ok;
+   ok = ocs_test_same_text(what + " formats", parsed->formats, "not supported") && ok;
+   return ok;
+}
+
+/**
+ * @brief Parse CRMs back: every condition, empty values, ULONG_MAX and escaped params
+ * @return true if every parse gives the pinned fields
+ */
+static bool
+ocs_test_round_trip_crm() {
+   const cl_com_endpoint_t service = ocs_test_endpoint("server.example.com", "qmaster", 1);
+   const std::pair<const char *, cl_xml_connection_status_t> conditions[] = {
+      {CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, CL_CRM_CS_CONNECTED},
+      {CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED, CL_CRM_CS_DENIED},
+      {CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_UNIQUE, CL_CRM_CS_ENDPOINT_NOT_UNIQUE},
+      {CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_UNSUP_DATA_FORMAT, CL_CRM_CS_UNSUPPORTED},
+      {CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_READY, CL_CRM_CS_NOT_READY},
+      {"bogus", CL_CRM_CS_UNDEFINED},
+   };
+   bool ok = true;
+   for (const auto &[status, cs] : conditions) {
+      ok = ocs_test_round_trip_one_crm(std::string("CRM ") + status, status, "ok", service,
+                                       "gdi_timeout=60:gdi_retries=0", cs, service, "gdi_timeout=60:gdi_retries=0") &&
+           ok;
+   }
+   // empty params leave the field unset
+   ok = ocs_test_round_trip_one_crm("CRM min", "", "", ocs_test_endpoint("", "", 0), "", CL_CRM_CS_UNDEFINED,
+                                    ocs_test_endpoint("", "", 0), nullptr) && ok;
+   // ULONG_MAX, written as -1, is read as 0
+   ok = ocs_test_round_trip_one_crm("CRM max", CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED, "denied",
+                                    ocs_test_endpoint("h", "q", ULONG_MAX), "p", CL_CRM_CS_DENIED,
+                                    ocs_test_endpoint("h", "q", 0), "p") && ok;
+   // the params come back escaped: the parser and its caller do not unescape them
+   const char *special = "a&b<c>d\"e'f\ng\rh\ti";
+   const char *escaped = "a&amp;b&lt;c&gt;d&quot;e&apos;f&#x0D;g&#x0A;h&#x09;i";
+   ok = ocs_test_round_trip_one_crm("CRM special", CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, "ok", service,
+                                    special, CL_CRM_CS_CONNECTED, service, escaped) && ok;
+   std::string unescaped;
+   cl_com_transformXML2String(escaped, &unescaped);
+   ok = ocs_test_same_text("CRM special params unescaped", unescaped, special) && ok;
+   return ok;
+}
+
+/**
+ * @brief Parse the AM cases back from their real text
+ * @return true if every parse gives the pinned fields
+ */
+static bool
+ocs_test_round_trip_am() {
+   bool ok = true;
+   for (const OcsTestAmCase &c : ocs_test_am_cases) {
+      const std::string what = "AM " + std::to_string(c.mid);
+      int written = -1;
+      const ocs::ByteBuffer payload = ocs_xml_format_am(c.mid, &written);
+      std::vector<unsigned char> copy = ocs_test_parse_copy(std::string(payload.data(), written));
+      std::unique_ptr<cl_com_AM_t> parsed;
+      const int ret = cl_xml_parse_AM(copy.data(), static_cast<unsigned long>(written), parsed);
+      ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && ok;
+      ok = parsed != nullptr && ocs_test_same_text(what + " version", parsed->version.value_or("null"), "0.1") &&
+           ocs_test_same_number(what + " mid", static_cast<long long>(parsed->mid),
+                                c.mid == ULONG_MAX ? 0 : static_cast<long long>(c.mid)) && ok;
+   }
+   return ok;
+}
+
+/**
+ * @brief Parse a payload that carries nothing but its version
+ * @tparam T the parsed message type
+ * @param what the message type, for the failure message
+ * @param payload the payload
+ * @param parse the parser
+ * @return true if the parse succeeds with version "0.1"
+ */
+template<typename T>
+static bool
+ocs_test_round_trip_version(const std::string &what, const ocs::ByteBuffer &payload,
+                            int (*parse)(unsigned char *, unsigned long, std::unique_ptr<T> &)) {
+   std::vector<unsigned char> copy = ocs_test_parse_copy(std::string(payload.data(), payload.size()));
+   std::unique_ptr<T> parsed;
+   const int ret = parse(copy.data(), payload.size(), parsed);
+   return ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && parsed != nullptr &&
+          ocs_test_same_text(what + " version", parsed->version.value_or("null"), "0.1");
+}
+
+/**
+ * @brief Parse the typical SIRM and the SIRM cases back from their real text
+ * @return true if every parse gives the pinned fields
+ */
+static bool
+ocs_test_round_trip_sirm() {
+   struct Expected {
+      const char *name;          ///< The value set
+      unsigned long values[7];   ///< mid, starttime, runtime, brm, bwm, noc, status as read back
+      const char *info;          ///< Info as read back, unescaped
+      unsigned long in[7];       ///< What is written
+      const char *info_in;       ///< Info written
+   };
+   // ULONG_MAX, written as -1, is read as 0; the info is unescaped by the parser
+   const Expected cases[] = {
+      {"typical", {42, 1700000000, 3600, 3, 4, 5, 1}, "qmaster running", {42, 1700000000, 3600, 3, 4, 5, 1},
+       "qmaster running"},
+      {"min", {0, 0, 0, 0, 0, 0, 0}, "", {0, 0, 0, 0, 0, 0, 0}, ""},
+      {"max", {0, 0, 0, 0, 0, 0, 0}, "x",
+       {ULONG_MAX, ULONG_MAX, ULONG_MAX, ULONG_MAX, ULONG_MAX, ULONG_MAX, ULONG_MAX}, "x"},
+      {"special", {1, 2, 3, 4, 5, 6, 7}, "a&b<c>d\"e'f\ng\rh\ti", {1, 2, 3, 4, 5, 6, 7}, "a&b<c>d\"e'f\ng\rh\ti"},
+   };
+   bool ok = true;
+   for (const Expected &c : cases) {
+      const std::string what = std::string("SIRM ") + c.name;
+      ocs::ByteBuffer payload;
+      int written = -1;
+      ocs_xml_format_sirm(c.in[0], c.in[1], c.in[2], c.in[3], c.in[4], c.in[5], c.in[6], c.info_in, payload,
+                          &written);
+      std::vector<unsigned char> copy = ocs_test_parse_copy(std::string(payload.data(), written));
+      std::unique_ptr<cl_com_SIRM_t> parsed;
+      const int ret = cl_xml_parse_SIRM(copy.data(), static_cast<unsigned long>(written), parsed);
+      ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && ok;
+      if (parsed == nullptr) {
+         ok = false;
+         continue;
+      }
+      const unsigned long got[7] = {parsed->mid, parsed->starttime, parsed->runtime, parsed->application_messages_brm,
+                                    parsed->application_messages_bwm, parsed->application_connections_noc,
+                                    parsed->application_status};
+      for (std::size_t i = 0; i < 7; ++i) {
+         ok = ocs_test_same_number(what + " value " + std::to_string(i), static_cast<long long>(got[i]),
+                                   static_cast<long long>(c.values[i])) && ok;
+      }
+      ok = ocs_test_same_text(what + " version", parsed->version.value_or("null"), "0.1") && ok;
+      ok = ocs_test_same_text(what + " info", parsed->info.value_or("null"), c.info) && ok;
+   }
+   return ok;
+}
+
+/** @brief A plain string and its pinned XML form */
+struct OcsTestEscape {
+   const char *plain;     ///< The string
+   const char *escaped;   ///< What cl_com_transformString2XML() makes of it
+};
+
+/** @brief Escapes pinned from the table in cl_xml_parsing.cc - `\n` and `\r` are swapped there on purpose */
+static const OcsTestEscape ocs_test_escapes[] = {
+   {"", ""},
+   {"plain text", "plain text"},
+   {"&", "&amp;"},
+   {"<", "&lt;"},
+   {">", "&gt;"},
+   {"\"", "&quot;"},
+   {"'", "&apos;"},
+   {"\n", "&#x0D;"},
+   {"\r", "&#x0A;"},
+   {"\t", "&#x09;"},
+   {"a&b<c>d\"e'f\ng\rh\ti", "a&amp;b&lt;c&gt;d&quot;e&apos;f&#x0D;g&#x0A;h&#x09;i"},
+   {"&amp;", "&amp;amp;"},
+};
+
+/**
+ * @brief Every control message comes back from its parser with the fields it was written with [T32-T37]
+ *
+ * Except where today's code loses them, which is pinned: ULONG_MAX is read as 0, df `cm` and `crm` are read as
+ * undefined, CRM params stay escaped, a CM with undefined enums is refused.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_round_trip() {
+   printf("\n--- COMM-XML: parse(write(x)) (CS-3741) ---\n");
+   CHECK(32, "COMM-XML: MIH round trip, every df and mat", ocs_test_round_trip_mih());
+   CHECK(33, "COMM-XML: CM round trip", ocs_test_round_trip_cm());
+   CHECK(34, "COMM-XML: CRM round trip, every condition", ocs_test_round_trip_crm());
+   CHECK(35, "COMM-XML: AM round trip", ocs_test_round_trip_am());
+   CHECK(36, "COMM-XML: SIM, CCM and CCRM round trip",
+         ocs_test_round_trip_version<cl_com_SIM_t>("SIM", ocs_xml_format_sim(), cl_xml_parse_SIM) &&
+         ocs_test_round_trip_version<cl_com_CCM_t>("CCM", ocs_xml_format_ccm(), cl_xml_parse_CCM) &&
+         ocs_test_round_trip_version<cl_com_CCRM_t>("CCRM", ocs_xml_format_ccrm(), cl_xml_parse_CCRM));
+   CHECK(37, "COMM-XML: SIRM round trip, the info unescaped", ocs_test_round_trip_sirm());
+}
+
+/**
+ * @brief The XML escapes: pinned forms, the round trip, and how stray text is decoded [T38-T39]
+ * @return nothing; CHECK records the results
+ */
+static void
+test_escapes() {
+   printf("\n--- COMM-XML: XML escapes (CS-3741) ---\n");
+   bool round_trip_ok = true;
+   for (const OcsTestEscape &e : ocs_test_escapes) {
+      std::string escaped;
+      std::string plain;
+      const int ret_to = cl_com_transformString2XML(e.plain, &escaped);
+      const int ret_from = cl_com_transformXML2String(escaped.c_str(), &plain);
+      const std::string what = "escape of \"" + ocs_test_visible(e.plain) + "\"";
+      round_trip_ok = ocs_test_same_number(what + " ret", ret_to, CL_RETVAL_OK) && round_trip_ok;
+      round_trip_ok = ocs_test_same_number(what + " ret back", ret_from, CL_RETVAL_OK) && round_trip_ok;
+      round_trip_ok = ocs_test_same_text(what, escaped, e.escaped) && round_trip_ok;
+      round_trip_ok = ocs_test_same_text(what + " back", plain, e.plain) && round_trip_ok;
+   }
+   CHECK(38, "COMM-XML: every special character is escaped as pinned and comes back", round_trip_ok);
+
+   // decoding on its own: the swapped \n/\r entries, an unknown entity and a lone & lose their &
+   const OcsTestEscape decodes[] = {
+      {"\r", "&#x0A;"}, {"\n", "&#x0D;"}, {"foo;", "&foo;"}, {"", "&"}, {"a", "a&"}, {"&", "&amp;"},
+      {"<lt;", "&&lt;lt;"},
+   };
+   bool decode_ok = true;
+   for (const OcsTestEscape &d : decodes) {
+      std::string plain;
+      cl_com_transformXML2String(d.escaped, &plain);
+      decode_ok = ocs_test_same_text("decode of \"" + std::string(d.escaped) + "\"", plain, d.plain) && decode_ok;
+   }
+   std::string unused;
+   decode_ok = cl_com_transformXML2String(nullptr, &unused) == CL_RETVAL_PARAMS &&
+               cl_com_transformString2XML(nullptr, &unused) == CL_RETVAL_PARAMS &&
+               cl_com_transformXML2String("", nullptr) == CL_RETVAL_PARAMS && decode_ok;
+   CHECK(39, "COMM-XML: &#x0A; decodes to \\r, &#x0D; to \\n, an unknown & is dropped, nullptr is refused", decode_ok);
+}
+
+/**
+ * @brief The df and mat strings of every enum value and of values out of range [T40-T41]
+ *
+ * The out of range values stay within the range of the enum types (no fixed underlying type): 0 and 15 for the
+ * data format, 0 and 7 for the acknowledge type.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_mih_strings() {
+   printf("\n--- COMM-XML: df and mat strings (CS-3741) ---\n");
+   const std::pair<int, const char *> formats[] = {
+      {0, "undefined"}, {CL_MIH_DF_UNDEFINED, "undefined"}, {CL_MIH_DF_BIN, "bin"}, {CL_MIH_DF_XML, "xml"},
+      {CL_MIH_DF_AM, "am"}, {CL_MIH_DF_SIM, "sim"}, {CL_MIH_DF_SIRM, "sirm"}, {CL_MIH_DF_CCM, "ccm"},
+      {CL_MIH_DF_CCRM, "ccrm"}, {CL_MIH_DF_CM, "cm"}, {CL_MIH_DF_CRM, "crm"}, {15, "undefined"},
+   };
+   bool df_ok = true;
+   for (const auto &[value, expected] : formats) {
+      df_ok = ocs_test_same_text("df " + std::to_string(value),
+                                 cl_com_get_mih_df_string(static_cast<cl_xml_mih_data_format_t>(value)), expected) &&
+              df_ok;
+   }
+   CHECK(40, "COMM-XML: cl_com_get_mih_df_string() for every value, out of range is \"undefined\"", df_ok);
+   const std::pair<int, const char *> acks[] = {
+      {0, "undefined"}, {CL_MIH_MAT_UNDEFINED, "undefined"}, {CL_MIH_MAT_NAK, "nak"}, {CL_MIH_MAT_ACK, "ack"},
+      {CL_MIH_MAT_SYNC, "sync"}, {7, "undefined"},
+   };
+   bool mat_ok = true;
+   for (const auto &[value, expected] : acks) {
+      mat_ok = ocs_test_same_text("mat " + std::to_string(value),
+                                  cl_com_get_mih_mat_string(static_cast<cl_xml_ack_type_t>(value)), expected) &&
+               mat_ok;
+   }
+   CHECK(41, "COMM-XML: cl_com_get_mih_mat_string() for every value, out of range is \"undefined\"", mat_ok);
+}
+
 /**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
@@ -334,6 +1383,42 @@ int main(int argc, char *argv[]) {
        "the parameters and the endpoint come back exactly, the CRM with the long host is refused, a CRM starting "
        "with a closing tag is parsed without reading past its end",
        {}, {12, 13, 14}, test_crm_field_length},
+      {"XML-06", "wire bytes of the control messages (CS-3741)",
+       "the writers put GMSH, MIH, CM, CRM, AM, SIM, SIRM, CCM and CCRM on the wire byte for byte as the format "
+       "strings define them; only CRM params and SIRM info are escaped",
+       {"write every message with 0 and empty names, typical values and ULONG_MAX, the CRM params and SIRM info "
+        "with & < > \" ' \\n \\r \\t, the CM names with XML characters",
+        "compare the bytes sent with the ones written from the format macros"},
+       "every message is the pinned text; for ULONG_MAX it is written as -1 and the bytes behind it are NULs of the "
+       "zero-filled buffer (CM, CRM) or the NUL vsnprintf() wrote (payloads)",
+       {}, {15, 16, 17, 18, 19, 20, 21, 22, 23}, test_wire_bytes},
+      {"XML-07", "computed size against the written length (CS-3741)",
+       "the size every writer computes from the *_SIZE constant equals what it writes, except where it does not "
+       "today; a buffer too small is refused",
+       {"write every message and compare the computed size, the GMSH dl and the snprintf() result",
+        "write CM, CRM and the GMSH of a MIH into a buffer of exactly size and of size + 1 bytes",
+        "write a SIRM without info text"},
+       "sizes as pinned: equal for all values but ULONG_MAX, where 18 bytes per number are counted too many; "
+       "STREAM_BUFFER_OVERFLOW without the byte for the NUL; CL_RETVAL_PARAMS without info text",
+       {}, {24, 25, 26, 27, 28, 29, 30, 31}, test_wire_sizes},
+      {"XML-08", "parse(write(x)) for every control message (CS-3741)",
+       "every message comes back from its parser with the fields it was written with, or with today's losses",
+       {"write each message as in XML-06, every MIH df and mat and every CRM condition", "parse a fresh copy of "
+        "the bytes the receiver reads"},
+       "the fields are the written ones; ULONG_MAX is read as 0, df cm and crm as undefined, CRM params stay "
+       "escaped, a CM with undefined enums is refused",
+       {}, {32, 33, 34, 35, 36, 37}, test_round_trip},
+      {"XML-09", "XML escapes (CS-3741)",
+       "cl_com_transformString2XML() and cl_com_transformXML2String() map the special characters as pinned, "
+       "\\n and \\r swapped on purpose",
+       {"escape and unescape & < > \" ' \\n \\r \\t, a mix and an entity", "unescape stray text"},
+       "the escaped forms are the pinned ones and come back; stray & are dropped; nullptr is refused",
+       {}, {38, 39}, test_escapes},
+      {"XML-10", "df and mat strings (CS-3741)",
+       "cl_com_get_mih_df_string() and cl_com_get_mih_mat_string() name every enum value",
+       {"call both for every value and for values out of range"},
+       "every value has its pinned string, out of range is \"undefined\"",
+       {}, {40, 41}, test_mih_strings},
    });
 
    cl_com_cleanup_commlib();

@@ -5109,33 +5109,22 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
       const auto after_to_send = std::next(to_send);
 
       if (message->message_state == CL_MS_INIT_SND) {
-         unsigned long gmsh_message_size = 0;
-         unsigned long mih_message_size = 0;
-
-         mih_message_size = CL_MIH_MESSAGE_SIZE;
-         mih_message_size += cl_util_get_ulong_number_length(message->message_id);
-         mih_message_size += cl_util_get_ulong_number_length(message->message_length);
-         mih_message_size += strlen(cl_com_get_mih_df_string(message->message_df));
-         mih_message_size += strlen(cl_com_get_mih_mat_string(message->message_mat));
-         mih_message_size += cl_util_get_ulong_number_length(message->message_tag);
-         mih_message_size += cl_util_get_ulong_number_length(message->message_response_id);
-
-         if (connection->data_buffer_size < (mih_message_size + 1)) {
-            return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
+         // the GMSH announcing the MIH, written by the same code the wire format tests call (CS-3741)
+         ocs_xml_format_result mih_sizes;
+         const int format_retval = ocs_xml_format_mih_gmsh(connection->data_write_buffer.get(),
+                                                           connection->data_buffer_size, message->message_id,
+                                                           message->message_length, message->message_df,
+                                                           message->message_mat, message->message_tag,
+                                                           message->message_response_id, mih_sizes);
+         if (format_retval != CL_RETVAL_OK) {
+            return format_retval;
          }
-
-         gmsh_message_size = CL_GMSH_MESSAGE_SIZE + cl_util_get_ulong_number_length(mih_message_size);
-         if (connection->data_buffer_size < (gmsh_message_size + 1)) {
-            return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
-         }
-         snprintf((char *) connection->data_write_buffer.get(), connection->data_buffer_size, CL_GMSH_MESSAGE,
-                  mih_message_size);
 
          gettimeofday(&now, nullptr);
          connection->write_buffer_timeout_time = now.tv_sec + connection->handler->write_timeout;
          connection->data_write_buffer_pos = 0;
          connection->data_write_buffer_processed = 0;
-         connection->data_write_buffer_to_send = gmsh_message_size;
+         connection->data_write_buffer_to_send = mih_sizes.gmsh_size;
          message->message_snd_pointer = 0;
          message->message_state = CL_MS_SND_GMSH;
       }
@@ -5165,16 +5154,10 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
          connection->statistic->real_bytes_sent =
                  connection->statistic->real_bytes_sent + connection->data_write_buffer_pos;
 
-         snprintf((char *) connection->data_write_buffer.get(),
-                  connection->data_buffer_size,
-                  CL_MIH_MESSAGE,
-                  CL_MIH_MESSAGE_VERSION,
-                  message->message_id,
-                  message->message_length,
-                  cl_com_get_mih_df_string(message->message_df),
-                  cl_com_get_mih_mat_string(message->message_mat),
-                  message->message_tag,
-                  message->message_response_id);
+         // sent with its real length below, not with the one the GMSH announced
+         ocs_xml_format_mih(connection->data_write_buffer.get(), connection->data_buffer_size, message->message_id,
+                            message->message_length, message->message_df, message->message_mat, message->message_tag,
+                            message->message_response_id);
 
 #ifdef CL_DO_COMMLIB_DEBUG
           DPRINTF_LAYER(COMMD_LAYER, "write buffer: %s", ocs::uti::or_null((char*)connection->data_write_buffer.get()));
@@ -5848,27 +5831,6 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
 }
 
 /**
- * @brief Format the text of a protocol message into a payload
- *
- * The callers compute the length from the format and its arguments, as the protocol defines it.
- *
- * @param size the length of the text, without the terminating NUL; more than 0
- * @param format the printf() format of the message, e.g. #CL_AM_MESSAGE
- * @param ... its arguments
- * @return the payload of @p size bytes; out of memory terminates the process
- */
-[[gnu::format(printf, 2, 3)]] static ocs::ByteBuffer
-cl_commlib_format_payload(const unsigned long size, const char *format, ...) {
-   ocs::ByteBuffer payload(size + 1);   // room for the NUL vsnprintf() writes; it is not sent
-   va_list args;
-   va_start(args, format);
-   vsnprintf(payload.data(), size + 1, format, args);
-   va_end(args);
-   payload.resize(size);
-   return payload;
-}
-
-/**
  * @brief Queue a protocol message (AM, CCM, SIM, SIRM, CCRM) on a connection
  *
  * The send message list of the connection is locked here.
@@ -5908,9 +5870,7 @@ static int cl_commlib_send_ack_message(cl_com_connection_t *connection, cl_com_m
       return CL_RETVAL_PARAMS;
    }
 
-   const unsigned long ack_message_size = CL_AM_MESSAGE_SIZE + cl_util_get_ulong_number_length(message->message_id);
-   auto payload = cl_commlib_format_payload(ack_message_size, CL_AM_MESSAGE, CL_AM_MESSAGE_VERSION,
-                                            message->message_id);
+   auto payload = ocs_xml_format_am(message->message_id);
    DPRINTF_LAYER(COMMD_LAYER, "sending ack for message= %d", (int) message->message_id);
    return cl_commlib_send_protocol_message(connection, std::move(payload), CL_MIH_DF_AM, nullptr);
 }
@@ -5928,7 +5888,7 @@ static int cl_commlib_send_ccm_message(cl_com_connection_t *connection) {
       return CL_RETVAL_PARAMS;
    }
 
-   auto payload = cl_commlib_format_payload(CL_CCM_MESSAGE_SIZE, CL_CCM_MESSAGE, CL_CCM_MESSAGE_VERSION);
+   auto payload = ocs_xml_format_ccm();
    DPRINTF_LAYER(COMMD_LAYER, "sending connection close message");
    return cl_commlib_send_protocol_message(connection, std::move(payload), CL_MIH_DF_CCM, nullptr);
 }
@@ -5947,7 +5907,7 @@ static int cl_commlib_send_sim_message(cl_com_connection_t *connection, unsigned
       return CL_RETVAL_PARAMS;
    }
 
-   auto payload = cl_commlib_format_payload(CL_SIM_MESSAGE_SIZE, CL_SIM_MESSAGE, CL_SIM_MESSAGE_VERSION);
+   auto payload = ocs_xml_format_sim();
    DPRINTF_LAYER(COMMD_LAYER, "sending information message (SIM)");
    return cl_commlib_send_protocol_message(connection, std::move(payload), CL_MIH_DF_SIM, mid);
 }
@@ -5977,37 +5937,17 @@ static int cl_commlib_send_sirm_message(cl_com_connection_t *connection,
                                         const unsigned long connection_count,
                                         const unsigned long application_status,
                                         const char *infotext) {
-   std::string xml_infotext;
-
    if (connection == nullptr || message == nullptr || infotext == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   const int ret_val = cl_com_transformString2XML(infotext, &xml_infotext);
+   ocs::ByteBuffer payload;
+   const int ret_val = ocs_xml_format_sirm(message->message_id, starttime, runtime, buffered_read_messages,
+                                           buffered_write_messages, connection_count, application_status, infotext,
+                                           payload);
    if (ret_val != CL_RETVAL_OK) {
       return ret_val;
    }
-
-   unsigned long sirm_message_size = CL_SIRM_MESSAGE_SIZE; /* already contains sizeof version */
-   sirm_message_size += cl_util_get_ulong_number_length(message->message_id);
-   sirm_message_size += cl_util_get_ulong_number_length(starttime);
-   sirm_message_size += cl_util_get_ulong_number_length(runtime);
-   sirm_message_size += cl_util_get_ulong_number_length(buffered_read_messages);
-   sirm_message_size += cl_util_get_ulong_number_length(buffered_write_messages);
-   sirm_message_size += cl_util_get_ulong_number_length(connection_count);
-   sirm_message_size += cl_util_get_ulong_number_length(application_status);
-   sirm_message_size += xml_infotext.size();
-
-   auto payload = cl_commlib_format_payload(sirm_message_size, CL_SIRM_MESSAGE,
-                                            CL_SIRM_MESSAGE_VERSION,
-                                            message->message_id,
-                                            starttime,
-                                            runtime,
-                                            buffered_read_messages,
-                                            buffered_write_messages,
-                                            connection_count,
-                                            application_status,
-                                            xml_infotext.c_str());
 
    DPRINTF_LAYER(COMMD_LAYER, "sending SIRM for message= %d", (int) message->message_id);
    return cl_commlib_send_protocol_message(connection, std::move(payload), CL_MIH_DF_SIRM, nullptr);
@@ -6026,7 +5966,7 @@ static int cl_commlib_send_ccrm_message(cl_com_connection_t *connection) {
       return CL_RETVAL_PARAMS;
    }
 
-   auto payload = cl_commlib_format_payload(CL_CCRM_MESSAGE_SIZE, CL_CCRM_MESSAGE, CL_CCRM_MESSAGE_VERSION);
+   auto payload = ocs_xml_format_ccrm();
    DPRINTF_LAYER(COMMD_LAYER, "sending connection close response message (CCRM)");
    return cl_commlib_send_protocol_message(connection, std::move(payload), CL_MIH_DF_CCRM, nullptr);
 }
