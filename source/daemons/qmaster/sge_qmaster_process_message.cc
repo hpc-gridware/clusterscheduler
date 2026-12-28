@@ -562,6 +562,19 @@ do_gdi_packet(ocs::gdi::ClientServerBase::struct_msg_t *aMsg, monitoring_t *moni
       local_ret = ocs::gdi::ClientServerBase::sge_gdi_reresolve_check_user(pb_in, false, true, true);
    }
 
+   // CS-3710: reject a request that carries the qmaster's own sender identity. sge_qmaster never
+   // sends GDI requests to itself over the wire (internal requests do not take this path), so such a
+   // credential is the qmaster's own answer/event credential, replayed by a client attempting to
+   // act as the admin user. The sender identity is signed by Munge and cannot be forged.
+   if (local_ret && ocs::Bootstrap::has_security_mode(ocs::Bootstrap::BS_SEC_MODE_MUNGE)) {
+      if (ocs::gdi::ClientServerBase::auth_info_sender_is(pb_in, component_get_component_name(),
+                                                          component_get_qualified_hostname())) {
+         CRITICAL_ANSWER(&(packet->tasks[0]->answer_list), STATUS_ENOSUCHUSER,
+                         MSG_QMASTER_REFLECTEDCREDENTIAL_SS, aMsg->snd_host, aMsg->snd_name);
+         local_ret = false;
+      }
+   }
+
    // check auth_info (user/group)
    if (local_ret) {
       // copy the identity from the packbuffer, the supplementary groups move to the packet

@@ -75,6 +75,7 @@
 #define INTOFF      0 ///< offset of the first byte of a packed integer
 
 #define MAX_USER_GROUP 512 ///< buffer size for a user or group name in a packbuffer
+#define MAX_HOSTNAME (2*1024) ///< buffer size for a host name in a packbuffer
 
 namespace ocs::tom {
    /// the descriptor table of a pack buffer (N-W-4), see tom/ocs_PackCore.cc
@@ -114,6 +115,10 @@ struct sge_pack_buffer {
    char groupname[MAX_USER_GROUP];    ///< primary group name of the sender
    int grp_amount = 0;                ///< number of supplementary groups in #grp_array
    ocs_grp_elem_t *grp_array = nullptr; ///< supplementary groups of the sender
+   // CS-3710: sender identity carried in the Munge auth_info (empty in non-Munge mode), used by the
+   // receiver to reject a credential replayed in the wrong direction
+   char sender_name[MAX_USER_GROUP] = ""; ///< sender program name from the Munge auth_info
+   char sender_host[MAX_HOSTNAME] = "";   ///< sender host from the Munge auth_info
    /// descriptors written or read so far, nullptr until the first; freed by #clear_packbuffer
    ocs::tom::descr_table *dtab = nullptr;
    /// field flags (e.g. #MT_NO_SPOOL) whose fields are written with the value of a new element, keeping their place;

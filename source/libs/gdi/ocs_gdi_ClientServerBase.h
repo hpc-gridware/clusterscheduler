@@ -115,6 +115,17 @@ namespace ocs::gdi {
                                           uint64_t *connection_serial = nullptr, bool *queued = nullptr);
       static bool sge_gdi_reresolve_check_user(sge_pack_buffer *pb, bool local_uid_gid, bool reresolve_user,
                                                bool reresolve_supp_grp);
+
+      // CS-3710: in Munge mode the auth_info carries the sender's program name and host. Returns true
+      // if the credential's sender matches the given program name and host (host compared with
+      // sge_hostcmp). Always false outside Munge mode, where the sender fields are empty.
+      static bool auth_info_sender_is(const sge_pack_buffer *pb, const char *prog, const char *host);
+
+      // CS-3710: like auth_info_sender_is but binds only the sender host, not the program name. Used
+      // where the sending commlib endpoint name legitimately differs from the program name in the
+      // credential (e.g. a pe-task-start order forwarded by the master execd through its "execd_handle"
+      // endpoint while the credential names program "execd"). Always false outside Munge mode.
+      static bool auth_info_sender_host_is(const sge_pack_buffer *pb, const char *host);
 #if defined(OCS_WITH_OPENSSL)
       static int gdi_setup_tls_config(bool needs_client, bool is_server, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                                       const char *local_host, uint32_t local_port, const char *target_host, uint32_t target_port, const char *target_commproc);

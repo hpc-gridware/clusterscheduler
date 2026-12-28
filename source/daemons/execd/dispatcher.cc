@@ -266,15 +266,29 @@ int sge_execd_process_messages() {
                   // Message from qmaster? Check if it is coming from the admin user.
                   if (!ocs::gdi::ClientServerBase::sge_gdi_reresolve_check_user(&msg.buf, true, false, false)) {
                      authentication_ok = false;
+                  } else if (!ocs::gdi::ClientServerBase::auth_info_sender_is(&msg.buf, to_cstr(QMASTER), master_host)) {
+                     // CS-3710: the Munge credential must also identify the qmaster on the master
+                     // host, so the qmaster's own credential cannot be replayed by another sender.
+                     CRITICAL(MSG_EXECD_QMASTERCREDMISMATCH_SS, msg.snd_host,
+                              master_host != nullptr ? master_host : "");
+                     authentication_ok = false;
                   }
                } else {
                   // Messages from non qmaster are pe-task start orders,
                   // re-resolve and check the user
                   // no need to re-resolve the supplementary groups - they are not used in starting tasks
-                  if (munge_security) {
-                     if (!ocs::gdi::ClientServerBase::sge_gdi_reresolve_check_user(&msg.buf, false, true, false)) {
-                        authentication_ok = false;
-                     }
+                  if (!ocs::gdi::ClientServerBase::sge_gdi_reresolve_check_user(&msg.buf, false, true, false)) {
+                     authentication_ok = false;
+                  } else if (!ocs::gdi::ClientServerBase::auth_info_sender_host_is(&msg.buf, msg.snd_host)) {
+                     // CS-3710: the credential's sender host must match the commlib-verified host the
+                     // message arrived from (CS-3224), so a credential captured elsewhere cannot be
+                     // replayed here. Only the host is bound, not the program name: a pe-task-start
+                     // order can arrive from qrsh -inherit directly or be forwarded by the master
+                     // execd through its "execd_handle" endpoint, whose endpoint name differs from the
+                     // "execd" program name carried in the credential - but both legitimately originate
+                     // on the connecting host.
+                     CRITICAL(MSG_EXECD_PETASKCREDMISMATCH_SS, msg.snd_host, msg.snd_name);
+                     authentication_ok = false;
                   }
                }
             }

@@ -832,5 +832,7 @@
 #define MSG_QMASTER_TAKEOVER_NOACTQMASTER_S    _MESSAGE(34051, _("act_qmaster cannot be read or does not name the qmaster on " SFQ " that sge_shadowd found stalled any more: not taking over, exiting"))
 // CS-3718: an entry of a queue's complex entry list without a value is only good for naming an entry to remove
 #define MSG_CQUEUE_CEVALUEMISSING_SS           _MESSAGE(34052, _("denied: " SFQ " in " SFQ " has no value, write it as name=value"))
+// CS-3710: a request carries the qmaster's own Munge sender identity - a reflected answer credential
+#define MSG_QMASTER_REFLECTEDCREDENTIAL_SS     _MESSAGE(34053, _("rejecting a request from host " SFQ " component " SFQ " that carries the qmaster's own credential (a reflected answer or event credential)"))
 
 // clang-format on

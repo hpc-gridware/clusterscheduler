@@ -301,7 +301,8 @@ namespace ocs::tom {
          std::string error;
          if (!component_parse_auth_info(error, pb->auth_info, &pb->uid, pb->username, MAX_USER_GROUP,
                                         &pb->gid, pb->groupname, MAX_USER_GROUP, &pb->grp_amount,
-                                        &pb->grp_array)) {
+                                        &pb->grp_array,
+                                        pb->sender_name, MAX_USER_GROUP, pb->sender_host, MAX_HOSTNAME)) {
             ERROR(SFNMAX, error.c_str());
             fail(PACK_AUTHINFO, "reading a pack buffer");
          }

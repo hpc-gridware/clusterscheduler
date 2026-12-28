@@ -2609,14 +2609,23 @@ get_event_list(sge_evc_class_t *thiz, const int sync, int *commlib_error) {
                  cl_get_error_text(help));
       }
    } else {
-      try {
-         // qmaster always sends REP; a list of another type is refused like a broken buffer
-         ret = ocs::tom::ListPtr<ocs::tom::REP>::unpack(pb);
-      } catch (const ocs::tom::PackException &) {
-         // the bytes cut off or no memory, where tom_unpack_list() returned an error and freed what it unpacked
-         ERROR(SFNMAX, MSG_EVC_UNPACKREPORTFAILED);
-      } catch (const ocs::tom::FieldException &) {
-         ERROR(SFNMAX, MSG_EVC_UNPACKREPORTFAILED);
+      // CS-3710: in Munge mode require the event package to carry the qmaster's own sender identity,
+      // so a message from any other host cannot be mistaken for the qmaster's events.
+      const char *master_host = ocs::gdi::ClientBase::gdi_get_act_master_host(false);
+      if (ocs::Bootstrap::has_security_mode(ocs::Bootstrap::BS_SEC_MODE_MUNGE) &&
+          !ocs::gdi::ClientServerBase::auth_info_sender_is(&pb, to_cstr(QMASTER), master_host)) {
+         CRITICAL(MSG_EVC_EVENTSFROMNONMASTER_SSS, pb.sender_name, pb.sender_host,
+                  master_host != nullptr ? master_host : "");
+      } else {
+         try {
+            // qmaster always sends REP; a list of another type is refused like a broken buffer
+            ret = ocs::tom::ListPtr<ocs::tom::REP>::unpack(pb);
+         } catch (const ocs::tom::PackException &) {
+            // the bytes cut off or no memory, where tom_unpack_list() returned an error and freed what it unpacked
+            ERROR(SFNMAX, MSG_EVC_UNPACKREPORTFAILED);
+         } catch (const ocs::tom::FieldException &) {
+            ERROR(SFNMAX, MSG_EVC_UNPACKREPORTFAILED);
+         }
       }
       ocs::tom::clear_buffer(&pb);
    }

@@ -42,6 +42,7 @@
 #include "uti/sge_time.h"
 #include "uti/sge_mtutil.h"
 #include "uti/sge_bootstrap_env.h"
+#include "uti/ocs_Bootstrap.h"
 #include "uti/ocs_Alloc.h"
 
 #include "sgeobj/ocs_Version.h"
@@ -671,6 +672,18 @@ bool ocs::gdi::Packet::execute_external(ocs::tom::ListPtr<ocs::tom::AN> *answer_
             retries = get_gdi_retries_value();
 
             if (gdi_error == CL_RETVAL_OK) {
+               // CS-3710: in Munge mode require the answer to carry the qmaster's own sender identity.
+               // This rejects a message that does not originate from the current master host being
+               // mistaken for the qmaster's answer.
+               if (ocs::Bootstrap::has_security_mode(ocs::Bootstrap::BS_SEC_MODE_MUNGE) &&
+                   !ClientServerBase::auth_info_sender_is(&rpb, commproc, host)) {
+                  answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR,
+                                          MSG_GDI_RECEIVEDANSWERFROMNONMASTER_SSS, rpb.sender_name,
+                                          rpb.sender_host, host != nullptr ? host : "");
+                  ocs::tom::clear_buffer(&rpb);
+                  ret = false;
+                  break;
+               }
                /*no error happened, leaving while*/
                ret = true;
                break;

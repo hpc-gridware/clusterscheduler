@@ -1268,6 +1268,23 @@ component_get_auth_info() {
    // CS-3499: asked before the mutex is taken, the first call reads the bootstrap file, which logs its errors
    const bool use_munge = ocs::Bootstrap::has_security_mode(ocs::Bootstrap::BS_SEC_MODE_MUNGE);
 
+   // CS-3710: in Munge mode the payload is bound to its sender (program name + host) so a receiver
+   // can reject a credential replayed in the wrong direction. Both values are read before the
+   // mutex is taken: component_get_qualified_hostname() locks the same non-recursive mutex and
+   // would otherwise deadlock. They are constant for the life of the process.
+   const char *sender_prog = nullptr;
+   const char *sender_host = nullptr;
+   if (use_munge) {
+      sender_prog = component_get_component_name();
+      sender_host = component_get_qualified_hostname();
+      if (sender_prog == nullptr) {
+         sender_prog = "";
+      }
+      if (sender_host == nullptr) {
+         sender_host = "";
+      }
+   }
+
    ocs::uti::ScopedMutex guard(COMPONENT_MUTEX_NAME, &component_ts0_data.mutex);
    sge_component_user_t *user = &component_ts0_data.users[component_ts0_data.current_user];
 
@@ -1333,9 +1350,21 @@ component_get_auth_info() {
          // we need to encode the auth info in every call to this function
          // even if the user information and the payload will never change
          // munge certificates are valid for a limited time only and for a single use
+         //
+         // CS-3710: bind the credential to its sender by appending the program name and host to the
+         // payload that is signed by Munge. This is done here (not in the cached base payload) so the
+         // sender identity always reflects the current security mode and the non-Munge format stays
+         // unchanged. The receiver finds the two values as the last two tokens of the payload.
+         constexpr char sep = static_cast<char>(0xff);
+         std::string munge_payload = *user->unencoded_auth_info;
+         munge_payload += sep;
+         munge_payload += sender_prog;
+         munge_payload += sep;
+         munge_payload += sender_host;
+
          char *munge_auth_info = nullptr;
          const munge_err_t err = ocs::uti::Munge::munge_encode_func(&munge_auth_info, nullptr,
-            user->unencoded_auth_info->c_str(), static_cast<int>(user->unencoded_auth_info->length() + 1));
+            munge_payload.c_str(), static_cast<int>(munge_payload.length() + 1));
          if (err != EMUNGE_SUCCESS) {
             ocs::uti::sprintf_assign(error, MSG_UTI_MUNGE_ENCODE_FAILED_S, ocs::uti::Munge::munge_strerror_func(err));
          } else {
@@ -1392,7 +1421,8 @@ component_get_auth_info() {
  */
 bool
 component_parse_auth_info(std::string &error, char *auth_info, uid_t *uid, char *user, size_t user_len, gid_t *gid,
-                          char *group, size_t group_len, int *amount, ocs_grp_elem_t **grp_array) {
+                          char *group, size_t group_len, int *amount, ocs_grp_elem_t **grp_array,
+                          char *sender_name, size_t sender_name_len, char *sender_host, size_t sender_host_len) {
    DENTER(TOP_LAYER);
 
    if (auth_info == nullptr) {
@@ -1533,6 +1563,8 @@ component_parse_auth_info(std::string &error, char *auth_info, uid_t *uid, char 
             }
             break;
          default:
+            // positions after the amount: first the supplementary groups, then - in Munge mode only
+            // (CS-3710) - two trailing tokens, the sender program name and the sender host
             if (amount != nullptr && grp_array != nullptr) {
                // beginning from token 5 we will find the supplementary gids and group names
                int idx = (pos - 5) / 2;
@@ -1548,6 +1580,14 @@ component_parse_auth_info(std::string &error, char *auth_info, uid_t *uid, char 
                      }
                   } else {
                      sge_strlcpy((*grp_array)[idx].name, token, sizeof((*grp_array)[idx].name));
+                  }
+               } else if (use_munge && pos == 5 + 2 * (*amount)) {
+                  if (sender_name != nullptr) {
+                     sge_strlcpy(sender_name, token, sender_name_len);
+                  }
+               } else if (use_munge && pos == 5 + 2 * (*amount) + 1) {
+                  if (sender_host != nullptr) {
+                     sge_strlcpy(sender_host, token, sender_host_len);
                   }
                } else {
                   ocs::uti::sprintf_assign(error, MSG_UTI_UNABLE_TO_EXTRACT_SUP_S, "too many IDs");

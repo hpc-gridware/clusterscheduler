@@ -65,5 +65,7 @@
 #define MSG_EVENT_HAVETOHANDLEEVENTS                  _MESSAGE(65010, _("you have to handle the events sgeE_QMASTER_GOES_DOWN, sgeE_SHUTDOWN and sgeE_ACK_TIMEOUT"))
 #define MSG_EVENT_NOTSUBSCRIBED_I                     _MESSAGE(65011, _("event %d is not subscribed, its flush setting is ignored"))
 #define MSG_EVENT_NOFILTER_I                          _MESSAGE(65012, _("the filter or field selection of event %d is missing or cannot be copied, the event is unsubscribed unless every client has to handle it"))
+// CS-3710: an event package whose Munge credential does not identify the qmaster on the master host
+#define MSG_EVC_EVENTSFROMNONMASTER_SSS               _MESSAGE(65013, _("discarding an event package whose credential (component " SFQ ", host " SFQ ") is not the qmaster credential of the master host " SFQ))
 
 // clang-format on
