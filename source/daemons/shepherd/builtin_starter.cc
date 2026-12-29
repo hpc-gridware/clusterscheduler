@@ -940,6 +940,21 @@ is_dangerous_env_var(const char *name) {
    return false;
 }
 
+/** @brief Is this variable an exported shell function?
+ *
+ * bash exports a shell function as an environment variable whose name begins with "BASH_FUNC_"
+ * (e.g. "BASH_FUNC_foo%%") and whose value is a function definition. A shell started for a
+ * procedure which does not run as the job owner would import such a function and could run it as
+ * the procedure's user, so such a procedure must not inherit it (CS-3733).
+ *
+ * @param name the name of an environment variable
+ * @return true if the variable carries an exported shell function
+ */
+static bool
+is_exported_shell_function(const char *name) {
+   return strncmp(name, "BASH_FUNC_", 10) == 0;
+}
+
 /**
  * @brief Read one line of the `environment` file the execd wrote
  *
@@ -1008,6 +1023,22 @@ int sge_set_environment(bool scrub_loader_vars) {
 
       if (scrub_loader_vars && is_dangerous_env_var(name->c_str())) {
          shepherd_trace("not passing %s on, this does not run as the job owner", name->c_str());
+         continue;
+      }
+
+      // CS-3733: a procedure which does not run as the job owner must not inherit an exported shell
+      // function of the submitter's choosing - a shell started for the procedure would import it
+      if (scrub_loader_vars && is_exported_shell_function(name->c_str())) {
+         shepherd_trace("not passing shell function %s on, not the job owner", name->c_str());
+         continue;
+      }
+
+      // CS-3733: nor the submitter's PATH - the execd builds it with the owner-writable job tmpdir
+      // first and the rest is the submitter's choice, so a command the procedure runs by its short
+      // name would resolve to a file of the submitter's choosing; use a fixed, safe PATH instead
+      if (scrub_loader_vars && strcmp(name->c_str(), "PATH") == 0) {
+         shepherd_trace("replacing PATH with a fixed value, this does not run as the job owner");
+         sge_set_env_value(name->c_str(), SGE_DEFAULT_PATH);
          continue;
       }
 
