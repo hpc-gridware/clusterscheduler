@@ -34,17 +34,13 @@
 /*___INFO__MARK_END__*/
 
 /** @file
- * @brief The plain TCP transport
+ * @brief The poll loop of the TCP transport
  *
- * The transport behind #cl_framework_t. Every `cl_com_*` call in
- * `cl_communication.cc` that touches a socket dispatches here, for
- * #CL_CT_TCP and #CL_CT_SSL_TLS alike - TLS adds its encryption on top of
- * these same socket operations. Connecting, reading and writing are members
- * of ocs::comm::TcpConnection (CS-3748).
+ * Waits with `poll()` on the sockets of the connections of a handle, for
+ * #CL_CT_TCP and #CL_CT_SSL_TLS alike. Connecting, listening, accepting,
+ * reading and writing are members of ocs::comm::TcpConnection (CS-3748).
  */
 
-#include <netinet/in.h>
-#include "comm/lists/cl_lists.h"
 #include "comm/cl_data_types.h"
 
 int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle,
@@ -54,11 +50,3 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle,
                                                int timeout_val_sec,
                                                int timeout_val_usec,
                                                cl_select_method_t select_mode);
-
-int cl_com_tcp_connection_request_handler_setup(cl_com_connection_t *connection, bool only_prepare_service);
-
-int cl_com_tcp_connection_request_handler(cl_com_connection_t *connection, cl_com_connection_t **new_connection);
-
-int cl_com_tcp_connection_request_handler_cleanup(cl_com_connection_t *connection); /* CR check */
-
-int cl_com_tcp_connection_complete_accept(cl_com_connection_t *connection);

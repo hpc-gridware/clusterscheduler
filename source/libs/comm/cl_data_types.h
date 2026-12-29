@@ -250,7 +250,7 @@ typedef enum cl_global_settings_params_def {
  */
 typedef enum cl_framework_def {
    CL_CT_UNDEFINED = 0,   ///< Unset
-   CL_CT_TCP,             ///< Plain TCP, `cl_tcp_framework.cc`
+   CL_CT_TCP,             ///< Plain TCP, ocs::comm::TcpConnection
    CL_CT_SSL_TLS          ///< The newer SSL/TLS framework
 } cl_framework_t;
 

@@ -3305,9 +3305,8 @@ int cl_com_print_host_info(const cl_com_hostent_t *hostent_p) {
  * specific setup is done here. When the setup was done the connection can
  * be used to call cl_com_connection_request_handler(). To shutdown the
  * service a call to cl_com_connection_request_handler_cleanup() must be done.
- * This function is only a wrapper for the correct
- * cl_com_xxx_connection_request_handler_setup() function of the selected
- * framework.
+ * This function is only a wrapper for ocs::comm::TcpConnection::listen()
+ * of the selected framework.
  *
  * @param connection pointer to a inizialized connection
  * @param local_endpoint the endpoint to listen as
@@ -3338,7 +3337,14 @@ int cl_com_connection_request_handler_setup(cl_com_connection_t *connection, cl_
       switch (connection->framework_type) {
          case CL_CT_TCP:
          case CL_CT_SSL_TLS: {
-            retval = cl_com_tcp_connection_request_handler_setup(connection, only_prepare_service);
+            if (connection->tcp == nullptr) {
+               // no transport to listen with, reported as before listen() became a member of the transport
+               DPRINTF_LAYER(COMMT_LAYER, "setting up TCP request handler ...");
+               DPRINTF_LAYER(COMMT_LAYER, "framework not initalized");
+               retval = CL_RETVAL_NO_FRAMEWORK_INIT;
+            } else {
+               retval = connection->tcp->listen(*connection, only_prepare_service);
+            }
             break;
          }
          case CL_CT_UNDEFINED: {
@@ -3363,9 +3369,8 @@ int cl_com_connection_request_handler_setup(cl_com_connection_t *connection, cl_
 /**
  * @brief Get new incomming connections
  *
- * This wrapper function will call the correct
- * cl_com_xxx_connection_request_handler() function for the selected
- * framework.
+ * This wrapper function will call ocs::comm::TcpConnection::accept() for
+ * the selected framework.
  * It will create a new connection pointer and sets new_connection to the
  * new connection when connection requests are queueing. new_connection
  * must point to nullptr when calling this function.
@@ -3390,7 +3395,7 @@ int cl_com_connection_request_handler(cl_com_connection_t *connection, cl_com_co
       switch (connection->framework_type) {
          case CL_CT_TCP:
          case CL_CT_SSL_TLS: {
-            retval = cl_com_tcp_connection_request_handler(connection, new_connection);
+            retval = ocs::comm::TcpConnection::accept(*connection, new_connection);
             break;
          }
          case CL_CT_UNDEFINED: {
@@ -3405,7 +3410,7 @@ int cl_com_connection_request_handler(cl_com_connection_t *connection, cl_com_co
             case CL_CT_TCP:
             case CL_CT_SSL_TLS: {
                if ((*new_connection)->tcp != nullptr && (*new_connection)->tcp->uses_tls()) {
-                  // the TLS handshake comes first, see cl_com_tcp_connection_complete_accept()
+                  // the TLS handshake comes first, see ocs::comm::TcpConnection::complete_accept()
                   (*new_connection)->connection_state = CL_ACCEPTING;
                   (*new_connection)->connection_sub_state = CL_COM_ACCEPT_INIT;
                } else {
@@ -3439,9 +3444,8 @@ int cl_com_connection_request_handler(cl_com_connection_t *connection, cl_com_co
 /**
  * @brief Cleanup service
  *
- * This wrapper function calls the correct
- * cl_com_xxx_connection_request_handler_cleanup() function to shutdown a
- * server connection.
+ * This wrapper function calls ocs::comm::TcpConnection::stop_listen() to
+ * shutdown a server connection.
  *
  * @param connection open service connection struct
  *
@@ -3458,7 +3462,7 @@ int cl_com_connection_request_handler_cleanup(cl_com_connection_t *connection) {
       switch (connection->framework_type) {
          case CL_CT_TCP:
          case CL_CT_SSL_TLS: {
-            return cl_com_tcp_connection_request_handler_cleanup(connection);
+            return ocs::comm::TcpConnection::stop_listen(*connection);
          }
          case CL_CT_UNDEFINED: {
             break;
@@ -4622,7 +4626,11 @@ int cl_com_connection_complete_accept(cl_com_connection_t *connection, long time
    switch (connection->framework_type) {
       case CL_CT_TCP:
       case CL_CT_SSL_TLS: {
-         return cl_com_tcp_connection_complete_accept(connection);
+         if (connection->tcp == nullptr) {
+            // no transport to accept with, reported as before complete_accept() became a member of the transport
+            return CL_RETVAL_NO_FRAMEWORK_INIT;
+         }
+         return connection->tcp->complete_accept(*connection);
       }
       case CL_CT_UNDEFINED: {
          break;

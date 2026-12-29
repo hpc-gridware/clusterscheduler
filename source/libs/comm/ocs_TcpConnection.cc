@@ -20,7 +20,8 @@
 
 
 /** @file
- * @brief The per connection state of the TCP transport: creation, release, accessors, connect and I/O (CS-3748)
+ * @brief The per connection state of the TCP transport: creation, release, accessors, connect, listen, accept
+ *        and I/O (CS-3748)
  */
 
 #include <cerrno>
@@ -756,6 +757,346 @@ namespace ocs::comm {
 #endif
 
       return CL_RETVAL_UNKNOWN;
+   }
+
+   int
+   TcpConnection::finish_listen(cl_com_connection_t &connection) {
+      int service_fd = pre_sockfd;
+
+      if (service_fd < 0) {
+         DPRINTF_LAYER(COMMT_LAYER, "pre_sockfd not valid");
+         return CL_RETVAL_PARAMS;
+      }
+
+      /* Make socket listening for incoming connects.
+       *
+       * CS-2375: the backlog was hardcoded to 5, far too small for a daemon that
+       * can receive a burst of connections (e.g. an execd hit by a massively
+       * parallel tight-integration job: each qrsh -inherit task opens a task-
+       * delivery connection, plus shepherd and IJS-relay connections, all to the
+       * master-host execd at once). When the accept queue overflows, excess
+       * connects are dropped/reset, the client's connect fails fast and its
+       * in-flight synchronous task send returns CL_RETVAL_CONNECTION_NOT_FOUND
+       * ("failed sending task to execd ...: can't find connection"). Use the
+       * kernel maximum (SOMAXCONN); the kernel silently caps it to its own limit. */
+      int cl_listen_backlog = SOMAXCONN;
+      if (::listen(service_fd, cl_listen_backlog) != 0) {
+         ::shutdown(service_fd, 2);
+         ::close(service_fd);
+         /* Give the number up here, not only on the success path below. The caller
+          * runs this out of the poll preparation and reaches it again whenever
+          * sockfd is still -1 and pre_sockfd is not, so a descriptor left behind in
+          * pre_sockfd is closed once per loop from now on - and after the first one
+          * the number belongs to whoever opened next. */
+         pre_sockfd = -1;
+         DPRINTF_LAYER(COMMT_LAYER, "listen error");
+         return CL_RETVAL_LISTEN_ERROR;
+      }
+      DPRINTF_LAYER(COMMT_LAYER, "listening with backlog= %d", cl_listen_backlog);
+
+      /* set server socked file descriptor and mark connection as service handler */
+      sockfd = service_fd;
+
+      DPRINTF_LAYER(COMMT_LAYER, "===============================");
+      DPRINTF_LAYER(COMMT_LAYER, "TCP server setup done:");
+      DPRINTF_LAYER(COMMT_LAYER, "server fd: %d", sockfd);
+      DPRINTF_LAYER(COMMT_LAYER, "host: %s", connection.local->comp_host.c_str());
+      DPRINTF_LAYER(COMMT_LAYER, "component: %s", connection.local->comp_name.c_str());
+      DPRINTF_LAYER(COMMT_LAYER, "id: %d", (int) (connection.local->comp_id));
+      DPRINTF_LAYER(COMMT_LAYER, "===============================");
+      return CL_RETVAL_OK;
+   }
+
+   int
+   TcpConnection::listen(cl_com_connection_t &connection, bool only_prepare_service) {
+      int service_fd = 0;
+      struct sockaddr_in serv_addr;
+      int on = 1;
+      int ret;
+
+      DPRINTF_LAYER(COMMT_LAYER, "setting up TCP request handler ...");
+
+#if defined(OCS_WITH_OPENSSL)
+      // The service connection only listens, it never has a TLS session of its own: each accepted
+      // connection gets one in accept(). The SSL object created with the connection would hold a
+      // reference to the client context until the handle is shut down.
+      ssl_connection.reset();
+#endif
+
+      if (server_port < 0) {
+         DPRINTF_LAYER(COMMT_LAYER, "%s", cl_get_error_text(CL_RETVAL_NO_PORT_ERROR));
+         return CL_RETVAL_NO_PORT_ERROR;
+      }
+
+      /* create socket */
+      if ((service_fd = ::socket(AF_INET, SOCK_STREAM, 0)) < 0) {
+         DPRINTF_LAYER(COMMT_LAYER, "could not create socket");
+         return CL_RETVAL_CREATE_SOCKET;
+      }
+
+      if (service_fd < 3) {
+         DPRINTF_LAYER(COMMT_LAYER, "The file descriptor is < 3. Will dup fd to be >= 3! fd value: %d", service_fd);
+         ret = sge_dup_fd_above_stderr(&service_fd);
+         if (ret != 0) {
+            DPRINTF_LAYER(COMMT_LAYER, "can't dup socket fd to be >=3, errno = %d", ret);
+            ::shutdown(service_fd, 2);
+            ::close(service_fd);
+            service_fd = -1;
+            cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_DUP_SOCKET_FD_ERROR,
+                                              MSG_CL_COMMLIB_CANNOT_DUP_SOCKET_FD);
+            return CL_RETVAL_DUP_SOCKET_FD_ERROR;
+         }
+         DPRINTF_LAYER(COMMT_LAYER, "fd value after dup: %d", service_fd);
+      }
+
+      if (::setsockopt(service_fd, SOL_SOCKET, SO_REUSEADDR, (char *) &on, sizeof(on)) != 0) {
+         DPRINTF_LAYER(COMMT_LAYER, "could not set SO_REUSEADDR");
+         ::shutdown(service_fd, 2);
+         ::close(service_fd);
+         return CL_RETVAL_SETSOCKOPT_ERROR;
+      }
+
+      /* bind an address to socket */
+      /* TODO FEATURE: we can also try to use a specified port range */
+      memset((char *) &serv_addr, 0, sizeof(serv_addr));
+      serv_addr.sin_port = htons(server_port);
+      serv_addr.sin_family = AF_INET;
+      serv_addr.sin_addr.s_addr = htonl(INADDR_ANY);
+
+      if (::bind(service_fd, (struct sockaddr *) &serv_addr, sizeof(serv_addr)) < 0) {
+         ::shutdown(service_fd, 2);
+         ::close(service_fd);
+         DPRINTF_LAYER(COMMT_LAYER, "could not bind server socket port: %d", server_port);
+         return CL_RETVAL_BIND_SOCKET;
+      }
+
+      if (server_port == 0) {
+         socklen_t length;
+         length = sizeof(serv_addr);
+         /* find out assigned port number and pass it to caller */
+         if (::getsockname(service_fd, (struct sockaddr *) &serv_addr, &length) == -1) {
+            ::shutdown(service_fd, 2);
+            ::close(service_fd);
+            DPRINTF_LAYER(COMMT_LAYER, "could not bind random server socket port: %d", server_port);
+            return CL_RETVAL_BIND_SOCKET;
+         }
+         server_port = ntohs(serv_addr.sin_port);
+         DPRINTF_LAYER(COMMT_LAYER, "random server port is: %d", server_port);
+      }
+
+      /* if only_prepare_service is enabled we don't want to set the port into
+         listen mode now, we have to do it later */
+      pre_sockfd = service_fd;
+      if (only_prepare_service) {
+         DPRINTF_LAYER(COMMT_LAYER, "service socket prepared for listen, using sockfd= %d", service_fd);
+         return CL_RETVAL_OK;
+      }
+
+      return finish_listen(connection);
+   }
+
+   int
+   TcpConnection::stop_listen(cl_com_connection_t &connection) {
+      DPRINTF_LAYER(COMMT_LAYER, "cleanup of request handler ...");
+
+      TcpConnection *tcp = connection.tcp.get();
+      if (tcp == nullptr) {
+         return CL_RETVAL_NO_FRAMEWORK_INIT;
+      }
+
+      // the listening socket has no TLS session, see listen()
+      ::shutdown(tcp->sockfd, 2);
+      ::close(tcp->sockfd);
+      tcp->sockfd = -1;
+
+      return CL_RETVAL_OK;
+   }
+
+   int
+   TcpConnection::accept(cl_com_connection_t &service, cl_com_connection_t **new_connection) {
+      cl_com_connection_t *tmp_connection = nullptr;
+      struct sockaddr_in cli_addr;
+      int new_sfd = 0;
+      int sso;
+      socklen_t fromlen = 0;
+      int retval;
+
+      if (new_connection == nullptr) {
+         DPRINTF_LAYER(COMMT_LAYER, "no connection or no accept connection");
+         return CL_RETVAL_PARAMS;
+      }
+
+      if (*new_connection != nullptr) {
+         DPRINTF_LAYER(COMMT_LAYER, "accept connection is not free");
+         return CL_RETVAL_PARAMS;
+      }
+
+      TcpConnection *tcp = service.tcp.get();
+      if (tcp == nullptr) {
+         DPRINTF_LAYER(COMMT_LAYER, "framework is not initalized");
+         return CL_RETVAL_NO_FRAMEWORK_INIT;
+      }
+
+      if (service.service_handler_flag != CL_COM_SERVICE_HANDLER) {
+         DPRINTF_LAYER(COMMT_LAYER, "connection is no service handler");
+         return CL_RETVAL_NOT_SERVICE_HANDLER;
+      }
+
+      /* got new connect */
+      fromlen = sizeof(cli_addr);
+      memset((char *) &cli_addr, 0, sizeof(cli_addr));
+      new_sfd = ::accept(tcp->sockfd, (struct sockaddr *) &cli_addr, &fromlen);
+      if (new_sfd > -1) {
+         std::string resolved_host_name;
+         TcpConnection *tmp_private = nullptr;
+
+         if (new_sfd < 3) {
+            DPRINTF_LAYER(COMMT_LAYER, "The file descriptor is < 3. Will dup fd to be >= 3! fd value: %d", new_sfd);
+            retval = sge_dup_fd_above_stderr(&new_sfd);
+            if (retval != 0) {
+               DPRINTF_LAYER(COMMT_LAYER, "can't dup socket fd to be >=3, errno = %d", retval);
+               ::shutdown(new_sfd, 2);
+               ::close(new_sfd);
+               new_sfd = -1;
+               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_DUP_SOCKET_FD_ERROR,
+                                                 MSG_CL_COMMLIB_CANNOT_DUP_SOCKET_FD);
+               return CL_RETVAL_DUP_SOCKET_FD_ERROR;
+            }
+            DPRINTF_LAYER(COMMT_LAYER, "fd value after dup: %d", new_sfd);
+         }
+
+         cl_com_cached_gethostbyaddr(&(cli_addr.sin_addr), &resolved_host_name, nullptr, nullptr);
+         if (!resolved_host_name.empty()) {
+            DPRINTF_LAYER(COMMT_LAYER, "new connection from host %s", resolved_host_name.c_str());
+         } else {
+            DPRINTF_LAYER(COMMT_LAYER, "could not resolve incoming hostname");
+         }
+
+         /* here we can investigate more information about the client */
+         /* ntohs(cli_addr.sin_port) ... */
+
+         tmp_connection = nullptr;
+         /* setup a tcp connection where autoclose is still undefined */
+         if ((retval = setup(service.handler,
+                             &tmp_connection,
+                             tcp->server_port,
+                             tcp->connect_port(),
+                             service.data_flow_type,
+                             CL_CM_AC_UNDEFINED,
+                             service.framework_type,
+                             service.data_format_type,
+                             service.tcp_connect_mode,
+                             true)) != CL_RETVAL_OK) {
+            // setup() closes a connection it had created already, so tmp_connection is nullptr here as a rule;
+            // should one be left, it is freed as a whole, its transport has no socket yet
+            if (tmp_connection != nullptr) {
+               cl_com_close_connection(&tmp_connection);
+            }
+            ::shutdown(new_sfd, 2);
+            ::close(new_sfd);
+            return retval;
+         }
+
+         /*
+          * set resolved hostname of client (none is valid because checks are done when
+          * connection state is set to connection->connection_state = CL_CONNECTING; and
+          * new connection is added to connection list)
+          */
+         if (!resolved_host_name.empty()) {
+            tmp_connection->client_host_name = std::move(resolved_host_name);
+         }
+
+         /* setup the transport */
+         tmp_private = tmp_connection->tcp.get();
+         if (tmp_private != nullptr) {
+            tmp_private->sockfd = new_sfd;   /* fd from accept() call */
+            tmp_private->connect_in_port = ntohs(cli_addr.sin_port);
+         }
+
+         // Set the socket to non-blocking before the TLS handshake: the handshake runs step by step
+         // from the poll loop, see complete_accept(). On a blocking socket SSL_accept() would wait in
+         // read() until the client sends its handshake.
+         ::fcntl(new_sfd, F_SETFL, O_NONBLOCK);
+         sso = 1;
+#if defined(SOLARIS) && !defined(SOLARIS64)
+         if (::setsockopt(new_sfd, IPPROTO_TCP, TCP_NODELAY, (const char *) &sso, sizeof(int)) == -1)
+#else
+         if (::setsockopt(new_sfd, IPPROTO_TCP, TCP_NODELAY, &sso, sizeof(int)) == -1)
+#endif
+         {
+            DPRINTF_LAYER(COMMT_LAYER, "could not set TCP_NODELAY");
+         }
+
+#if defined(OCS_WITH_OPENSSL)
+         if (tmp_private->ssl_connection != nullptr) {
+            bool ssl_ok = true;
+            std::string error;
+
+            // register the client socket with the OpenSSL object, the TLS handshake follows in
+            // the CL_ACCEPTING state, see complete_accept()
+            if (ssl_ok) {
+               if (!tmp_private->ssl_connection->set_fd(new_sfd, error)) {
+                  DPRINTF_LAYER(COMMT_LAYER, "could not set ssl fd %s", error.c_str());
+                  ssl_ok = false;
+               }
+            }
+
+            // in case of errors: cleanup and return
+            //
+            // cl_com_close_connection() is the complete teardown: it frees the SSL object *before*
+            // closing the socket (see CS-1858) and frees the connection itself, client_host_name with it.
+            // So no extra close(new_sfd) belongs here; it would be a double close of the descriptor.
+            if (!ssl_ok) {
+               cl_com_close_connection(&tmp_connection);
+               return CL_RETVAL_SSL_ACCEPT_ERROR;
+            }
+         }
+#endif
+
+         // everything ok
+         *new_connection = tmp_connection;
+      }
+
+      return CL_RETVAL_OK;
+   }
+
+   int
+   TcpConnection::complete_accept([[maybe_unused]] cl_com_connection_t &connection) {
+#if defined(OCS_WITH_OPENSSL)
+      if (ssl_connection != nullptr) {
+         connection.connection_sub_state = CL_COM_ACCEPT;
+
+         std::string error;
+         auto result = ssl_connection->handshake(error);
+         switch (result) {
+            case ocs::uti::OpenSSL::HandshakeResult::DONE:
+               DPRINTF_LAYER(COMMT_LAYER, "ssl accept done");
+               connection.data_write_flag = CL_COM_DATA_NOT_READY;
+               break;
+            case ocs::uti::OpenSSL::HandshakeResult::WANT_READ:
+            case ocs::uti::OpenSSL::HandshakeResult::WANT_WRITE: {
+               struct timeval now;
+               gettimeofday(&now, nullptr);
+               if (connection.read_buffer_timeout_time != 0 &&
+                   now.tv_sec >= connection.read_buffer_timeout_time) {
+                  DPRINTF_LAYER(COMMT_LAYER, "ssl accept timeout");
+                  return CL_RETVAL_SSL_ACCEPT_HANDSHAKE_TIMEOUT;
+               }
+               if (result == ocs::uti::OpenSSL::HandshakeResult::WANT_WRITE) {
+                  connection.data_write_flag = CL_COM_DATA_READY;
+                  return CL_RETVAL_UNCOMPLETE_WRITE;
+               }
+               connection.data_write_flag = CL_COM_DATA_NOT_READY;
+               return CL_RETVAL_UNCOMPLETE_READ;
+            }
+            case ocs::uti::OpenSSL::HandshakeResult::FAILED:
+               DPRINTF_LAYER(COMMT_LAYER, "ssl accept error: %s", error.c_str());
+               return CL_RETVAL_SSL_ACCEPT_ERROR;
+         }
+      }
+#endif
+
+      return CL_RETVAL_OK;
    }
 
    void

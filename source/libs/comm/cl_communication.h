@@ -42,7 +42,7 @@
  *
  * Nothing here is framework specific - a `cl_com_*` call in this file
  * dispatches on #cl_com_connection_t::framework_type into
- * `cl_tcp_framework.cc`.
+ * ocs::comm::TcpConnection.
  *
  * @see @ref cl_commlib.h for the interface an application uses
  */
