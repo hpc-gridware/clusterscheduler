@@ -42,7 +42,6 @@
 #include <climits>
 #include <cstdio>
 #include <cstring>
-#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -59,19 +58,19 @@
 
 #include "ocs_module_test.h"
 
-/** @brief Run cl_xml_parse_CM() with @p payload placed flush against a guard
+/** @brief Run ocs_xml_parse_cm() with @p payload placed flush against a guard
  * page, so any read past the buffer end faults deterministically (CS-2343).
  *
  * @param payload  message body bytes (not NUL-terminated on the wire)
  * @param len      number of bytes in @p payload
- * @param msg_out  out: parsed CM message, or none
- * @return the cl_xml_parse_CM() return value
+ * @param msg_out  out: parsed CM message, a default one if no page could be mapped
+ * @return the ocs_xml_parse_cm() return value
  */
-static int parse_cm_at_guard(const char *payload, size_t len, std::unique_ptr<cl_com_CM_t> &msg_out) {
+static int parse_cm_at_guard(const char *payload, size_t len, cl_com_CM_t &msg_out) {
    const long ps = sysconf(_SC_PAGESIZE);
    char *region = static_cast<char *>(mmap(nullptr, 2 * ps, PROT_READ | PROT_WRITE,
                                            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-   msg_out.reset();
+   msg_out = cl_com_CM_t{};
    if (region == MAP_FAILED) {
       return CL_RETVAL_MALLOC;
    }
@@ -80,7 +79,7 @@ static int parse_cm_at_guard(const char *payload, size_t len, std::unique_ptr<cl
    char *const buf = region + ps - len;             // last payload byte ends at the boundary
    memcpy(buf, payload, len);
 
-   const int ret = cl_xml_parse_CM(reinterpret_cast<unsigned char *>(buf), len, msg_out);
+   const int ret = ocs_xml_parse_cm(reinterpret_cast<unsigned char *>(buf), len, msg_out);
    munmap(region, 2 * ps);
    return ret;
 }
@@ -96,9 +95,9 @@ test_valid_version() {
    // otherwise incomplete, so the parser returns an error - we only assert the
    // version value here, proving the fix preserves valid parsing.
    char ok_buf[] = "<port>1</port><z version=\"9.0\">";
-   std::unique_ptr<cl_com_CM_t> msg;
-   cl_xml_parse_CM(reinterpret_cast<unsigned char *>(ok_buf), strlen(ok_buf), msg);
-   CHECK(1, "COMM-XML: valid version -> parsed as \"9.0\"", msg != nullptr && msg->version == "9.0");
+   cl_com_CM_t msg;
+   ocs_xml_parse_cm(reinterpret_cast<unsigned char *>(ok_buf), strlen(ok_buf), msg);
+   CHECK(1, "COMM-XML: valid version -> parsed as \"9.0\"", msg.version == "9.0");
 }
 
 /**
@@ -116,12 +115,12 @@ static void
 test_version_at_buffer_end() {
    printf("\n--- COMM-XML: version= at buffer end (CS-2343) ---\n");
    const char attack[] = "<port>1</port><z version=";
-   std::unique_ptr<cl_com_CM_t> msg;
+   cl_com_CM_t msg;
    int ret = parse_cm_at_guard(attack, sizeof(attack) - 1, msg);
    CHECK(2, "COMM-XML: version= at end does not crash, rejected cleanly",
          ret == CL_RETVAL_UNKNOWN);
    CHECK(3, "COMM-XML: degenerate version attribute yields no version",
-         msg == nullptr || !msg->version);
+         !msg.version);
 }
 
 /**
@@ -133,9 +132,9 @@ static unsigned long
 ocs_test_am_round_trip(const unsigned long mid) {
    char buffer[128];
    const int length = snprintf(buffer, sizeof(buffer), CL_AM_MESSAGE, CL_AM_MESSAGE_VERSION, mid);
-   std::unique_ptr<cl_com_AM_t> am;
-   const int ret = cl_xml_parse_AM(reinterpret_cast<unsigned char *>(buffer), static_cast<unsigned long>(length), am);
-   return ret == CL_RETVAL_OK && am != nullptr ? am->mid : 0;
+   cl_com_AM_t am;
+   const int ret = ocs_xml_parse_am(reinterpret_cast<unsigned char *>(buffer), static_cast<unsigned long>(length), am);
+   return ret == CL_RETVAL_OK ? am.mid : 0;
 }
 
 /**
@@ -154,17 +153,17 @@ test_am_mid() {
    CHECK(7, "COMM-XML: the ACK of message 4294967295 names it", ocs_test_am_round_trip(4294967295UL) == 4294967295UL);
 }
 
-/** @brief Run cl_xml_parse_CRM() with @p payload placed flush against a guard page
+/** @brief Run ocs_xml_parse_crm() with @p payload placed flush against a guard page
  * @param payload  message body bytes (not NUL-terminated on the wire)
  * @param len      number of bytes in @p payload
- * @param msg_out  out: parsed CRM message, or none
- * @return the cl_xml_parse_CRM() return value
+ * @param msg_out  out: parsed CRM message, a default one if no page could be mapped
+ * @return the ocs_xml_parse_crm() return value
  */
-static int parse_crm_at_guard(const char *payload, size_t len, std::unique_ptr<cl_com_CRM_t> &msg_out) {
+static int parse_crm_at_guard(const char *payload, size_t len, cl_com_CRM_t &msg_out) {
    const long ps = sysconf(_SC_PAGESIZE);
    char *region = static_cast<char *>(mmap(nullptr, 2 * ps, PROT_READ | PROT_WRITE,
                                            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-   msg_out.reset();
+   msg_out = cl_com_CRM_t{};
    if (region == MAP_FAILED) {
       return CL_RETVAL_MALLOC;
    }
@@ -173,7 +172,7 @@ static int parse_crm_at_guard(const char *payload, size_t len, std::unique_ptr<c
    char *const buf = region + ps - len;             // last payload byte ends at the boundary
    memcpy(buf, payload, len);
 
-   const int ret = cl_xml_parse_CRM(reinterpret_cast<unsigned char *>(buf), len, msg_out);
+   const int ret = ocs_xml_parse_crm(reinterpret_cast<unsigned char *>(buf), len, msg_out);
    munmap(region, 2 * ps);
    return ret;
 }
@@ -183,12 +182,12 @@ static int parse_crm_at_guard(const char *payload, size_t len, std::unique_ptr<c
  * @param dst_host the host of the destination
  * @param rdata_host the host of the client
  * @param rdata_comp the component name of the client
- * @param[out] msg the parsed message, empty if the parse failed
- * @return the cl_xml_parse_CM() return value
+ * @param[out] msg the parsed message, a default one if the parse failed
+ * @return the ocs_xml_parse_cm() return value
  */
 static int
 ocs_test_cm_parse(const std::string &dst_host, const std::string &rdata_host, const std::string &rdata_comp,
-                  std::unique_ptr<cl_com_CM_t> &msg) {
+                  cl_com_CM_t &msg) {
    const char *fmt = CL_CONNECT_MESSAGE;
    const int length = snprintf(nullptr, 0, fmt, CL_CONNECT_MESSAGE_VERSION, CL_CONNECT_MESSAGE_DATA_FORMAT_BIN,
                                CL_CONNECT_MESSAGE_DATA_FLOW_MESSAGE, dst_host.c_str(), "qmaster", 1UL,
@@ -198,11 +197,10 @@ ocs_test_cm_parse(const std::string &dst_host, const std::string &rdata_host, co
    snprintf(buffer.data(), buffer.size(), fmt, CL_CONNECT_MESSAGE_VERSION, CL_CONNECT_MESSAGE_DATA_FORMAT_BIN,
             CL_CONNECT_MESSAGE_DATA_FLOW_MESSAGE, dst_host.c_str(), "qmaster", 1UL, rdata_host.c_str(),
             rdata_comp.c_str(), 4711UL, 6444UL, CL_CONNECT_MESSAGE_AUTOCLOSE_DISABLED);
-   msg.reset();
-   const int ret = cl_xml_parse_CM(reinterpret_cast<unsigned char *>(buffer.data()),
-                                   static_cast<unsigned long>(length), msg);
+   const int ret = ocs_xml_parse_cm(reinterpret_cast<unsigned char *>(buffer.data()),
+                                    static_cast<unsigned long>(length), msg);
    if (ret != CL_RETVAL_OK) {
-      msg.reset();
+      msg = cl_com_CM_t{};
    }
    return ret;
 }
@@ -211,11 +209,11 @@ ocs_test_cm_parse(const std::string &dst_host, const std::string &rdata_host, co
  * @brief Format a CRM as the commlib writes it and parse it
  * @param rdata_host the host of the service
  * @param params the parameters of the service
- * @param[out] msg the parsed message, empty if the parse failed
- * @return the cl_xml_parse_CRM() return value
+ * @param[out] msg the parsed message, a default one if the parse failed
+ * @return the ocs_xml_parse_crm() return value
  */
 static int
-ocs_test_crm_parse(const std::string &rdata_host, const std::string &params, std::unique_ptr<cl_com_CRM_t> &msg) {
+ocs_test_crm_parse(const std::string &rdata_host, const std::string &params, cl_com_CRM_t &msg) {
    const char *fmt = CL_CONNECT_RESPONSE_MESSAGE;
    const int length = snprintf(nullptr, 0, fmt, CL_CONNECT_RESPONSE_MESSAGE_VERSION,
                                CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, "ok", rdata_host.c_str(), "qmaster",
@@ -224,11 +222,10 @@ ocs_test_crm_parse(const std::string &rdata_host, const std::string &params, std
    snprintf(buffer.data(), buffer.size(), fmt, CL_CONNECT_RESPONSE_MESSAGE_VERSION,
             CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, "ok", rdata_host.c_str(), "qmaster", 1UL,
             params.c_str());
-   msg.reset();
-   const int ret = cl_xml_parse_CRM(reinterpret_cast<unsigned char *>(buffer.data()),
-                                    static_cast<unsigned long>(length), msg);
+   const int ret = ocs_xml_parse_crm(reinterpret_cast<unsigned char *>(buffer.data()),
+                                     static_cast<unsigned long>(length), msg);
    if (ret != CL_RETVAL_OK) {
-      msg.reset();
+      msg = cl_com_CRM_t{};
    }
    return ret;
 }
@@ -245,19 +242,19 @@ ocs_test_crm_parse(const std::string &rdata_host, const std::string &params, std
 static void
 test_cm_field_length() {
    printf("\n--- COMM-XML: endpoint fields of a CM (CS-3574) ---\n");
-   std::unique_ptr<cl_com_CM_t> msg;
+   cl_com_CM_t msg;
 
    int ret = ocs_test_cm_parse("dsthost", "clienthost", "qsub", msg);
    CHECK(8, "COMM-XML: a CM is parsed into its endpoint fields",
-         ret == CL_RETVAL_OK && msg != nullptr && msg->dst && msg->rdata && msg->dst->comp_host == "dsthost" &&
-         msg->dst->comp_name == "qmaster" && msg->dst->comp_id == 1 && msg->rdata->comp_host == "clienthost" &&
-         msg->rdata->comp_name == "qsub" && msg->rdata->comp_id == 4711);
+         ret == CL_RETVAL_OK && msg.dst && msg.rdata && msg.dst->comp_host == "dsthost" &&
+         msg.dst->comp_name == "qmaster" && msg.dst->comp_id == 1 && msg.rdata->comp_host == "clienthost" &&
+         msg.rdata->comp_name == "qsub" && msg.rdata->comp_id == 4711);
 
    const std::string longest_host(ocs::comm::ENDPOINT_MAX_NAME_LENGTH, 'h');
    ret = ocs_test_cm_parse("dsthost", longest_host, "qsub", msg);
    CHECK(9, "COMM-XML: a host name of ENDPOINT_MAX_NAME_LENGTH characters is read in full",
-         ret == CL_RETVAL_OK && msg != nullptr && msg->rdata && msg->rdata->comp_host == longest_host &&
-         msg->rdata->comp_name == "qsub" && msg->rdata->comp_id == 4711);
+         ret == CL_RETVAL_OK && msg.rdata && msg.rdata->comp_host == longest_host &&
+         msg.rdata->comp_name == "qsub" && msg.rdata->comp_id == 4711);
 
    const std::string long_host(300, 'h');
    ret = ocs_test_cm_parse("dsthost", long_host, "qsub", msg);
@@ -274,9 +271,9 @@ test_cm_field_length() {
    }
    ret = ocs_test_cm_parse("dsthost", escaped_longest, "qsub", msg);
    CHECK(42, "COMM-XML: a host name of ENDPOINT_MAX_NAME_LENGTH escaped characters is read in full, unescaped",
-         ret == CL_RETVAL_OK && msg != nullptr && msg->rdata &&
-         msg->rdata->comp_host == std::string(ocs::comm::ENDPOINT_MAX_NAME_LENGTH, '&') &&
-         msg->rdata->comp_name == "qsub" && msg->rdata->comp_id == 4711);
+         ret == CL_RETVAL_OK && msg.rdata &&
+         msg.rdata->comp_host == std::string(ocs::comm::ENDPOINT_MAX_NAME_LENGTH, '&') &&
+         msg.rdata->comp_name == "qsub" && msg.rdata->comp_id == 4711);
    ret = ocs_test_cm_parse("dsthost", "clienthost", escaped_longest + "&lt;", msg);
    CHECK(43, "COMM-XML: a component name of ENDPOINT_MAX_NAME_LENGTH + 1 escaped characters is refused",
          ret != CL_RETVAL_OK);
@@ -292,7 +289,7 @@ test_cm_field_length() {
 static void
 test_crm_field_length() {
    printf("\n--- COMM-XML: fields of a CRM (CS-3574) ---\n");
-   std::unique_ptr<cl_com_CRM_t> msg;
+   cl_com_CRM_t msg;
 
    std::string params;
    for (int i = 0; i < 40; i++) {
@@ -300,8 +297,8 @@ test_crm_field_length() {
    }
    int ret = ocs_test_crm_parse("servicehost", params, msg);
    CHECK(12, "COMM-XML: the params of a CRM longer than 254 characters are read in full",
-         ret == CL_RETVAL_OK && msg != nullptr && msg->params && *msg->params == params && msg->rdata &&
-         msg->rdata->comp_host == "servicehost" && msg->rdata->comp_name == "qmaster" && msg->rdata->comp_id == 1);
+         ret == CL_RETVAL_OK && msg.params && *msg.params == params && msg.rdata &&
+         msg.rdata->comp_host == "servicehost" && msg.rdata->comp_name == "qmaster" && msg.rdata->comp_id == 1);
 
    const std::string long_host(300, 'h');
    ret = ocs_test_crm_parse(long_host, "", msg);
@@ -312,7 +309,7 @@ test_crm_field_length() {
    const char closing_first[] = "</params><params>gdi_timeout=60";
    ret = parse_crm_at_guard(closing_first, sizeof(closing_first) - 1, msg);
    CHECK(14, "COMM-XML: a CRM starting with a closing tag is parsed without reading past the buffer",
-         msg == nullptr || !msg->params || msg->params->size() < sizeof(closing_first));
+         !msg.params || msg.params->size() < sizeof(closing_first));
 }
 
 /** @brief Size of the zero-filled write buffer the writers of a GMSH and its message get in these tests */
@@ -993,27 +990,23 @@ ocs_test_round_trip_mih() {
       int written = 0;
       ocs_test_write_mih(c, sizes, gmsh, mih, written);
       std::vector<unsigned char> copy = ocs_test_parse_copy(mih);
-      std::unique_ptr<cl_com_MIH_t> parsed;
-      const int ret = cl_xml_parse_MIH(copy.data(), mih.size(), parsed);
+      cl_com_MIH_t parsed;
+      const int ret = ocs_xml_parse_mih(copy.data(), mih.size(), parsed);
       if (c.dl > CL_DEFINE_MAX_MESSAGE_LENGTH) {
          ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_MAX_MESSAGE_LENGTH_ERROR) && ok;
          continue;
       }
       ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && ok;
-      if (parsed == nullptr) {
-         ok = false;
-         continue;
-      }
-      ok = ocs_test_same_text(what + " version", parsed->version.value_or("null"), "0.1") && ok;
-      ok = ocs_test_same_number(what + " mid", static_cast<long long>(parsed->mid),
+      ok = ocs_test_same_text(what + " version", parsed.version.value_or("null"), "0.1") && ok;
+      ok = ocs_test_same_number(what + " mid", static_cast<long long>(parsed.mid),
                                 static_cast<long long>(c.mid)) && ok;
-      ok = ocs_test_same_number(what + " dl", static_cast<long long>(parsed->dl),
+      ok = ocs_test_same_number(what + " dl", static_cast<long long>(parsed.dl),
                                 static_cast<long long>(c.dl)) && ok;
-      ok = ocs_test_same_number(what + " df", parsed->df, c.df) && ok;
-      ok = ocs_test_same_number(what + " mat", parsed->mat, c.mat) && ok;
-      ok = ocs_test_same_number(what + " tag", static_cast<long long>(parsed->tag),
+      ok = ocs_test_same_number(what + " df", parsed.df, c.df) && ok;
+      ok = ocs_test_same_number(what + " mat", parsed.mat, c.mat) && ok;
+      ok = ocs_test_same_number(what + " tag", static_cast<long long>(parsed.tag),
                                 static_cast<long long>(c.tag)) && ok;
-      ok = ocs_test_same_number(what + " rid", static_cast<long long>(parsed->rid),
+      ok = ocs_test_same_number(what + " rid", static_cast<long long>(parsed.rid),
                                 static_cast<long long>(c.rid)) && ok;
    }
 
@@ -1034,12 +1027,12 @@ ocs_test_round_trip_mih() {
                                   cl_com_get_mih_mat_string(mat);
          std::vector<unsigned char> buffer(OCS_TEST_WRITE_BUFFER_SIZE, 0);
          const int written = ocs_xml_format_mih(buffer.data(), buffer.size(), 1, 2, df, mat, 3, 4);
-         std::unique_ptr<cl_com_MIH_t> parsed;
-         const int ret = cl_xml_parse_MIH(buffer.data(), static_cast<unsigned long>(written), parsed);
+         cl_com_MIH_t parsed;
+         const int ret = ocs_xml_parse_mih(buffer.data(), static_cast<unsigned long>(written), parsed);
          ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && ok;
-         ok = parsed != nullptr && ocs_test_same_number(what + " df", parsed->df, expected_df) &&
-              ocs_test_same_number(what + " mat", parsed->mat, expected_mat) && parsed->mid == 1 && parsed->dl == 2 &&
-              parsed->tag == 3 && parsed->rid == 4 && ok;
+         ok = ocs_test_same_number(what + " df", parsed.df, expected_df) &&
+              ocs_test_same_number(what + " mat", parsed.mat, expected_mat) && parsed.mid == 1 && parsed.dl == 2 &&
+              parsed.tag == 3 && parsed.rid == 4 && ok;
       }
    }
    return ok;
@@ -1070,25 +1063,24 @@ ocs_test_round_trip_cm() {
       ocs_test_write_cm(c, buffer, sizes);
       const std::string sent = ocs_test_sent(buffer, sizes).substr(sizes.gmsh_size);
       std::vector<unsigned char> copy = ocs_test_parse_copy(sent);
-      std::unique_ptr<cl_com_CM_t> parsed;
-      const int ret = cl_xml_parse_CM(copy.data(), sent.size(), parsed);
+      cl_com_CM_t parsed;
+      const int ret = ocs_xml_parse_cm(copy.data(), sent.size(), parsed);
       // undefined data format, connection type and autoclose are written as empty strings and refused
       const bool undefined = c.df == CL_CM_DF_UNDEFINED;
       ok = ocs_test_same_number(what + " ret", ret, undefined ? CL_RETVAL_UNKNOWN : CL_RETVAL_OK) && ok;
-      if (undefined || parsed == nullptr) {
-         ok = parsed != nullptr && ok;
+      if (undefined) {
          continue;
       }
       // ULONG_MAX is read back as ULONG_MAX
-      ok = ocs_test_same_text(what + " version", parsed->version.value_or("null"), "0.4") && ok;
-      ok = ocs_test_same_number(what + " df", parsed->df, c.df) && ok;
-      ok = ocs_test_same_number(what + " ct", parsed->ct, c.ct) && ok;
-      ok = ocs_test_same_number(what + " ac", parsed->ac, c.ac) && ok;
-      ok = ocs_test_same_number(what + " port", static_cast<long long>(parsed->port),
+      ok = ocs_test_same_text(what + " version", parsed.version.value_or("null"), "0.4") && ok;
+      ok = ocs_test_same_number(what + " df", parsed.df, c.df) && ok;
+      ok = ocs_test_same_number(what + " ct", parsed.ct, c.ct) && ok;
+      ok = ocs_test_same_number(what + " ac", parsed.ac, c.ac) && ok;
+      ok = ocs_test_same_number(what + " port", static_cast<long long>(parsed.port),
                                 static_cast<long long>(c.port)) && ok;
-      ok = ocs_test_same_endpoint(what + " dst", parsed->dst, ocs_test_endpoint(c.dst_host, c.dst_comp, c.dst_id)) &&
+      ok = ocs_test_same_endpoint(what + " dst", parsed.dst, ocs_test_endpoint(c.dst_host, c.dst_comp, c.dst_id)) &&
            ok;
-      ok = ocs_test_same_endpoint(what + " rdata", parsed->rdata,
+      ok = ocs_test_same_endpoint(what + " rdata", parsed.rdata,
                                   ocs_test_endpoint(c.rdata_host, c.rdata_comp, c.rdata_id)) && ok;
    }
    return ok;
@@ -1115,19 +1107,16 @@ ocs_test_round_trip_one_crm(const std::string &what, const char *status, const c
    ocs_test_write_crm(status, text, rdata, params, buffer, sizes);
    const std::string sent = ocs_test_sent(buffer, sizes).substr(sizes.gmsh_size);
    std::vector<unsigned char> copy = ocs_test_parse_copy(sent);
-   std::unique_ptr<cl_com_CRM_t> parsed;
-   const int ret = cl_xml_parse_CRM(copy.data(), sent.size(), parsed);
+   cl_com_CRM_t parsed;
+   const int ret = ocs_xml_parse_crm(copy.data(), sent.size(), parsed);
    bool ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK);
-   if (parsed == nullptr) {
-      return false;
-   }
-   ok = ocs_test_same_text(what + " version", parsed->version.value_or("null"), "0.3") && ok;
-   ok = ocs_test_same_number(what + " cs", parsed->cs_condition, cs) && ok;
-   ok = ocs_test_same_text(what + " text", parsed->cs_text.value_or("null"), text) && ok;
-   ok = ocs_test_same_endpoint(what + " rdata", parsed->rdata, expected_rdata) && ok;
-   ok = ocs_test_same_text(what + " params", parsed->params.value_or("null"),
+   ok = ocs_test_same_text(what + " version", parsed.version.value_or("null"), "0.3") && ok;
+   ok = ocs_test_same_number(what + " cs", parsed.cs_condition, cs) && ok;
+   ok = ocs_test_same_text(what + " text", parsed.cs_text.value_or("null"), text) && ok;
+   ok = ocs_test_same_endpoint(what + " rdata", parsed.rdata, expected_rdata) && ok;
+   ok = ocs_test_same_text(what + " params", parsed.params.value_or("null"),
                            expected_params == nullptr ? "null" : expected_params) && ok;
-   ok = ocs_test_same_text(what + " formats", parsed->formats, "not supported") && ok;
+   ok = ocs_test_same_text(what + " formats", parsed.formats, "not supported") && ok;
    return ok;
 }
 
@@ -1183,11 +1172,11 @@ ocs_test_round_trip_am() {
       int written = -1;
       const ocs::ByteBuffer payload = ocs_xml_format_am(c.mid, &written);
       std::vector<unsigned char> copy = ocs_test_parse_copy(std::string(payload.data(), written));
-      std::unique_ptr<cl_com_AM_t> parsed;
-      const int ret = cl_xml_parse_AM(copy.data(), static_cast<unsigned long>(written), parsed);
+      cl_com_AM_t parsed;
+      const int ret = ocs_xml_parse_am(copy.data(), static_cast<unsigned long>(written), parsed);
       ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && ok;
-      ok = parsed != nullptr && ocs_test_same_text(what + " version", parsed->version.value_or("null"), "0.1") &&
-           ocs_test_same_number(what + " mid", static_cast<long long>(parsed->mid), static_cast<long long>(c.mid)) &&
+      ok = ocs_test_same_text(what + " version", parsed.version.value_or("null"), "0.1") &&
+           ocs_test_same_number(what + " mid", static_cast<long long>(parsed.mid), static_cast<long long>(c.mid)) &&
            ok;
    }
    return ok;
@@ -1204,12 +1193,12 @@ ocs_test_round_trip_am() {
 template<typename T>
 static bool
 ocs_test_round_trip_version(const std::string &what, const ocs::ByteBuffer &payload,
-                            int (*parse)(unsigned char *, unsigned long, std::unique_ptr<T> &)) {
+                            int (*parse)(unsigned char *, unsigned long, T &)) {
    std::vector<unsigned char> copy = ocs_test_parse_copy(std::string(payload.data(), payload.size()));
-   std::unique_ptr<T> parsed;
+   T parsed;
    const int ret = parse(copy.data(), payload.size(), parsed);
-   return ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && parsed != nullptr &&
-          ocs_test_same_text(what + " version", parsed->version.value_or("null"), "0.1");
+   return ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) &&
+          ocs_test_same_text(what + " version", parsed.version.value_or("null"), "0.1");
 }
 
 /**
@@ -1242,22 +1231,18 @@ ocs_test_round_trip_sirm() {
       ocs_xml_format_sirm(c.in[0], c.in[1], c.in[2], c.in[3], c.in[4], c.in[5], c.in[6], c.info_in, payload,
                           &written);
       std::vector<unsigned char> copy = ocs_test_parse_copy(std::string(payload.data(), written));
-      std::unique_ptr<cl_com_SIRM_t> parsed;
-      const int ret = cl_xml_parse_SIRM(copy.data(), static_cast<unsigned long>(written), parsed);
+      cl_com_SIRM_t parsed;
+      const int ret = ocs_xml_parse_sirm(copy.data(), static_cast<unsigned long>(written), parsed);
       ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && ok;
-      if (parsed == nullptr) {
-         ok = false;
-         continue;
-      }
-      const unsigned long got[7] = {parsed->mid, parsed->starttime, parsed->runtime, parsed->application_messages_brm,
-                                    parsed->application_messages_bwm, parsed->application_connections_noc,
-                                    parsed->application_status};
+      const unsigned long got[7] = {parsed.mid, parsed.starttime, parsed.runtime, parsed.application_messages_brm,
+                                    parsed.application_messages_bwm, parsed.application_connections_noc,
+                                    parsed.application_status};
       for (std::size_t i = 0; i < 7; ++i) {
          ok = ocs_test_same_number(what + " value " + std::to_string(i), static_cast<long long>(got[i]),
                                    static_cast<long long>(c.values[i])) && ok;
       }
-      ok = ocs_test_same_text(what + " version", parsed->version.value_or("null"), "0.1") && ok;
-      ok = ocs_test_same_text(what + " info", parsed->info.value_or("null"), c.info) && ok;
+      ok = ocs_test_same_text(what + " version", parsed.version.value_or("null"), "0.1") && ok;
+      ok = ocs_test_same_text(what + " info", parsed.info.value_or("null"), c.info) && ok;
    }
    return ok;
 }
@@ -1302,9 +1287,9 @@ test_round_trip() {
              "unchanged", ocs_test_round_trip_crm());
    CHECK(35, "COMM-XML: AM round trip", ocs_test_round_trip_am());
    CHECK(36, "COMM-XML: SIM, CCM and CCRM round trip",
-         ocs_test_round_trip_version<cl_com_SIM_t>("SIM", ocs_xml_format_sim(), cl_xml_parse_SIM) &&
-         ocs_test_round_trip_version<cl_com_CCM_t>("CCM", ocs_xml_format_ccm(), cl_xml_parse_CCM) &&
-         ocs_test_round_trip_version<cl_com_CCRM_t>("CCRM", ocs_xml_format_ccrm(), cl_xml_parse_CCRM));
+         ocs_test_round_trip_version<cl_com_SIM_t>("SIM", ocs_xml_format_sim(), ocs_xml_parse_sim) &&
+         ocs_test_round_trip_version<cl_com_CCM_t>("CCM", ocs_xml_format_ccm(), ocs_xml_parse_ccm) &&
+         ocs_test_round_trip_version<cl_com_CCRM_t>("CCRM", ocs_xml_format_ccrm(), ocs_xml_parse_ccrm));
    CHECK(37, "COMM-XML: SIRM round trip, the info unescaped", ocs_test_round_trip_sirm());
 }
 
@@ -1394,7 +1379,7 @@ int main(int argc, char *argv[]) {
 
    int ret = ocs::module_test::run(argc, argv, {
       {"XML-01", "version attribute of a commlib message",
-       "cl_xml_parse_CM() extracts a well-formed version attribute unchanged",
+       "ocs_xml_parse_cm() extracts a well-formed version attribute unchanged",
        {"parse a CM message with <port> and version=\"9.0\""},
        "the parsed version is \"9.0\"",
        {}, {1}, test_valid_version},
@@ -1406,12 +1391,12 @@ int main(int argc, char *argv[]) {
        "the parser returns CL_RETVAL_UNKNOWN without a crash and yields no version",
        {}, {2, 3}, test_version_at_buffer_end},
       {"XML-03", "id of an acknowledgement (CS-3445)",
-       "cl_xml_parse_AM() reads back the id of the acknowledged message with all its digits",
+       "ocs_xml_parse_am() reads back the id of the acknowledged message with all its digits",
        {"format AMs for the ids 1, 47, 4711 and 4294967295 as the commlib sends them", "parse them"},
        "every parsed id equals the id that was formatted",
        {}, {4, 5, 6, 7}, test_am_mid},
       {"XML-04", "endpoint fields of a connect message (CS-3574)",
-       "cl_xml_parse_CM() reads host, component name and id of both endpoints exactly and refuses a field longer "
+       "ocs_xml_parse_cm() reads host, component name and id of both endpoints exactly and refuses a field longer "
        "than a host name may be",
        {"format CMs as the commlib sends them: short names, a host of ENDPOINT_MAX_NAME_LENGTH characters, a host and "
         "a component name of 300 characters", "the longest host and one name longer, made of escaped characters",
@@ -1420,7 +1405,7 @@ int main(int argc, char *argv[]) {
        "refused",
        {}, {8, 9, 10, 11, 42, 43}, test_cm_field_length},
       {"XML-05", "fields of a connect response (CS-3574)",
-       "cl_xml_parse_CRM() keeps parameters of any length and refuses a host longer than a host name may be",
+       "ocs_xml_parse_crm() keeps parameters of any length and refuses a host longer than a host name may be",
        {"format a CRM with parameters of more than 254 characters", "format a CRM with a host of 300 characters",
         "parse them", "parse a CRM starting with </params> flush against an unmapped guard page"},
        "the parameters and the endpoint come back exactly, the CRM with the long host is refused, a CRM starting "

@@ -3809,7 +3809,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
       }
 
       if (message->message_state == CL_MS_RCV_MIH) {
-         std::unique_ptr<cl_com_MIH_t> mih_message;
+         cl_com_MIH_t mih_message;   // a stack value: no allocation per received message
          DPRINTF_LAYER(COMMD_LAYER, "CL_MS_RCV_MIH");
          size = connection->read_gmsh_header->dl -
                 (connection->data_read_buffer_pos - connection->data_read_buffer_processed);
@@ -3843,8 +3843,8 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
          }
          connection->statistic->real_bytes_received =
                  connection->statistic->real_bytes_received + connection->data_read_buffer_pos;
-         return_value = cl_xml_parse_MIH(&(connection->data_read_buffer[(connection->data_read_buffer_processed)]),
-                                         connection->read_gmsh_header->dl, mih_message);
+         return_value = ocs_xml_parse_mih(&(connection->data_read_buffer[(connection->data_read_buffer_processed)]),
+                                          connection->read_gmsh_header->dl, mih_message);
 
          if (return_value != CL_RETVAL_OK) {
             received_list_lock.unlock();
@@ -3852,18 +3852,17 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                received_queue_lock.unlock();
                messages_ready_lock.unlock();
             }
-            DPRINTF_LAYER(COMMD_LAYER, "cl_xml_parse_MIH returned %s", cl_get_error_text(return_value));
+            DPRINTF_LAYER(COMMD_LAYER, "ocs_xml_parse_mih returned %s", cl_get_error_text(return_value));
             return return_value;
          }
 
          /* TODO: check version */
-         message->message_id = mih_message->mid;
-         message->message_length = mih_message->dl;
-         message->message_df = mih_message->df;
-         message->message_mat = mih_message->mat;
-         message->message_tag = mih_message->tag;
-         message->message_response_id = mih_message->rid;
-         mih_message.reset();
+         message->message_id = mih_message.mid;
+         message->message_length = mih_message.dl;
+         message->message_df = mih_message.df;
+         message->message_mat = mih_message.mat;
+         message->message_tag = mih_message.tag;
+         message->message_response_id = mih_message.rid;
          // A zero length payload is refused as before, when a 0 byte allocation returned nullptr; no sender makes one.
          // The size is the one the peer announced (up to CL_DEFINE_MAX_MESSAGE_LENGTH): out of memory closes this
          // connection instead of ending the daemon (CS-3262). The message stays in the received list in state
@@ -3972,11 +3971,6 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
 #endif /* CL_DO_SEND_ACK_AT_COMMLIB_LAYER */
 
       if (message->message_state == CL_MS_PROTOCOL) {
-         std::unique_ptr<cl_com_AM_t> ack_message;
-         std::unique_ptr<cl_com_SIM_t> sim_message;
-         std::unique_ptr<cl_com_SIRM_t> sirm_message;
-         std::unique_ptr<cl_com_CCM_t> ccm_message;
-         std::unique_ptr<cl_com_CCRM_t> ccrm_message;
          cl_com_message_t *sent_message = nullptr;
          unsigned long run_time = 0;
 
@@ -3994,8 +3988,10 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                }
                cl_com_add_debug_message(connection, nullptr, message);
 
-               return_value = cl_xml_parse_SIM(reinterpret_cast<unsigned char *>(message->payload.data()),
-                                               message->payload.size(), sim_message);
+               // the SIM carries nothing but its version, it is parsed to check its form
+               cl_com_SIM_t sim_message;
+               return_value = ocs_xml_parse_sim(reinterpret_cast<unsigned char *>(message->payload.data()),
+                                                message->payload.size(), sim_message);
                if (return_value != CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                   return return_value;
@@ -4036,7 +4032,6 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                   cl_commlib_send_sirm_message(connection, message, 0, 0, 0, 0, 0, 0, "get status info error");
                }
                cl_com_free_message(&message);
-               sim_message.reset();
                return CL_RETVAL_OK;
             }
             case CL_MIH_DF_SIRM: {
@@ -4051,8 +4046,10 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                }
                cl_com_add_debug_message(connection, nullptr, message);
 
-               return_value = cl_xml_parse_SIRM(reinterpret_cast<unsigned char *>(message->payload.data()),
-                                                message->payload.size(), sirm_message);
+               // allocated once and parsed into, it is handed on to the SIM message it answers
+               auto sirm_message = std::make_unique<cl_com_SIRM_t>();
+               return_value = ocs_xml_parse_sirm(reinterpret_cast<unsigned char *>(message->payload.data()),
+                                                 message->payload.size(), *sirm_message);
                if (return_value != CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                   return return_value;
@@ -4088,8 +4085,9 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                }
                cl_com_add_debug_message(connection, nullptr, message);
 
-               return_value = cl_xml_parse_AM(reinterpret_cast<unsigned char *>(message->payload.data()),
-                                              message->payload.size(), ack_message);
+               cl_com_AM_t ack_message;
+               return_value = ocs_xml_parse_am(reinterpret_cast<unsigned char *>(message->payload.data()),
+                                               message->payload.size(), ack_message);
                if (return_value != CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                   return return_value;
@@ -4099,18 +4097,17 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                /* set ack flag for sent message with ack id from send_message_list */
                ocs::comm::MessageList::Lock send_list_lock = connection->send_message_list->lock();
                // only the message the ACK answers; before CS-3262 an unknown id hit the last message of the list
-               sent_message = ocs_commlib_find_sent_message(connection, send_list_lock, ack_message->mid);
+               sent_message = ocs_commlib_find_sent_message(connection, send_list_lock, ack_message.mid);
                if (sent_message == nullptr) {
-                  DPRINTF_LAYER(COMMD_LAYER, "got ACK message for unexpected message id %d", (int) ack_message->mid);
+                  DPRINTF_LAYER(COMMD_LAYER, "got ACK message for unexpected message id %d", (int) ack_message.mid);
                } else {
-                  DPRINTF_LAYER(COMMD_LAYER, "got ACK message for message id %d", (int) ack_message->mid);
+                  DPRINTF_LAYER(COMMD_LAYER, "got ACK message for message id %d", (int) ack_message.mid);
                   sent_message->message_ack_flag = 1;
                }
                send_list_lock.unlock();
 
 
                cl_com_free_message(&message);
-               ack_message.reset();
                return CL_RETVAL_OK;
             }
             case CL_MIH_DF_CCM: {
@@ -4125,8 +4122,10 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                }
                cl_com_add_debug_message(connection, nullptr, message);
 
-               return_value = cl_xml_parse_CCM(reinterpret_cast<unsigned char *>(message->payload.data()),
-                                               message->payload.size(), ccm_message);
+               // the CCM carries nothing but its version, it is parsed to check its form
+               cl_com_CCM_t ccm_message;
+               return_value = ocs_xml_parse_ccm(reinterpret_cast<unsigned char *>(message->payload.data()),
+                                                message->payload.size(), ccm_message);
                if (return_value != CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                   return return_value;
@@ -4167,7 +4166,6 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                                 "expected state: %s", cl_com_get_connection_state(connection));
                }
                cl_com_free_message(&message);
-               ccm_message.reset();
                return CL_RETVAL_OK;
             }
             case CL_MIH_DF_CCRM: {
@@ -4183,8 +4181,10 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                }
                cl_com_add_debug_message(connection, nullptr, message);
 
-               return_value = cl_xml_parse_CCRM(reinterpret_cast<unsigned char *>(message->payload.data()),
-                                                message->payload.size(), ccrm_message);
+               // the CCRM carries nothing but its version, it is parsed to check its form
+               cl_com_CCRM_t ccrm_message;
+               return_value = ocs_xml_parse_ccrm(reinterpret_cast<unsigned char *>(message->payload.data()),
+                                                 message->payload.size(), ccrm_message);
                if (return_value != CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                   return return_value;
@@ -4205,7 +4205,6 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                }
 
                cl_com_free_message(&message);
-               ccrm_message.reset();
                return CL_RETVAL_OK;
             }
             default: {

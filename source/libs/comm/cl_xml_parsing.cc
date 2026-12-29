@@ -708,25 +708,6 @@ int ocs_xml_parse_cm(unsigned char *buffer, unsigned long buffer_length, cl_com_
    return CL_RETVAL_OK;
 }
 
-/** @brief Parse a CM into a newly allocated message
- *
- * A bridge to ocs_xml_parse_cm() for the callers that still own the message through a `std::unique_ptr`.
- *
- * @param buffer the received bytes
- * @param buffer_length how many
- * @param message must be empty; receives the parsed message, also when the parse fails after the parameter check,
- *        and is then possibly partly filled
- * @return #CL_RETVAL_PARAMS for no buffer or a set @p message, which is then left untouched, else what
- *         ocs_xml_parse_cm() returns
- */
-int cl_xml_parse_CM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_CM_t> &message) {
-   if (buffer == nullptr || message != nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   message = std::make_unique<cl_com_CM_t>();
-   return ocs_xml_parse_cm(buffer, buffer_length, *message);
-}
-
 /** @brief Parse a service's connect answer out of a buffer
  *
  * The status text, the host and component name of `rdata` and the parameters are unescaped (CS-3743); the
@@ -901,25 +882,6 @@ int ocs_xml_parse_crm(unsigned char *buffer, unsigned long buffer_length, cl_com
 #endif
 
    return CL_RETVAL_OK;
-}
-
-/** @brief Parse a CRM into a newly allocated message
- *
- * A bridge to ocs_xml_parse_crm() for the callers that still own the message through a `std::unique_ptr`.
- *
- * @param buffer the received bytes
- * @param buffer_length how many
- * @param message must be empty; receives the parsed message, also when the parse fails after the parameter check,
- *        and is then possibly partly filled
- * @return #CL_RETVAL_PARAMS for no buffer or a set @p message, which is then left untouched, else what
- *         ocs_xml_parse_crm() returns
- */
-int cl_xml_parse_CRM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_CRM_t> &message) {
-   if (buffer == nullptr || message != nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   message = std::make_unique<cl_com_CRM_t>();
-   return ocs_xml_parse_crm(buffer, buffer_length, *message);
 }
 
 /** @brief Test whether the tag starting at @p start contains "version".
@@ -1142,25 +1104,6 @@ int ocs_xml_parse_mih(unsigned char *buffer, unsigned long buffer_length, cl_com
    return CL_RETVAL_OK;
 }
 
-/** @brief Parse a MIH into a newly allocated message
- *
- * A bridge to ocs_xml_parse_mih() for the callers that still own the message through a `std::unique_ptr`.
- *
- * @param buffer the received bytes
- * @param buffer_length how many
- * @param message must be empty; receives the parsed message, also when the parse fails after the parameter check,
- *        and is then possibly partly filled
- * @return #CL_RETVAL_PARAMS for no buffer or a set @p message, which is then left untouched, else what
- *         ocs_xml_parse_mih() returns
- */
-int cl_xml_parse_MIH(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_MIH_t> &message) {
-   if (buffer == nullptr || message != nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   message = std::make_unique<cl_com_MIH_t>();
-   return ocs_xml_parse_mih(buffer, buffer_length, *message);
-}
-
 /** @brief Parse a status answer out of a buffer
  * @param buffer the received bytes
  * @param buffer_length how many
@@ -1362,25 +1305,6 @@ int ocs_xml_parse_sirm(unsigned char *buffer, unsigned long buffer_length, cl_co
    return CL_RETVAL_OK;
 }
 
-/** @brief Parse a SIRM into a newly allocated message
- *
- * A bridge to ocs_xml_parse_sirm() for the callers that still own the message through a `std::unique_ptr`.
- *
- * @param buffer the received bytes
- * @param buffer_length how many
- * @param message must be empty; receives the parsed message, also when the parse fails after the parameter check,
- *        and is then possibly partly filled
- * @return #CL_RETVAL_PARAMS for no buffer or a set @p message, which is then left untouched, else what
- *         ocs_xml_parse_sirm() returns
- */
-int cl_xml_parse_SIRM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_SIRM_t> &message) {
-   if (buffer == nullptr || message != nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   message = std::make_unique<cl_com_SIRM_t>();
-   return ocs_xml_parse_sirm(buffer, buffer_length, *message);
-}
-
 /** @brief Parse an acknowledgement out of a buffer
  *
  * The id of the acknowledged message is the text between `<mid>` and `</mid>`. Until CS-3445 the parser cut off
@@ -1474,25 +1398,6 @@ int ocs_xml_parse_am(unsigned char *buffer, unsigned long buffer_length, cl_com_
 
 }
 
-/** @brief Parse an AM into a newly allocated message
- *
- * A bridge to ocs_xml_parse_am() for the callers that still own the message through a `std::unique_ptr`.
- *
- * @param buffer the received bytes
- * @param buffer_length how many
- * @param message must be empty; receives the parsed message, also when the parse fails after the parameter check,
- *        and is then possibly partly filled
- * @return #CL_RETVAL_PARAMS for no buffer or a set @p message, which is then left untouched, else what
- *         ocs_xml_parse_am() returns
- */
-int cl_xml_parse_AM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_AM_t> &message) {
-   if (buffer == nullptr || message != nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   message = std::make_unique<cl_com_AM_t>();
-   return ocs_xml_parse_am(buffer, buffer_length, *message);
-}
-
 /** @brief Parse a close request out of a buffer
  * @param buffer the received bytes
  * @param buffer_length how many
@@ -1554,25 +1459,6 @@ int ocs_xml_parse_ccm(unsigned char *buffer, unsigned long buffer_length, cl_com
    DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(ocs_xml_text(message.version)));
 #endif
    return CL_RETVAL_OK;
-}
-
-/** @brief Parse a CCM into a newly allocated message
- *
- * A bridge to ocs_xml_parse_ccm() for the callers that still own the message through a `std::unique_ptr`.
- *
- * @param buffer the received bytes
- * @param buffer_length how many
- * @param message must be empty; receives the parsed message, also when the parse fails after the parameter check,
- *        and is then possibly partly filled
- * @return #CL_RETVAL_PARAMS for no buffer or a set @p message, which is then left untouched, else what
- *         ocs_xml_parse_ccm() returns
- */
-int cl_xml_parse_CCM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_CCM_t> &message) {
-   if (buffer == nullptr || message != nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   message = std::make_unique<cl_com_CCM_t>();
-   return ocs_xml_parse_ccm(buffer, buffer_length, *message);
 }
 
 /** @brief Parse a close answer out of a buffer
@@ -1641,25 +1527,6 @@ int ocs_xml_parse_ccrm(unsigned char *buffer, unsigned long buffer_length, cl_co
    return CL_RETVAL_OK;
 }
 
-/** @brief Parse a CCRM into a newly allocated message
- *
- * A bridge to ocs_xml_parse_ccrm() for the callers that still own the message through a `std::unique_ptr`.
- *
- * @param buffer the received bytes
- * @param buffer_length how many
- * @param message must be empty; receives the parsed message, also when the parse fails after the parameter check,
- *        and is then possibly partly filled
- * @return #CL_RETVAL_PARAMS for no buffer or a set @p message, which is then left untouched, else what
- *         ocs_xml_parse_ccrm() returns
- */
-int cl_xml_parse_CCRM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_CCRM_t> &message) {
-   if (buffer == nullptr || message != nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   message = std::make_unique<cl_com_CCRM_t>();
-   return ocs_xml_parse_ccrm(buffer, buffer_length, *message);
-}
-
 /** @brief Parse a status request out of a buffer
  * @param buffer the received bytes
  * @param buffer_length how many
@@ -1720,25 +1587,6 @@ int ocs_xml_parse_sim(unsigned char *buffer, unsigned long buffer_length, cl_com
    DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(ocs_xml_text(message.version)));
 #endif
    return CL_RETVAL_OK;
-}
-
-/** @brief Parse a SIM into a newly allocated message
- *
- * A bridge to ocs_xml_parse_sim() for the callers that still own the message through a `std::unique_ptr`.
- *
- * @param buffer the received bytes
- * @param buffer_length how many
- * @param message must be empty; receives the parsed message, also when the parse fails after the parameter check,
- *        and is then possibly partly filled
- * @return #CL_RETVAL_PARAMS for no buffer or a set @p message, which is then left untouched, else what
- *         ocs_xml_parse_sim() returns
- */
-int cl_xml_parse_SIM(unsigned char *buffer, unsigned long buffer_length, std::unique_ptr<cl_com_SIM_t> &message) {
-   if (buffer == nullptr || message != nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   message = std::make_unique<cl_com_SIM_t>();
-   return ocs_xml_parse_sim(buffer, buffer_length, *message);
 }
 
 /**
