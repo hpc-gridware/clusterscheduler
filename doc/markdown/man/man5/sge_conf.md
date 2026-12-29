@@ -624,6 +624,10 @@ the host group of the rule a member of that host group, or describe the hosts th
 Cluster Scheduler only), see xxqs_name_sxx_hostgroup(5). A host which an administrator adds to the execution host
 list before it registers for the first time is not removed automatically.
 
+Host groups and cluster queues which contain the host only through *@exec_hosts* or a *host:* pattern do not keep it
+from being removed. A cluster queue whose *hostlist* names the host itself does: the host then stays in the cluster
+and in its host groups, and the removal is not attempted again until the master daemon is restarted.
+
 The time is counted from the moment the host becomes unknown, which the master daemon notices after *max_unheard*,
 and the hosts are checked once a minute. The whole span between the last contact and the removal of a host is
 therefore *max_unheard* plus this time plus up to a minute. While the automatic removal is switched on, every check

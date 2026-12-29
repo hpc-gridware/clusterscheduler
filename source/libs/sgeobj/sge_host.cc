@@ -40,8 +40,11 @@
  *
  * @see sge_host.h
  */
+#include <algorithm>
 #include <cstring>
+#include <set>
 #include <string>
+#include <vector>
 
 #include "comm/commlib.h"
 
@@ -279,62 +282,60 @@ bool host_is_configured_submit_host(const char *hostname) {
 }
 
 /**
- * @brief Reference other than @exec_hosts?
+ * @brief Does a host list name a host by some route other than `@exec_hosts`?
  *
- * CS-2438 chunk 7. Resolves a cluster queue's host list with the reserved
- * "@exec_hosts" entry taken out, and reports whether the host is still
- * reached.
- * This is what makes an exec host deletable again. @exec_hosts mirrors the
- * execution host list, so every exec host is in it by definition; a queue
- * that names @exec_hosts therefore has a queue instance on every exec host,
- * and counting those instances as references would make every exec host
- * permanently undeletable -- the very outcome chunk 1a avoided for the host
- * group check, reintroduced through the queue instances instead.
- * A queue instance that exists ONLY because of @exec_hosts is not somebody's
- * configuration naming this host. Removing the exec host removes it from
- * @exec_hosts, and the (empty) queue instance goes with it, which is what
- * host_sync_exec_hostgroup() drives through the cqueue machinery.
- * The boundary is the one chunk 1a already drew: a USER group that references
- * @exec_hosts still counts. Only the queue's own direct "@exec_hosts" entry
- * is filtered, because a user group naming it really is configuration the
- * administrator wrote and can edit.
+ * Walks the list and the host groups it references, at any depth. Two kinds of members name no host and are
+ * skipped:
+ * - `@exec_hosts` mirrors the execution host list, so every execution host is in it by definition. Counting it would
+ *   make every execution host undeletable as soon as a queue or a host group references it (CS-2438, CS-3745).
+ * - A matcher describes a set, and a host leaving that set is what the set is for (CS-2680).
  *
- * @param cqueue CQ object
+ * In both cases the host drops out by itself once it is deleted, and the queue instances it had only because of that
+ * go with it, see host_sync_exec_hostgroup().
+ *
+ * @param href_list HR list, may be an empty handle
+ * @param list_name name of the host group the list belongs to
  * @param hostname host being deleted
  * @param hgrp_list HGRP master list
+ * @param leaving_groups names of the host groups the caller takes the host out of before it deletes the host, their
+ *        own entry for it does not count; or nullptr
+ * @param visited in-out: names of the host groups already walked without finding the host
  *
- * @return true if the queue reaches the host by some route other than the reserved group, i.e. the reference is
- *         real and must block deletion
+ * @return true if the host is named, i.e. the reference is real and must block the deletion
  */
 static bool
-cqueue_reaches_host_without_exec_hosts(const ocs::tom::ConstElement<ocs::tom::CQ> cqueue, const char *hostname,
-                                       const ocs::tom::ConstList<ocs::tom::HGRP> hgrp_list) {
+ocs_host_list_names_host(const ocs::tom::ConstList<ocs::tom::HR> href_list, const char *list_name,
+                         const char *hostname, const ocs::tom::ConstList<ocs::tom::HGRP> hgrp_list,
+                         const std::vector<std::string> *leaving_groups, std::set<std::string> &visited) {
    DENTER(TOP_LAYER);
 
-   const auto cq_hostlist = cqueue_get_hostlist(cqueue, hgrp_list);
-   // created by the first entry that passes the filter, so that no entry leaves it empty as before
-   ocs::tom::ListPtr<ocs::tom::HR> filtered;
-   bool reaches = false;
+   const bool is_leaving = leaving_groups != nullptr &&
+                           std::ranges::find(*leaving_groups, list_name) != leaving_groups->end();
 
-   for (const auto href : cq_hostlist) {
-      const char *entry = href.get<HR_name>();
+   if (!is_leaving && href_list_locate(href_list, hostname)) {
+      DRETURN(true);
+   }
 
-      if (entry == nullptr || strcmp(entry, EXEC_HOSTGROUP) == 0) {
+   for (const auto href : href_list) {
+      const char *name = href.get<HR_name>();
+
+      if (!ocs::is_hgroup_name(name) || hgroup_is_system_maintained(name)) {
          continue;
       }
-      ocs_href_list_emplace(filtered, entry);
-   }
+      const auto hgroup = hgrp_list.find_first<HGRP_name>(ocs::tom::Host(name));
 
-   if (filtered) {
-      ocs::tom::ListPtr<ocs::tom::HR> resolved;
-      const bool found = href_list_find_all_references(*filtered, nullptr, hgrp_list, &resolved, nullptr);
+      if (hgroup) {
+         const char *group_name = hgroup.get<HGRP_name>();
 
-      if (found) {
-         reaches = static_cast<bool>(resolved->find_first<HR_name>(ocs::tom::Host(hostname)));
+         if (visited.insert(group_name).second &&
+             ocs_host_list_names_host(hgroup.get<HGRP_host_list>(), group_name, hostname, hgrp_list,
+                                      leaving_groups, visited)) {
+            DRETURN(true);
+         }
       }
    }
 
-   DRETURN(reaches);
+   DRETURN(false);
 }
 
 /**
@@ -345,22 +346,29 @@ cqueue_reaches_host_without_exec_hosts(const ocs::tom::ConstElement<ocs::tom::CQ
  * If this is the case than a corresponding message will be added
  * to the "answer_list".
  *
+ * A host which is reached only through `@exec_hosts` or a matcher is not referenced, see
+ * ocs_host_list_names_host().
+ *
  * @param host EH object, may be an empty handle
  * @param answer_list AN list
  * @param queue_list CQ list, may be an empty handle
  * @param hgrp_list HGRP list (Master list), may be an empty handle
+ * @param leaving_groups names of the host groups the caller takes the host out of before it deletes the host, as
+ *        stored in the host groups; their own entry for the host is no reference. nullptr if there are none
  *
  * @return true if the host is referenced, else false
  */
 bool host_is_referenced(const ocs::tom::ConstElement<ocs::tom::EH> host, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                         const ocs::tom::ConstList<ocs::tom::CQ> queue_list,
-                        const ocs::tom::ConstList<ocs::tom::HGRP> hgrp_list) {
+                        const ocs::tom::ConstList<ocs::tom::HGRP> hgrp_list,
+                        const std::vector<std::string> *leaving_groups) {
    DENTER(TOP_LAYER);
 
    bool ret = false;
 
    if (host) {
       const char *hostname = host.get<EH_name>().c_str();
+      std::set<std::string> visited;
 
       /* look at all the queue instances and figure out, if one still references
          the host we are looking for */
@@ -371,12 +379,12 @@ bool host_is_referenced(const ocs::tom::ConstElement<ocs::tom::EH> host, ocs::to
             const char *queuename = cqueue.get<CQ_name>();
 
             /*
-             * CS-2438: a queue instance that exists only because the queue names
-             * the reserved @exec_hosts group is not a reference the administrator
-             * can remove -- the group is system-maintained. Deleting the exec host
-             * takes it out of @exec_hosts and the empty instance goes with it.
+             * A queue instance the queue has only through @exec_hosts or a matcher is not a reference the
+             * administrator could remove. It goes with the host.
              */
-            if (!cqueue_reaches_host_without_exec_hosts(cqueue, hostname, hgrp_list)) {
+            if (!ocs_host_list_names_host(cqueue_get_hostlist(cqueue, hgrp_list),
+                                          ocs_hgroup_queue_group_name(queuename).c_str(), hostname, hgrp_list,
+                                          leaving_groups, visited)) {
                continue;
             }
 
@@ -409,9 +417,9 @@ bool host_is_referenced(const ocs::tom::ConstElement<ocs::tom::EH> host, ocs::to
              *     every exec host by definition; counting it would make every
              *     exec host permanently undeletable.
              *
-             * A USER group that references a reserved group still counts -- that
-             * really is someone's configuration naming this host, and they can
-             * edit it.
+             * That is about the reserved groups themselves. A user group that references @admin_hosts or
+             * @submit_hosts still counts -- that is someone's configuration naming this host, and they can edit
+             * it. One that references @exec_hosts does not (CS-3745): it follows the execution host list.
              */
             if (hgroup_is_reserved(hgrp_name)) {
                continue;
@@ -420,33 +428,17 @@ bool host_is_referenced(const ocs::tom::ConstElement<ocs::tom::EH> host, ocs::to
             /*
              * CS-2677: a queue host group is not a third party naming this host
              * -- it IS the host list of its cluster queue, and the loop over the
-             * queues above has already judged it, with the "@exec_hosts" filter
-             * CS-2438 requires (cqueue_reaches_host_without_exec_hosts()).
-             * Counting it again here would undo that: a queue whose host list is
-             * the reserved group reaches every exec host, so every exec host
-             * would be undeletable -- exactly the outcome that filter exists to
-             * prevent, reintroduced through the group the queue now owns.
+             * queues above has already judged it, but only for queues with an
+             * instance on the host.
              */
             if (hgroup_is_queue_group(hgrp_name)) {
                continue;
             }
 
-            /*
-             * CS-2680. Resolved WITHOUT expanding matchers, and that is the
-             * whole point of this call. The question here is whether somebody's
-             * configuration *names* this host, so that deleting it would leave a
-             * member pointing at nothing. A matcher names nothing -- it describes
-             * a set, and a host leaving that set is what the set is for.
-             *
-             * Expanding here would make every host a matcher happens to capture
-             * permanently undeletable, which is the same trap the reserved groups
-             * are skipped for above, and it would break the second half of the
-             * requirement this feature exists for: an elastically provisioned
-             * node has to be able to disappear again.
-             */
-            ocs::tom::ListPtr<ocs::tom::HR> host_list;
-            hgroup_find_all_references(hgrp_elem, nullptr, hgrp_list, &host_list, nullptr, nullptr, false);
-            if (host_list->find_first<HR_name>(ocs::tom::Host(hostname))) {
+            /* a group walked before did not name the host, or we would not be here */
+            if (visited.insert(hgrp_name).second &&
+                ocs_host_list_names_host(hgrp_elem.get<HGRP_host_list>(), hgrp_name, hostname, hgrp_list,
+                                         leaving_groups, visited)) {
                answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
                                        MSG_HOSTREFINHGRP_SS, hostname, hgrp_name);
 

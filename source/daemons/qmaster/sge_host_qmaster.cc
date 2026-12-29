@@ -56,6 +56,7 @@
 
 #include "sgeobj/ocs_AutoAddHosts.h"
 #include "sgeobj/ocs_DataStore.h"
+#include "sgeobj/ocs_Matcher.h"
 #include "sgeobj/ocs_Session.h"
 #include "sgeobj/ocs_TopologyString.h"
 #include "sgeobj/sge_conf.h"
@@ -898,6 +899,20 @@ host_sync_exec_hostgroup(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitor
       ret &= hgroup_find_all_referencees(hgrp, &answer_list, master_hgroup_list, &occupant_groups);
    }
 
+   /* ... and the groups with a matcher that captures one of the changed hosts, plus everything above them: a matcher
+    * is resolved against the execution hosts, so its hosts change although nothing references @exec_hosts (CS-3745) */
+   for (const auto hgroup : master_hgroup_list) {
+      const ocs::tom::ConstList<ocs::tom::HR> members = hgroup.get<HGRP_host_list>();
+      ocs::tom::ListPtr<ocs::tom::HR> captured;
+
+      ret &= ocs::Matcher::expand(members, add_hosts.get(), captured, &answer_list);
+      ret &= ocs::Matcher::expand(members, rem_hosts.get(), captured, &answer_list);
+      if (ret && captured) {
+         ret &= href_list_add(occupant_groups, &answer_list, hgroup.get<HGRP_name>());
+         ret &= hgroup_find_all_referencees(hgroup, &answer_list, master_hgroup_list, &occupant_groups);
+      }
+   }
+
    const auto master_cqueue_list = ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>();
 
    for (const auto cqueue : master_cqueue_list) {
@@ -924,11 +939,27 @@ host_sync_exec_hostgroup(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitor
       wanted = hgrp.exchange<HGRP_host_list>(std::move(wanted));
 
       if (ret) {
+         ocs::tom::ListPtr<ocs::tom::HR> reached_rem_hosts;
+         ocs::tom::ListPtr<ocs::tom::HR> reached_add_hosts;
+
+         /* only the changed hosts this queue reaches count: @exec_hosts reaches all of them, a matcher does not */
+         ret &= href_list_compare(rem_hosts.get(), &answer_list, before_mod_list.get(), nullptr,
+                                  nullptr, &reached_rem_hosts, nullptr);
+         ret &= href_list_compare(add_hosts.get(), &answer_list, after_mod_list.get(), nullptr,
+                                  nullptr, &reached_add_hosts, nullptr);
+
+         /* A queue that reaches none of them is left alone. Which value an attribute has for a host, and whether it is
+          * ambiguous, depends on the host groups containing that host, and only the changed hosts joined or left one.
+          * A queue that reaches one by another route is still refreshed, its values for that host can change. */
+         if (ret && !reached_rem_hosts && !reached_add_hosts) {
+            continue;
+         }
+
          /* a host this queue keeps reaching by another route is not really lost,
           * and one it already reached is not really gained */
-         ret &= href_list_compare(rem_hosts.get(), &answer_list, after_mod_list.get(), &real_rem_hosts,
+         ret &= href_list_compare(reached_rem_hosts.get(), &answer_list, after_mod_list.get(), &real_rem_hosts,
                                   nullptr, nullptr, nullptr);
-         ret &= href_list_compare(add_hosts.get(), &answer_list, before_mod_list.get(), &real_add_hosts,
+         ret &= href_list_compare(reached_add_hosts.get(), &answer_list, before_mod_list.get(), &real_add_hosts,
                                   nullptr, nullptr, nullptr);
       }
 
@@ -1827,45 +1858,32 @@ host_add_to_hgroup(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const char *h
    DRETURN(ret);
 }
 
-/** @brief Takes a host out of every host group which names it
+/** @brief The host groups the automatic removal takes a host out of
  *
- * The host group itself is kept even when it becomes empty: an administrator may have built
- * cluster queues on it, and those would lose their configuration with it.
+ * These are all host groups which name the host themselves, including `@admin_hosts` and `@submit_hosts`: an
+ * AUTO_ADD_HOSTS rule can name them, and an entry left behind would give its rights to whichever host gets the name
+ * next (CS-3744). Left out are:
+ * - `@exec_hosts`: it mirrors the execution host list and nobody may write it. The caller rebuilds it once the host
+ *   is deleted.
+ * - `@admin_hosts`, but only for the host the master daemon runs on: that host has to stay a member, and trying to
+ *   take it out would be refused and keep the execution host from being removed.
+ * - the host groups of the cluster queues: a queue whose host list names the host is configuration of an
+ *   administrator, and it blocks the removal like it blocks "qconf -de".
  *
- * Two host groups are left alone:
- * - `@exec_hosts` mirrors the execution host list and nobody may write it. The caller rebuilds it
- *   once the host is deleted.
- * - `@admin_hosts`, but only for the host the master daemon runs on: that host has to stay a member,
- *   and trying to take it out would be refused and keep the execution host from being removed.
- *
- * Every other entry goes, including the ones in `@admin_hosts` and `@submit_hosts`: an AUTO_ADD_HOSTS
- * rule can name them, and an entry left behind would give its rights to whichever host gets the name
- * next (CS-3744).
- *
- * @param packet the GDI packet of the request
- * @param task the GDI task of the request
  * @param hostname name of the host to take out
- * @param monitor for monitoring qmaster threads
- * @return true if the host is in none of the host groups it had to be taken out of any more, false if
- *         one of them could not be changed
+ * @return the names of the host groups, as the host groups store them
  */
-static bool
-host_remove_from_hgroups(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const char *hostname,
-                         monitoring_t *monitor) {
+static std::vector<std::string>
+ocs_host_get_removable_hgroups(const char *hostname) {
    DENTER(TOP_LAYER);
 
-   bool ret = true;
    const bool is_qmaster_host = sge_hostcmp(hostname, component_get_qualified_hostname()) == 0;
-
-   // the list itself is re-read from the data store on every pass below, because modifying a host group
-   // replaces the element and may even replace the list
-
-   // the host groups to change are collected first: the list is modified while we work on it
    std::vector<std::string> hgroup_names;
+
    for (const auto hgroup : ocs::DataStore::master_list<SGE_TYPE_HGROUP>()) {
       const char *hgroup_name = hgroup.get<HGRP_name>();
 
-      if (hgroup_is_system_maintained(hgroup_name)) {
+      if (hgroup_is_system_maintained(hgroup_name) || hgroup_is_queue_group(hgroup_name)) {
          continue;
       }
       if (is_qmaster_host && sge_hostcmp(hgroup_name, ADMIN_HOSTGROUP) == 0) {
@@ -1876,6 +1894,33 @@ host_remove_from_hgroups(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const c
       }
    }
 
+   DRETURN(hgroup_names);
+}
+
+/** @brief Takes a host out of host groups
+ *
+ * The host group itself is kept even when it becomes empty: an administrator may have built
+ * cluster queues on it, and those would lose their configuration with it.
+ *
+ * There is no rollback. host_is_referenced() has been asked before, but a change can still be refused, for example
+ * because an advance reservation needs the host. The host groups changed until then stay changed.
+ *
+ * @param packet the GDI packet of the request
+ * @param task the GDI task of the request
+ * @param hostname name of the host to take out
+ * @param hgroup_names names of the host groups, see ocs_host_get_removable_hgroups()
+ * @param monitor for monitoring qmaster threads
+ * @return true if the host is in none of these host groups any more, false if one of them could not be changed
+ */
+static bool
+host_remove_from_hgroups(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const char *hostname,
+                         const std::vector<std::string> &hgroup_names, monitoring_t *monitor) {
+   DENTER(TOP_LAYER);
+
+   bool ret = true;
+
+   // the list itself is re-read from the data store on every pass, because modifying a host group replaces the
+   // element and may even replace the list
    for (const std::string &hgroup_name : hgroup_names) {
       const ocs::tom::ConstElement<ocs::tom::HGRP> old_hgroup =
               ocs::DataStore::master_list<SGE_TYPE_HGROUP>().find_first<HGRP_name>(ocs::tom::Host(hgroup_name.c_str()));
@@ -1944,8 +1989,9 @@ host_has_running_jobs(const char *hostname) {
  *
  * A host which an administrator added is never removed, however long it has been unreachable, and
  * a host which still has jobs running is kept until they are gone. A host which cannot be deleted,
- * because it is still referenced somewhere, loses its marker, so that the attempt is not repeated
- * on every tick - the same way the cleanup of the automatically created users gives up.
+ * because it is still referenced somewhere, keeps its host groups but loses its marker, so that the
+ * attempt is not repeated on every tick - the same way the cleanup of the automatically created
+ * users gives up.
  *
  * EH_lt_heard_from is not a rolling timestamp: it holds the time at which a host became known and
  * is set back to 0 once the master daemon declares the host unknown, which happens after
@@ -2042,7 +2088,11 @@ sge_automatic_host_cleanup_handler(te_event_t anEvent, monitoring_t *monitor) {
       uint64_t unknown_for = now - it->second;
       ocs::tom::ListPtr<ocs::tom::AN> answer_list;
       bool removed = false;
-      if (host_remove_from_hgroups(&packet, &task, hostname, monitor)) {
+      // checked before the first host group changes, so that a host which cannot be deleted keeps its memberships
+      const std::vector<std::string> hgroup_names = ocs_host_get_removable_hgroups(hostname);
+      if (!host_is_referenced(hep, &answer_list, ocs::DataStore::master_list<SGE_TYPE_CQUEUE>(),
+                              ocs::DataStore::master_list<SGE_TYPE_HGROUP>(), &hgroup_names) &&
+          host_remove_from_hgroups(&packet, &task, hostname, hgroup_names, monitor)) {
          char ruser[] = "qmaster";
          std::string rhost(component_get_qualified_hostname());
 

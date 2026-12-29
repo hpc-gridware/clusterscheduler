@@ -29,6 +29,7 @@
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <vector>
 
 #include "uti/ocs_Bootstrap.h"
 #include "uti/ocs_Pattern.h"
@@ -515,6 +516,69 @@ test_host_is_referenced_reserved() {
       answer_list.reset();
    }
 
+}
+
+/**
+ * @brief What names a host, and what only happens to contain it -- CS-3745
+ *
+ * A host group or a cluster queue which reaches the host through @exec_hosts, at any depth, or through a matcher does
+ * not keep it from being deleted. The queues have a queue instance on the host in every case, as in the qmaster.
+ */
+static void
+test_host_is_referenced_names() {
+   printf("\n--- host_is_referenced: named or only reached ---\n");
+
+   auto host = ocs::tom::ElementPtr<ocs::tom::EH>::create();
+   host->set<EH_name>(ocs::tom::Host("hosta"));
+
+   ocs::tom::ListPtr<ocs::tom::HGRP> hgrp_list;
+   add_hgroup(hgrp_list, EXEC_HOSTGROUP, {"hosta", "hostb"});
+   add_hgroup(hgrp_list, "@inner", {EXEC_HOSTGROUP});
+   add_hgroup(hgrp_list, "@outer", {"@inner"});
+   add_hgroup(hgrp_list, "@pattern", {"host:hosta*"});
+   const ocs::tom::Element<ocs::tom::HGRP> queue_group = add_hgroup(hgrp_list, "@@test.q", {});
+
+   auto queue_list = ocs::tom::ListPtr<ocs::tom::CQ>::create("");
+   const auto cqueue = queue_list->emplace_back<CQ_name>("test.q");
+   auto qinstance_list = ocs::tom::ListPtr<ocs::tom::QU>::create("");
+   qinstance_list->emplace_back<QU_qhostname>(ocs::tom::Host("hosta"));
+   cqueue.set<CQ_qinstances>(std::move(qinstance_list));
+
+   const auto referenced = [&](const std::vector<std::string> *leaving_groups = nullptr) {
+      ocs::tom::ListPtr<ocs::tom::AN> answer_list;
+      return host_is_referenced(*host, &answer_list, queue_list, hgrp_list, leaving_groups);
+   };
+   const auto set_queue_member = [&](const char *member) {
+      ocs::tom::ListPtr<ocs::tom::HR> members;
+      href_list_add(members, nullptr, member);
+      queue_group.set<HGRP_host_list>(std::move(members));
+   };
+
+   // T136-T140: the queue reaches the host without naming it, and so do all the host groups
+   int id = 136;
+   for (const char *member : {EXEC_HOSTGROUP, "@inner", "@outer", "@pattern", "host:host*"}) {
+      set_queue_member(member);
+      CHECK(id++, member, !referenced());
+   }
+
+   // T141: the queue names the host
+   set_queue_member("hosta");
+   CHECK(141, "a queue which names the host is a reference", referenced());
+
+   // T142-T144: a host group names it, and the queue uses that group through another one
+   const ocs::tom::Element<ocs::tom::HGRP> named = add_hgroup(hgrp_list, "@named", {"hosta", EXEC_HOSTGROUP});
+   add_hgroup(hgrp_list, "@wrap", {"@named"});
+   set_queue_member("@wrap");
+   CHECK(142, "a queue which reaches a group naming the host is a reference", referenced());
+   set_queue_member("@outer");
+   CHECK(143, "a group naming the host beside @exec_hosts is a reference", referenced());
+   const std::vector<std::string> leaving{named.get<HGRP_name>().c_str()};
+   set_queue_member("@wrap");
+   CHECK(144, "an entry the caller takes out itself is none", !referenced(&leaving));
+
+   // T145: the queue is still seen when the entry of the group does not count
+   set_queue_member("hosta");
+   CHECK(145, "a queue naming the host is a reference although the group is left", referenced(&leaving));
 }
 
 // ---------------------------------------------------------------------------
@@ -1581,6 +1645,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    }
    test_update_cache();
    test_host_is_referenced_reserved();
+   test_host_is_referenced_names();
    test_hostmatch_pattern();
    test_member_classes();
    test_walk_three_classes();

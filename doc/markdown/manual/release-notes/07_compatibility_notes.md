@@ -277,9 +277,9 @@ user, including managers** — `-mhgrp`, `-Mhgrp` and the `-?attr` options rejec
     list and cannot be modified
 
 Referencing it from a cluster queue's *hostlist* makes the queue follow the execution host list
-automatically. One consequence: an execution host that a queue reaches *only* through `@exec_hosts` can still
-be deleted with `qconf -de` — the queue instance derived from the reserved group does not count as a reference,
-because otherwise no execution host could ever be deleted once a queue named the group.
+automatically. One consequence: an execution host that queues and host groups reach *only* through `@exec_hosts`,
+directly or through other host groups, can still be deleted with `qconf -de` — this does not count as a reference,
+because otherwise no execution host could ever be deleted once a queue or a host group named the group.
 
 **Impact:** the `admin_hosts` and `submit_hosts` spool entries no longer exist, and the qmaster no longer reads
 them. Any tooling that read them directly must use `qconf -sh`/`-ss` (unchanged) instead; reading spool files

@@ -42,6 +42,7 @@
  */
 
 #include <string>
+#include <vector>
 
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
@@ -123,7 +124,8 @@
 /** @} */
 
 bool host_is_referenced(ocs::tom::ConstElement<ocs::tom::EH> host, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
-                        ocs::tom::ConstList<ocs::tom::CQ> queue_list, ocs::tom::ConstList<ocs::tom::HGRP> hgrp_list);
+                        ocs::tom::ConstList<ocs::tom::CQ> queue_list, ocs::tom::ConstList<ocs::tom::HGRP> hgrp_list,
+                        const std::vector<std::string> *leaving_groups = nullptr);
 
 int ocs_resolve_host_name(const char *hostname, int nm, bool is_string, std::string &unique, bool &store);
 
