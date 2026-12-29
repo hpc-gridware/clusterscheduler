@@ -2785,7 +2785,9 @@ static int start_async_command(const char *descr, char *cmd)
       pid = getpid();
       setpgid(pid, pid);
       setrlimits(0);
-      sge_set_environment();
+      // the async commands - the checkpointing commands and the signal methods - switch to
+      // the job owner below, so they keep the environment of the submission
+      sge_set_environment(false);
       umask(022);
       tmp_str = search_conf_val("qsub_gid");
       if (tmp_str && strcmp(tmp_str, "no")) {
