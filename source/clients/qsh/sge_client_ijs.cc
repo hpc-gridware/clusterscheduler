@@ -46,6 +46,7 @@
 #include <csignal>
 #include <cstring>
 #include <cctype>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -70,8 +71,11 @@
 #include "uti/ocs_strerror.h"
 #include "uti/ocs_string_format.h"
 
+#include "comm/cl_data_types.h"
+#include "comm/lists/cl_thread.h"
+#include "comm/lists/ocs_ThreadList.h"
+
 #include "sge_ijs_comm.h"
-#include "sge_ijs_threads.h"
 #include "sge_client_ijs.h"
 #include "ijs/sge_ijs_lib.h"
 #include "sgeobj/sge_conf.h"
@@ -777,7 +781,7 @@ void *tty_to_commlib(void *t_conf) {
    // the terminal input of one round for suspend_handler(); kept across rounds so its capacity is reused
    std::string dbuf;
 
-   thread_func_startup(t_conf);
+   cl_thread_func_startup(static_cast<cl_thread_settings_t *>(t_conf));
 
    /*
     * allocate working buffer
@@ -869,7 +873,7 @@ void *tty_to_commlib(void *t_conf) {
       int ret = select(fd_max + 1, &read_fds, &write_fds, nullptr, &timeout);
       DPRINTF("tty_to_commlib: select returned %d\n", ret);
 
-      thread_testcancel(t_conf);
+      cl_thread_func_testcancel(static_cast<cl_thread_settings_t *>(t_conf));
 
       // Check for window changed events and send them to the client - but only if a client is connected.
       if (g_client_connected) {
@@ -1114,7 +1118,7 @@ void *tty_to_commlib(void *t_conf) {
    }
 
    /* clean up */
-   thread_func_cleanup(t_conf);
+   cl_thread_func_cleanup(static_cast<cl_thread_settings_t *>(t_conf));
 
    DPRINTF("tty_to_commlib: exiting tty_to_commlib thread!\n");
    DRETURN(nullptr);
@@ -1143,7 +1147,7 @@ void *commlib_to_tty(void *t_conf) {
    std::string          err_msg;
    int                  ret = 0, do_exit = 0;
 
-   thread_func_startup(t_conf);
+   cl_thread_func_startup(static_cast<cl_thread_settings_t *>(t_conf));
 
    while (do_exit == 0) {
       // Wait for a message. The wait is not unbounded: comm_open_connection() sets the synchronous receive
@@ -1167,7 +1171,7 @@ void *commlib_to_tty(void *t_conf) {
       }
       DPRINTF("commlib_to_tty: received a message\n");
 
-      thread_testcancel(t_conf);
+      cl_thread_func_testcancel(static_cast<cl_thread_settings_t *>(t_conf));
 
       // exit if tty_to_commlib triggered an escape disconnect
       if (g_escape_disconnect) {
@@ -1467,7 +1471,7 @@ void *commlib_to_tty(void *t_conf) {
       comm_free_message(&recv_mess, err_msg);
    }
 
-   thread_func_cleanup(t_conf);
+   cl_thread_func_cleanup(static_cast<cl_thread_settings_t *>(t_conf));
    DPRINTF("commlib_to_tty: exiting commlib_to_tty thread!\n");
    DRETURN(nullptr);
 }
@@ -1513,9 +1517,9 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
    DENTER(TOP_LAYER);
 
    int               ret = 0, ret_val = 0;
-   THREAD_HANDLE     *pthread_tty_to_commlib = nullptr;
-   THREAD_HANDLE     *pthread_commlib_to_tty = nullptr;
-   THREAD_LIB_HANDLE *thread_lib_handle = nullptr;
+   cl_thread_settings_t *pthread_tty_to_commlib = nullptr;
+   cl_thread_settings_t *pthread_commlib_to_tty = nullptr;
+   std::unique_ptr<ocs::comm::ThreadList> thread_lib_handle;
 
    if (handle == nullptr || p_exit_status == nullptr || remote_host == nullptr) {
       return 1;
@@ -1613,7 +1617,7 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
    /*
     * Setup thread list and create two worker threads
     */
-   thread_init_lib(&thread_lib_handle);
+   thread_lib_handle = std::make_unique<ocs::comm::ThreadList>();
    /*
     * From here on, we have to clean up the list in case of errors, this is
     * why we "goto cleanup" in case of error.
@@ -1621,8 +1625,8 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
 
    DPRINTF("creating worker threads\n");
    DPRINTF("creating tty_to_commlib thread\n");
-   ret = create_thread(thread_lib_handle, &pthread_tty_to_commlib,
-      "tty_to_commlib thread", 1, tty_to_commlib);
+   ret = thread_lib_handle->create_thread(&pthread_tty_to_commlib, "tty_to_commlib thread", 1, tty_to_commlib,
+                                          nullptr, nullptr, CL_TT_IJS);
    if (ret != CL_RETVAL_OK) {
       err_msg.clear();
       ocs::uti::sprintf_append(err_msg, "can't create tty_to_commlib thread: %s",
@@ -1632,8 +1636,8 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
    }
 
    DPRINTF("creating commlib_to_tty thread\n");
-   ret = create_thread(thread_lib_handle, &pthread_commlib_to_tty,
-      "commlib_to_tty thread", 1, commlib_to_tty);
+   ret = thread_lib_handle->create_thread(&pthread_commlib_to_tty, "commlib_to_tty thread", 1, commlib_to_tty,
+                                          nullptr, nullptr, CL_TT_IJS);
    if (ret != CL_RETVAL_OK) {
       err_msg.clear();
       ocs::uti::sprintf_append(err_msg, "can't create commlib_to_tty thread: %s",
@@ -1650,21 +1654,23 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
     * cleans up everything.
     */
    DPRINTF("waiting for end of commlib_to_tty thread\n");
-   thread_join(pthread_commlib_to_tty);
+   cl_thread_join(pthread_commlib_to_tty);
 
    DPRINTF("shutting down tty_to_commlib thread\n");
    g_do_exit = true;
-   thread_shutdown(pthread_tty_to_commlib);
+   cl_thread_shutdown(pthread_tty_to_commlib);
 
    wakeup_tty_to_commlib_thread("run_ijs_server");
 
    DPRINTF("waiting for end of tty_to_commlib thread\n");
-   thread_join(pthread_tty_to_commlib);
+   cl_thread_join(pthread_tty_to_commlib);
    DPRINTF("tty_to_commlib thread terminated\n");
 
-   // remove and free both threads; thread_cleanup_lib() leaves threads still in the list alone
-   thread_delete_joined(thread_lib_handle, &pthread_commlib_to_tty);
-   thread_delete_joined(thread_lib_handle, &pthread_tty_to_commlib);
+   // remove and free both threads without joining them again; destroying the list leaves threads still in it alone
+   thread_lib_handle->delete_thread_without_join(pthread_commlib_to_tty);
+   pthread_commlib_to_tty = nullptr;
+   thread_lib_handle->delete_thread_without_join(pthread_tty_to_commlib);
+   pthread_tty_to_commlib = nullptr;
 cleanup:
    /*
     * Set our terminal back to 'unraw' mode. Should be done automatically
@@ -1699,7 +1705,7 @@ cleanup:
       g_x11_retired_fds.clear();
    }
 
-   thread_cleanup_lib(&thread_lib_handle);
+   thread_lib_handle.reset();
    DRETURN(ret_val);
 }
 /**

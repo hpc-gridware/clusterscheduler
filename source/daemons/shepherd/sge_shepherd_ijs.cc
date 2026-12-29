@@ -83,8 +83,10 @@
 #include "uti/ocs_strerror.h"
 
 
+#include "comm/cl_data_types.h"
+#include "comm/lists/cl_thread.h"
+#include "comm/lists/ocs_ThreadList.h"
 #include "sge_ijs_comm.h"
-#include "sge_ijs_threads.h"
 #include <cinttypes>
 #include "err_trace.h"
 #include "shepherd.h"
@@ -108,7 +110,7 @@ static ijs_fds_t     *g_p_ijs_fds         = nullptr;
 static COMM_HANDLE   *g_comm_handle       = nullptr; ///< connection to the qrsh client, see #g_comm_mutex
 /// The settings the main thread registers itself with; never destroyed, so that an I/O thread still triggering it
 /// while the process exits finds its conditions (CS-3468); they are released at the end of the parent loop
-static THREAD_HANDLE &g_thread_main = *new THREAD_HANDLE();
+static cl_thread_settings_t &g_thread_main = *new cl_thread_settings_t();
 /// Set by an I/O thread when it ends (2: pty_to_commlib, 3: commlib_to_pty); the other threads poll it
 static std::atomic_int g_raised_event{0};
 static int           g_job_pid             = 0;
@@ -1003,8 +1005,9 @@ static void *pty_to_commlib(void *t_conf) {
    fd_set               write_fds;
    struct timeval       timeout;
    // The working buffers (BUFSIZE = 64k) are static: the main thread cancels this thread in
-   // thread_testcancel() below, a malloc()ed buffer would never be freed then (std::string locals like err_msg are
-   // freed by the forced unwinding of the cancellation). There is only one pty_to_commlib thread per shepherd.
+   // cl_thread_func_testcancel() below, a malloc()ed buffer would never be freed then (std::string locals like
+   // err_msg are freed by the forced unwinding of the cancellation). There is only one pty_to_commlib thread per
+   // shepherd.
    static char          stdout_buf[BUFSIZE];
    static char          stderr_buf[BUFSIZE];
    int                  stdout_bytes = 0;
@@ -1013,7 +1016,7 @@ static void *pty_to_commlib(void *t_conf) {
    std::string err_msg;
 
    /* Report to thread lib that this thread starts up now */
-   thread_func_startup(t_conf);
+   cl_thread_func_startup(static_cast<cl_thread_settings_t *>(t_conf));
 
    /* The main loop of this thread */
    while (do_exit == 0) {
@@ -1105,8 +1108,8 @@ static void *pty_to_commlib(void *t_conf) {
       /* Wait blocking for data from pty or pipe */
       errno = 0;
       ret = select(fd_max+1, &read_fds, &write_fds, nullptr, &timeout);
-      thread_testcancel(t_conf);
-/* This is a workaround for Darwin, where thread_testcancel() doesn't work.
+      cl_thread_func_testcancel(static_cast<cl_thread_settings_t *>(t_conf));
+/* This is a workaround for Darwin, where cl_thread_func_testcancel() doesn't work.
  * TODO: Find the reason why it doesn't work and remove the workaround
  */
       if (g_raised_event > 0) {
@@ -1391,7 +1394,7 @@ static void *pty_to_commlib(void *t_conf) {
       cleanup_x11_xauth_entry();
    }
 
-   thread_func_cleanup(t_conf);
+   cl_thread_func_cleanup(static_cast<cl_thread_settings_t *>(t_conf));
 
 /* TODO: This could cause race conditions in the main thread, replace with pthread_condition */
 /* HP: How can this cause race conditions? */
@@ -1399,7 +1402,7 @@ static void *pty_to_commlib(void *t_conf) {
    shepherd_trace("pty_to_commlib: raising event for main thread");
 #endif
    g_raised_event = 2;
-   thread_trigger_event(&g_thread_main);
+   cl_thread_trigger_event(&g_thread_main);
 
 #ifdef EXTENSIVE_TRACING
    shepherd_trace("pty_to_commlib: leaving pty_to_commlib thread");
@@ -1627,7 +1630,7 @@ static void *commlib_to_pty(void *t_conf) {
    std::string err_msg;
 
    /* report to thread lib that thread starts up now */
-   thread_func_startup(t_conf);
+   cl_thread_func_startup(static_cast<cl_thread_settings_t *>(t_conf));
 
    if (g_p_ijs_fds->pty_master != -1) {
       fd_write = g_p_ijs_fds->pty_master;
@@ -1659,7 +1662,7 @@ static void *commlib_to_pty(void *t_conf) {
        * The check is done before a message is received: a thread canceled after
        * comm_recv_message() would leak the received message.
        */
-      thread_testcancel(t_conf);
+      cl_thread_func_testcancel(static_cast<cl_thread_settings_t *>(t_conf));
 
 #ifdef EXTENSIVE_TRACING
       shepherd_trace("commlib_to_pty: calling comm_recv_message() synchronously, timeout %d",
@@ -1674,7 +1677,7 @@ static void *commlib_to_pty(void *t_conf) {
 #endif
 
       // The main thread cancels this thread only after an event was raised, so this check ends
-      // the thread as well; it is needed where thread_testcancel() doesn't work (Darwin).
+      // the thread as well; it is needed where cl_thread_func_testcancel() doesn't work (Darwin).
       if (g_raised_event > 0) {
          // a message received together with the event is not processed any more, but freed
          comm_free_message(&recv_mess, err_msg);
@@ -2026,13 +2029,13 @@ static void *commlib_to_pty(void *t_conf) {
 #ifdef EXTENSIVE_TRACING
    shepherd_trace("commlib_to_pty: leaving commlib_to_pty function");
 #endif
-   thread_func_cleanup(t_conf);
+   cl_thread_func_cleanup(static_cast<cl_thread_settings_t *>(t_conf));
 /* TODO: pthread_condition, see other thread*/
 #ifdef EXTENSIVE_TRACING
    shepherd_trace("commlib_to_pty: raising event for main thread");
 #endif
    g_raised_event = 3;
-   thread_trigger_event(&g_thread_main);
+   cl_thread_trigger_event(&g_thread_main);
 #ifdef EXTENSIVE_TRACING
    shepherd_trace("commlib_to_pty: leaving commlib_to_pty thread");
 #endif
@@ -2083,9 +2086,9 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
                 int remote_port, cl_framework_t communication_framework, int *exit_status, struct rusage *rusage,
                 std::string &err_msg) {
    int               ret;
-   THREAD_LIB_HANDLE *thread_lib_handle     = nullptr;
-   THREAD_HANDLE     *thread_pty_to_commlib = nullptr;
-   THREAD_HANDLE     *thread_commlib_to_pty = nullptr;
+   std::unique_ptr<ocs::comm::ThreadList> thread_lib_handle;
+   cl_thread_settings_t *thread_pty_to_commlib = nullptr;
+   cl_thread_settings_t *thread_commlib_to_pty = nullptr;
 
    shepherd_trace("parent: starting parent loop with remote_host = %s, "
                   "remote_port = %d, job_owner = %s, fd_pty_master = %d, "
@@ -2158,17 +2161,16 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
    /*
     * Setup thread list.
     */
-   ret = thread_init_lib(&thread_lib_handle);
-   if (ret != CL_RETVAL_OK) {
-      shepherd_trace("parent: init thread lib thread failed: %d", ret);
-      return 1;
-   }
+   thread_lib_handle = std::make_unique<ocs::comm::ThreadList>();
 
    /*
     * Register this main thread at the thread library, so it can
     * be triggered and create two worker threads.
     */
-   ret = register_thread(&g_thread_main, "main thread");
+   ret = cl_thread_setup(&g_thread_main, "main thread", 0, nullptr, nullptr, nullptr, CL_TT_IJS_REGISTER);
+   if (ret == CL_RETVAL_OK) {
+      ret = cl_thread_func_startup(&g_thread_main);
+   }
    if (ret != CL_RETVAL_OK) {
       shepherd_trace("parent: registering main thread failed: %d", ret);
       return 1;
@@ -2219,21 +2221,15 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
       sge_thread_block_all_signals(&old_sigmask);
 
       shepherd_trace("parent: creating pty_to_commlib thread");
-      ret = create_thread(thread_lib_handle,
-                          &thread_pty_to_commlib,
-                          "pty_to_commlib thread",
-                          2,
-                          pty_to_commlib);
+      ret = thread_lib_handle->create_thread(&thread_pty_to_commlib, "pty_to_commlib thread", 2, pty_to_commlib,
+                                             nullptr, nullptr, CL_TT_IJS);
       if (ret != CL_RETVAL_OK) {
          shepherd_trace("parent: creating pty_to_commlib thread failed: %d", ret);
       }
 
       shepherd_trace("parent: creating commlib_to_pty thread");
-      ret = create_thread(thread_lib_handle,
-                          &thread_commlib_to_pty,
-                          "commlib_to_pty thread",
-                          3,
-                          commlib_to_pty);
+      ret = thread_lib_handle->create_thread(&thread_commlib_to_pty, "commlib_to_pty thread", 3, commlib_to_pty,
+                                             nullptr, nullptr, CL_TT_IJS);
 
       pthread_sigmask(SIG_SETMASK, &old_sigmask, nullptr);
    }
@@ -2269,7 +2265,7 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
     * to give them time to read, transmit and flush the buffers.
     */
    while (g_raised_event == 0) {
-      ret = thread_wait_for_event(&g_thread_main, 0, 0);
+      ret = cl_thread_wait_for_event(&g_thread_main, 0, 0);
    }
    shepherd_trace("parent: received event %d, g_raised_event = %d", ret, g_raised_event.load());
 
@@ -2331,9 +2327,9 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
 
 
    /* From here on, only the main thread is running */
-   shepherd_trace("parent: thread_cleanup_lib()");
-   thread_cleanup_lib(&thread_lib_handle);
-   // the conditions register_thread() made for the main thread; nothing triggers it any more (CS-3468)
+   shepherd_trace("parent: destroying thread list");
+   thread_lib_handle.reset();
+   // the conditions cl_thread_setup() made for the main thread above; nothing triggers it any more (CS-3468)
    cl_thread_cleanup(&g_thread_main);
 
    /* The communication will be freed in close_parent_loop() */

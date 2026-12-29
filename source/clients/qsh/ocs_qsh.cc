@@ -104,7 +104,6 @@
 #endif
 
 #include "sge_ijs_comm.h"
-#include "sge_ijs_threads.h"
 #include "sge_client_ijs.h"
 
 #include "gdi/sge_gdi_data.h"

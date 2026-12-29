@@ -98,7 +98,6 @@
 #include "ocs_shepherd_systemd.h"
 #include "ocs_BindingShepherd.h"
 #include "ocs_shepherd_pty.h"
-#include "sge_ijs_threads.h"
 #include "sge_shepherd_ijs.h"
 #include "shepherd.h"
 #include "sge_pset.h"

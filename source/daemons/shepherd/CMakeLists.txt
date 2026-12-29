@@ -33,8 +33,7 @@ add_executable(sge_shepherd
         shepherd.cc
         signal_queue.cc
         ../../common/execution_states.cc
-        ../../common/sge_ijs_comm.cc
-        ../../common/sge_ijs_threads.cc)
+        ../../common/sge_ijs_comm.cc)
 
 target_include_directories(sge_shepherd PRIVATE ${SGE_INCLUDES})
 

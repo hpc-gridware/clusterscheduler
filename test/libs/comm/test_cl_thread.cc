@@ -50,7 +50,7 @@
  *   - THREAD-08 both trigger counters are guarded by the condition mutex (since step 8i).
  *
  * CS-3760 step 1 pins what the conversion of the thread layer into classes must keep:
- *   - THREAD-09 creator settings (no start routine) and the register_thread() pattern of the interactive job support;
+ *   - THREAD-09 creator settings (no start routine) and the main thread registration of the interactive job support;
  *   - THREAD-10 cl_thread_set_thread_config() and cl_thread_func_startup() disable cancellation, and a cancel sent
  *     during cl_thread_wait_for_event() takes effect only at the next cl_thread_func_testcancel();
  *   - THREAD-11 the order of the cleanup handlers on a cancel;
@@ -614,7 +614,7 @@ namespace {
    }
 
    /**
-    * @brief THREAD-09: creator settings and the register_thread() pattern
+    * @brief THREAD-09: creator settings and the main thread registration of the interactive job support
     * @return nothing
     */
    void
@@ -638,7 +638,7 @@ namespace {
          own_after_setup = cl_thread_get_thread_config() == &creator;
          no_pthread = cl_thread_shutdown(&creator) == CL_RETVAL_THREAD_NOT_FOUND &&
                       cl_thread_join(&creator) == CL_RETVAL_THREAD_NOT_FOUND;
-         // register_thread() of the interactive job support: cl_thread_func_startup() on creator settings;
+         // main thread registration of the interactive job support: cl_thread_func_startup() on creator settings;
          // cl_thread_setup() already disabled cancellation, enable it again so that check 85 shows what
          // cl_thread_func_startup() itself does
          pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, nullptr);
@@ -1246,7 +1246,7 @@ main(int argc, char *argv[]) {
        {"hold the condition mutex while another thread clears", "trigger and clear against a waiting thread"},
        "the clear waits for the mutex and then drops the trigger; every wait ends",
        {}, {71, 72, 73}, test_counter_mutex},
-      {"THREAD-09", "creator settings and register_thread() (CS-3760)",
+      {"THREAD-09", "creator settings and IJS main thread registration (CS-3760)",
        "cl_thread_setup() without a start routine fills settings for the calling thread, which the interactive job "
        "support then announces with cl_thread_func_startup()",
        {"in a thread of its own: set up creator settings", "shut down and join them",

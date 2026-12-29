@@ -97,7 +97,7 @@
    Memcheck:Leak
    match-leak-kinds: definite
    fun:_Znwm
-   fun:*thread_init_lib*
+   ...
    fun:*run_ijs_server*
    fun:main
 }
@@ -109,7 +109,6 @@
    fun:_Znwm
    ...
    fun:_ZN3ocs4comm10ThreadList13create_thread*
-   fun:*create_thread*
    fun:*run_ijs_server*
    fun:main
 }

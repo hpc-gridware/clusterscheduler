@@ -25,7 +25,6 @@ set(LIBRARY_SOURCES
       ocs_parse_job.cc
       parse_qsub.cc
       sge_ijs_comm.cc
-      sge_ijs_threads.cc
       sge_options.cc
       sig_handlers.cc
       usage.cc)
