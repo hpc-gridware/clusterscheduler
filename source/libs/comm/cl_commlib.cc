@@ -526,7 +526,7 @@ bool cl_com_connection_refused_not_ready(const cl_com_handle_t *handle, const ui
 int cl_com_set_status_func(cl_app_status_func_t status_func) {
    DENTER(COMMD_LAYER);
    ocs::uti::ScopedMutex application_mutex_lock("cl_com_application_mutex", &cl_com_application_mutex);
-   cl_com_application_status_func = *status_func;
+   cl_com_application_status_func = status_func;
    DRETURN(CL_RETVAL_OK);
 }
 

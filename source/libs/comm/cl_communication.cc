@@ -3509,7 +3509,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
    struct timeval now;
    int retval = CL_RETVAL_OK;
    std::string unique_host;
-   struct in_addr tmp_addr;
+   struct in_addr tmp_addr{};
    int do_read_select = 0;
    int do_write_select = 0;
    std::string error_text;
@@ -3692,6 +3692,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                                                              cm_message.dst->comp_id, &tmp_addr));
 
          if (cm_message.rdata) {
+            // CS-3763: a failed lookup leaves the address alone, it must not keep the one of the dst host
+            tmp_addr = {};
             if ((retval = cl_com_cached_gethostbyname(cm_message.rdata->comp_host.c_str(), &unique_host, &tmp_addr,
                                                       nullptr,
                                                       nullptr)) != CL_RETVAL_OK) {
