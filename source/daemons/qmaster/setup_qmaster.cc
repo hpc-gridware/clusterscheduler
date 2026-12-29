@@ -270,7 +270,7 @@ ocs_qmaster_verify_takeover(const std::string &old_master, const char *act_qmast
       cl_com_append_known_endpoint_from_name(const_cast<char *>(old_master.c_str()), to_cstr(QMASTER), 1,
                                              static_cast<int>(bootstrap_get_sge_qmaster_port()), CL_CM_AC_DISABLED,
                                              true);
-      std::unique_ptr<cl_com_SIRM_t> status;
+      std::unique_ptr<ocs::comm::StatusInfo> status;
       const int ret = cl_commlib_get_endpoint_status(handle, const_cast<char *>(old_master.c_str()), to_cstr(QMASTER),
                                                      1, status);
       if (ret == CL_RETVAL_OK && status != nullptr && status->info &&

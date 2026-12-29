@@ -34,7 +34,6 @@
  */
 
 #include <climits>
-#include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -45,10 +44,10 @@
 #include <vector>
 
 #include "comm/cl_commlib.h"
-#include "comm/cl_xml_parsing.h"
 #include "comm/ocs_AckMessage.h"
 #include "comm/ocs_CloseMessage.h"
 #include "comm/ocs_ConnectMessage.h"
+#include "comm/ocs_Endpoint.h"
 #include "comm/ocs_MessageHeader.h"
 #include "comm/ocs_StatusMessage.h"
 
@@ -224,8 +223,8 @@ parse_sim(unsigned char *buffer, const unsigned long length) {
  */
 static std::string
 parse_sirm(unsigned char *buffer, const unsigned long length) {
-   cl_com_SIRM_t message;
-   const int ret = ocs_xml_parse_sirm(buffer, length, message);
+   ocs::comm::StatusInfo message;
+   const int ret = message.parse(buffer, length);
    std::string line = std::to_string(ret);
    if (ret == CL_RETVAL_OK) {
       line += " v=" + text(message.version) + " mid=" + std::to_string(message.mid) +
@@ -292,24 +291,6 @@ fingerprint(const char *name, const std::string &message, const Parser &parse) {
       run(shortened, "pos " + std::to_string(pos) + " removed");
    }
    return hash;
-}
-
-/** @brief Format a message the way the commlib writes it
- * @param format the format string of the message
- * @param ...    its arguments
- * @return the message
- */
-static std::string
-format(const char *format, ...) __attribute__((format(printf, 1, 2)));
-
-static std::string
-format(const char *format, ...) {
-   char buffer[1024];
-   va_list args;
-   va_start(args, format);
-   vsnprintf(buffer, sizeof(buffer), format, args);
-   va_end(args);
-   return buffer;
 }
 
 /** @brief A CM as a client sends it
@@ -395,8 +376,10 @@ static void
 test_status_messages() {
    const std::string am = "<am version=\"0.1\"><mid>4711</mid></am>";
    const std::string sim = "<sim version=\"0.1\"></sim>";
-   const std::string sirm = format(CL_SIRM_MESSAGE, CL_SIRM_MESSAGE_VERSION, 42UL, 1700000000UL, 3600UL, 3UL, 4UL,
-                                   5UL, 0UL, "qmaster &lt;running&gt;");
+   const std::string sirm = "<sirm version=\"0.1\"><mid>42</mid><starttime>1700000000</starttime>"
+                            "<runtime>3600</runtime><application><messages><brm>3</brm><bwm>4</bwm></messages>"
+                            "<connections><noc>5</noc></connections><status>0</status></application>"
+                            "<info>qmaster &lt;running&gt;</info></sirm>";
    CHECK(11, "AM: every prefix and damaged variant parses as before",
          same("AM", fingerprint("AM", am, parse_am), 0x5215383b1651f916ULL));
    CHECK(12, "SIM: every prefix and damaged variant parses as before",
@@ -716,15 +699,15 @@ ocs_test_matrix_version(unsigned char *buffer, const unsigned long length) {
 }
 
 /**
- * @brief ocs_xml_parse_sirm() as a matrix line
+ * @brief ocs::comm::StatusInfo::parse() as a matrix line
  * @param buffer the bytes, changed by the parser
  * @param length how many
  * @return the line
  */
 static std::string
 ocs_test_matrix_sirm(unsigned char *buffer, const unsigned long length) {
-   cl_com_SIRM_t m;
-   const int ret = ocs_xml_parse_sirm(buffer, length, m);
+   ocs::comm::StatusInfo m;
+   const int ret = m.parse(buffer, length);
    std::string filled;
    ocs_test_filled(filled, "v", m.version.has_value());
    ocs_test_filled(filled, "mid", m.mid != 0);
@@ -793,7 +776,7 @@ test_cross_type_matrix() {
                                                   "ok filled=v"};
    CHECK(35, "matrix: the SIM parser accepts every type, reading the version",
          ocs_test_matrix_row("SIM", ocs_test_matrix_version<ocs::comm::StatusInfoRequest>, version_only));
-   CHECK(36, "matrix: ocs_xml_parse_sirm() accepts every type, reading mid where it appears",
+   CHECK(36, "matrix: the SIRM parser accepts every type, reading mid where it appears",
          ocs_test_matrix_row("SIRM", ocs_test_matrix_sirm,
                              {"ok filled=-", "ok filled=v,mid", "ok filled=v", "ok filled=v", "ok filled=v,mid",
                               "ok filled=v", "ok filled=v,mid,start,run,brm,bwm,noc,status,info", "ok filled=v",
@@ -880,7 +863,7 @@ ocs_test_dump(const ocs::comm::StatusInfoRequest &m) {
  * @return the fields as one line
  */
 static std::string
-ocs_test_dump(const cl_com_SIRM_t &m) {
+ocs_test_dump(const ocs::comm::StatusInfo &m) {
    return "v=" + text(m.version) + " mid=" + std::to_string(m.mid) + " start=" + std::to_string(m.starttime) +
           " run=" + std::to_string(m.runtime) + " brm=" + std::to_string(m.application_messages_brm) +
           " bwm=" + std::to_string(m.application_messages_bwm) +
@@ -989,9 +972,9 @@ ocs_test_stale_am() {
  * @brief A SIRM with every field away from its default, as a value left from an earlier parse
  * @return the message
  */
-static cl_com_SIRM_t
+static ocs::comm::StatusInfo
 ocs_test_stale_sirm() {
-   cl_com_SIRM_t m;
+   ocs::comm::StatusInfo m;
    m.version = "stale";
    m.mid = 1;
    m.starttime = 2;
@@ -1178,8 +1161,10 @@ static void
 test_value_parsers() {
    const std::string am = "<am version=\"0.1\"><mid>4711</mid></am>";
    const std::string sim = "<sim version=\"0.1\"></sim>";
-   const std::string sirm = format(CL_SIRM_MESSAGE, CL_SIRM_MESSAGE_VERSION, 42UL, 1700000000UL, 3600UL, 3UL, 4UL,
-                                   5UL, 0UL, "qmaster &lt;running&gt;");
+   const std::string sirm = "<sirm version=\"0.1\"><mid>42</mid><starttime>1700000000</starttime>"
+                            "<runtime>3600</runtime><application><messages><brm>3</brm><bwm>4</bwm></messages>"
+                            "<connections><noc>5</noc></connections><status>0</status></application>"
+                            "<info>qmaster &lt;running&gt;</info></sirm>";
    const std::string ccm = "<ccm version=\"0.1\"></ccm>";
    const std::string ccrm = "<ccrm version=\"0.1\"></ccrm>";
 
@@ -1206,7 +1191,8 @@ test_value_parsers() {
                  "SIM", sim, ocs_test_parse_value<ocs::comm::StatusInfoRequest>,
                  ocs_test_stale_version_only<ocs::comm::StatusInfoRequest>()));
    CHECK(48, "SIRM: a reused value gives the same code, fields and buffer as a fresh one on every input",
-         ocs_test_value_reuse<cl_com_SIRM_t>("SIRM", sirm, ocs_xml_parse_sirm, ocs_test_stale_sirm()));
+         ocs_test_value_reuse<ocs::comm::StatusInfo>("SIRM", sirm, ocs_test_parse_value<ocs::comm::StatusInfo>,
+                                                     ocs_test_stale_sirm()));
 
    const bool params_ok =
            ocs_test_value_params<ocs::comm::ConnectMessage>(ocs_test_parse_cm, ocs_test_stale_cm()) &&
@@ -1223,7 +1209,8 @@ test_value_parsers() {
            ocs_test_value_params<ocs::comm::StatusInfoRequest>(
                    ocs_test_parse_value<ocs::comm::StatusInfoRequest>,
                    ocs_test_stale_version_only<ocs::comm::StatusInfoRequest>()) &&
-           ocs_test_value_params<cl_com_SIRM_t>(ocs_xml_parse_sirm, ocs_test_stale_sirm());
+           ocs_test_value_params<ocs::comm::StatusInfo>(ocs_test_parse_value<ocs::comm::StatusInfo>,
+                                                        ocs_test_stale_sirm());
    CHECK(50, "without a buffer a value parser returns CL_RETVAL_PARAMS and resets its value", params_ok);
 }
 

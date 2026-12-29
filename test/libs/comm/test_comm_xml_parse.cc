@@ -39,6 +39,7 @@
  * (SIGSEGV); post-fix the clamp skips the call and the parser returns cleanly.
  */
 
+#include <array>
 #include <climits>
 #include <cstdio>
 #include <cstring>
@@ -54,10 +55,10 @@
 #endif
 
 #include "comm/cl_commlib.h"
-#include "comm/cl_xml_parsing.h"
 #include "comm/ocs_AckMessage.h"
 #include "comm/ocs_CloseMessage.h"
 #include "comm/ocs_ConnectMessage.h"
+#include "comm/ocs_Endpoint.h"
 #include "comm/ocs_MessageHeader.h"
 #include "comm/ocs_StatusMessage.h"
 #include "comm/ocs_XmlText.h"
@@ -830,7 +831,7 @@ ocs_test_wire_version_only(bool &sim_ok, bool &ccm_ok, bool &ccrm_ok, bool &size
              size_ok;
 }
 
-/** @brief A SIRM with its bytes and computed size pinned from #CL_SIRM_MESSAGE */
+/** @brief A SIRM with its bytes and computed size pinned from the format string of ocs::comm::StatusInfo */
 struct OcsTestSirmCase {
    const char *name;           ///< The value set
    unsigned long value;        ///< mid, starttime, runtime, brm, bwm, noc and status are value + 0 ... value + 6
@@ -868,6 +869,28 @@ ocs_test_sirm_value(const OcsTestSirmCase &c, const unsigned long i) {
    return c.same_value ? c.value : c.value + i;
 }
 
+/**
+ * @brief A status answer with the given fields, as the commlib fills one before it writes it
+ * @param numbers mid, starttime, runtime, brm, bwm, noc and status
+ * @param info the info text, not escaped; nullptr leaves the info unset
+ * @return the message
+ */
+static ocs::comm::StatusInfo
+ocs_test_sirm_of(const std::array<unsigned long, 7> &numbers, const char *info) {
+   ocs::comm::StatusInfo sirm;
+   sirm.mid = numbers[0];
+   sirm.starttime = numbers[1];
+   sirm.runtime = numbers[2];
+   sirm.application_messages_brm = numbers[3];
+   sirm.application_messages_bwm = numbers[4];
+   sirm.application_connections_noc = numbers[5];
+   sirm.application_status = numbers[6];
+   if (info != nullptr) {
+      sirm.info = info;
+   }
+   return sirm;
+}
+
 /** @brief The typical SIRM, as qping gets it */
 static const char *const OCS_TEST_SIRM_TYPICAL =
    "<sirm version=\"0.1\"><mid>42</mid><starttime>1700000000</starttime><runtime>3600</runtime><application>"
@@ -885,15 +908,17 @@ ocs_test_wire_sirm(bool &bytes_ok, bool &size_ok) {
    bytes_ok = size_ok = true;
    ocs::ByteBuffer payload;
    int written = -1;
-   int ret = ocs_xml_format_sirm(42, 1700000000, 3600, 3, 4, 5, 1, "qmaster running", payload, &written);
+   int ret = ocs_test_sirm_of({42, 1700000000, 3600, 3, 4, 5, 1}, "qmaster running").format(payload, &written);
    bytes_ok = ocs_test_same_number("SIRM typical ret", ret, CL_RETVAL_OK) && bytes_ok;
    ocs_test_check_payload("SIRM typical", payload, written, OCS_TEST_SIRM_TYPICAL, 253, bytes_ok, size_ok);
    for (const OcsTestSirmCase &c : ocs_test_sirm_cases) {
       const std::string what = std::string("SIRM ") + c.name;
       written = -1;
-      ret = ocs_xml_format_sirm(ocs_test_sirm_value(c, 0), ocs_test_sirm_value(c, 1), ocs_test_sirm_value(c, 2),
-                                ocs_test_sirm_value(c, 3), ocs_test_sirm_value(c, 4), ocs_test_sirm_value(c, 5),
-                                ocs_test_sirm_value(c, 6), c.info, payload, &written);
+      const ocs::comm::StatusInfo sirm =
+         ocs_test_sirm_of({ocs_test_sirm_value(c, 0), ocs_test_sirm_value(c, 1), ocs_test_sirm_value(c, 2),
+                           ocs_test_sirm_value(c, 3), ocs_test_sirm_value(c, 4), ocs_test_sirm_value(c, 5),
+                           ocs_test_sirm_value(c, 6)}, c.info);
+      ret = sirm.format(payload, &written);
       bytes_ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && bytes_ok;
       ocs_test_check_payload(what, payload, written, c.wire, c.computed, bytes_ok, size_ok);
    }
@@ -1070,7 +1095,7 @@ test_wire_sizes() {
 
    ocs::ByteBuffer untouched;
    int written = -1;
-   const int ret = ocs_xml_format_sirm(1, 2, 3, 4, 5, 6, 7, nullptr, untouched, &written);
+   const int ret = ocs_test_sirm_of({1, 2, 3, 4, 5, 6, 7}, nullptr).format(untouched, &written);
    CHECK(31, "COMM-XML: a SIRM without info text is refused with CL_RETVAL_PARAMS, nothing written",
          ret == CL_RETVAL_PARAMS && untouched.size() == 0 && written == -1);
 
@@ -1375,11 +1400,12 @@ ocs_test_round_trip_sirm() {
       const std::string what = std::string("SIRM ") + c.name;
       ocs::ByteBuffer payload;
       int written = -1;
-      ocs_xml_format_sirm(c.in[0], c.in[1], c.in[2], c.in[3], c.in[4], c.in[5], c.in[6], c.info_in, payload,
-                          &written);
+      const int format_ret = ocs_test_sirm_of({c.in[0], c.in[1], c.in[2], c.in[3], c.in[4], c.in[5], c.in[6]},
+                                              c.info_in).format(payload, &written);
+      ok = ocs_test_same_number(what + " format ret", format_ret, CL_RETVAL_OK) && ok;
       std::vector<unsigned char> copy = ocs_test_parse_copy(std::string(payload.data(), written));
-      cl_com_SIRM_t parsed;
-      const int ret = ocs_xml_parse_sirm(copy.data(), static_cast<unsigned long>(written), parsed);
+      ocs::comm::StatusInfo parsed;
+      const int ret = parsed.parse(copy.data(), static_cast<unsigned long>(written));
       ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && ok;
       const unsigned long got[7] = {parsed.mid, parsed.starttime, parsed.runtime, parsed.application_messages_brm,
                                     parsed.application_messages_bwm, parsed.application_connections_noc,

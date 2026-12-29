@@ -274,7 +274,7 @@ shadowd_is_old_master_enrolled(int sge_test_heartbeat, int sge_qmaster_port, cha
    DENTER(TOP_LAYER);
 
    cl_com_handle_t *handle = nullptr;
-   std::unique_ptr<cl_com_SIRM_t> status;
+   std::unique_ptr<ocs::comm::StatusInfo> status;
    int ret;
    ocs_shadowd_probe_t probe{false, false, 0, 0};
    int commlib_error = CL_RETVAL_OK;

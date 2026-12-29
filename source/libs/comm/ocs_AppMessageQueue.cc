@@ -26,8 +26,10 @@
 #include <cstdlib>
 #include <utility>
 
-#include "comm/cl_xml_parsing.h"
 #include "comm/ocs_AppMessageQueue.h"
+#include "comm/ocs_Endpoint.h"
+#include "comm/ocs_XmlTypes.h"
+#include "uti/ocs_ByteBuffer.h"
 #include "uti/sge_log.h"
 
 namespace ocs::comm {

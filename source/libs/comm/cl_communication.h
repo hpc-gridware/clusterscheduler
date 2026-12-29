@@ -47,13 +47,18 @@
  * @see @ref cl_commlib.h for the interface an application uses
  */
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 
+#include <arpa/inet.h>
+
 #include "comm/lists/cl_list_types.h"
 #include "comm/cl_data_types.h"
-#include "comm/cl_xml_parsing.h"
 #include "comm/ocs_ConnectionList.h"
+#include "comm/ocs_Endpoint.h"
+#include "comm/ocs_XmlTypes.h"
+#include "uti/ocs_ByteBuffer.h"
 
 namespace ocs::comm {
    class EndpointList;   ///< The known endpoints, see `ocs_EndpointList.h`

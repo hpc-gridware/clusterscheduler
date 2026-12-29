@@ -303,7 +303,7 @@ int main(int argc, char **argv) {
 
    /* test connection */
    {
-      std::unique_ptr<cl_com_SIRM_t> status;
+      std::unique_ptr<ocs::comm::StatusInfo> status;
       ret_val = cl_commlib_get_endpoint_status(cl_com_get_handle(component_get_component_name(), 0),
                                                (char *)ocs::gdi::ClientBase::gdi_get_act_master_host(true),
                                                to_cstr(QMASTER), 1, status);

@@ -22,7 +22,7 @@
 /** @file
  * @brief The commlib endpoint: who a participant is, its index key and the lookup key (CS-3741)
  *
- * Moved out of cl_xml_parsing, which it has nothing to do with besides being part of the CM and CRM.
+ * Kept apart from the control messages, which it has nothing to do with besides being part of the CM and CRM.
  */
 
 #include <array>

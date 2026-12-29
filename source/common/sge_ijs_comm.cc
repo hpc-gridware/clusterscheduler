@@ -1191,7 +1191,7 @@ int check_client_alive(COMM_HANDLE *handle,
 
    int           ret;
    int           ret_val = COMM_RETVAL_OK;
-   std::unique_ptr<cl_com_SIRM_t> status;
+   std::unique_ptr<ocs::comm::StatusInfo> status;
 
    DPRINTF("handle->connect_port = %d\n", handle->connect_port);
    DPRINTF("handle->service_port = %d\n", handle->service_port);

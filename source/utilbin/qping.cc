@@ -1319,7 +1319,7 @@ int main(int argc, char *argv[]) {
 
    if (option_dump == 0) {
       while (do_shutdown == 0 ) {
-         std::unique_ptr<cl_com_SIRM_t> status;
+         std::unique_ptr<ocs::comm::StatusInfo> status;
          retval = cl_commlib_get_endpoint_status(handle, resolved_comp_host , comp_name, comp_id, status);
          if (retval != CL_RETVAL_OK) {
             printf("endpoint %s/%s/%d at port %d: %s\n",

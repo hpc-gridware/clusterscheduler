@@ -19,8 +19,7 @@
 /*___INFO__MARK_END_NEW__*/
 
 /** @file
- * @brief The GMSH and the MIH of the commlib: parsers, writers and the MIH value names (CS-3741, moved from
- *        cl_xml_parsing.cc and ocs_XmlText.cc)
+ * @brief The GMSH and the MIH of the commlib: parsers, writers and the MIH value names (CS-3741)
  */
 
 #include <cstdio>

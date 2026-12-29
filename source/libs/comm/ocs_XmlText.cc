@@ -19,8 +19,8 @@
 /*___INFO__MARK_END_NEW__*/
 
 /** @file
- * @brief XML escaping and the shared scanner helpers of the commlib (CS-3741, moved from cl_xml_parsing.cc); the
- *        MIH value names are defined in ocs_MessageHeader.cc
+ * @brief XML escaping and the shared scanner helpers of the commlib (CS-3741); the MIH value names are defined in
+ *        ocs_MessageHeader.cc
  */
 
 #include <cstdarg>
@@ -236,8 +236,7 @@ namespace ocs::comm {
     *
     * The callers compute the length from the format and its arguments, as the protocol defines it. The payload has
     * exactly that length, whatever vsnprintf() wrote: a longer text is cut, a shorter one leaves the rest of the
-    * payload behind its NUL as the allocation left it. Moved from cl_xml_parsing.cc, where it was a file local
-    * function (CS-3741).
+    * payload behind its NUL as the allocation left it. Used by the writers of AM, SIM, SIRM, CCM and CCRM (CS-3741).
     *
     * @param size the length of the text, without the terminating NUL; more than 0
     * @param[out] written receives what vsnprintf() returned, the real length of the text; may be nullptr

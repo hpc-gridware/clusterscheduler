@@ -39,8 +39,11 @@
  * ## The protocol, in nine acronyms
  *
  * Half the enumerators below name a message of the commlib's own wire
- * protocol, and the names are opaque until the acronyms are known. They are
- * defined in `cl_xml_parsing.h`, which is where the XML for each lives:
+ * protocol, and the names are opaque until the acronyms are known. Each is
+ * an ocs::comm value class whose documentation shows its XML: the GMSH and the
+ * MIH in `ocs_MessageHeader.h`, the CM and the CRM in `ocs_ConnectMessage.h`,
+ * the AM in `ocs_AckMessage.h`, the CCM and the CCRM in `ocs_CloseMessage.h`,
+ * the SIM and the SIRM in `ocs_StatusMessage.h`:
  *
  * | | |
  * |---|---|
@@ -63,6 +66,7 @@
  * #cl_message_state_t, which tracks how far one message has got through the
  * GMSH/MIH/payload sequence.
  */
+#include <arpa/inet.h>
 #include <poll.h>
 #include <sys/param.h>
 #include <sys/time.h>
@@ -71,6 +75,7 @@
 #include <array>
 #include <atomic>
 #include <cinttypes>
+#include <cstddef>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -78,8 +83,10 @@
 #include <utility>
 #include <vector>
 #include "comm/lists/cl_lists.h"
-#include "comm/cl_xml_parsing.h"
+#include "comm/ocs_Endpoint.h"
 #include "comm/ocs_MessageHeader.h"
+#include "comm/ocs_StatusMessage.h"
+#include "comm/ocs_XmlTypes.h"
 #include "uti/ocs_Alloc.h"
 #include "uti/ocs_ByteBuffer.h"
 #include "uti/ocs_OpenSSL.h"
@@ -763,7 +770,7 @@ struct cl_com_message_t {
    /// synchronous cl_commlib_send_message()); such a message holds up the close of its connection (CS-3458)
    bool message_ack_awaited;
    /// Set when this message is the response to a SIM, i.e. a `qping` answer; released with the message
-   std::unique_ptr<cl_com_SIRM_t> message_sirm;
+   std::unique_ptr<ocs::comm::StatusInfo> message_sirm;
    unsigned long message_tag;             ///< The application's own tag
    unsigned long message_id;              ///< Id of this message
    unsigned long message_response_id;     ///< The id this message answers, if it answers one

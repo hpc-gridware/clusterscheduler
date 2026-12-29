@@ -19,7 +19,7 @@
 /*___INFO__MARK_END_NEW__*/
 
 /** @file
- * @brief The AM of the commlib: parser and writer (CS-3741, moved from cl_xml_parsing.cc and cl_xml_parsing.h)
+ * @brief The AM of the commlib: parser and writer (CS-3741)
  */
 
 #include <cstring>

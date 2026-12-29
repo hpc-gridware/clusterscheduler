@@ -90,6 +90,7 @@
 #include "comm/cl_data_types.h"
 #include "comm/cl_communication.h"
 #include "comm/ocs_EndpointList.h"
+#include "comm/ocs_StatusMessage.h"
 
 /** @brief Component name a `qping -dump` client connects under
  *
@@ -326,7 +327,8 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle,
 
 int cl_commlib_get_endpoint_status(cl_com_handle_t *handle,
                                    char *un_resolved_hostname, const char *component_name, unsigned long component_id,
-                                   std::unique_ptr<cl_com_SIRM_t> &status, uint64_t *connection_serial = nullptr);
+                                   std::unique_ptr<ocs::comm::StatusInfo> &status,
+                                   uint64_t *connection_serial = nullptr);
 
 int cl_commlib_search_endpoint(cl_com_handle_t *handle,
                                const char *un_resolved_hostname, const char *component_name, unsigned long component_id,

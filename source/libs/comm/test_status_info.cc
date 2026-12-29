@@ -128,7 +128,7 @@ extern int main(int argc, char **argv) {
 
    while (do_shutdown != 1) {
       int ret;
-      std::unique_ptr<cl_com_SIRM_t> status;
+      std::unique_ptr<ocs::comm::StatusInfo> status;
       ret = cl_commlib_get_endpoint_status(handle, argv[1], argv[3], ocs_test_cl_number<int>(argv[4], "argument 4"),
                                            status);
       if (ret != CL_RETVAL_OK) {

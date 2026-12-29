@@ -1148,7 +1148,7 @@ ocs::gdi::ClientBase::gdi_is_alive(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                                           (int)comp_port, CL_CM_AC_DISABLED, true);
 
    DPRINTF("to->comp_host, to->comp_name, to->comp_id: %s/%s/%d\n", comp_host ? comp_host : "", comp_name ? comp_name : "", comp_id);
-   std::unique_ptr<cl_com_SIRM_t> status;
+   std::unique_ptr<ocs::comm::StatusInfo> status;
    uint64_t connection_serial = 0;
    int cl_ret = cl_commlib_get_endpoint_status(handle, (char *) comp_host, (char *) comp_name, comp_id, status,
                                                &connection_serial);

@@ -502,7 +502,7 @@ int sge_execd_process_messages() {
                   int ret_val = CL_RETVAL_OK;
                   const char* master_host = ocs::gdi::ClientBase::gdi_get_act_master_host(false);
                   cl_com_handle_t* handle = cl_com_get_handle(to_cstr(EXECD),1);
-                  std::unique_ptr<cl_com_SIRM_t> ep_status;
+                  std::unique_ptr<ocs::comm::StatusInfo> ep_status;
 
                   /*
                    * qmaster file has not changed, check the endpoint status

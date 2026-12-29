@@ -21,7 +21,7 @@
 
 /** @file
  * @brief The two messages of the commlib's connect handshake: the CM a client opens a connection with, and the CRM
- *        the service answers it with (CS-3741, moved from cl_xml_parsing.h)
+ *        the service answers it with (CS-3741)
  *
  * Both are sent behind their own GMSH, without a MIH; their writers write the GMSH and the message in one go.
  * Free text is escaped with ocs::comm::XmlText::escape() and unescaped by the parsers: the host and component

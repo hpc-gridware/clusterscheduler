@@ -21,7 +21,7 @@
 
 /** @file
  * @brief The value types of the commlib wire protocol: the enums of the control messages and the message size limit
- *        (CS-3741, moved from cl_xml_parsing.h)
+ *        (CS-3741)
  *
  * The enums are public commlib API, used by `qping`, IJS and the gdi; they keep their names until the API layer is
  * renamed.

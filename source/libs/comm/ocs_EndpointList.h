@@ -39,7 +39,8 @@
 
 #include <netinet/in.h>
 
-#include "comm/cl_xml_parsing.h"
+#include "comm/ocs_Endpoint.h"
+#include "comm/ocs_XmlTypes.h"
 
 #define CL_ENDPOINT_LIST_DEFAULT_LIFE_TIME     (60 * 60 * 24)  ///< Forget an endpoint after a day of silence
 #define CL_ENDPOINT_LIST_DEFAULT_REFRESH_TIME  (10)           ///< Seconds between two sweeps for expired entries

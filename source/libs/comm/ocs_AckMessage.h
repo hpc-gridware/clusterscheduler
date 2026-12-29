@@ -20,7 +20,7 @@
 /*___INFO__MARK_END_NEW__*/
 
 /** @file
- * @brief The AM of the commlib: the acknowledgement of a received message (CS-3741, moved from cl_xml_parsing.h)
+ * @brief The AM of the commlib: the acknowledgement of a received message (CS-3741)
  *
  * Sent behind a MIH like an application message; its writer writes the message alone, the caller adds the headers.
  */

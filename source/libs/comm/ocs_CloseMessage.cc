@@ -19,8 +19,7 @@
 /*___INFO__MARK_END_NEW__*/
 
 /** @file
- * @brief The CCM and the CCRM of the commlib: parsers and writers (CS-3741, moved from cl_xml_parsing.cc and
- *        cl_xml_parsing.h)
+ * @brief The CCM and the CCRM of the commlib: parsers and writers (CS-3741)
  */
 
 #include <cstring>

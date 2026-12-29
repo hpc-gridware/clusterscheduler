@@ -21,7 +21,7 @@
 
 /** @file
  * @brief The two messages of the commlib's close handshake: the CCM one side asks to close a connection with, and
- *        the CCRM the other side confirms it with (CS-3741, moved from cl_xml_parsing.h)
+ *        the CCRM the other side confirms it with (CS-3741)
  *
  * Both are sent behind a MIH like an application message and carry nothing but their version; their writers write
  * the message alone, the caller adds the headers.

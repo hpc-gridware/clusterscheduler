@@ -4067,9 +4067,9 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                cl_com_add_debug_message(connection, nullptr, message);
 
                // allocated once and parsed into, it is handed on to the SIM message it answers
-               auto sirm_message = std::make_unique<cl_com_SIRM_t>();
-               return_value = ocs_xml_parse_sirm(reinterpret_cast<unsigned char *>(message->payload.data()),
-                                                 message->payload.size(), *sirm_message);
+               auto sirm_message = std::make_unique<ocs::comm::StatusInfo>();
+               return_value = sirm_message->parse(reinterpret_cast<unsigned char *>(message->payload.data()),
+                                                  message->payload.size());
                if (return_value != CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                   return return_value;
@@ -5958,10 +5958,18 @@ static int cl_commlib_send_sirm_message(cl_com_connection_t *connection,
       return CL_RETVAL_PARAMS;
    }
 
+   ocs::comm::StatusInfo sirm;
+   sirm.mid = message->message_id;
+   sirm.starttime = starttime;
+   sirm.runtime = runtime;
+   sirm.application_messages_brm = buffered_read_messages;
+   sirm.application_messages_bwm = buffered_write_messages;
+   sirm.application_connections_noc = connection_count;
+   sirm.application_status = application_status;
+   sirm.info = infotext;
+
    ocs::ByteBuffer payload;
-   const int ret_val = ocs_xml_format_sirm(message->message_id, starttime, runtime, buffered_read_messages,
-                                           buffered_write_messages, connection_count, application_status, infotext,
-                                           payload);
+   const int ret_val = sirm.format(payload);
    if (ret_val != CL_RETVAL_OK) {
       return ret_val;
    }
@@ -6568,7 +6576,7 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, const char *un_resolved
  * @param un_resolved_hostname host of the peer, as written by the caller
  * @param component_name name of the peer component, e.g. `"qmaster"`
  * @param component_id id of the peer component
- * @param status must be empty; receives the peer's answer, which the caller owns
+ * @param status must be empty; receives the peer's answer, an ocs::comm::StatusInfo the caller owns
  * @param[out] connection_serial receives the serial of the connection the commlib found for the peer: the one the
  *             SIM was queued on, also when the wait for the answer failed afterwards, or the one that did not take
  *             it; 0 when no connection was found. May be nullptr. See cl_com_connection_refused_not_ready()
@@ -6577,7 +6585,7 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, const char *un_resolved
  */
 int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_hostname,
                                    const char *component_name, unsigned long component_id,
-                                   std::unique_ptr<cl_com_SIRM_t> &status, uint64_t *connection_serial) {
+                                   std::unique_ptr<ocs::comm::StatusInfo> &status, uint64_t *connection_serial) {
    DENTER(COMMD_LAYER);
    cl_com_connection_t *connection = nullptr;
    cl_com_connection_t *found = nullptr;

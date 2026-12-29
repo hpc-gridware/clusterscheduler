@@ -21,8 +21,8 @@
 
 /** @file
  * @brief The two headers of the commlib's wire protocol: the GMSH, the length prefix in front of every message, and
- *        the MIH, the header of every message (CS-3741, moved from cl_xml_parsing.h). The name functions declared
- *        in ocs_XmlTypes.h are defined in ocs_MessageHeader.cc.
+ *        the MIH, the header of every message (CS-3741). The name functions declared in
+ *        ocs_XmlTypes.h are defined in ocs_MessageHeader.cc.
  *
  * Reading order on the wire is always the same - a GMSH giving the byte length, then the message itself. That is
  * why GeneralHeader::parse() is the first step of every read.

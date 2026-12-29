@@ -21,8 +21,7 @@
 
 /** @file
  * @brief The text of the commlib's XML messages: escaping free text and scanning the parts several messages share
- *        (CS-3741, moved from cl_xml_parsing.cc). The name functions declared in ocs_XmlTypes.h are defined
- *        in ocs_MessageHeader.cc.
+ *        (CS-3741). The name functions declared in ocs_XmlTypes.h are defined in ocs_MessageHeader.cc.
  */
 
 #include <cstddef>
