@@ -31,6 +31,9 @@ set(LIBRARY_SOURCES
         ocs_XmlText.cc
         ocs_MessageHeader.cc
         ocs_ConnectMessage.cc
+        ocs_AckMessage.cc
+        ocs_CloseMessage.cc
+        ocs_StatusMessage.cc
         ocs_EndpointList.cc
         ocs_FdList.cc
         ocs_HandleList.cc

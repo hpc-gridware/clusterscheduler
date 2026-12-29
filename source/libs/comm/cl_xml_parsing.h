@@ -43,7 +43,11 @@
  * message, are ocs::comm::GeneralHeader and ocs::comm::MessageInfoHeader in
  * ocs_MessageHeader.h, the CM and the CRM of the connect handshake are
  * ocs::comm::ConnectMessage and ocs::comm::ConnectResponse in
- * ocs_ConnectMessage.h (CS-3741).
+ * ocs_ConnectMessage.h, the AM is ocs::comm::AckMessage in ocs_AckMessage.h,
+ * the CCM and the CCRM of the close handshake are ocs::comm::CloseRequest and
+ * ocs::comm::CloseResponse in ocs_CloseMessage.h, and the SIM is
+ * ocs::comm::StatusInfoRequest in ocs_StatusMessage.h (CS-3741). What is left
+ * here is the SIRM.
  *
  * Reading order on the wire is always the same - a GMSH giving the byte
  * length, then the message itself. That is why cl_com_read_GMSH() is the
@@ -64,42 +68,6 @@
 #include "comm/ocs_MessageHeader.h"
 #include "comm/ocs_XmlTypes.h"
 #include "uti/ocs_ByteBuffer.h"
-
-/** @name AM - Acknowledge Message
- *
- * The XML it is sent as, and what each placeholder stands for:
- *
- * @code
- *    <am version="AM_VERSION">
- *       <mid>AM_MID</mid>
- *    </am>
- *
- *    AM_VERSION: Version number of AM (e.g. "0.4")
- *    AM_MID:     Acknowledged message id
- * @endcode
- * @{
- */
-#define CL_AM_MESSAGE       "<am version=\"%s\"><mid>%lu</mid></am>"   ///< The AM as a format string
-#define CL_AM_MESSAGE_VERSION "0.1"   ///< Protocol version this side writes into the AM
-#define CL_AM_MESSAGE_SIZE  34   ///< Length of the AM format string without its parameters, for sizing the buffer
-/** @} */
-
-/** @name SIM - Status Information Message - what `qping` sends
- *
- * The XML it is sent as, and what each placeholder stands for:
- *
- * @code
- *    <sim version="SIM_VERSION">
- *    </sim>
- *
- *    SIM_VERSION: version number of SIM (e.g. "0.4")
- * @endcode
- * @{
- */
-#define CL_SIM_MESSAGE               "<sim version=\"%s\"></sim>"   ///< The SIM as a format string
-#define CL_SIM_MESSAGE_VERSION       "0.1"   ///< Protocol version this side writes into the SIM
-#define CL_SIM_MESSAGE_SIZE          25   ///< Length of the SIM format string without its parameters, for sizing the buffer
-/** @} */
 
 /** @name SIRM - Status Information Response Message
  *
@@ -140,58 +108,8 @@
 #define CL_SIRM_MESSAGE_SIZE       218   ///< Length of the SIRM format string without its parameters, for sizing the buffer
 /** @} */
 
-/** @name CCM - Connection Close Message
- *
- * The XML it is sent as, and what each placeholder stands for:
- *
- * @code
- *    <ccm version="CCM_VERSION"></ccm>
- *
- *    CCM_VERSION: version number of CCM (e.g. "0.4")
- * @endcode
- * @{
- */
-#define CL_CCM_MESSAGE                              "<ccm version=\"%s\"></ccm>"   ///< The CCM as a format string
-#define CL_CCM_MESSAGE_VERSION                      "0.1"   ///< Protocol version this side writes into the CCM
-#define CL_CCM_MESSAGE_SIZE                         25   ///< Length of the CCM format string without its parameters, for sizing the buffer
-/** @} */
-
-/** @name CCRM - Connection Close Response Message
- *
- * The XML it is sent as, and what each placeholder stands for:
- *
- * @code
- *    <ccrm version="CCRM_VERSION"></ccrm>
- *
- *    CCRM_VERSION: version number of CCRM (e.g. "0.4")
- * @endcode
- * @{
- */
-#define CL_CCRM_MESSAGE                              "<ccrm version=\"%s\"></ccrm>"   ///< The CCRM as a format string
-#define CL_CCRM_MESSAGE_VERSION                      "0.1"   ///< Protocol version this side writes into the CCRM
-#define CL_CCRM_MESSAGE_SIZE                         27   ///< Length of the CCRM format string without its parameters, for sizing the buffer
-/** @} */
-
-
 
 /* XML data types */
-/** @brief A parsed AM - an acknowledgement
- *
- * Filled by ocs_xml_parse_am() into a value of the caller.
- */
-struct cl_com_AM_t {
-   std::optional<std::string> version;   ///< Protocol version, not set if the message carries none
-   unsigned long mid{0};                 ///< The message being acknowledged, 0 if the message names none
-};
-
-/** @brief A parsed SIM - a status request, carrying nothing but its version
- *
- * Filled by ocs_xml_parse_sim() into a value of the caller.
- */
-struct cl_com_SIM_t {
-   std::optional<std::string> version;   ///< Protocol version, not set if the message carries none
-};
-
 /** @brief A parsed SIRM - what `qping` prints
  *
  * The counters come from the answering side's #cl_com_handle_statistic_t. Filled by ocs_xml_parse_sirm() into a
@@ -212,33 +130,9 @@ struct cl_com_SIRM_t {
    std::optional<std::string> info;                 ///< The text that came with it, not set if there is none
 };
 
-/** @brief A parsed CCM - a request to close, carrying nothing but its version
- *
- * Filled by ocs_xml_parse_ccm() into a value of the caller.
- */
-struct cl_com_CCM_t {
-   std::optional<std::string> version;   ///< Protocol version, not set if the message carries none
-};
-
-/** @brief A parsed CCRM - the answer confirming a close
- *
- * Filled by ocs_xml_parse_ccrm() into a value of the caller.
- */
-struct cl_com_CCRM_t {
-   std::optional<std::string> version;   ///< Protocol version, not set if the message carries none
-};
-
 
 /* xml parsing functions */
-int ocs_xml_parse_am(unsigned char *buffer, unsigned long buffer_length, cl_com_AM_t &message);
-
-int ocs_xml_parse_sim(unsigned char *buffer, unsigned long buffer_length, cl_com_SIM_t &message);
-
 int ocs_xml_parse_sirm(unsigned char *buffer, unsigned long buffer_length, cl_com_SIRM_t &message);
-
-int ocs_xml_parse_ccm(unsigned char *buffer, unsigned long buffer_length, cl_com_CCM_t &message);
-
-int ocs_xml_parse_ccrm(unsigned char *buffer, unsigned long buffer_length, cl_com_CCRM_t &message);
 
 
 /** @name Writers - the control messages as the commlib puts them on the wire
@@ -252,14 +146,6 @@ int ocs_xml_parse_ccrm(unsigned char *buffer, unsigned long buffer_length, cl_co
  * SIRM; the free text of the CM and the CRM is escaped the same way (CS-3743).
  * @{
  */
-
-ocs::ByteBuffer ocs_xml_format_am(unsigned long mid, int *written = nullptr);
-
-ocs::ByteBuffer ocs_xml_format_sim(int *written = nullptr);
-
-ocs::ByteBuffer ocs_xml_format_ccm(int *written = nullptr);
-
-ocs::ByteBuffer ocs_xml_format_ccrm(int *written = nullptr);
 
 int ocs_xml_format_sirm(unsigned long mid, unsigned long starttime, unsigned long runtime, unsigned long brm,
                         unsigned long bwm, unsigned long noc, unsigned long status, const char *infotext,

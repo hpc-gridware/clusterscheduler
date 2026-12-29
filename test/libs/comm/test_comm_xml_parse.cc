@@ -55,8 +55,11 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_xml_parsing.h"
+#include "comm/ocs_AckMessage.h"
+#include "comm/ocs_CloseMessage.h"
 #include "comm/ocs_ConnectMessage.h"
 #include "comm/ocs_MessageHeader.h"
+#include "comm/ocs_StatusMessage.h"
 #include "comm/ocs_XmlText.h"
 
 #include "ocs_module_test.h"
@@ -127,16 +130,16 @@ test_version_at_buffer_end() {
 }
 
 /**
- * @brief Parse an acknowledgement as the commlib writes it
+ * @brief Parse an acknowledgement in the wire form of an AM
  * @param mid the id of the acknowledged message
  * @return the id the parser reads back, or 0 if it parsed nothing
  */
 static unsigned long
 ocs_test_am_round_trip(const unsigned long mid) {
    char buffer[128];
-   const int length = snprintf(buffer, sizeof(buffer), CL_AM_MESSAGE, CL_AM_MESSAGE_VERSION, mid);
-   cl_com_AM_t am;
-   const int ret = ocs_xml_parse_am(reinterpret_cast<unsigned char *>(buffer), static_cast<unsigned long>(length), am);
+   const int length = snprintf(buffer, sizeof(buffer), "<am version=\"0.1\"><mid>%lu</mid></am>", mid);
+   ocs::comm::AckMessage am;
+   const int ret = am.parse(reinterpret_cast<unsigned char *>(buffer), static_cast<unsigned long>(length));
    return ret == CL_RETVAL_OK ? am.mid : 0;
 }
 
@@ -769,7 +772,7 @@ ocs_test_check_payload(const std::string &what, const ocs::ByteBuffer &payload, 
    }
 }
 
-/** @brief An AM with its bytes and computed size pinned from #CL_AM_MESSAGE */
+/** @brief An AM with its bytes and computed size pinned from the format the writer used before CS-3741 */
 struct OcsTestAmCase {
    unsigned long mid;        ///< The acknowledged id
    const char *wire;         ///< The text written
@@ -794,7 +797,9 @@ ocs_test_wire_am(bool &bytes_ok, bool &size_ok) {
    bytes_ok = size_ok = true;
    for (const OcsTestAmCase &c : ocs_test_am_cases) {
       int written = -1;
-      const ocs::ByteBuffer payload = ocs_xml_format_am(c.mid, &written);
+      ocs::comm::AckMessage am;
+      am.mid = c.mid;
+      const ocs::ByteBuffer payload = am.format(&written);
       ocs_test_check_payload("AM " + std::to_string(c.mid), payload, written, c.wire, c.computed, bytes_ok, size_ok);
    }
 }
@@ -811,16 +816,17 @@ static void
 ocs_test_wire_version_only(bool &sim_ok, bool &ccm_ok, bool &ccrm_ok, bool &size_ok) {
    sim_ok = ccm_ok = ccrm_ok = size_ok = true;
    int written = -1;
-   ocs::ByteBuffer payload = ocs_xml_format_sim(&written);
+   ocs::ByteBuffer payload = ocs::comm::StatusInfoRequest{}.format(&written);
    ocs_test_check_payload("SIM", payload, written, "<sim version=\"0.1\"></sim>", 25, sim_ok, size_ok);
    written = -1;
-   payload = ocs_xml_format_ccm(&written);
+   payload = ocs::comm::CloseRequest{}.format(&written);
    ocs_test_check_payload("CCM", payload, written, "<ccm version=\"0.1\"></ccm>", 25, ccm_ok, size_ok);
    written = -1;
-   payload = ocs_xml_format_ccrm(&written);
+   payload = ocs::comm::CloseResponse{}.format(&written);
    ocs_test_check_payload("CCRM", payload, written, "<ccrm version=\"0.1\"></ccrm>", 27, ccrm_ok, size_ok);
    // the writers do not need the length pointer
-   size_ok = ocs_test_same_number("SIM without length", static_cast<long long>(ocs_xml_format_sim().size()), 25) &&
+   size_ok = ocs_test_same_number("SIM without length",
+                                  static_cast<long long>(ocs::comm::StatusInfoRequest{}.format().size()), 25) &&
              size_ok;
 }
 
@@ -1311,10 +1317,12 @@ ocs_test_round_trip_am() {
    for (const OcsTestAmCase &c : ocs_test_am_cases) {
       const std::string what = "AM " + std::to_string(c.mid);
       int written = -1;
-      const ocs::ByteBuffer payload = ocs_xml_format_am(c.mid, &written);
+      ocs::comm::AckMessage am;
+      am.mid = c.mid;
+      const ocs::ByteBuffer payload = am.format(&written);
       std::vector<unsigned char> copy = ocs_test_parse_copy(std::string(payload.data(), written));
-      cl_com_AM_t parsed;
-      const int ret = ocs_xml_parse_am(copy.data(), static_cast<unsigned long>(written), parsed);
+      ocs::comm::AckMessage parsed;
+      const int ret = parsed.parse(copy.data(), static_cast<unsigned long>(written));
       ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && ok;
       ok = ocs_test_same_text(what + " version", parsed.version.value_or("null"), "0.1") &&
            ocs_test_same_number(what + " mid", static_cast<long long>(parsed.mid), static_cast<long long>(c.mid)) &&
@@ -1324,20 +1332,18 @@ ocs_test_round_trip_am() {
 }
 
 /**
- * @brief Parse a payload that carries nothing but its version
- * @tparam T the parsed message type
+ * @brief Write a message that carries nothing but its version and parse it back
+ * @tparam T the message class, whose format() writes and whose parse() reads
  * @param what the message type, for the failure message
- * @param payload the payload
- * @param parse the parser
  * @return true if the parse succeeds with version "0.1"
  */
 template<typename T>
 static bool
-ocs_test_round_trip_version(const std::string &what, const ocs::ByteBuffer &payload,
-                            int (*parse)(unsigned char *, unsigned long, T &)) {
+ocs_test_round_trip_version(const std::string &what) {
+   const ocs::ByteBuffer payload = T{}.format();
    std::vector<unsigned char> copy = ocs_test_parse_copy(std::string(payload.data(), payload.size()));
    T parsed;
-   const int ret = parse(copy.data(), payload.size(), parsed);
+   const int ret = parsed.parse(copy.data(), payload.size());
    return ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) &&
           ocs_test_same_text(what + " version", parsed.version.value_or("null"), "0.1");
 }
@@ -1428,9 +1434,9 @@ test_round_trip() {
              "unchanged", ocs_test_round_trip_crm());
    CHECK(35, "COMM-XML: AM round trip", ocs_test_round_trip_am());
    CHECK(36, "COMM-XML: SIM, CCM and CCRM round trip",
-         ocs_test_round_trip_version<cl_com_SIM_t>("SIM", ocs_xml_format_sim(), ocs_xml_parse_sim) &&
-         ocs_test_round_trip_version<cl_com_CCM_t>("CCM", ocs_xml_format_ccm(), ocs_xml_parse_ccm) &&
-         ocs_test_round_trip_version<cl_com_CCRM_t>("CCRM", ocs_xml_format_ccrm(), ocs_xml_parse_ccrm));
+         ocs_test_round_trip_version<ocs::comm::StatusInfoRequest>("SIM") &&
+         ocs_test_round_trip_version<ocs::comm::CloseRequest>("CCM") &&
+         ocs_test_round_trip_version<ocs::comm::CloseResponse>("CCRM"));
    CHECK(37, "COMM-XML: SIRM round trip, the info unescaped", ocs_test_round_trip_sirm());
 }
 
@@ -1532,8 +1538,8 @@ int main(int argc, char *argv[]) {
        "the parser returns CL_RETVAL_UNKNOWN without a crash and yields no version",
        {}, {2, 3}, test_version_at_buffer_end},
       {"XML-03", "id of an acknowledgement (CS-3445)",
-       "ocs_xml_parse_am() reads back the id of the acknowledged message with all its digits",
-       {"format AMs for the ids 1, 47, 4711 and 4294967295 as the commlib sends them", "parse them"},
+       "ocs::comm::AckMessage::parse() reads back the id of the acknowledged message with all its digits",
+       {"format AMs for the ids 1, 47, 4711 and 4294967295 in their wire form", "parse them"},
        "every parsed id equals the id that was formatted",
        {}, {4, 5, 6, 7}, test_am_mid},
       {"XML-04", "endpoint fields of a connect message (CS-3574)",

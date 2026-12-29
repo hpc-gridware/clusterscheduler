@@ -46,8 +46,11 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_xml_parsing.h"
+#include "comm/ocs_AckMessage.h"
+#include "comm/ocs_CloseMessage.h"
 #include "comm/ocs_ConnectMessage.h"
 #include "comm/ocs_MessageHeader.h"
+#include "comm/ocs_StatusMessage.h"
 
 #include "ocs_module_test.h"
 
@@ -157,8 +160,8 @@ parse_mih(unsigned char *buffer, const unsigned long length) {
  */
 static std::string
 parse_ccm(unsigned char *buffer, const unsigned long length) {
-   cl_com_CCM_t message;
-   const int ret = ocs_xml_parse_ccm(buffer, length, message);
+   ocs::comm::CloseRequest message;
+   const int ret = message.parse(buffer, length);
    std::string line = std::to_string(ret);
    if (ret == CL_RETVAL_OK) {
       line += " v=" + text(message.version);
@@ -173,8 +176,8 @@ parse_ccm(unsigned char *buffer, const unsigned long length) {
  */
 static std::string
 parse_ccrm(unsigned char *buffer, const unsigned long length) {
-   cl_com_CCRM_t message;
-   const int ret = ocs_xml_parse_ccrm(buffer, length, message);
+   ocs::comm::CloseResponse message;
+   const int ret = message.parse(buffer, length);
    std::string line = std::to_string(ret);
    if (ret == CL_RETVAL_OK) {
       line += " v=" + text(message.version);
@@ -189,8 +192,8 @@ parse_ccrm(unsigned char *buffer, const unsigned long length) {
  */
 static std::string
 parse_am(unsigned char *buffer, const unsigned long length) {
-   cl_com_AM_t message;
-   const int ret = ocs_xml_parse_am(buffer, length, message);
+   ocs::comm::AckMessage message;
+   const int ret = message.parse(buffer, length);
    std::string line = std::to_string(ret);
    if (ret == CL_RETVAL_OK) {
       line += " v=" + text(message.version) + " mid=" + std::to_string(message.mid);
@@ -205,8 +208,8 @@ parse_am(unsigned char *buffer, const unsigned long length) {
  */
 static std::string
 parse_sim(unsigned char *buffer, const unsigned long length) {
-   cl_com_SIM_t message;
-   const int ret = ocs_xml_parse_sim(buffer, length, message);
+   ocs::comm::StatusInfoRequest message;
+   const int ret = message.parse(buffer, length);
    std::string line = std::to_string(ret);
    if (ret == CL_RETVAL_OK) {
       line += " v=" + text(message.version);
@@ -370,8 +373,8 @@ test_connect_messages() {
       printf("   CM parsed as %s\n", parsed.c_str());
    }
    CHECK(1, "a CM as a client sends it is parsed field by field", parsed == expected);
-   const std::string ccm = format(CL_CCM_MESSAGE, CL_CCM_MESSAGE_VERSION);
-   const std::string ccrm = format(CL_CCRM_MESSAGE, CL_CCRM_MESSAGE_VERSION);
+   const std::string ccm = "<ccm version=\"0.1\"></ccm>";
+   const std::string ccrm = "<ccrm version=\"0.1\"></ccrm>";
    CHECK(2, "CM: every prefix and damaged variant parses as before",
          same("CM", fingerprint("CM", valid_cm, parse_cm), 0xb2f7ca86452a3d36ULL));
    CHECK(3, "CRM: every prefix and damaged variant parses as before",
@@ -390,8 +393,8 @@ test_connect_messages() {
  */
 static void
 test_status_messages() {
-   const std::string am = format(CL_AM_MESSAGE, CL_AM_MESSAGE_VERSION, 4711UL);
-   const std::string sim = format(CL_SIM_MESSAGE, CL_SIM_MESSAGE_VERSION);
+   const std::string am = "<am version=\"0.1\"><mid>4711</mid></am>";
+   const std::string sim = "<sim version=\"0.1\"></sim>";
    const std::string sirm = format(CL_SIRM_MESSAGE, CL_SIRM_MESSAGE_VERSION, 42UL, 1700000000UL, 3600UL, 3UL, 4UL,
                                    5UL, 0UL, "qmaster &lt;running&gt;");
    CHECK(11, "AM: every prefix and damaged variant parses as before",
@@ -680,15 +683,15 @@ ocs_test_matrix_mih(unsigned char *buffer, const unsigned long length) {
 }
 
 /**
- * @brief ocs_xml_parse_am() as a matrix line
+ * @brief ocs::comm::AckMessage::parse() as a matrix line
  * @param buffer the bytes, changed by the parser
  * @param length how many
  * @return the line
  */
 static std::string
 ocs_test_matrix_am(unsigned char *buffer, const unsigned long length) {
-   cl_com_AM_t m;
-   const int ret = ocs_xml_parse_am(buffer, length, m);
+   ocs::comm::AckMessage m;
+   const int ret = m.parse(buffer, length);
    std::string filled;
    ocs_test_filled(filled, "v", m.version.has_value());
    ocs_test_filled(filled, "mid", m.mid != 0);
@@ -696,19 +699,17 @@ ocs_test_matrix_am(unsigned char *buffer, const unsigned long length) {
 }
 
 /**
- * @brief A parser of a message that carries nothing but its version, as a matrix line
- * @tparam T the parsed message type
- * @param parse the parser
+ * @brief The parser of a message that carries nothing but its version, as a matrix line
+ * @tparam T the parsed message type, whose parse() is run
  * @param buffer the bytes, changed by the parser
  * @param length how many
  * @return the line
  */
 template<typename T>
 static std::string
-ocs_test_matrix_version(int (*parse)(unsigned char *, unsigned long, T &), unsigned char *buffer,
-                        const unsigned long length) {
+ocs_test_matrix_version(unsigned char *buffer, const unsigned long length) {
    T m;
-   const int ret = parse(buffer, length, m);
+   const int ret = m.parse(buffer, length);
    std::string filled;
    ocs_test_filled(filled, "v", m.version.has_value());
    return ocs_test_matrix_line(ret, filled);
@@ -783,30 +784,24 @@ test_cross_type_matrix() {
          ocs_test_matrix_row("MIH", ocs_test_matrix_mih,
                              {"ok filled=dl", "ok filled=v,mid,dl,df,mat,tag,rid", "ok filled=v,df", "ok filled=v",
                               "ok filled=v,mid", "ok filled=v", "ok filled=v,mid", "ok filled=v", "ok filled=v"}));
-   CHECK(34, "matrix: ocs_xml_parse_am() accepts every type, reading mid where it appears",
+   CHECK(34, "matrix: the AM parser accepts every type, reading mid where it appears",
          ocs_test_matrix_row("AM", ocs_test_matrix_am,
                              {"ok filled=-", "ok filled=v,mid", "ok filled=v", "ok filled=v", "ok filled=v,mid",
                               "ok filled=v", "ok filled=v,mid", "ok filled=v", "ok filled=v"}));
    const std::vector<std::string> version_only = {"ok filled=-", "ok filled=v", "ok filled=v", "ok filled=v",
                                                   "ok filled=v", "ok filled=v", "ok filled=v", "ok filled=v",
                                                   "ok filled=v"};
-   CHECK(35, "matrix: ocs_xml_parse_sim() accepts every type, reading the version",
-         ocs_test_matrix_row("SIM", [](unsigned char *b, const unsigned long l) {
-            return ocs_test_matrix_version<cl_com_SIM_t>(ocs_xml_parse_sim, b, l);
-         }, version_only));
+   CHECK(35, "matrix: the SIM parser accepts every type, reading the version",
+         ocs_test_matrix_row("SIM", ocs_test_matrix_version<ocs::comm::StatusInfoRequest>, version_only));
    CHECK(36, "matrix: ocs_xml_parse_sirm() accepts every type, reading mid where it appears",
          ocs_test_matrix_row("SIRM", ocs_test_matrix_sirm,
                              {"ok filled=-", "ok filled=v,mid", "ok filled=v", "ok filled=v", "ok filled=v,mid",
                               "ok filled=v", "ok filled=v,mid,start,run,brm,bwm,noc,status,info", "ok filled=v",
                               "ok filled=v"}));
-   CHECK(37, "matrix: ocs_xml_parse_ccm() accepts every type, reading the version",
-         ocs_test_matrix_row("CCM", [](unsigned char *b, const unsigned long l) {
-            return ocs_test_matrix_version<cl_com_CCM_t>(ocs_xml_parse_ccm, b, l);
-         }, version_only));
-   CHECK(38, "matrix: ocs_xml_parse_ccrm() accepts every type, reading the version",
-         ocs_test_matrix_row("CCRM", [](unsigned char *b, const unsigned long l) {
-            return ocs_test_matrix_version<cl_com_CCRM_t>(ocs_xml_parse_ccrm, b, l);
-         }, version_only));
+   CHECK(37, "matrix: the CCM parser accepts every type, reading the version",
+         ocs_test_matrix_row("CCM", ocs_test_matrix_version<ocs::comm::CloseRequest>, version_only));
+   CHECK(38, "matrix: the CCRM parser accepts every type, reading the version",
+         ocs_test_matrix_row("CCRM", ocs_test_matrix_version<ocs::comm::CloseResponse>, version_only));
 }
 
 /**
@@ -865,7 +860,7 @@ ocs_test_dump(const ocs::comm::MessageInfoHeader &m) {
  * @return the fields as one line
  */
 static std::string
-ocs_test_dump(const cl_com_AM_t &m) {
+ocs_test_dump(const ocs::comm::AckMessage &m) {
    return "v=" + text(m.version) + " mid=" + std::to_string(m.mid);
 }
 
@@ -875,7 +870,7 @@ ocs_test_dump(const cl_com_AM_t &m) {
  * @return the fields as one line
  */
 static std::string
-ocs_test_dump(const cl_com_SIM_t &m) {
+ocs_test_dump(const ocs::comm::StatusInfoRequest &m) {
    return "v=" + text(m.version);
 }
 
@@ -899,7 +894,7 @@ ocs_test_dump(const cl_com_SIRM_t &m) {
  * @return the fields as one line
  */
 static std::string
-ocs_test_dump(const cl_com_CCM_t &m) {
+ocs_test_dump(const ocs::comm::CloseRequest &m) {
    return "v=" + text(m.version);
 }
 
@@ -909,7 +904,7 @@ ocs_test_dump(const cl_com_CCM_t &m) {
  * @return the fields as one line
  */
 static std::string
-ocs_test_dump(const cl_com_CCRM_t &m) {
+ocs_test_dump(const ocs::comm::CloseResponse &m) {
    return "v=" + text(m.version);
 }
 
@@ -982,9 +977,9 @@ ocs_test_stale_mih() {
  * @brief An AM with every field away from its default, as a value left from an earlier parse
  * @return the message
  */
-static cl_com_AM_t
+static ocs::comm::AckMessage
 ocs_test_stale_am() {
-   cl_com_AM_t m;
+   ocs::comm::AckMessage m;
    m.version = "stale";
    m.mid = 1;
    return m;
@@ -1158,21 +1153,35 @@ ocs_test_parse_mih(unsigned char *buffer, const unsigned long length, ocs::comm:
 }
 
 /**
+ * @brief The parse() of a message class in the form of the other value parsers
+ * @tparam T the message class
+ * @param buffer the bytes, changed by the parser
+ * @param length how many
+ * @param[out] message the message parsed into
+ * @return what the parser returned
+ */
+template<typename T>
+static int
+ocs_test_parse_value(unsigned char *buffer, const unsigned long length, T &message) {
+   return message.parse(buffer, length);
+}
+
+/**
  * @brief A value filled by an earlier parse keeps nothing of before [T41-T48, T50]
  *
- * Runs every input of the fingerprint scenarios T02-T06 and T11-T13 through ocs_xml_parse_x() into a fresh and into
- * a reused value (CS-3741).
+ * Runs every input of the fingerprint scenarios T02-T06 and T11-T13 through the parser of each message into a fresh
+ * and into a reused value (CS-3741).
  *
  * @return nothing; CHECK records the results
  */
 static void
 test_value_parsers() {
-   const std::string am = format(CL_AM_MESSAGE, CL_AM_MESSAGE_VERSION, 4711UL);
-   const std::string sim = format(CL_SIM_MESSAGE, CL_SIM_MESSAGE_VERSION);
+   const std::string am = "<am version=\"0.1\"><mid>4711</mid></am>";
+   const std::string sim = "<sim version=\"0.1\"></sim>";
    const std::string sirm = format(CL_SIRM_MESSAGE, CL_SIRM_MESSAGE_VERSION, 42UL, 1700000000UL, 3600UL, 3UL, 4UL,
                                    5UL, 0UL, "qmaster &lt;running&gt;");
-   const std::string ccm = format(CL_CCM_MESSAGE, CL_CCM_MESSAGE_VERSION);
-   const std::string ccrm = format(CL_CCRM_MESSAGE, CL_CCRM_MESSAGE_VERSION);
+   const std::string ccm = "<ccm version=\"0.1\"></ccm>";
+   const std::string ccrm = "<ccrm version=\"0.1\"></ccrm>";
 
    CHECK(41, "CM: a reused value gives the same code, fields and buffer as a fresh one on every input",
          ocs_test_value_reuse<ocs::comm::ConnectMessage>("CM", cm_message(), ocs_test_parse_cm,
@@ -1184,16 +1193,18 @@ test_value_parsers() {
          ocs_test_value_reuse<ocs::comm::MessageInfoHeader>("MIH", mih_message(), ocs_test_parse_mih,
                                                             ocs_test_stale_mih()));
    CHECK(44, "CCM: a reused value gives the same code, fields and buffer as a fresh one on every input",
-         ocs_test_value_reuse<cl_com_CCM_t>("CCM", ccm, ocs_xml_parse_ccm,
-                                            ocs_test_stale_version_only<cl_com_CCM_t>()));
+         ocs_test_value_reuse<ocs::comm::CloseRequest>("CCM", ccm, ocs_test_parse_value<ocs::comm::CloseRequest>,
+                                                       ocs_test_stale_version_only<ocs::comm::CloseRequest>()));
    CHECK(45, "CCRM: a reused value gives the same code, fields and buffer as a fresh one on every input",
-         ocs_test_value_reuse<cl_com_CCRM_t>("CCRM", ccrm, ocs_xml_parse_ccrm,
-                                             ocs_test_stale_version_only<cl_com_CCRM_t>()));
+         ocs_test_value_reuse<ocs::comm::CloseResponse>("CCRM", ccrm, ocs_test_parse_value<ocs::comm::CloseResponse>,
+                                                        ocs_test_stale_version_only<ocs::comm::CloseResponse>()));
    CHECK(46, "AM: a reused value gives the same code, fields and buffer as a fresh one on every input",
-         ocs_test_value_reuse<cl_com_AM_t>("AM", am, ocs_xml_parse_am, ocs_test_stale_am()));
+         ocs_test_value_reuse<ocs::comm::AckMessage>("AM", am, ocs_test_parse_value<ocs::comm::AckMessage>,
+                                                     ocs_test_stale_am()));
    CHECK(47, "SIM: a reused value gives the same code, fields and buffer as a fresh one on every input",
-         ocs_test_value_reuse<cl_com_SIM_t>("SIM", sim, ocs_xml_parse_sim,
-                                            ocs_test_stale_version_only<cl_com_SIM_t>()));
+         ocs_test_value_reuse<ocs::comm::StatusInfoRequest>(
+                 "SIM", sim, ocs_test_parse_value<ocs::comm::StatusInfoRequest>,
+                 ocs_test_stale_version_only<ocs::comm::StatusInfoRequest>()));
    CHECK(48, "SIRM: a reused value gives the same code, fields and buffer as a fresh one on every input",
          ocs_test_value_reuse<cl_com_SIRM_t>("SIRM", sirm, ocs_xml_parse_sirm, ocs_test_stale_sirm()));
 
@@ -1201,10 +1212,17 @@ test_value_parsers() {
            ocs_test_value_params<ocs::comm::ConnectMessage>(ocs_test_parse_cm, ocs_test_stale_cm()) &&
            ocs_test_value_params<ocs::comm::ConnectResponse>(ocs_test_parse_crm, ocs_test_stale_crm()) &&
            ocs_test_value_params<ocs::comm::MessageInfoHeader>(ocs_test_parse_mih, ocs_test_stale_mih()) &&
-           ocs_test_value_params<cl_com_CCM_t>(ocs_xml_parse_ccm, ocs_test_stale_version_only<cl_com_CCM_t>()) &&
-           ocs_test_value_params<cl_com_CCRM_t>(ocs_xml_parse_ccrm, ocs_test_stale_version_only<cl_com_CCRM_t>()) &&
-           ocs_test_value_params<cl_com_AM_t>(ocs_xml_parse_am, ocs_test_stale_am()) &&
-           ocs_test_value_params<cl_com_SIM_t>(ocs_xml_parse_sim, ocs_test_stale_version_only<cl_com_SIM_t>()) &&
+           ocs_test_value_params<ocs::comm::CloseRequest>(
+                   ocs_test_parse_value<ocs::comm::CloseRequest>,
+                   ocs_test_stale_version_only<ocs::comm::CloseRequest>()) &&
+           ocs_test_value_params<ocs::comm::CloseResponse>(
+                   ocs_test_parse_value<ocs::comm::CloseResponse>,
+                   ocs_test_stale_version_only<ocs::comm::CloseResponse>()) &&
+           ocs_test_value_params<ocs::comm::AckMessage>(ocs_test_parse_value<ocs::comm::AckMessage>,
+                                                        ocs_test_stale_am()) &&
+           ocs_test_value_params<ocs::comm::StatusInfoRequest>(
+                   ocs_test_parse_value<ocs::comm::StatusInfoRequest>,
+                   ocs_test_stale_version_only<ocs::comm::StatusInfoRequest>()) &&
            ocs_test_value_params<cl_com_SIRM_t>(ocs_xml_parse_sirm, ocs_test_stale_sirm());
    CHECK(50, "without a buffer a value parser returns CL_RETVAL_PARAMS and resets its value", params_ok);
 }
@@ -1232,7 +1250,7 @@ int main(int argc, char *argv[]) {
        "the CM fields are the ones sent; the hash over all parses of each type equals the pinned one",
        {}, {1, 2, 3, 4, 5, 6}, test_connect_messages},
       {"XMLMSG-02", "parses of acknowledgement and status messages (CS-3262)",
-       "ocs_xml_parse_am(), _sim() and _sirm() return the same codes and fields for well-formed, truncated and "
+       "the AM, SIM and SIRM parsers return the same codes and fields for well-formed, truncated and "
        "damaged messages as the parsers did before their results became owned objects",
        {"parse each message, every prefix of it and every variant with one byte replaced by one of \"<>/= or "
         "removed"},
@@ -1247,13 +1265,13 @@ int main(int argc, char *argv[]) {
        "return code, dl and used length are the pinned ones",
        {}, {21, 22, 23, 24, 25}, test_gmsh_incremental},
       {"XMLMSG-04", "every parser on every message type (CS-3741)",
-       "each ocs_xml_parse_*, run on a valid message of each of the nine types, returns the "
+       "each message parser, run on a valid message of each of the nine types, returns the "
        "pinned code and fills the pinned fields",
        {"parse a fresh copy of each valid message with each parser"},
        "one line per parser and message type with return code and filled fields equals the pinned one",
        {}, {31, 32, 33, 34, 35, 36, 37, 38}, test_cross_type_matrix},
       {"XMLMSG-05", "value parsers into a reused value (CS-3741)",
-       "each ocs_xml_parse_* gives the same return code, fields and buffer bytes into a value filled by an earlier "
+       "each value parser gives the same return code, fields and buffer bytes into a value filled by an earlier "
        "parse as into a fresh one, and resets its value also when it refuses a call without buffer",
        {"parse every input of the fingerprint scenarios into a fresh value and into a value with every field set, "
         "each from a fresh copy", "call every value parser without buffer on a value with every field set"},

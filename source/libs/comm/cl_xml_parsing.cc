@@ -33,12 +33,12 @@
 /*___INFO__MARK_END__*/
 
 /** @file
- * @brief The commlib's wire protocol: the control messages and their parsers; the GMSH and the MIH are in
- *        ocs_MessageHeader.cc, the CM and the CRM in ocs_ConnectMessage.cc (CS-3741)
+ * @brief The commlib's wire protocol: parser and writer of the SIRM; the GMSH and the MIH are in
+ *        ocs_MessageHeader.cc, the CM and the CRM in ocs_ConnectMessage.cc, the AM in ocs_AckMessage.cc, the CCM and
+ *        the CCRM in ocs_CloseMessage.cc, the SIM in ocs_StatusMessage.cc (CS-3741)
  */
 
 #include <algorithm>
-#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -56,7 +56,7 @@
 #include "uti/ocs_or_null.h"
 
 /** @def CL_DO_XML_DEBUG
- * @brief Log every parse step of every message
+ * @brief Log every parsed field of every SIRM
  *
  * Off by default; useful only when a peer sends XML this parser rejects.
  */
@@ -266,358 +266,6 @@ int ocs_xml_parse_sirm(unsigned char *buffer, unsigned long buffer_length, cl_co
    return CL_RETVAL_OK;
 }
 
-/** @brief Parse an acknowledgement out of a buffer
- *
- * The id of the acknowledged message is the text between `<mid>` and `</mid>`. Until CS-3445 the parser cut off
- * its last digit, which went unnoticed because an ACK with an unknown id was given to the last message of the send
- * list.
- *
- * @param buffer the received bytes
- * @param buffer_length how many
- * @param[out] message reset to its defaults first, then receives the parsed message
- * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for no buffer
- */
-int ocs_xml_parse_am(unsigned char *buffer, unsigned long buffer_length, cl_com_AM_t &message) {
-   unsigned long buf_pointer = 0;
-   int in_tag = 0;
-   unsigned long tag_begin = 0;
-   unsigned long tag_end = 0;
-   unsigned long version_begin = 0;
-
-   unsigned long mid_begin = 0;
-   unsigned long mid_end = 0;
-   bool closing_tag;
-
-   message = cl_com_AM_t{};
-
-   if (buffer == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   while (buf_pointer < buffer_length) {
-      switch (buffer[buf_pointer]) {
-         case '=':
-            if (in_tag == 1) {
-               if (version_begin == 0 &&
-                   XmlScanner::is_version((const char *) buffer, tag_begin, buffer_length)) {
-                  version_begin = buf_pointer + 2;
-               }
-            }
-            break;
-         case '<':
-            in_tag = 1;
-            tag_begin = buf_pointer + 1;
-            break;
-         case '>':
-            in_tag = 0;
-            tag_end = buf_pointer - 1;
-            if (tag_begin < tag_end && tag_begin > 0) {
-               const char *charptr = (char *) &(buffer[tag_begin]);
-
-               if (charptr[0] == '/') {
-                  closing_tag = true;
-                  charptr++;
-               } else {
-                  closing_tag = false;
-               }
-
-               buffer[buf_pointer] = '\0';
-
-               if (strcmp(charptr, "mid") == 0) {
-                  if (!closing_tag) {
-                     mid_begin = tag_end + 2;
-                  } else {
-                     // the '<' of "</mid>", where the id ends; "- 2" cut off its last digit (CS-3445)
-                     mid_end = tag_begin - 1;
-                  }
-               }
-            }
-            break;
-      }
-      buf_pointer++;
-   }
-
-
-   /* get version */
-   if (version_begin > 0 && version_begin < buffer_length) {
-      message.version = XmlScanner::version((char *) &(buffer[version_begin]), buffer_length - version_begin);
-   }
-
-
-   /* get mid */
-   if (mid_begin > 0 && mid_end >= mid_begin) {
-      buffer[mid_end] = '\0';
-      message.mid = cl_util_get_ulong_value((char *) &(buffer[mid_begin]));
-   }
-
-#if CL_DO_XML_DEBUG
-   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(XmlScanner::text(message.version)));
-   DPRINTF_LAYER(COMMD_LAYER, "mid: %d", (int)message.mid);
-#endif
-
-   return CL_RETVAL_OK;
-
-}
-
-/** @brief Parse a close request out of a buffer
- * @param buffer the received bytes
- * @param buffer_length how many
- * @param[out] message reset to its defaults first, then receives the parsed message, which a failed parse may
- *            leave partly filled
- * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for no buffer, else a `CL_RETVAL_*` code
- */
-int ocs_xml_parse_ccm(unsigned char *buffer, unsigned long buffer_length, cl_com_CCM_t &message) {
-   unsigned long buf_pointer = 0;
-   int in_tag = 0;
-   unsigned long tag_begin = 0;
-   unsigned long tag_end = 0;
-   unsigned long version_begin = 0;
-
-   message = cl_com_CCM_t{};
-
-   if (buffer == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   while (buf_pointer < buffer_length) {
-      switch (buffer[buf_pointer]) {
-         case '=':
-            if (in_tag == 1) {
-               if (version_begin == 0 &&
-                   XmlScanner::is_version((const char *) buffer, tag_begin, buffer_length)) {
-                  version_begin = buf_pointer + 2;
-               }
-            }
-            break;
-         case '<':
-            in_tag = 1;
-            tag_begin = buf_pointer + 1;
-            break;
-         case '>':
-            in_tag = 0;
-            tag_end = buf_pointer - 1;
-            if (tag_begin < tag_end && tag_begin > 0) {
-               const char *charptr = (char *) &(buffer[tag_begin]);
-
-               buffer[buf_pointer] = '\0';
-
-               if (strcmp(charptr, "/ccm") == 0) {
-                  buf_pointer++;
-                  continue;
-               }
-            }
-            break;
-      }
-      buf_pointer++;
-   }
-
-   /* get version */
-   if (version_begin > 0 && version_begin < buffer_length) {
-      message.version = XmlScanner::version((char *) &(buffer[version_begin]), buffer_length - version_begin);
-   }
-
-#if CL_DO_XML_DEBUG
-   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(XmlScanner::text(message.version)));
-#endif
-   return CL_RETVAL_OK;
-}
-
-/** @brief Parse a close answer out of a buffer
- * @param buffer the received bytes
- * @param buffer_length how many
- * @param[out] message reset to its defaults first, then receives the parsed message, which a failed parse may
- *            leave partly filled
- * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for no buffer, else a `CL_RETVAL_*` code
- */
-int ocs_xml_parse_ccrm(unsigned char *buffer, unsigned long buffer_length, cl_com_CCRM_t &message) {
-   unsigned long buf_pointer = 0;
-   int in_tag = 0;
-   unsigned long tag_begin = 0;
-   unsigned long tag_end = 0;
-   unsigned long version_begin = 0;
-
-
-   message = cl_com_CCRM_t{};
-
-   if (buffer == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   while (buf_pointer < buffer_length) {
-      switch (buffer[buf_pointer]) {
-         case '=':
-            if (in_tag == 1) {
-               if (version_begin == 0 &&
-                   XmlScanner::is_version((const char *) buffer, tag_begin, buffer_length)) {
-                  version_begin = buf_pointer + 2;
-               }
-            }
-            break;
-         case '<':
-            in_tag = 1;
-            tag_begin = buf_pointer + 1;
-            break;
-         case '>':
-            in_tag = 0;
-            tag_end = buf_pointer - 1;
-            if (tag_begin < tag_end && tag_begin > 0) {
-               const char *charptr = (char *) &(buffer[tag_begin]);
-
-               buffer[buf_pointer] = '\0';
-
-               if (strcmp(charptr, "/ccrm") == 0) {
-                  buf_pointer++;
-                  continue;
-               }
-            }
-            break;
-      }
-      buf_pointer++;
-   }
-
-
-   /* get version */
-   if (version_begin > 0 && version_begin < buffer_length) {
-      message.version = XmlScanner::version((char *) &(buffer[version_begin]), buffer_length - version_begin);
-   }
-
-#if CL_DO_XML_DEBUG
-   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(XmlScanner::text(message.version)));
-#endif
-
-   return CL_RETVAL_OK;
-}
-
-/** @brief Parse a status request out of a buffer
- * @param buffer the received bytes
- * @param buffer_length how many
- * @param[out] message reset to its defaults first, then receives the parsed message
- * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for no buffer
- */
-int ocs_xml_parse_sim(unsigned char *buffer, unsigned long buffer_length, cl_com_SIM_t &message) {
-   unsigned long buf_pointer = 0;
-   int in_tag = 0;
-   unsigned long tag_begin = 0;
-   unsigned long tag_end = 0;
-   unsigned long version_begin = 0;
-
-   message = cl_com_SIM_t{};
-
-   if (buffer == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   while (buf_pointer < buffer_length) {
-      switch (buffer[buf_pointer]) {
-         case '=':
-            if (in_tag == 1) {
-               if (version_begin == 0 &&
-                   XmlScanner::is_version((const char *) buffer, tag_begin, buffer_length)) {
-                  version_begin = buf_pointer + 2;
-               }
-            }
-            break;
-         case '<':
-            in_tag = 1;
-            tag_begin = buf_pointer + 1;
-            break;
-         case '>':
-            in_tag = 0;
-            tag_end = buf_pointer - 1;
-            if (tag_begin < tag_end && tag_begin > 0) {
-               const char *charptr = (char *) &(buffer[tag_begin]);
-
-               buffer[buf_pointer] = '\0';
-
-               if (strcmp(charptr, "/sim") == 0) {
-                  buf_pointer++;
-               }
-            }
-            break;
-      }
-      buf_pointer++;
-   }
-
-
-   /* get version */
-   if (version_begin > 0 && version_begin < buffer_length) {
-      message.version = XmlScanner::version((char *) &(buffer[version_begin]), buffer_length - version_begin);
-   }
-
-#if CL_DO_XML_DEBUG
-   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(XmlScanner::text(message.version)));
-#endif
-   return CL_RETVAL_OK;
-}
-
-/**
- * @brief Format the text of a protocol message into a payload
- *
- * The callers compute the length from the format and its arguments, as the protocol defines it. The payload has
- * exactly that length, whatever vsnprintf() wrote: a longer text is cut, a shorter one leaves the rest of the
- * payload behind its NUL as the allocation left it.
- *
- * @param size the length of the text, without the terminating NUL; more than 0
- * @param[out] written receives what vsnprintf() returned, the real length of the text; may be nullptr
- * @param format the printf() format of the message, e.g. #CL_AM_MESSAGE
- * @param ... its arguments
- * @return the payload of @p size bytes; out of memory terminates the process
- */
-[[gnu::format(printf, 3, 4)]] static ocs::ByteBuffer
-ocs_xml_format_payload(const unsigned long size, int *written, const char *format, ...) {
-   ocs::ByteBuffer payload(size + 1);   // room for the NUL vsnprintf() writes; it is not sent
-   va_list args;
-   va_start(args, format);
-   const int length = vsnprintf(payload.data(), size + 1, format, args);
-   va_end(args);
-   payload.resize(size);
-   if (written != nullptr) {
-      *written = length;
-   }
-   return payload;
-}
-
-/**
- * @brief The payload of an acknowledgement (AM)
- *
- * Sized from #CL_AM_MESSAGE_SIZE plus the length of the id.
- *
- * @param mid the id of the acknowledged message
- * @param[out] written receives the real length of the text; may be nullptr
- * @return the payload, its size is the computed length
- */
-ocs::ByteBuffer ocs_xml_format_am(const unsigned long mid, int *written) {
-   const unsigned long ack_message_size = CL_AM_MESSAGE_SIZE + cl_util_get_ulong_number_length(mid);
-   return ocs_xml_format_payload(ack_message_size, written, CL_AM_MESSAGE, CL_AM_MESSAGE_VERSION, mid);
-}
-
-/**
- * @brief The payload of a status request (SIM), #CL_SIM_MESSAGE_SIZE bytes
- * @param[out] written receives the real length of the text; may be nullptr
- * @return the payload, its size is the computed length
- */
-ocs::ByteBuffer ocs_xml_format_sim(int *written) {
-   return ocs_xml_format_payload(CL_SIM_MESSAGE_SIZE, written, CL_SIM_MESSAGE, CL_SIM_MESSAGE_VERSION);
-}
-
-/**
- * @brief The payload of a close request (CCM), #CL_CCM_MESSAGE_SIZE bytes
- * @param[out] written receives the real length of the text; may be nullptr
- * @return the payload, its size is the computed length
- */
-ocs::ByteBuffer ocs_xml_format_ccm(int *written) {
-   return ocs_xml_format_payload(CL_CCM_MESSAGE_SIZE, written, CL_CCM_MESSAGE, CL_CCM_MESSAGE_VERSION);
-}
-
-/**
- * @brief The payload of a close answer (CCRM), #CL_CCRM_MESSAGE_SIZE bytes
- * @param[out] written receives the real length of the text; may be nullptr
- * @return the payload, its size is the computed length
- */
-ocs::ByteBuffer ocs_xml_format_ccrm(int *written) {
-   return ocs_xml_format_payload(CL_CCRM_MESSAGE_SIZE, written, CL_CCRM_MESSAGE, CL_CCRM_MESSAGE_VERSION);
-}
-
 /**
  * @brief The payload of a status answer (SIRM)
  *
@@ -655,15 +303,15 @@ int ocs_xml_format_sirm(const unsigned long mid, const unsigned long starttime, 
    sirm_message_size += cl_util_get_ulong_number_length(status);
    sirm_message_size += xml_infotext.size();
 
-   payload = ocs_xml_format_payload(sirm_message_size, written, CL_SIRM_MESSAGE,
-                                    CL_SIRM_MESSAGE_VERSION,
-                                    mid,
-                                    starttime,
-                                    runtime,
-                                    brm,
-                                    bwm,
-                                    noc,
-                                    status,
-                                    xml_infotext.c_str());
+   payload = XmlText::format_payload(sirm_message_size, written, CL_SIRM_MESSAGE,
+                                     CL_SIRM_MESSAGE_VERSION,
+                                     mid,
+                                     starttime,
+                                     runtime,
+                                     brm,
+                                     bwm,
+                                     noc,
+                                     status,
+                                     xml_infotext.c_str());
    return CL_RETVAL_OK;
 }

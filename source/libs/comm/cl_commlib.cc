@@ -74,6 +74,9 @@
 #include "comm/ocs_ApplicationErrorList.h"
 #include "comm/ocs_FdList.h"
 #include "comm/ocs_MessageHeader.h"
+#include "comm/ocs_AckMessage.h"
+#include "comm/ocs_CloseMessage.h"
+#include "comm/ocs_StatusMessage.h"
 #include "comm/cl_communication.h"
 #include "comm/cl_tcp_framework.h"
 #include "comm/lists/ocs_ParameterList.h"
@@ -4006,9 +4009,9 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                cl_com_add_debug_message(connection, nullptr, message);
 
                // the SIM carries nothing but its version, it is parsed to check its form
-               cl_com_SIM_t sim_message;
-               return_value = ocs_xml_parse_sim(reinterpret_cast<unsigned char *>(message->payload.data()),
-                                                message->payload.size(), sim_message);
+               ocs::comm::StatusInfoRequest sim_message;
+               return_value = sim_message.parse(reinterpret_cast<unsigned char *>(message->payload.data()),
+                                                message->payload.size());
                if (return_value != CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                   return return_value;
@@ -4102,9 +4105,9 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                }
                cl_com_add_debug_message(connection, nullptr, message);
 
-               cl_com_AM_t ack_message;
-               return_value = ocs_xml_parse_am(reinterpret_cast<unsigned char *>(message->payload.data()),
-                                               message->payload.size(), ack_message);
+               ocs::comm::AckMessage ack_message;
+               return_value = ack_message.parse(reinterpret_cast<unsigned char *>(message->payload.data()),
+                                                message->payload.size());
                if (return_value != CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                   return return_value;
@@ -4140,9 +4143,9 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                cl_com_add_debug_message(connection, nullptr, message);
 
                // the CCM carries nothing but its version, it is parsed to check its form
-               cl_com_CCM_t ccm_message;
-               return_value = ocs_xml_parse_ccm(reinterpret_cast<unsigned char *>(message->payload.data()),
-                                                message->payload.size(), ccm_message);
+               ocs::comm::CloseRequest ccm_message;
+               return_value = ccm_message.parse(reinterpret_cast<unsigned char *>(message->payload.data()),
+                                                message->payload.size());
                if (return_value != CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                   return return_value;
@@ -4199,9 +4202,9 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                cl_com_add_debug_message(connection, nullptr, message);
 
                // the CCRM carries nothing but its version, it is parsed to check its form
-               cl_com_CCRM_t ccrm_message;
-               return_value = ocs_xml_parse_ccrm(reinterpret_cast<unsigned char *>(message->payload.data()),
-                                                 message->payload.size(), ccrm_message);
+               ocs::comm::CloseResponse ccrm_message;
+               return_value = ccrm_message.parse(reinterpret_cast<unsigned char *>(message->payload.data()),
+                                                 message->payload.size());
                if (return_value != CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                   return return_value;
@@ -5882,7 +5885,9 @@ static int cl_commlib_send_ack_message(cl_com_connection_t *connection, cl_com_m
       return CL_RETVAL_PARAMS;
    }
 
-   auto payload = ocs_xml_format_am(message->message_id);
+   ocs::comm::AckMessage ack;
+   ack.mid = message->message_id;
+   auto payload = ack.format();
    DPRINTF_LAYER(COMMD_LAYER, "sending ack for message= %d", (int) message->message_id);
    return cl_commlib_send_protocol_message(connection, std::move(payload), CL_MIH_DF_AM, nullptr);
 }
@@ -5900,7 +5905,7 @@ static int cl_commlib_send_ccm_message(cl_com_connection_t *connection) {
       return CL_RETVAL_PARAMS;
    }
 
-   auto payload = ocs_xml_format_ccm();
+   auto payload = ocs::comm::CloseRequest{}.format();
    DPRINTF_LAYER(COMMD_LAYER, "sending connection close message");
    return cl_commlib_send_protocol_message(connection, std::move(payload), CL_MIH_DF_CCM, nullptr);
 }
@@ -5919,7 +5924,7 @@ static int cl_commlib_send_sim_message(cl_com_connection_t *connection, unsigned
       return CL_RETVAL_PARAMS;
    }
 
-   auto payload = ocs_xml_format_sim();
+   auto payload = ocs::comm::StatusInfoRequest{}.format();
    DPRINTF_LAYER(COMMD_LAYER, "sending information message (SIM)");
    return cl_commlib_send_protocol_message(connection, std::move(payload), CL_MIH_DF_SIM, mid);
 }
@@ -5978,7 +5983,7 @@ static int cl_commlib_send_ccrm_message(cl_com_connection_t *connection) {
       return CL_RETVAL_PARAMS;
    }
 
-   auto payload = ocs_xml_format_ccrm();
+   auto payload = ocs::comm::CloseResponse{}.format();
    DPRINTF_LAYER(COMMD_LAYER, "sending connection close response message (CCRM)");
    return cl_commlib_send_protocol_message(connection, std::move(payload), CL_MIH_DF_CCRM, nullptr);
 }

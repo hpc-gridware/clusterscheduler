@@ -43,7 +43,7 @@
  * @brief Log every parsed field of every CRM
  *
  * Off by default; useful only when a peer sends XML this parser rejects. The same switch exists in
- * cl_xml_parsing.cc and ocs_MessageHeader.cc for the other messages.
+ * the files of the other messages.
  */
 #define CL_DO_XML_DEBUG 0
 
@@ -51,7 +51,7 @@ namespace {
 
    /** @brief Protocol version this side writes into the CM */
    constexpr const char *CM_VERSION = "0.4";
-   /** @brief Length of the CM format string without its parameters, plus the length of #CM_VERSION, for sizing the
+   /** @brief Length of the CM format string without its parameters, plus the length of `CM_VERSION`, for sizing the
     *         buffer
     */
    constexpr unsigned long CM_SIZE = 133;
@@ -66,7 +66,7 @@ namespace {
 
    /** @brief Protocol version this side writes into the CRM */
    constexpr const char *CRM_VERSION = "0.3";
-   /** @brief Length of the CRM format string without its parameters, plus the length of #CRM_VERSION, for sizing
+   /** @brief Length of the CRM format string without its parameters, plus the length of `CRM_VERSION`, for sizing
     *         the buffer
     */
    constexpr unsigned long CRM_SIZE = 101;

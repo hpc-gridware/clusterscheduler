@@ -30,6 +30,7 @@
 #include <string>
 
 #include "comm/ocs_Endpoint.h"
+#include "uti/ocs_ByteBuffer.h"
 
 namespace ocs::comm {
 
@@ -37,7 +38,8 @@ namespace ocs::comm {
     * @brief XML escaping of the free text a control message carries
     *
     * Host and component names of a CM and a CRM, the status text and the parameters of a CRM and the info text of a
-    * SIRM are escaped by the writers and unescaped by the parsers (CS-3743).
+    * SIRM are escaped by the writers and unescaped by the parsers (CS-3743). format_payload() writes the text of
+    * the messages that go behind a MIH.
     */
    class XmlText {
    public:
@@ -74,6 +76,23 @@ namespace ocs::comm {
        */
       [[nodiscard]] static int escape_endpoint(const cl_com_endpoint_t &endpoint, std::string &host,
                                                std::string &comp);
+
+      /**
+       * @brief Format the text of a protocol message into a payload
+       *
+       * The callers compute the length from the format and its arguments, as the protocol defines it. The payload
+       * has exactly that length, whatever vsnprintf() wrote: a longer text is cut, a shorter one leaves the rest of
+       * the payload behind its NUL as the allocation left it. Used by the writers of the AM, the SIM, the SIRM, the
+       * CCM and the CCRM; they pass the format as a literal, so that -Wformat checks their arguments.
+       *
+       * @param size the length of the text, without the terminating NUL; more than 0
+       * @param[out] written receives what vsnprintf() returned, the real length of the text; may be nullptr
+       * @param format the printf() format of the message
+       * @param ... its arguments
+       * @return the payload of @p size bytes; out of memory terminates the process
+       */
+      [[nodiscard]] static ocs::ByteBuffer format_payload(unsigned long size, int *written, const char *format, ...)
+         __attribute__((format(printf, 3, 4)));
    };
 
    /**

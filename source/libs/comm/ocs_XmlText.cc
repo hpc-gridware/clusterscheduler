@@ -23,6 +23,8 @@
  *        MIH value names are defined in ocs_MessageHeader.cc
  */
 
+#include <cstdarg>
+#include <cstdio>
 #include <cstring>
 #include <iterator>
 #include <optional>
@@ -227,6 +229,33 @@ namespace ocs::comm {
          ret_val = escape(endpoint.comp_name.c_str(), comp);
       }
       return ret_val;
+   }
+
+   /**
+    * @brief Format the text of a protocol message into a payload
+    *
+    * The callers compute the length from the format and its arguments, as the protocol defines it. The payload has
+    * exactly that length, whatever vsnprintf() wrote: a longer text is cut, a shorter one leaves the rest of the
+    * payload behind its NUL as the allocation left it. Moved from cl_xml_parsing.cc, where it was a file local
+    * function (CS-3741).
+    *
+    * @param size the length of the text, without the terminating NUL; more than 0
+    * @param[out] written receives what vsnprintf() returned, the real length of the text; may be nullptr
+    * @param format the printf() format of the message
+    * @param ... its arguments
+    * @return the payload of @p size bytes; out of memory terminates the process
+    */
+   ocs::ByteBuffer XmlText::format_payload(const unsigned long size, int *written, const char *format, ...) {
+      ocs::ByteBuffer payload(size + 1);   // room for the NUL vsnprintf() writes; it is not sent
+      va_list args;
+      va_start(args, format);
+      const int length = vsnprintf(payload.data(), size + 1, format, args);
+      va_end(args);
+      payload.resize(size);
+      if (written != nullptr) {
+         *written = length;
+      }
+      return payload;
    }
 
    /** @brief Test whether the tag starting at @p start contains "version".

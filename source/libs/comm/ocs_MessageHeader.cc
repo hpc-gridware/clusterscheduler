@@ -40,7 +40,7 @@
  * @brief Log every parsed field of every MIH
  *
  * Off by default; useful only when a peer sends XML this parser rejects. The same switch exists in
- * cl_xml_parsing.cc for the other messages.
+ * the files of the other messages.
  */
 #define CL_DO_XML_DEBUG 0
 
