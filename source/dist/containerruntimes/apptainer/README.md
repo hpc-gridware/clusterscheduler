@@ -39,10 +39,6 @@ qsub -l container -pe openmpi.pe 6 -par 2 -bamount 1 -bunit C -cwd -j y \
 The resource `container` is defined as FORCED. Only jobs with `-l container` run in `container.q`,
 other jobs stay out.
 
-Known problem in 9.1.9 (CS-3735): when identical parallel jobs start at the same time, some of them can get
-a queue which does not fit them. Name the queue to avoid this: `-l container -q container.q` for container
-jobs, `-q all.q` (or your queue) for other parallel jobs.
-
 `container.q` has its own slots, next to those of the other queues. To keep all queues together from
 overloading a host, limit its slots: `qconf -mattr exechost complex_values slots=<cores> <host>`.
 
