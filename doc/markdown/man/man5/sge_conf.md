@@ -560,11 +560,12 @@ value, as the execution host installation would do - that installation cannot ru
 an administrator configures for the host afterwards is not overwritten.
 
 Only the execution daemon of the host itself may add the host, and the host is added as an execution host and
-nothing else: it does not become an administrative host, and it does not become a submit host. Every other request
-from the host is refused as before until an administrator grants more. In particular the execution host
-installation cannot be run on such a host, because it configures the cluster on the host's behalf and needs
-administrative rights to do so. A host which joins through these rules is expected to bring a prepared
-installation, from a machine image or over the network, and to start its execution daemon.
+nothing else: it does not become an administrative host, and it does not become a submit host, unless the matching
+rule names the host group *@admin_hosts* or *@submit_hosts*. Every other request from the host is refused as before
+until an administrator grants more. In particular the execution host installation cannot be run on such a host,
+because it configures the cluster on the host's behalf and needs administrative rights to do so. A host which joins
+through these rules is expected to bring a prepared installation, from a machine image or over the network, and to
+start its execution daemon.
 
 A pattern is matched against the name of the host as the master daemon resolves it, and against the address that
 name resolves to. Host names are compared as everywhere else in the cluster: case-insensitively, and following the
@@ -610,6 +611,18 @@ see *communication_params* in xxqs_name_sxx_bootstrap(5) for the cache.
 A host which an administrator added is never removed, however long it has been unreachable. A host which still has
 jobs running is kept until they are gone. A host group is kept even when its last member is removed from it,
 because a cluster queue may be configured on it.
+
+The host is taken out of every host group that names it directly, no matter whether a rule of *AUTO_ADD_HOSTS* or an
+administrator added it there. This includes *@submit_hosts* and *@admin_hosts*, so that a new host with the same name
+does not inherit its rights; only the host the master daemon runs on stays in *@admin_hosts*. Settings an
+administrator made on the execution host, for example its *complex_values*, are lost with it. Deleting an execution
+host with `qconf -de` leaves *@submit_hosts* and *@admin_hosts* as they are.
+
+A removed host which registers again is added like a new one: it gets the host group of the matching rule and nothing
+else, entries made by hand have to be made again. To give such hosts a lasting membership in another host group, make
+the host group of the rule a member of that host group, or describe the hosts there with a *host:* pattern (Gridware
+Cluster Scheduler only), see xxqs_name_sxx_hostgroup(5). A host which an administrator adds to the execution host
+list before it registers for the first time is not removed automatically.
 
 The time is counted from the moment the host becomes unknown, which the master daemon notices after *max_unheard*,
 and the hosts are checked once a minute. The whole span between the last contact and the removal of a host is

@@ -1830,14 +1830,24 @@ host_add_to_hgroup(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const char *h
 /** @brief Takes a host out of every host group which names it
  *
  * The host group itself is kept even when it becomes empty: an administrator may have built
- * cluster queues on it, and those would lose their configuration with it. The reserved host
- * groups are left alone, they mirror the host lists and are maintained by the master daemon.
+ * cluster queues on it, and those would lose their configuration with it.
+ *
+ * Two host groups are left alone:
+ * - `@exec_hosts` mirrors the execution host list and nobody may write it. The caller rebuilds it
+ *   once the host is deleted.
+ * - `@admin_hosts`, but only for the host the master daemon runs on: that host has to stay a member,
+ *   and trying to take it out would be refused and keep the execution host from being removed.
+ *
+ * Every other entry goes, including the ones in `@admin_hosts` and `@submit_hosts`: an AUTO_ADD_HOSTS
+ * rule can name them, and an entry left behind would give its rights to whichever host gets the name
+ * next (CS-3744).
  *
  * @param packet the GDI packet of the request
  * @param task the GDI task of the request
  * @param hostname name of the host to take out
  * @param monitor for monitoring qmaster threads
- * @return true if the host is in no host group any more, false if one of them could not be changed
+ * @return true if the host is in none of the host groups it had to be taken out of any more, false if
+ *         one of them could not be changed
  */
 static bool
 host_remove_from_hgroups(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const char *hostname,
@@ -1845,6 +1855,7 @@ host_remove_from_hgroups(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const c
    DENTER(TOP_LAYER);
 
    bool ret = true;
+   const bool is_qmaster_host = sge_hostcmp(hostname, component_get_qualified_hostname()) == 0;
 
    // the list itself is re-read from the data store on every pass below, because modifying a host group
    // replaces the element and may even replace the list
@@ -1854,7 +1865,10 @@ host_remove_from_hgroups(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const c
    for (const auto hgroup : ocs::DataStore::master_list<SGE_TYPE_HGROUP>()) {
       const char *hgroup_name = hgroup.get<HGRP_name>();
 
-      if (hgroup_is_reserved(hgroup_name)) {
+      if (hgroup_is_system_maintained(hgroup_name)) {
+         continue;
+      }
+      if (is_qmaster_host && sge_hostcmp(hgroup_name, ADMIN_HOSTGROUP) == 0) {
          continue;
       }
       if (hgroup.get<HGRP_host_list>().find_first<HR_name>(ocs::tom::Host(hostname)) != nullptr) {
