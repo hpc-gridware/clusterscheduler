@@ -303,6 +303,37 @@ hgroup_verify_references(const ocs::tom::ConstElement<ocs::tom::HGRP> hgroup,
    DRETURN(href_list_resolve_hostnames(new_hosts.get(), answer_list, false, true));
 }
 
+/** @brief Add the hosts captured by the matchers which only one of two member lists contains
+ *
+ * href_list_find_diff() leaves matchers out, because its result is used where only names of hosts are allowed. What a
+ * matcher captures are execution hosts, and those have to be counted as gained or lost like the ones named in the list
+ * (CS-3746). Nothing is resolved when the lists do not differ in a matcher.
+ *
+ * @param href_list the member list whose matchers are looked at
+ * @param other_list the member list to compare with
+ * @param answer_list receives messages for the caller
+ * @param master_hgroup_list the host groups, needed for the execution hosts
+ * @param[in,out] hosts the captured hosts are added here
+ * @return true on success
+ */
+static bool
+ocs_hgroup_add_captured_hosts(const ocs::tom::ConstList<ocs::tom::HR> href_list,
+                              const ocs::tom::ConstList<ocs::tom::HR> other_list,
+                              ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
+                              const ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list,
+                              ocs::tom::ListPtr<ocs::tom::HR> &hosts) {
+   ocs::tom::ListPtr<ocs::tom::HR> matchers;
+
+   for (const auto href : href_list) {
+      const char *name = href.get<HR_name>();
+
+      if (ocs::is_matcher(name) && href_list_locate(other_list, name) == nullptr) {
+         ocs_href_list_emplace(matchers, name);
+      }
+   }
+   return !matchers || href_list_find_references(matchers.get(), answer_list, master_hgroup_list, &hosts, nullptr);
+}
+
 /** @brief Apply a change of the member list to a host group and work out its effect
  *
  * Resolves and checks the incoming members, merges them into the group and
@@ -439,6 +470,14 @@ hgroup_mod_hostlist(const ocs::tom::Element<ocs::tom::HGRP> hgroup, ocs::tom::Li
                   }
                }
             }
+         }
+
+         // the step below takes out what the group reached before, or still reaches
+         if (ret) {
+            ret &= ocs_hgroup_add_captured_hosts(href_list, old_href_list.get(), answer_list, master_hgroup_list,
+                                                 add_hosts);
+            ret &= ocs_hgroup_add_captured_hosts(old_href_list.get(), href_list, answer_list, master_hgroup_list,
+                                                 rem_hosts);
          }
 
          /*
