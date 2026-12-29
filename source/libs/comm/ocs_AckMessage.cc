@@ -45,10 +45,6 @@ namespace {
 
    /** @brief Protocol version this side writes into the AM */
    constexpr const char *AM_VERSION = "0.1";
-   /** @brief Length of the AM format string without its parameters, plus the length of `AM_VERSION`, for sizing the
-    *         buffer
-    */
-   constexpr unsigned long AM_SIZE = 34;
 
 } // namespace
 
@@ -150,15 +146,13 @@ namespace ocs::comm {
    /**
     * @brief The payload of this acknowledgement
     *
-    * Sized from `AM_SIZE` plus the length of `mid`.
+    * Formatted first and sized from the formatted text, see XmlText::format_payload().
     *
-    * @param[out] written receives the real length of the text; may be nullptr
-    * @return the payload, its size is the computed length
+    * @param[out] written receives the length of the text, -1 if it could not be formatted; may be nullptr
+    * @return the payload, as long as the text; empty if it could not be formatted
     */
    ocs::ByteBuffer AckMessage::format(int *written) const {
-      const unsigned long ack_message_size = AM_SIZE + cl_util_get_ulong_number_length(mid);
-      return XmlText::format_payload(ack_message_size, written, "<am version=\"%s\"><mid>%lu</mid></am>", AM_VERSION,
-                                     mid);
+      return XmlText::format_payload(written, "<am version=\"%s\"><mid>%lu</mid></am>", AM_VERSION, mid);
    }
 
 } // namespace ocs::comm

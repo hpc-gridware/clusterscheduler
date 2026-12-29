@@ -69,10 +69,10 @@ namespace ocs::comm {
       /**
        * @brief The payload of this acknowledgement
        *
-       * Sized from the length of the format string without parameters plus the length of `mid`.
+       * Formatted first and sized from the formatted text.
        *
-       * @param[out] written receives the real length of the text; may be nullptr
-       * @return the payload, its size is the computed length
+       * @param[out] written receives the length of the text, -1 if it could not be formatted; may be nullptr
+       * @return the payload, as long as the text; empty if it could not be formatted
        */
       [[nodiscard]] ocs::ByteBuffer format(int *written = nullptr) const;
    };

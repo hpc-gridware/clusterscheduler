@@ -37,12 +37,13 @@ namespace ocs::comm {
 
    /** @brief What a writer of a GMSH and its message computed, and what it wrote
     *
-    * Every writer sizes its message by hand; the computed size is what the GMSH announces and what is sent. The
-    * writers expose it next to what snprintf() really wrote, so that a test can compare the two (CS-3741).
+    * Every writer formats its message first and sizes it from what was formatted; that size is what the GMSH
+    * announces and what is sent. The writers expose it next to what snprintf() wrote, so that a test can compare
+    * the two (CS-3741).
     */
    struct FormatResult {
-      unsigned long gmsh_size{0};    ///< Length of the GMSH as computed; the message is written at this offset
-      unsigned long message_size{0}; ///< Length of the message as computed - the `dl` written into the GMSH
+      unsigned long gmsh_size{0};    ///< Length of the formatted GMSH; the message is written at this offset
+      unsigned long message_size{0}; ///< Length of the formatted message - the `dl` written into the GMSH
       int gmsh_written{-1};          ///< What snprintf() returned for the GMSH, its real length; -1: not written
       int message_written{-1};       ///< What snprintf() returned for the message, its real length; -1: not written
    };
@@ -62,8 +63,8 @@ namespace ocs::comm {
     */
    class GeneralHeader {
    public:
-      /** @brief Length of the GMSH format string without its parameter, for sizing the buffer; also the number of
-       *         bytes a reader takes before it looks for the end of the GMSH
+      /** @brief Length of the GMSH format string without its parameter: the number of bytes a reader takes before it
+       *         looks for the end of the GMSH
        */
       static constexpr unsigned long MIN_SIZE = 22;
 
@@ -86,10 +87,10 @@ namespace ocs::comm {
 
       /**
        * @brief Write a GMSH announcing a message of the given length into a buffer
-       * @param buffer the write buffer
+       * @param buffer the write buffer; nullptr with a @p buffer_size of 0 only measures the GMSH
        * @param buffer_size its size
        * @param message_length the byte length of the message that follows, written as `dl`
-       * @return what snprintf() returned: the real length of the GMSH
+       * @return what snprintf() returned: the length of the GMSH, negative on a formatting error
        */
       [[nodiscard]] static int format(unsigned char *buffer, unsigned long buffer_size, unsigned long message_length);
    };
@@ -155,12 +156,13 @@ namespace ocs::comm {
       /**
        * @brief Write this MIH into a buffer
        *
-       * The second half of sending a message header, see format_with_gmsh(). The caller sends `strlen()` of the
-       * buffer, which is the returned length unless the buffer was too small.
+       * The second half of sending a message header, see format_with_gmsh(). The caller sends the returned
+       * length, which is the `dl` the GMSH announced: both come from the same formatting of the same header.
        *
        * @param buffer the write buffer of the connection
        * @param buffer_size its size
-       * @return what snprintf() returned: the real length of the MIH
+       * @return the length of the MIH; -1 if it could not be formatted or does not fit with a terminating NUL,
+       *         the buffer then holds no MIH
        */
       [[nodiscard]] int format(unsigned char *buffer, unsigned long buffer_size) const;
 
@@ -168,16 +170,15 @@ namespace ocs::comm {
        * @brief Size this MIH and write the GMSH announcing it into a buffer
        *
        * The first half of sending a message header: the GMSH goes out on its own, the MIH is written into the same
-       * buffer by format() once the GMSH is sent, and then sent with its real length (`strlen()`), not with the
-       * computed one. The MIH is sized from the length of its format string without parameters plus the lengths of
-       * its values, the GMSH from GeneralHeader::MIN_SIZE plus the length of that size.
+       * buffer by format() once the GMSH is sent, and then sent with the length format() returns. The MIH length
+       * is measured by formatting it without a buffer; the GMSH is sized the same way.
        *
        * @param buffer the write buffer of the connection
        * @param buffer_size its size
-       * @param[out] result receives the computed sizes, also on an overflow, and the snprintf() result of the GMSH;
-       *             `message_written` stays -1
-       * @return #CL_RETVAL_OK, or #CL_RETVAL_STREAM_BUFFER_OVERFLOW if the MIH or the GMSH does not fit with a
-       *         terminating NUL; nothing is written then
+       * @param[out] result receives the formatted sizes, also on an overflow, and the snprintf() result of the
+       *             GMSH; `message_written` stays -1
+       * @return #CL_RETVAL_OK, #CL_RETVAL_STREAM_BUFFER_OVERFLOW if the MIH or the GMSH does not fit with a
+       *         terminating NUL, #CL_RETVAL_UNKNOWN if either could not be formatted; nothing is written then
        */
       [[nodiscard]] int format_with_gmsh(unsigned char *buffer, unsigned long buffer_size, FormatResult &result) const;
    };

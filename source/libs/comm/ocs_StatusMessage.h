@@ -63,9 +63,9 @@ namespace ocs::comm {
       [[nodiscard]] int parse(unsigned char *buffer, unsigned long buffer_length);
 
       /**
-       * @brief The payload of a status request, as long as its format string without parameters plus its version
-       * @param[out] written receives the real length of the text; may be nullptr
-       * @return the payload, its size is the computed length
+       * @brief The payload of a status request, sized from the formatted text
+       * @param[out] written receives the length of the text, -1 if it could not be formatted; may be nullptr
+       * @return the payload, as long as the text; empty if it could not be formatted
        */
       [[nodiscard]] ocs::ByteBuffer format(int *written = nullptr) const;
    };
@@ -137,15 +137,15 @@ namespace ocs::comm {
        * @brief The payload of this status answer
        *
        * Written from `mid`, the counters and `info`, which is escaped with XmlText::escape(); `version` is not
-       * written, this side's protocol version is. Sized from the length of the format string without parameters
-       * plus the lengths of the numbers and of the escaped text. The computed size is what the GMSH announces and
-       * what is sent; @p written exposes what snprintf() really wrote next to it, so that a test can compare the
-       * two (CS-3741). They are not checked to agree.
+       * written, this side's protocol version is. Formatted first and sized from the formatted text, so the size
+       * the GMSH announces is the length of what is sent.
        *
-       * @param[out] payload receives the payload, its size is the computed length; untouched on an error
-       * @param[out] written receives the real length of the text; may be nullptr
-       * @return #CL_RETVAL_OK, or #CL_RETVAL_PARAMS if `info` is not set - an answer without info text is not
-       *         written (the former writer rejected a null info text the same way)
+       * @param[out] payload receives the payload, as long as the text; untouched on an error
+       * @param[out] written receives the length of the text; may be nullptr; untouched if `info` is not set, -1 if
+       *             the text could not be formatted
+       * @return #CL_RETVAL_OK, #CL_RETVAL_PARAMS if `info` is not set - an answer without info text is not
+       *         written (the former writer rejected a null info text the same way) - or #CL_RETVAL_UNKNOWN if the
+       *         text could not be formatted
        */
       [[nodiscard]] int format(ocs::ByteBuffer &payload, int *written = nullptr) const;
    };

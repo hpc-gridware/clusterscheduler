@@ -1605,7 +1605,7 @@ int main(int argc, char *argv[]) {
        "behind a message",
        {}, {15, 16, 17, 18, 19, 20, 21, 22, 23}, test_wire_bytes},
       {"XML-07", "computed size against the written length (CS-3741)",
-       "the size every writer computes from the *_SIZE constant equals what it writes; a buffer too small is "
+       "the size every writer computes from the formatted text equals what it writes; a buffer too small is "
        "refused",
        {"write every message and compare the computed size, the GMSH dl and the snprintf() result",
         "write CM, CRM and the GMSH of a MIH into a buffer of exactly size and of size + 1 bytes",

@@ -5176,9 +5176,13 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
          connection->statistic->real_bytes_sent =
                  connection->statistic->real_bytes_sent + connection->data_write_buffer_pos;
 
-         // sent with its real length below, not with the one the GMSH announced
-         [[maybe_unused]] const int mih_written =
+         // the MIH the GMSH announced: format_with_gmsh() took its dl from the same formatting of the same header
+         const int mih_written =
             ocs_commlib_mih_of(message).format(connection->data_write_buffer.get(), connection->data_buffer_size);
+         if (mih_written <= 0) {
+            // format() wrote nothing; the GMSH bytes still in the buffer must not go out as the MIH
+            return CL_RETVAL_UNKNOWN;
+         }
 
 #ifdef CL_DO_COMMLIB_DEBUG
           DPRINTF_LAYER(COMMD_LAYER, "write buffer: %s", ocs::uti::or_null((char*)connection->data_write_buffer.get()));
@@ -5188,7 +5192,7 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
 
          connection->data_write_buffer_pos = 0;
          connection->data_write_buffer_processed = 0;
-         connection->data_write_buffer_to_send = strlen((char *) connection->data_write_buffer.get());
+         connection->data_write_buffer_to_send = static_cast<unsigned long>(mih_written);
 
          message->message_snd_pointer = 0;
          message->message_state = CL_MS_SND_MIH;
@@ -5856,13 +5860,17 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
  * The send message list of the connection is locked here.
  *
  * @param connection the connection
- * @param payload the text of the message, not empty; taken over
+ * @param payload the text of the message; taken over; empty if its writer could not format it
  * @param df the data format of the message, e.g. #CL_MIH_DF_AM
  * @param mid receives the id of the message, may be nullptr
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code; nothing is queued then
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_UNKNOWN for an empty payload, else a `CL_RETVAL_*` code; nothing is
+ *         queued then
  */
 static int cl_commlib_send_protocol_message(cl_com_connection_t *connection, ocs::ByteBuffer &&payload,
                                             const cl_xml_mih_data_format_t df, unsigned long *mid) {
+   if (payload.empty()) {
+      return CL_RETVAL_UNKNOWN;
+   }
    cl_com_message_t *protocol_message = nullptr;
    int ret_val = cl_com_setup_message(&protocol_message, connection, std::move(payload), CL_MIH_MAT_NAK, 0, 0);
    if (ret_val != CL_RETVAL_OK) {

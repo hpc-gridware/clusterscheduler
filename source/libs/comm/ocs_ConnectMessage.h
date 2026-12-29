@@ -101,19 +101,18 @@ namespace ocs::comm {
       /**
        * @brief Write the GMSH and this CM into a buffer
        *
-       * The CM is sized from the length of its format string without parameters plus the lengths of its values, the
-       * GMSH from GeneralHeader::MIN_SIZE plus the length of that size. The GMSH is written at the start of the
-       * buffer, the CM at offset `result.gmsh_size`; what is to be sent is `result.gmsh_size + result.message_size`
-       * bytes. Host and component names are escaped with XmlText::escape() and counted with their escaped lengths
-       * (CS-3743). A data format, connection type or autoclose value that is undefined is written as the empty
-       * string.
+       * The CM is formatted first and sized from what was formatted, the GMSH announcing that size likewise. The
+       * GMSH is written at the start of the buffer, the CM at offset `result.gmsh_size`; what is to be sent is
+       * `result.gmsh_size + result.message_size` bytes. Host and component names are escaped with
+       * XmlText::escape() (CS-3743). A data format, connection type or autoclose value that is undefined is written
+       * as the empty string.
        *
        * @param buffer the write buffer of the connection
        * @param buffer_size its size
-       * @param[out] result receives the computed sizes, also on an overflow, and the snprintf() results
+       * @param[out] result receives the formatted sizes, also on an overflow, and the snprintf() results
        * @return #CL_RETVAL_OK; #CL_RETVAL_PARAMS if `dst` or `rdata` is not set;
-       *         #CL_RETVAL_STREAM_BUFFER_OVERFLOW if GMSH and CM do not fit with a terminating NUL; nothing is
-       *         written then
+       *         #CL_RETVAL_STREAM_BUFFER_OVERFLOW if GMSH and CM do not fit with a terminating NUL;
+       *         #CL_RETVAL_UNKNOWN if either could not be formatted; nothing is written then
        */
       [[nodiscard]] int format(unsigned char *buffer, unsigned long buffer_size, FormatResult &result) const;
    };
@@ -185,18 +184,18 @@ namespace ocs::comm {
        * @brief Write the GMSH and this CRM into a buffer
        *
        * The condition is written as the string `cs_condition` maps to. The status text, the host and component
-       * name of `rdata` and the parameters are escaped with XmlText::escape() (CS-3743). The CRM is sized from the
-       * length of its format string without parameters plus the escaped lengths of its values, the GMSH from
-       * GeneralHeader::MIN_SIZE plus the length of that size. The GMSH is written at the start of the buffer, the
-       * CRM at offset `result.gmsh_size`; what is to be sent is `result.gmsh_size + result.message_size` bytes.
+       * name of `rdata` and the parameters are escaped with XmlText::escape() (CS-3743). The CRM is formatted
+       * first and sized from what was formatted, the GMSH announcing that size likewise. The GMSH is written at the
+       * start of the buffer, the CRM at offset `result.gmsh_size`; what is to be sent is
+       * `result.gmsh_size + result.message_size` bytes.
        *
        * @param buffer the write buffer of the connection
        * @param buffer_size its size
-       * @param[out] result receives the computed sizes, also on an overflow, and the snprintf() results
+       * @param[out] result receives the formatted sizes, also on an overflow, and the snprintf() results
        * @return #CL_RETVAL_OK; #CL_RETVAL_PARAMS if `cs_condition` is #CL_CRM_CS_UNDEFINED or out of range, or if
        *         `cs_text`, `rdata` or `params` is not set (an empty text is written as such);
-       *         #CL_RETVAL_STREAM_BUFFER_OVERFLOW if GMSH and CRM do not fit with a terminating NUL; nothing is
-       *         written then
+       *         #CL_RETVAL_STREAM_BUFFER_OVERFLOW if GMSH and CRM do not fit with a terminating NUL;
+       *         #CL_RETVAL_UNKNOWN if either could not be formatted; nothing is written then
        */
       [[nodiscard]] int format(unsigned char *buffer, unsigned long buffer_size, FormatResult &result) const;
    };

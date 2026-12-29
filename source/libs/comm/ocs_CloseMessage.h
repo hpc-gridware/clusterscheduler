@@ -62,9 +62,9 @@ namespace ocs::comm {
       [[nodiscard]] int parse(unsigned char *buffer, unsigned long buffer_length);
 
       /**
-       * @brief The payload of a close request, as long as its format string without parameters plus its version
-       * @param[out] written receives the real length of the text; may be nullptr
-       * @return the payload, its size is the computed length
+       * @brief The payload of a close request, sized from the formatted text
+       * @param[out] written receives the length of the text, -1 if it could not be formatted; may be nullptr
+       * @return the payload, as long as the text; empty if it could not be formatted
        */
       [[nodiscard]] ocs::ByteBuffer format(int *written = nullptr) const;
    };
@@ -97,9 +97,9 @@ namespace ocs::comm {
       [[nodiscard]] int parse(unsigned char *buffer, unsigned long buffer_length);
 
       /**
-       * @brief The payload of a close answer, as long as its format string without parameters plus its version
-       * @param[out] written receives the real length of the text; may be nullptr
-       * @return the payload, its size is the computed length
+       * @brief The payload of a close answer, sized from the formatted text
+       * @param[out] written receives the length of the text, -1 if it could not be formatted; may be nullptr
+       * @return the payload, as long as the text; empty if it could not be formatted
        */
       [[nodiscard]] ocs::ByteBuffer format(int *written = nullptr) const;
    };

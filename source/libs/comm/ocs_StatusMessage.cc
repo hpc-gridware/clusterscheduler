@@ -46,17 +46,9 @@ namespace {
 
    /** @brief Protocol version this side writes into the SIM */
    constexpr const char *SIM_VERSION = "0.1";
-   /** @brief Length of the SIM format string without its parameters, plus the length of `SIM_VERSION`, for sizing
-    *         the buffer
-    */
-   constexpr unsigned long SIM_SIZE = 25;
 
    /** @brief Protocol version this side writes into the SIRM */
    constexpr const char *SIRM_VERSION = "0.1";
-   /** @brief Length of the SIRM format string without its parameters, plus the length of `SIRM_VERSION`, for
-    *         sizing the buffer
-    */
-   constexpr unsigned long SIRM_SIZE = 218;
 
 } // namespace
 
@@ -125,12 +117,12 @@ namespace ocs::comm {
    }
 
    /**
-    * @brief The payload of a status request, `SIM_SIZE` bytes
-    * @param[out] written receives the real length of the text; may be nullptr
-    * @return the payload, its size is the computed length
+    * @brief The payload of a status request, sized from the formatted text
+    * @param[out] written receives the length of the text, -1 if it could not be formatted; may be nullptr
+    * @return the payload, as long as the text; empty if it could not be formatted
     */
    ocs::ByteBuffer StatusInfoRequest::format(int *written) const {
-      return XmlText::format_payload(SIM_SIZE, written, "<sim version=\"%s\"></sim>", SIM_VERSION);
+      return XmlText::format_payload(written, "<sim version=\"%s\"></sim>", SIM_VERSION);
    }
 
    /**
@@ -336,12 +328,14 @@ namespace ocs::comm {
    /**
     * @brief The payload of this status answer
     *
-    * `info` is escaped with XmlText::escape(). Sized from `SIRM_SIZE` plus the lengths of the numbers and of the
-    * escaped text.
+    * `info` is escaped with XmlText::escape(). Formatted first and sized from the formatted text, see
+    * XmlText::format_payload().
     *
-    * @param[out] payload receives the payload, its size is the computed length; untouched on an error
-    * @param[out] written receives the real length of the text; may be nullptr
-    * @return #CL_RETVAL_OK, or #CL_RETVAL_PARAMS if `info` is not set
+    * @param[out] payload receives the payload, as long as the text; untouched on an error
+    * @param[out] written receives the length of the text; may be nullptr; untouched if `info` is not set, -1 if
+    *             the text could not be formatted
+    * @return #CL_RETVAL_OK, #CL_RETVAL_PARAMS if `info` is not set, #CL_RETVAL_UNKNOWN if the text could not be
+    *         formatted
     */
    int StatusInfo::format(ocs::ByteBuffer &payload, int *written) const {
       if (!info) {
@@ -353,30 +347,21 @@ namespace ocs::comm {
          return ret_val;
       }
 
-      unsigned long sirm_message_size = SIRM_SIZE; /* already contains sizeof version */
-      sirm_message_size += cl_util_get_ulong_number_length(mid);
-      sirm_message_size += cl_util_get_ulong_number_length(starttime);
-      sirm_message_size += cl_util_get_ulong_number_length(runtime);
-      sirm_message_size += cl_util_get_ulong_number_length(application_messages_brm);
-      sirm_message_size += cl_util_get_ulong_number_length(application_messages_bwm);
-      sirm_message_size += cl_util_get_ulong_number_length(application_connections_noc);
-      sirm_message_size += cl_util_get_ulong_number_length(application_status);
-      sirm_message_size += xml_infotext.size();
-
-      payload = XmlText::format_payload(sirm_message_size, written,
-                                        "<sirm version=\"%s\"><mid>%lu</mid><starttime>%lu</starttime>"
-                                        "<runtime>%lu</runtime><application><messages><brm>%lu</brm>"
-                                        "<bwm>%lu</bwm></messages><connections><noc>%lu</noc></connections>"
-                                        "<status>%lu</status></application><info>%s</info></sirm>",
-                                        SIRM_VERSION,
-                                        mid,
-                                        starttime,
-                                        runtime,
-                                        application_messages_brm,
-                                        application_messages_bwm,
-                                        application_connections_noc,
-                                        application_status,
-                                        xml_infotext.c_str());
+      int length = -1;
+      ocs::ByteBuffer text = XmlText::format_payload(
+         &length,
+         "<sirm version=\"%s\"><mid>%lu</mid><starttime>%lu</starttime><runtime>%lu</runtime><application>"
+         "<messages><brm>%lu</brm><bwm>%lu</bwm></messages><connections><noc>%lu</noc></connections>"
+         "<status>%lu</status></application><info>%s</info></sirm>",
+         SIRM_VERSION, mid, starttime, runtime, application_messages_brm, application_messages_bwm,
+         application_connections_noc, application_status, xml_infotext.c_str());
+      if (written != nullptr) {
+         *written = length;
+      }
+      if (length < 0) {
+         return CL_RETVAL_UNKNOWN;
+      }
+      payload = std::move(text);
       return CL_RETVAL_OK;
    }
 

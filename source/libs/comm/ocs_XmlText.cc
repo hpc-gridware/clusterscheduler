@@ -234,25 +234,36 @@ namespace ocs::comm {
    /**
     * @brief Format the text of a protocol message into a payload
     *
-    * The callers compute the length from the format and its arguments, as the protocol defines it. The payload has
-    * exactly that length, whatever vsnprintf() wrote: a longer text is cut, a shorter one leaves the rest of the
-    * payload behind its NUL as the allocation left it. Used by the writers of AM, SIM, SIRM, CCM and CCRM (CS-3741).
+    * Two passes over the same arguments: the first measures the text, the second writes it into a payload of that
+    * size. The payload is exactly the text, without the NUL vsnprintf() writes behind it. Used by the writers of
+    * every control message; the sizes they announce are the sizes of these payloads.
     *
-    * @param size the length of the text, without the terminating NUL; more than 0
-    * @param[out] written receives what vsnprintf() returned, the real length of the text; may be nullptr
+    * @param[out] written receives the length of the text, -1 if it could not be formatted; may be nullptr
     * @param format the printf() format of the message
     * @param ... its arguments
-    * @return the payload of @p size bytes; out of memory terminates the process
+    * @return the payload, as long as the text; empty if vsnprintf() failed; out of memory terminates the process
     */
-   ocs::ByteBuffer XmlText::format_payload(const unsigned long size, int *written, const char *format, ...) {
-      ocs::ByteBuffer payload(size + 1);   // room for the NUL vsnprintf() writes; it is not sent
+   ocs::ByteBuffer XmlText::format_payload(int *written, const char *format, ...) {
+      ocs::ByteBuffer payload;
       va_list args;
+      va_list args_again;
       va_start(args, format);
-      const int length = vsnprintf(payload.data(), size + 1, format, args);
+      va_copy(args_again, args);
+      int length = vsnprintf(nullptr, 0, format, args);
       va_end(args);
-      payload.resize(size);
+      if (length >= 0) {
+         const auto text_size = static_cast<std::size_t>(length);
+         payload = ocs::ByteBuffer(text_size + 1);   // room for the NUL vsnprintf() writes; it is not sent
+         if (vsnprintf(payload.data(), text_size + 1, format, args_again) == length) {
+            payload.resize(text_size);
+         } else {
+            payload = ocs::ByteBuffer{};
+            length = -1;
+         }
+      }
+      va_end(args_again);
       if (written != nullptr) {
-         *written = length;
+         *written = length < 0 ? -1 : length;
       }
       return payload;
    }

@@ -47,8 +47,6 @@ namespace {
 
    /** @brief Protocol version this side writes into the MIH */
    constexpr const char *MIH_VERSION = "0.1";
-   /** @brief Length of the MIH format string without its parameters, for sizing the buffer */
-   constexpr unsigned long MIH_SIZE = 87;
 
    constexpr const char *MIH_ACK_TYPE_NAK = "nak";   ///< Acknowledge type `nak`: not acknowledged at all
    /// Acknowledge type `ack`: acknowledged once the commlib has read it
@@ -144,10 +142,10 @@ namespace ocs::comm {
 
    /**
     * @brief Write a GMSH announcing a message of the given length into a buffer
-    * @param buffer the write buffer
+    * @param buffer the write buffer; nullptr with a @p buffer_size of 0 only measures the GMSH
     * @param buffer_size its size
     * @param message_length the byte length of the message that follows
-    * @return what snprintf() returned: the real length of the GMSH
+    * @return what snprintf() returned: the length of the GMSH, negative on a formatting error
     */
    int GeneralHeader::format(unsigned char *buffer, const unsigned long buffer_size,
                              const unsigned long message_length) {
@@ -352,64 +350,94 @@ namespace ocs::comm {
       return CL_RETVAL_OK;
    }
 
+   namespace {
+
+      /**
+       * @brief Format the text of a MIH, with this side's protocol version, into a buffer
+       *
+       * The one place the MIH format lives: format_with_gmsh() measures the MIH with it (nullptr, 0), format()
+       * writes it, so the length the GMSH announces is the length that is sent. No heap allocation.
+       *
+       * @param mih the header
+       * @param buffer the buffer; nullptr with a @p buffer_size of 0 only measures the text
+       * @param buffer_size its size
+       * @return what snprintf() returned: the length of the text, negative on a formatting error
+       */
+      int mih_text(const MessageInfoHeader &mih, unsigned char *buffer, const unsigned long buffer_size) {
+         return snprintf(reinterpret_cast<char *>(buffer),
+                         buffer_size,
+                         // a literal in the call, so that -Wformat checks the arguments
+                         "<mih version=\"%s\"><mid>%lu</mid><dl>%lu</dl><df>%s</df><mat>%s</mat>"
+                         "<tag>%lu</tag><rid>%lu</rid></mih>",
+                         MIH_VERSION,
+                         mih.mid,
+                         mih.dl,
+                         mih_data_format_name(mih.df),
+                         ack_type_name(mih.mat),
+                         mih.tag,
+                         mih.rid);
+      }
+
+   } // namespace
+
    /**
     * @brief Size this MIH and write the GMSH announcing it into a buffer
     *
-    * The MIH is sized from `MIH_SIZE` plus the lengths of its values, the GMSH from GeneralHeader::MIN_SIZE plus
-    * the length of that size.
+    * The MIH length is measured by formatting it without a buffer; it is the `dl` of the GMSH, which is sized the
+    * same way. No heap allocation.
     *
     * @param buffer the write buffer of the connection
     * @param buffer_size its size
-    * @param[out] result receives the computed sizes, also on an overflow, and the snprintf() result of the GMSH;
+    * @param[out] result receives the formatted sizes, also on an overflow, and the snprintf() result of the GMSH;
     *             `message_written` stays -1
-    * @return #CL_RETVAL_OK, or #CL_RETVAL_STREAM_BUFFER_OVERFLOW if the MIH or the GMSH does not fit with a
-    *         terminating NUL; nothing is written then
+    * @return #CL_RETVAL_OK, #CL_RETVAL_STREAM_BUFFER_OVERFLOW if the MIH or the GMSH does not fit with a
+    *         terminating NUL, #CL_RETVAL_UNKNOWN if either could not be formatted; nothing is written then
     */
    int MessageInfoHeader::format_with_gmsh(unsigned char *buffer, const unsigned long buffer_size,
                                            FormatResult &result) const {
       result = FormatResult{};
-      unsigned long mih_message_size = MIH_SIZE;
-      mih_message_size += cl_util_get_ulong_number_length(mid);
-      mih_message_size += cl_util_get_ulong_number_length(dl);
-      mih_message_size += strlen(mih_data_format_name(df));
-      mih_message_size += strlen(ack_type_name(mat));
-      mih_message_size += cl_util_get_ulong_number_length(tag);
-      mih_message_size += cl_util_get_ulong_number_length(rid);
-      result.message_size = mih_message_size;
-
-      if (buffer_size < (mih_message_size + 1)) {
+      const int mih_length = mih_text(*this, nullptr, 0);
+      if (mih_length < 0) {
+         return CL_RETVAL_UNKNOWN;
+      }
+      result.message_size = static_cast<unsigned long>(mih_length);
+      if (buffer_size < (result.message_size + 1)) {
          return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
       }
 
-      const unsigned long gmsh_message_size =
-         GeneralHeader::MIN_SIZE + cl_util_get_ulong_number_length(mih_message_size);
-      result.gmsh_size = gmsh_message_size;
-      if (buffer_size < (gmsh_message_size + 1)) {
+      const int gmsh_length = GeneralHeader::format(nullptr, 0, result.message_size);
+      if (gmsh_length < 0) {
+         return CL_RETVAL_UNKNOWN;
+      }
+      result.gmsh_size = static_cast<unsigned long>(gmsh_length);
+      if (buffer_size < (result.gmsh_size + 1)) {
          return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
       }
-      result.gmsh_written = GeneralHeader::format(buffer, buffer_size, mih_message_size);
+      result.gmsh_written = GeneralHeader::format(buffer, buffer_size, result.message_size);
       return CL_RETVAL_OK;
    }
 
    /**
     * @brief Write this MIH into a buffer, with this side's protocol version
+    *
+    * The text is the one format_with_gmsh() announced, written straight into @p buffer, followed by a NUL that is
+    * not sent.
+    *
     * @param buffer the write buffer of the connection
     * @param buffer_size its size
-    * @return what snprintf() returned: the real length of the MIH
+    * @return the length of the MIH, what the caller sends; -1 if it could not be formatted or does not fit with a
+    *         terminating NUL, the buffer then holds no MIH (its first byte is NUL)
     */
    int MessageInfoHeader::format(unsigned char *buffer, const unsigned long buffer_size) const {
-      return snprintf(reinterpret_cast<char *>(buffer),
-                      buffer_size,
-                      // a literal in the call, so that -Wformat checks the arguments
-                      "<mih version=\"%s\"><mid>%lu</mid><dl>%lu</dl><df>%s</df><mat>%s</mat>"
-                      "<tag>%lu</tag><rid>%lu</rid></mih>",
-                      MIH_VERSION,
-                      mid,
-                      dl,
-                      mih_data_format_name(df),
-                      ack_type_name(mat),
-                      tag,
-                      rid);
+      if (buffer == nullptr || buffer_size == 0) {
+         return -1;
+      }
+      const int length = mih_text(*this, buffer, buffer_size);
+      if (length < 0 || static_cast<unsigned long>(length) >= buffer_size) {
+         buffer[0] = '\0';   // a cut or failed MIH is not left behind for a caller that ignores the result
+         return -1;
+      }
+      return length;
    }
 
    /** @brief The `mat` string a #cl_xml_ack_type_t is written as

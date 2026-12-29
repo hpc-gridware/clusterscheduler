@@ -44,17 +44,9 @@ namespace {
 
    /** @brief Protocol version this side writes into the CCM */
    constexpr const char *CCM_VERSION = "0.1";
-   /** @brief Length of the CCM format string without its parameters, plus the length of `CCM_VERSION`, for sizing
-    *         the buffer
-    */
-   constexpr unsigned long CCM_SIZE = 25;
 
    /** @brief Protocol version this side writes into the CCRM */
    constexpr const char *CCRM_VERSION = "0.1";
-   /** @brief Length of the CCRM format string without its parameters, plus the length of `CCRM_VERSION`, for sizing
-    *         the buffer
-    */
-   constexpr unsigned long CCRM_SIZE = 27;
 
 } // namespace
 
@@ -123,12 +115,12 @@ namespace ocs::comm {
    }
 
    /**
-    * @brief The payload of a close request, `CCM_SIZE` bytes
-    * @param[out] written receives the real length of the text; may be nullptr
-    * @return the payload, its size is the computed length
+    * @brief The payload of a close request, sized from the formatted text
+    * @param[out] written receives the length of the text, -1 if it could not be formatted; may be nullptr
+    * @return the payload, as long as the text; empty if it could not be formatted
     */
    ocs::ByteBuffer CloseRequest::format(int *written) const {
-      return XmlText::format_payload(CCM_SIZE, written, "<ccm version=\"%s\"></ccm>", CCM_VERSION);
+      return XmlText::format_payload(written, "<ccm version=\"%s\"></ccm>", CCM_VERSION);
    }
 
    /**
@@ -197,12 +189,12 @@ namespace ocs::comm {
    }
 
    /**
-    * @brief The payload of a close answer, `CCRM_SIZE` bytes
-    * @param[out] written receives the real length of the text; may be nullptr
-    * @return the payload, its size is the computed length
+    * @brief The payload of a close answer, sized from the formatted text
+    * @param[out] written receives the length of the text, -1 if it could not be formatted; may be nullptr
+    * @return the payload, as long as the text; empty if it could not be formatted
     */
    ocs::ByteBuffer CloseResponse::format(int *written) const {
-      return XmlText::format_payload(CCRM_SIZE, written, "<ccrm version=\"%s\"></ccrm>", CCRM_VERSION);
+      return XmlText::format_payload(written, "<ccrm version=\"%s\"></ccrm>", CCRM_VERSION);
    }
 
 } // namespace ocs::comm

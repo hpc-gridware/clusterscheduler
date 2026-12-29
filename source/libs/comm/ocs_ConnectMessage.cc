@@ -50,10 +50,6 @@ namespace {
 
    /** @brief Protocol version this side writes into the CM */
    constexpr const char *CM_VERSION = "0.4";
-   /** @brief Length of the CM format string without its parameters, plus the length of `CM_VERSION`, for sizing the
-    *         buffer
-    */
-   constexpr unsigned long CM_SIZE = 133;
 
    constexpr const char *CM_DATA_FORMAT_BIN = "bin";       ///< The client asks for binary payload
    constexpr const char *CM_DATA_FORMAT_XML = "xml";       ///< The client asks for XML payload
@@ -65,10 +61,6 @@ namespace {
 
    /** @brief Protocol version this side writes into the CRM */
    constexpr const char *CRM_VERSION = "0.3";
-   /** @brief Length of the CRM format string without its parameters, plus the length of `CRM_VERSION`, for sizing
-    *         the buffer
-    */
-   constexpr unsigned long CRM_SIZE = 101;
 
    /** @brief A CRM condition: the value and the string it is sent as */
    struct ConnectionStatusName {
@@ -344,19 +336,60 @@ namespace ocs::comm {
       return CL_RETVAL_OK;
    }
 
+   namespace {
+
+      /**
+       * @brief Write a GMSH and the formatted message it announces into a buffer
+       *
+       * The GMSH is sized by formatting it with the length of @p message. Both are copied only if they fit with a
+       * terminating NUL behind the message, which is not sent.
+       *
+       * @param message the formatted message
+       * @param message_length what XmlText::format_payload() reported for it, -1 if it could not be formatted
+       * @param buffer the write buffer of the connection
+       * @param buffer_size its size
+       * @param[out] result receives the sizes, also on an overflow, and the snprintf() results; reset by the caller
+       * @return #CL_RETVAL_OK, #CL_RETVAL_STREAM_BUFFER_OVERFLOW if GMSH and message do not fit with a terminating
+       *         NUL, #CL_RETVAL_UNKNOWN if either could not be formatted; nothing is written then
+       */
+      int write_with_gmsh(const ocs::ByteBuffer &message, const int message_length, unsigned char *buffer,
+                          const unsigned long buffer_size, FormatResult &result) {
+         if (message_length < 0) {
+            return CL_RETVAL_UNKNOWN;
+         }
+         const int gmsh_length = GeneralHeader::format(nullptr, 0, message.size());
+         if (gmsh_length < 0) {
+            return CL_RETVAL_UNKNOWN;
+         }
+         result.gmsh_size = static_cast<unsigned long>(gmsh_length);
+         result.message_size = message.size();
+
+         if (buffer_size < (result.gmsh_size + result.message_size + 1)) {
+            return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
+         }
+         result.gmsh_written = GeneralHeader::format(buffer, buffer_size, result.message_size);
+         memcpy(&buffer[result.gmsh_size], message.data(), result.message_size);
+         buffer[result.gmsh_size + result.message_size] = '\0';
+         result.message_written = message_length;
+         return CL_RETVAL_OK;
+      }
+
+   } // namespace
+
    /**
     * @brief Write the GMSH and this CM into a buffer
     *
-    * The CM is sized from `CM_SIZE` plus the lengths of its values, the GMSH from GeneralHeader::MIN_SIZE plus the
-    * length of that size. Host and component names are escaped with XmlText::escape() and counted with their
-    * escaped lengths (CS-3743). An undefined data format, connection type or autoclose value is written as the empty
-    * string. Before CS-3741 the endpoints were references that could not be missing; an unset one is refused now.
+    * The CM is formatted first and sized from what was formatted, the GMSH announcing that size likewise. Host and
+    * component names are escaped with XmlText::escape() (CS-3743). An undefined data format, connection type or
+    * autoclose value is written as the empty string. Before CS-3741 the endpoints were references that could not be
+    * missing; an unset one is refused now.
     *
     * @param buffer the write buffer of the connection
     * @param buffer_size its size
-    * @param[out] result receives the computed sizes, also on an overflow, and the snprintf() results
+    * @param[out] result receives the formatted sizes, also on an overflow, and the snprintf() results
     * @return #CL_RETVAL_OK, #CL_RETVAL_PARAMS if `dst` or `rdata` is not set, #CL_RETVAL_STREAM_BUFFER_OVERFLOW if
-    *         GMSH and CM do not fit with a terminating NUL; nothing is written then
+    *         GMSH and CM do not fit with a terminating NUL, #CL_RETVAL_UNKNOWN if either could not be formatted;
+    *         nothing is written then
     */
    int ConnectMessage::format(unsigned char *buffer, const unsigned long buffer_size, FormatResult &result) const {
       const char *format_type = "";
@@ -381,67 +414,43 @@ namespace ocs::comm {
          return ret_val;
       }
 
-      unsigned long connect_message_size = CM_SIZE;
-
       if (df == CL_CM_DF_BIN) {
          format_type = CM_DATA_FORMAT_BIN;
       } else if (df == CL_CM_DF_XML) {
          format_type = CM_DATA_FORMAT_XML;
       }
-      connect_message_size = connect_message_size + strlen(format_type);
 
       if (ct == CL_CM_CT_STREAM) {
          flow_type = CM_DATA_FLOW_STREAM;
       } else if (ct == CL_CM_CT_MESSAGE) {
          flow_type = CM_DATA_FLOW_MESSAGE;
       }
-      connect_message_size += strlen(flow_type);
 
-      /* add port length and length of auto close */
-      connect_message_size += cl_util_get_ulong_number_length(port);
       if (ac == CL_CM_AC_ENABLED) {
          autoclose = CM_AUTOCLOSE_ENABLED;
       } else if (ac == CL_CM_AC_DISABLED) {
          autoclose = CM_AUTOCLOSE_DISABLED;
       }
-      connect_message_size += strlen(autoclose);
 
-      connect_message_size += rdata_host.size();
-      connect_message_size += rdata_comp.size();
-      connect_message_size += cl_util_get_ulong_number_length(rdata->comp_id);
-
-      connect_message_size += dst_host.size();
-      connect_message_size += dst_comp.size();
-      connect_message_size += cl_util_get_ulong_number_length(dst->comp_id);
-
-      const unsigned long gmsh_message_size =
-         GeneralHeader::MIN_SIZE + cl_util_get_ulong_number_length(connect_message_size);
-      result.gmsh_size = gmsh_message_size;
-      result.message_size = connect_message_size;
-
-      if (buffer_size < (connect_message_size + gmsh_message_size + 1)) {
-         return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
-      }
-      result.gmsh_written = GeneralHeader::format(buffer, buffer_size, connect_message_size);
-      result.message_written = snprintf(reinterpret_cast<char *>(&buffer[gmsh_message_size]),
-                                        buffer_size - gmsh_message_size,
-                                        // a literal in the call, so that -Wformat checks the arguments
-                                        "<cm version=\"%s\"><df>%s</df><ct>%s</ct>"
-                                        "<dst host=\"%s\" comp=\"%s\" id=\"%lu\"></dst>"
-                                        "<rdata host=\"%s\" comp=\"%s\" id=\"%lu\"></rdata>"
-                                        "<port>%lu</port><ac>%s</ac></cm>",
-                                        CM_VERSION,
-                                        format_type,
-                                        flow_type,
-                                        dst_host.c_str(),
-                                        dst_comp.c_str(),
-                                        dst->comp_id,
-                                        rdata_host.c_str(),
-                                        rdata_comp.c_str(),
-                                        rdata->comp_id,
-                                        port,
-                                        autoclose);
-      return CL_RETVAL_OK;
+      // the format is a literal in the call, so that -Wformat checks the arguments
+      int message_length = -1;
+      const ocs::ByteBuffer message = XmlText::format_payload(&message_length,
+                                                              "<cm version=\"%s\"><df>%s</df><ct>%s</ct>"
+                                                              "<dst host=\"%s\" comp=\"%s\" id=\"%lu\"></dst>"
+                                                              "<rdata host=\"%s\" comp=\"%s\" id=\"%lu\"></rdata>"
+                                                              "<port>%lu</port><ac>%s</ac></cm>",
+                                                              CM_VERSION,
+                                                              format_type,
+                                                              flow_type,
+                                                              dst_host.c_str(),
+                                                              dst_comp.c_str(),
+                                                              dst->comp_id,
+                                                              rdata_host.c_str(),
+                                                              rdata_comp.c_str(),
+                                                              rdata->comp_id,
+                                                              port,
+                                                              autoclose);
+      return write_with_gmsh(message, message_length, buffer, buffer_size, result);
    }
 
    /**
@@ -616,17 +625,17 @@ namespace ocs::comm {
     * @brief Write the GMSH and this CRM into a buffer
     *
     * The condition is the string `cs_condition` maps to and written as it is. The status text, the host and
-    * component name and the parameters are escaped with XmlText::escape() (CS-3743). The CRM is sized from
-    * `CRM_SIZE` plus the escaped lengths of its values, the GMSH from GeneralHeader::MIN_SIZE plus the length of
-    * that size. An unset `cs_text` or `params` is refused as the former writer refused a nullptr text or parameter
-    * list; the commlib always sets both, an empty parameter list as the empty string.
+    * component name and the parameters are escaped with XmlText::escape() (CS-3743). The CRM is formatted first
+    * and sized from what was formatted, the GMSH announcing that size likewise. An unset `cs_text` or `params` is
+    * refused as the former writer refused a nullptr text or parameter list; the commlib always sets both, an empty
+    * parameter list as the empty string.
     *
     * @param buffer the write buffer of the connection
     * @param buffer_size its size
-    * @param[out] result receives the computed sizes, also on an overflow, and the snprintf() results
+    * @param[out] result receives the formatted sizes, also on an overflow, and the snprintf() results
     * @return #CL_RETVAL_OK, #CL_RETVAL_PARAMS for an undefined or out of range `cs_condition` or an unset `cs_text`,
     *         `rdata` or `params`, #CL_RETVAL_STREAM_BUFFER_OVERFLOW if GMSH and CRM do not fit with a terminating
-    *         NUL; nothing is written then
+    *         NUL, #CL_RETVAL_UNKNOWN if either could not be formatted; nothing is written then
     */
    int ConnectResponse::format(unsigned char *buffer, const unsigned long buffer_size, FormatResult &result) const {
       result = FormatResult{};
@@ -651,42 +660,20 @@ namespace ocs::comm {
          return ret_val;
       }
 
-      unsigned long connect_response_message_size = CRM_SIZE;
-      connect_response_message_size += strlen(connection_status);
-      connect_response_message_size += xml_status_text.size();
-
-      connect_response_message_size += xml_host.size();
-      connect_response_message_size += xml_comp.size();
-      connect_response_message_size += cl_util_get_ulong_number_length(rdata->comp_id);
-
-      connect_response_message_size += xml_params.size();
-
-      const unsigned long gmsh_message_size =
-         GeneralHeader::MIN_SIZE + cl_util_get_ulong_number_length(connect_response_message_size);
-      result.gmsh_size = gmsh_message_size;
-      result.message_size = connect_response_message_size;
-
-      if (buffer_size < (gmsh_message_size + connect_response_message_size + 1)) {
-         return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
-      }
-
-      // the sizes were checked against buffer_size above, so nothing is cut
-      result.gmsh_written = GeneralHeader::format(buffer, buffer_size, connect_response_message_size);
-
-      result.message_written = snprintf(reinterpret_cast<char *>(&buffer[gmsh_message_size]),
-                                        buffer_size - gmsh_message_size,
-                                        // a literal in the call, so that -Wformat checks the arguments
-                                        "<crm version=\"%s\"><cs condition=\"%s\">%s</cs>"
-                                        "<rdata host=\"%s\" comp=\"%s\" id=\"%lu\"></rdata>"
-                                        "<params>%s</params></crm>",
-                                        CRM_VERSION,
-                                        connection_status,
-                                        xml_status_text.c_str(),
-                                        xml_host.c_str(),
-                                        xml_comp.c_str(),
-                                        rdata->comp_id,
-                                        xml_params.c_str());
-      return CL_RETVAL_OK;
+      // the format is a literal in the call, so that -Wformat checks the arguments
+      int message_length = -1;
+      const ocs::ByteBuffer message = XmlText::format_payload(&message_length,
+                                                              "<crm version=\"%s\"><cs condition=\"%s\">%s</cs>"
+                                                              "<rdata host=\"%s\" comp=\"%s\" id=\"%lu\"></rdata>"
+                                                              "<params>%s</params></crm>",
+                                                              CRM_VERSION,
+                                                              connection_status,
+                                                              xml_status_text.c_str(),
+                                                              xml_host.c_str(),
+                                                              xml_comp.c_str(),
+                                                              rdata->comp_id,
+                                                              xml_params.c_str());
+      return write_with_gmsh(message, message_length, buffer, buffer_size, result);
    }
 
 } // namespace ocs::comm
