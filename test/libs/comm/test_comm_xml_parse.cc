@@ -226,7 +226,7 @@ ocs_test_crm_parse(const std::string &rdata_host, const std::string &params, ocs
 }
 
 /**
- * @brief The endpoint fields of a CM are read exactly, an over-long one is refused [T08-T11, T42-T43]
+ * @brief The endpoint fields of a CM are read exactly, an over-long one is refused [T08-T11, T42-T43, T45]
  *
  * Until CS-3574 the parser copied at most 254 characters of a field and left the rest with its closing quote in the
  * buffer; the next field then started at that quote, so comp_name and comp_id were read from the wrong text. Since
@@ -272,6 +272,15 @@ test_cm_field_length() {
    ret = ocs_test_cm_parse("dsthost", "clienthost", escaped_longest + "&lt;", msg);
    CHECK(43, "COMM-XML: a component name of ENDPOINT_MAX_NAME_LENGTH + 1 escaped characters is refused",
          ret != CL_RETVAL_OK);
+
+   // the parser writes a NUL over a '>' in a name, which ends it there; the raw name keeps the limit (CS-3743)
+   ret = ocs_test_cm_parse("dsthost", "h>" + long_host, "qsub", msg);
+   const bool long_cut_refused = ret != CL_RETVAL_OK;
+   ret = ocs_test_cm_parse("dsthost", "h>xx", "qsub", msg);
+   CHECK(45, "COMM-XML: a host name cut at a '>' is refused if it is longer than ENDPOINT_MAX_NAME_LENGTH on the "
+         "wire and read up to the '>' otherwise",
+         long_cut_refused && ret == CL_RETVAL_OK && msg.rdata && msg.rdata->comp_host == "h" &&
+         msg.rdata->comp_name == "qsub" && msg.rdata->comp_id == 4711);
 }
 
 /**
@@ -1575,8 +1584,8 @@ int main(int argc, char *argv[]) {
         "a component name of 300 characters", "the longest host and one name longer, made of escaped characters",
         "parse them"},
        "the short and the longest host are read exactly, also escaped (CS-3743), the CMs with a longer field are "
-       "refused",
-       {}, {8, 9, 10, 11, 42, 43}, test_cm_field_length},
+       "refused, also one cut at a '>' whose raw form is longer",
+       {}, {8, 9, 10, 11, 42, 43, 45}, test_cm_field_length},
       {"XML-05", "fields of a connect response (CS-3574)",
        "ocs::comm::ConnectResponse::parse() keeps parameters of any length and refuses a host longer than a host "
        "name may be",

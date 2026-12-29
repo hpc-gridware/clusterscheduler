@@ -135,10 +135,12 @@ namespace ocs::comm {
        * @param end the last position that belongs to the tag
        * @param[out] value the value
        * @param max_length the most characters the value may have on the wire
+       * @param[out] wire_length if not nullptr, the length of the value on the wire, before it is cut at a NUL
        * @return true if a value was read, false if it is longer than @p max_length characters
        */
       [[nodiscard]] static bool quoted_value(const unsigned char *buffer, unsigned long &i, unsigned long end,
-                                             std::string &value, std::size_t max_length = ENDPOINT_MAX_NAME_LENGTH);
+                                             std::string &value, std::size_t max_length = ENDPOINT_MAX_NAME_LENGTH,
+                                             std::size_t *wire_length = nullptr);
 
       /**
        * @brief Read an escaped name of an endpoint tag and resolve its XML escape sequences
@@ -146,7 +148,8 @@ namespace ocs::comm {
        * @param[in,out] i the position to start at; set behind the value
        * @param end the last position that belongs to the tag
        * @param[out] name the name, unescaped with XmlText::unescape()
-       * @return true on success, false if the name is longer than #ENDPOINT_MAX_NAME_LENGTH characters
+       * @return true on success, false if the name is longer than #ENDPOINT_MAX_NAME_LENGTH characters, or if it
+       *         was cut at a NUL and is longer than that on the wire
        */
       [[nodiscard]] static bool escaped_name(const unsigned char *buffer, unsigned long &i, unsigned long end,
                                              std::string &name);

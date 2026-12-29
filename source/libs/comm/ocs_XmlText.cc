@@ -329,10 +329,11 @@ namespace ocs::comm {
     * @param end the last position that belongs to the tag
     * @param[out] value the value
     * @param max_length the most characters the value may have on the wire
+    * @param[out] wire_length if not nullptr, the length of the value on the wire, before it is cut at a NUL
     * @return true if a value was read, false if it is longer than @p max_length characters
     */
    bool XmlScanner::quoted_value(const unsigned char *const buffer, unsigned long &i, const unsigned long end,
-                                 std::string &value, const std::size_t max_length) {
+                                 std::string &value, const std::size_t max_length, std::size_t *const wire_length) {
       value.clear();
       bool in_value = false;
       while (i <= end) {
@@ -352,6 +353,9 @@ namespace ocs::comm {
             value.push_back(c);
          }
       }
+      if (wire_length != nullptr) {
+         *wire_length = value.size();
+      }
       // the value ends at a NUL in it, the parser writes one over every '>' it passes
       value.resize(strnlen(value.c_str(), value.size()));
       return true;
@@ -361,19 +365,26 @@ namespace ocs::comm {
     * @brief Read an escaped name of an endpoint tag and resolve its XML escape sequences
     *
     * The limit applies to the name as it is meant, not to its escaped form on the wire, which may be up to
-    * XmlText::LONGEST_SEQUENCE times longer (CS-3743).
+    * XmlText::LONGEST_SEQUENCE times longer (CS-3743). A name cut at a NUL, which the parser writes over a '>',
+    * keeps the limit on its form on the wire, as before CS-3743: only escape sequences may make it longer.
     *
     * @param buffer the message
     * @param[in,out] i the position to start at; set behind the value
     * @param end the last position that belongs to the tag
     * @param[out] name the name, unescaped with XmlText::unescape()
-    * @return true on success, false if the name is longer than ocs::comm::ENDPOINT_MAX_NAME_LENGTH characters
+    * @return true on success, false if the name is longer than ocs::comm::ENDPOINT_MAX_NAME_LENGTH characters, or if
+    *         it was cut at a NUL and is longer than that on the wire
     */
    bool XmlScanner::escaped_name(const unsigned char *const buffer, unsigned long &i, const unsigned long end,
                                  std::string &name) {
       std::string escaped;
-      if (!quoted_value(buffer, i, end, escaped, ocs::comm::ENDPOINT_MAX_NAME_LENGTH * XmlText::LONGEST_SEQUENCE) ||
+      std::size_t wire_length = 0;
+      if (!quoted_value(buffer, i, end, escaped, ocs::comm::ENDPOINT_MAX_NAME_LENGTH * XmlText::LONGEST_SEQUENCE,
+                        &wire_length) ||
           XmlText::unescape(escaped.c_str(), name) != CL_RETVAL_OK) {
+         return false;
+      }
+      if (wire_length != escaped.size() && wire_length > ocs::comm::ENDPOINT_MAX_NAME_LENGTH) {
          return false;
       }
       return name.size() <= ocs::comm::ENDPOINT_MAX_NAME_LENGTH;
