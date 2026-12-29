@@ -5078,6 +5078,9 @@ parallel_tag_hosts_queues(sge_assignment_t *a, lListElem *hep, int *slots, bool 
          }
 
          if (skip_queue_list && lGetElemStr(skip_queue_list, CTI_name, qname)) {
+            // a previous job of the category rejected the queue instance, but the first queue
+            // filtering step in parallel_tag_queues_suitable4job() tagged it as usable: untag it
+            lSetUlong(qep, QU_tag, 0);
             DPRINTF("skipped due to queue instance %s\n", qname);
             continue;
          }
