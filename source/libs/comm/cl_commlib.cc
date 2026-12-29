@@ -67,6 +67,7 @@
 #include "comm/cl_commlib.h"
 #include "comm/ocs_HandleList.h"
 #include "comm/ocs_ConnectionList.h"
+#include "comm/ocs_ConnectionPoll.h"
 #include "comm/ocs_AppMessageQueue.h"
 #include "comm/ocs_MessageList.h"
 #include "comm/ocs_HostList.h"
@@ -79,7 +80,6 @@
 #include "comm/ocs_StatusMessage.h"
 #include "comm/ocs_TcpConnection.h"
 #include "comm/cl_communication.h"
-#include "comm/cl_tcp_framework.h"
 #include "comm/lists/ocs_ParameterList.h"
 #include "comm/lists/cl_util.h"
 
@@ -291,8 +291,8 @@ struct cl_com_global_settings_t {
 
 /** @brief What the read and write threads are handed at startup */
 struct cl_com_thread_data_t {
-   cl_com_handle_t *handle{};    ///< The handle the thread works for, not owned
-   cl_com_poll_t poll_handle{};  ///< The `poll()` arrays of the thread
+   cl_com_handle_t *handle{};                  ///< The handle the thread works for, not owned
+   ocs::comm::ConnectionPoll connection_poll;  ///< The `poll()` arrays of the thread
 };
 
 static pthread_mutex_t cl_com_global_settings_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -3245,7 +3245,6 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
    struct timeval now;
    int retval = CL_RETVAL_OK;
    bool ignore_timeouts = false;
-   cl_com_poll_t poll_handle{};
 
    if (handle == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "no handle specified");
@@ -3279,13 +3278,16 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
    cl_commlib_check_connection_count(handle);
 
    /* do virtual select */
-   if (synchron == 1) {
-      retval = cl_com_open_connection_request_handler(&poll_handle, handle, handle->select_sec_timeout,
-                                                      handle->select_usec_timeout, CL_RW_SELECT);
-   } else {
-      retval = cl_com_open_connection_request_handler(&poll_handle, handle, 0, 0, CL_RW_SELECT);
+   {
+      // the arrays are released right after the poll, as before
+      ocs::comm::ConnectionPoll connection_poll;
+      if (synchron == 1) {
+         retval = connection_poll.wait(handle, handle->select_sec_timeout, handle->select_usec_timeout,
+                                       CL_RW_SELECT);
+      } else {
+         retval = connection_poll.wait(handle, 0, 0, CL_RW_SELECT);
+      }
    }
-   cl_com_free_poll_array(&poll_handle);
 
    ignore_timeouts = cl_com_get_ignore_timeouts_flag();
 
@@ -7479,8 +7481,7 @@ static void cl_thread_read_write_thread_cleanup_function(cl_thread_settings_t *t
    if (thread_config != nullptr) {
       if (thread_config->thread_user_data != nullptr) {
          auto *thread_data = static_cast<cl_com_thread_data_t *>(thread_config->thread_user_data);
-         cl_com_free_poll_array(&thread_data->poll_handle);
-         // the handle is not owned, it is freed when the handle goes down
+         // releases the poll arrays with it; the handle is not owned, it is freed when the handle goes down
          ocs::uti::destroy(thread_data);
          thread_config->thread_user_data = nullptr;
       }
@@ -7507,7 +7508,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
    struct timeval now;
    cl_com_handle_t *handle = nullptr;
    cl_com_thread_data_t *thread_data = nullptr;
-   cl_com_poll_t *poll_handle = nullptr;
+   ocs::comm::ConnectionPoll *connection_poll = nullptr;
 
    /* get pointer to cl_thread_settings_t struct */
    cl_thread_settings_t *thread_config = (cl_thread_settings_t *) t_conf;
@@ -7515,7 +7516,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
    /* get handle from thread_config */
    thread_data = (cl_com_thread_data_t *) thread_config->thread_user_data;
    handle = thread_data->handle;
-   poll_handle = &thread_data->poll_handle;
+   connection_poll = &thread_data->connection_poll;
 
    /* thread init */
    if (cl_thread_func_startup(thread_config) != CL_RETVAL_OK) {
@@ -7547,8 +7548,8 @@ static void *cl_com_handle_read_thread(void *t_conf) {
       ocs_commlib_flush_send_queue(handle, send_queue_lock, false);
       send_queue_lock.unlock();
 
-      ret_val = cl_com_open_connection_request_handler(poll_handle, handle, handle->select_sec_timeout,
-                                                       handle->select_usec_timeout, CL_R_SELECT);
+      ret_val = connection_poll->wait(handle, handle->select_sec_timeout, handle->select_usec_timeout,
+                                      CL_R_SELECT);
       switch (ret_val) {
          case CL_RETVAL_SELECT_TIMEOUT:
             DPRINTF_LAYER(COMMD_LAYER, "got select timeout");
@@ -7904,7 +7905,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
    cl_com_handle_t *handle = nullptr;
    int trigger_read_thread = 0;
    cl_com_thread_data_t *thread_data = nullptr;
-   cl_com_poll_t *poll_handle = nullptr;
+   ocs::comm::ConnectionPoll *connection_poll = nullptr;
 
    /* get pointer to cl_thread_settings_t struct */
    cl_thread_settings_t *thread_config = (cl_thread_settings_t *) t_conf;
@@ -7912,7 +7913,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
    /* get handle from thread_config */
    thread_data = (cl_com_thread_data_t *) thread_config->thread_user_data;
    handle = thread_data->handle;
-   poll_handle = &thread_data->poll_handle;
+   connection_poll = &thread_data->connection_poll;
 
    /* thread init */
    if (cl_thread_func_startup(thread_config) != CL_RETVAL_OK) {
@@ -7938,8 +7939,8 @@ static void *cl_com_handle_write_thread(void *t_conf) {
 
 
       /* do write select */
-      ret_val = cl_com_open_connection_request_handler(poll_handle, handle, handle->select_sec_timeout,
-                                                       handle->select_usec_timeout, CL_W_SELECT);
+      ret_val = connection_poll->wait(handle, handle->select_sec_timeout, handle->select_usec_timeout,
+                                      CL_W_SELECT);
       // locked only in the case CL_RETVAL_OK, declared here because a guard cannot be declared in an unbraced case
       auto connection_list_lock = handle->connection_list->lock(std::defer_lock);
       switch (ret_val) {

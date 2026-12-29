@@ -21,7 +21,7 @@
 /** @file
  * @brief Module test of the plain TCP transport of the commlib, pinned before it is dissolved into classes (CS-3748)
  *
- * The transport (cl_tcp_framework.cc) is reached only through the commlib API; no check calls a `cl_com_tcp_*`
+ * The transport (ocs::comm::TcpConnection) is reached only through the commlib API; no check calls a `cl_com_tcp_*`
  * function. Where a check has to look at a connection, it does so through the adapter functions at the top of this
  * file, so that a later rename of the transport changes only them. Every check pins what the code does today; a
  * check marked "current behaviour" pins something that looks questionable, so that a change of it is a decision
@@ -87,6 +87,7 @@
 #include "comm/cl_communication.h"
 #include "comm/ocs_ConnectMessage.h"
 #include "comm/ocs_ConnectionList.h"
+#include "comm/ocs_ConnectionPoll.h"
 #include "comm/ocs_MessageHeader.h"
 #include "comm/ocs_XmlTypes.h"
 #include "uti/ocs_ByteBuffer.h"
@@ -1180,16 +1181,15 @@ test_reserved_port() {
 static void
 test_poll_modes() {
    const bool up = ocs_test_server_up(CL_TCP_DEFAULT);
-   cl_com_poll_t poll_handle{};
+   ocs::comm::ConnectionPoll connection_poll;
 
    int idle = CL_RETVAL_UNKNOWN;
    for (int i = 0; up && i < 5 && idle != CL_RETVAL_SELECT_TIMEOUT; ++i) {
-      idle = cl_com_open_connection_request_handler(&poll_handle, server, 0, 10000, CL_R_SELECT);
+      idle = connection_poll.wait(server, 0, 10000, CL_R_SELECT);
    }
    CHECK(60, "CL_R_SELECT on an idle service settles to CL_RETVAL_SELECT_TIMEOUT", idle == CL_RETVAL_SELECT_TIMEOUT);
 
-   const int write_only = up ? cl_com_open_connection_request_handler(&poll_handle, server, 0, 10000, CL_W_SELECT)
-                             : CL_RETVAL_UNKNOWN;
+   const int write_only = up ? connection_poll.wait(server, 0, 10000, CL_W_SELECT) : CL_RETVAL_UNKNOWN;
    CHECK(61, "CL_W_SELECT without connections returns CL_RETVAL_NO_SELECT_DESCRIPTORS",
          write_only == CL_RETVAL_NO_SELECT_DESCRIPTORS);
 
@@ -1198,11 +1198,10 @@ test_poll_modes() {
    const int fd = up ? ocs_test_raw_connect(error) : -1;
    int ready = CL_RETVAL_UNKNOWN;
    for (int i = 0; fd >= 0 && i < 50 && ready != CL_RETVAL_OK; ++i) {
-      ready = cl_com_open_connection_request_handler(&poll_handle, server, 0, 100000, CL_R_SELECT);
+      ready = connection_poll.wait(server, 0, 100000, CL_R_SELECT);
    }
    CHECK(62, "a pending connect makes CL_R_SELECT return CL_RETVAL_OK with the service marked ready",
          ready == CL_RETVAL_OK && server->service_handler->data_read_flag == CL_COM_DATA_READY);
-   cl_com_free_poll_array(&poll_handle);
 
    if (fd >= 0) {
       close(fd);

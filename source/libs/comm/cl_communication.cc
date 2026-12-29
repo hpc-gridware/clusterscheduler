@@ -75,7 +75,6 @@
 #include "comm/lists/cl_util.h"
 #include "comm/cl_commlib.h"
 #include "comm/cl_data_types.h"
-#include "comm/cl_tcp_framework.h"
 #include "comm/ocs_HostList.h"
 #include "comm/ocs_AppMessageQueue.h"
 #include "comm/ocs_TcpConnection.h"
@@ -3475,121 +3474,6 @@ int cl_com_connection_request_handler_cleanup(cl_com_connection_t *connection) {
 }
 
 
-
-/**
- * @brief Check for incomming data
- *
- * This function is a wrapper for the correct
- * cl_com_xxx_open_connection_request_handler() function of the selected
- * framework.
- * This function will set the connection data_read_flag if there is any
- * data to read from this connection.
- *
- * @param poll_handle the `poll()` arrays, reused between calls
- * @param handle the handle whose connections are checked
- * @param timeout_val_sec how long to wait, seconds
- * @param timeout_val_usec how long to wait, microseconds
- * @param select_mode whether to watch for reading, writing or both
- *
- * @return CL_RETVAL_XXXX error or CL_RETVAL_OK on success
- *
- * @warning The handle's connection list must be locked by the caller.
- *
- * @see `cl_com_tcp_open_connection_request_handler()`
- */
-int cl_com_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_com_handle_t *handle, int timeout_val_sec,
-                                           int timeout_val_usec, cl_select_method_t select_mode) {
-   cl_com_connection_t *service_connection = nullptr;
-   int usec_rest = timeout_val_usec;
-   int sec_param = timeout_val_sec;
-
-   if (handle == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   service_connection = handle->service_handler;
-
-   /* as long as global CL_COMMLIB_DELAYED_LISTEN is enabled we don't want to
-      do a select on the service connection */
-   if (cl_commlib_get_global_param(CL_COMMLIB_DELAYED_LISTEN)) {
-      service_connection = nullptr;
-   } else {
-      /* for read select calls we have to check if max. conneciton count is reached or
-         handle is going down ... */
-      if (select_mode == CL_RW_SELECT || select_mode == CL_R_SELECT) {
-         if (handle->do_shutdown.load(std::memory_order_acquire) != 0 || handle->max_connection_count_reached) {
-            service_connection = nullptr;
-         }
-      }
-   }
-
-   /* service_handler flag must be reseted in any case */
-   if (service_connection == nullptr && handle->service_handler != nullptr) {
-      handle->service_handler->data_read_flag = CL_COM_DATA_NOT_READY;
-   }
-
-   if (timeout_val_usec >= 1000000) {
-      int full_usec_seconds = 0;
-
-      usec_rest = timeout_val_usec % 1000000;           /* usec parameter for select should not be > 1000000 !!!*/
-      full_usec_seconds = timeout_val_usec / 1000000;   /* full seconds from timeout_val_usec parameter */
-      sec_param = timeout_val_sec +
-                  full_usec_seconds;  /* add full seconds from usec parameter to timeout_val_sec parameter */
-   }
-
-   if (handle->connection_list != nullptr) {
-      switch (handle->framework) {
-         case CL_CT_TCP:
-         case CL_CT_SSL_TLS: {
-            return cl_com_tcp_open_connection_request_handler(poll_handle, handle, *handle->connection_list,
-                                                              service_connection,
-                                                              sec_param, usec_rest, select_mode);
-         }
-         case CL_CT_UNDEFINED: {
-            break;
-         }
-      }
-   } else {
-      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
-   }
-
-   return CL_RETVAL_UNDEFINED_FRAMEWORK;
-}
-
-/** @brief Release the `poll()` arrays
- * @param poll_handle the arrays
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_free_poll_array(cl_com_poll_t *poll_handle) {
-   if (poll_handle == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   poll_handle->poll_array.reset();
-   poll_handle->poll_con.reset();
-   poll_handle->poll_fd_count = 0;
-   DPRINTF_LAYER(COMMD_LAYER, "Freed poll_handle");
-   return CL_RETVAL_OK;
-}
-
-/** @brief (Re)allocate the `poll()` arrays for this many entries, the contents are not kept
- * @param poll_handle the arrays
- * @param nr_of_malloced_connections how many entries are needed
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_malloc_poll_array(cl_com_poll_t *poll_handle, unsigned long nr_of_malloced_connections) {
-   if (poll_handle == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   cl_com_free_poll_array(poll_handle);
-
-   // not initialised, as before; out of memory terminates the process (CS-3105)
-   poll_handle->poll_array = std::make_unique_for_overwrite<struct pollfd[]>(nr_of_malloced_connections);
-   poll_handle->poll_con = std::make_unique_for_overwrite<cl_com_connection_t *[]>(nr_of_malloced_connections);
-
-   poll_handle->poll_fd_count = nr_of_malloced_connections;
-   DPRINTF_LAYER(COMMD_LAYER, "nr of file descriptors fitting into the poll_array: %d",
-                 (int) poll_handle->poll_fd_count);
-   return CL_RETVAL_OK;
-}
 
 /** @brief Carry an accepted connection through its connect handshake
  *

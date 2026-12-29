@@ -673,19 +673,6 @@ struct cl_com_handle_t {
    ocs::comm::RefusedConnections refused_not_ready;
 };
 
-/** @brief The `poll()` arrays, kept allocated between calls
- *
- * Two parallel arrays: `poll_array[i]` is the descriptor and `poll_con[i]`
- * the connection it belongs to, so the result of `poll()` maps straight back
- * without a search. They are reallocated only when the needed size changes, which is what `poll_fd_count`
- * remembers; the contents are not kept.
- */
-struct cl_com_poll_t {
-   std::unique_ptr<struct pollfd[]> poll_array;        ///< The descriptors handed to `poll()`
-   std::unique_ptr<cl_com_connection_t *[]> poll_con;  ///< The connection each entry belongs to
-   unsigned long poll_fd_count{};                      ///< How many entries are allocated in both arrays
-};
-
 /** @brief The part of a resolver result the commlib uses
  *
  * The commlib reads the official name, the aliases and the addresses of a
@@ -842,7 +829,8 @@ struct cl_com_connection_t {
    cl_connection_t connection_type;             ///< Which directions this connection carries
    cl_service_handler_t service_handler_flag;   ///< Whether this is the listening socket or a peer
    cl_data_ready_flag_t data_write_flag;        ///< There is something to write
-   cl_data_ready_flag_t fd_ready_for_write;     ///< ...and `poll()` says the socket will take it. Set by `cl_com_open_connection_request_handler()`
+   /// ...and `poll()` says the socket will take it. Set by ocs::comm::ConnectionPoll::wait()
+   cl_data_ready_flag_t fd_ready_for_write;
    cl_data_ready_flag_t data_read_flag;         ///< There is something to read
 
    cl_connection_state_t connection_state;              ///< Where the connection is

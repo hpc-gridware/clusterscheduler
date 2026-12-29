@@ -297,16 +297,6 @@ int cl_com_connection_request_handler(cl_com_connection_t *connection,
 /* cleanup service */
 int cl_com_connection_request_handler_cleanup(cl_com_connection_t *connection);
 
-int cl_com_open_connection_request_handler(cl_com_poll_t *poll_handle,
-                                           cl_com_handle_t *handle,
-                                           int timeout_val_sec,
-                                           int timeout_val_usec,
-                                           cl_select_method_t select_mode);
-
-int cl_com_free_poll_array(cl_com_poll_t *poll_handle);
-
-int cl_com_malloc_poll_array(cl_com_poll_t *poll_handle, unsigned long nr_of_malloced_connections);
-
 int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_list,
                                        const ocs::comm::ConnectionList::Lock &connection_list_lock,
                                        cl_com_connection_t *connection, long timeout, cl_select_method_t select_mode);

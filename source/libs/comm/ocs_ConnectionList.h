@@ -189,7 +189,7 @@ namespace ocs::comm {
       /** @brief A value of the serial counter, see mark() */
       using Mark = std::uint64_t;
 
-      /** @brief The poll bookkeeping of the TCP framework, guarded by the list lock */
+      /** @brief The poll bookkeeping of ocs::comm::ConnectionPoll, guarded by the list lock */
       struct PollState {
          int last_nr_of_descriptors{0};    ///< how many descriptors the last poll() was sized for
          int select_not_called_count{0};   ///< how often poll() was skipped for lack of a usable descriptor
@@ -422,7 +422,7 @@ namespace ocs::comm {
       [[nodiscard]] const Connections &connections(const Lock &lock) const;
 
       /**
-       * @brief The poll bookkeeping of the TCP framework
+       * @brief The poll bookkeeping of ocs::comm::ConnectionPoll
        * @param lock the token of lock(); the reference may be used only while it holds the mutex
        * @return the bookkeeping
        */

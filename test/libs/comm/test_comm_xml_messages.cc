@@ -395,7 +395,7 @@ static const char *const OCS_TEST_GMSH = "<gmsh><dl>133</dl></gmsh>";
  * @brief Run ocs::comm::GeneralHeader::parse() and write its result as one line
  *
  * The parser reads one byte beyond the length (`<=` loop), so the buffer must hold it; the caller in
- * cl_tcp_framework.cc puts a NUL there.
+ * ocs::comm::TcpConnection::read_gmsh() puts a NUL there.
  *
  * @param buffer the bytes, changed by the parser, with at least one byte behind @p length
  * @param length how many

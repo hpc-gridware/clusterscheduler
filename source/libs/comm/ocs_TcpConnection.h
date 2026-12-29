@@ -24,7 +24,7 @@
  * @brief The per connection state of the TCP transport, for #CL_CT_TCP and #CL_CT_SSL_TLS alike (CS-3748)
  *
  * Owned by #cl_com_connection_t::tcp. Connecting, listening, accepting, reading and writing are members of this
- * class; the poll loop in `cl_tcp_framework.cc` still works on its data members directly.
+ * class; the poll loop in ocs::comm::ConnectionPoll still works on its data members directly.
  */
 
 #include <memory>
@@ -44,7 +44,7 @@ namespace ocs::comm {
     * Made by setup(), released by close() or with the connection. The destructor releases the TLS layer before it
     * shuts the socket down and closes it (CS-1858).
     *
-    * The data members are public while the poll loop in `cl_tcp_framework.cc` still works on them; they become
+    * The data members are public while the poll loop in ocs::comm::ConnectionPoll still works on them; they become
     * private once it no longer does.
     */
    class TcpConnection {
