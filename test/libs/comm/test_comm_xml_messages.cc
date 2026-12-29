@@ -46,6 +46,7 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_xml_parsing.h"
+#include "comm/ocs_MessageHeader.h"
 
 #include "ocs_module_test.h"
 
@@ -136,8 +137,8 @@ parse_crm(unsigned char *buffer, const unsigned long length) {
  */
 static std::string
 parse_mih(unsigned char *buffer, const unsigned long length) {
-   cl_com_MIH_t message;
-   const int ret = ocs_xml_parse_mih(buffer, length, message);
+   ocs::comm::MessageInfoHeader message;
+   const int ret = message.parse(buffer, length);
    std::string line = std::to_string(ret);
    if (ret == CL_RETVAL_OK) {
       line += " v=" + text(message.version) + " mid=" + std::to_string(message.mid) +
@@ -332,8 +333,7 @@ crm_message() {
  */
 static std::string
 mih_message() {
-   return format(CL_MIH_MESSAGE, CL_MIH_MESSAGE_VERSION, 42UL, 1024UL, CL_MIH_MESSAGE_DATA_FORMAT_BIN,
-                 CL_MIH_MESSAGE_ACK_TYPE_SYNC, 7UL, 41UL);
+   return "<mih version=\"0.1\"><mid>42</mid><dl>1024</dl><df>bin</df><mat>sync</mat><tag>7</tag><rid>41</rid></mih>";
 }
 
 /** @brief Compare the hash of a message type with the pinned one and print it if it differs
@@ -405,7 +405,7 @@ test_status_messages() {
 static const char *const OCS_TEST_GMSH = "<gmsh><dl>133</dl></gmsh>";
 
 /**
- * @brief Run cl_xml_parse_GMSH() and write its result as one line
+ * @brief Run ocs::comm::GeneralHeader::parse() and write its result as one line
  *
  * The parser reads one byte beyond the length (`<=` loop), so the buffer must hold it; the caller in
  * cl_tcp_framework.cc puts a NUL there.
@@ -416,10 +416,10 @@ static const char *const OCS_TEST_GMSH = "<gmsh><dl>133</dl></gmsh>";
  */
 static std::string
 ocs_test_gmsh_line(unsigned char *buffer, const unsigned long length) {
-   cl_com_GMSH_t header{};
+   ocs::comm::GeneralHeader header;
    header.dl = 4711;   // the parser resets it
    unsigned long used = 4711;
-   const int ret = cl_xml_parse_GMSH(buffer, length, &header, &used);
+   const int ret = header.parse(buffer, length, used);
    return "ret=" + std::to_string(ret - CL_RETVAL_OK) + " dl=" + std::to_string(header.dl) +
           " used=" + std::to_string(used);
 }
@@ -464,7 +464,8 @@ ocs_test_same_line(const std::string &what, const std::string &line, const std::
 }
 
 /**
- * @brief The incremental protocol of cl_xml_parse_GMSH(): prefixes, damaged bytes, feeding, values [T21-T25]
+ * @brief The incremental protocol of ocs::comm::GeneralHeader::parse(): prefixes, damaged bytes, feeding, values
+ *        [T21-T25]
  *
  * The parser always returns CL_RETVAL_OK; `used == 0` means the closing `</gmsh>` was not seen. The expectations
  * are worked out from the parser as it is. A damaged closing tag can leave dl set with used 0, a damaged `<` of
@@ -545,13 +546,14 @@ test_gmsh_incremental() {
    for (const auto &[text, expected] : values) {
       values_ok = ocs_test_same_line(std::string("GMSH ") + text, ocs_test_gmsh_parse(text), expected) && values_ok;
    }
-   cl_com_GMSH_t header{};
-   unsigned long used = 0;
-   std::string text = gmsh;
-   values_ok = cl_xml_parse_GMSH(reinterpret_cast<unsigned char *>(text.data()), text.size(), nullptr, &used) ==
-               CL_RETVAL_PARAMS &&
-               cl_xml_parse_GMSH(nullptr, text.size(), &header, &used) == CL_RETVAL_PARAMS && values_ok;
-   CHECK(25, "GMSH: 0, ULONG_MAX, out of range, -1 and a leading space give the pinned dl; no header is refused",
+   // without a buffer the parser refuses and leaves header and used length as they were; a missing header, which
+   // the parser refused before CS-3741, cannot be passed any more
+   ocs::comm::GeneralHeader header;
+   header.dl = 4711;
+   unsigned long used = 4711;
+   values_ok = header.parse(nullptr, gmsh.size(), used) == CL_RETVAL_PARAMS && header.dl == 4711 && used == 4711 &&
+               values_ok;
+   CHECK(25, "GMSH: 0, ULONG_MAX, out of range, -1 and a leading space give the pinned dl; no buffer is refused",
          values_ok);
 }
 
@@ -656,15 +658,15 @@ ocs_test_matrix_crm(unsigned char *buffer, const unsigned long length) {
 }
 
 /**
- * @brief ocs_xml_parse_mih() as a matrix line
+ * @brief ocs::comm::MessageInfoHeader::parse() as a matrix line
  * @param buffer the bytes, changed by the parser
  * @param length how many
  * @return the line
  */
 static std::string
 ocs_test_matrix_mih(unsigned char *buffer, const unsigned long length) {
-   cl_com_MIH_t m;
-   const int ret = ocs_xml_parse_mih(buffer, length, m);
+   ocs::comm::MessageInfoHeader m;
+   const int ret = m.parse(buffer, length);
    std::string filled;
    ocs_test_filled(filled, "v", m.version.has_value());
    ocs_test_filled(filled, "mid", m.mid != 0);
@@ -776,7 +778,7 @@ test_cross_type_matrix() {
          ocs_test_matrix_row("CRM", ocs_test_matrix_crm,
                              {"ok filled=-", "ok filled=v", "ok filled=v,rdata", "ok filled=v,cs,text,rdata,params",
                               "ok filled=v", "ok filled=v", "ok filled=v", "ok filled=v", "ok filled=v"}));
-   CHECK(33, "matrix: ocs_xml_parse_mih() accepts every type, reading dl, df and mid where they appear",
+   CHECK(33, "matrix: the MIH parser accepts every type, reading dl, df and mid where they appear",
          ocs_test_matrix_row("MIH", ocs_test_matrix_mih,
                              {"ok filled=dl", "ok filled=v,mid,dl,df,mat,tag,rid", "ok filled=v,df", "ok filled=v",
                               "ok filled=v,mid", "ok filled=v", "ok filled=v,mid", "ok filled=v", "ok filled=v"}));
@@ -850,7 +852,7 @@ ocs_test_dump(const cl_com_CRM_t &m) {
  * @return the fields as one line
  */
 static std::string
-ocs_test_dump(const cl_com_MIH_t &m) {
+ocs_test_dump(const ocs::comm::MessageInfoHeader &m) {
    return "v=" + text(m.version) + " mid=" + std::to_string(m.mid) + " dl=" + std::to_string(m.dl) +
           " df=" + std::to_string(m.df) + " mat=" + std::to_string(m.mat) + " tag=" + std::to_string(m.tag) +
           " rid=" + std::to_string(m.rid);
@@ -962,9 +964,9 @@ ocs_test_stale_crm() {
  * @brief A MIH with every field away from its default, as a value left from an earlier parse
  * @return the message
  */
-static cl_com_MIH_t
+static ocs::comm::MessageInfoHeader
 ocs_test_stale_mih() {
-   cl_com_MIH_t m;
+   ocs::comm::MessageInfoHeader m;
    m.version = "stale";
    m.mid = 1;
    m.dl = 2;
@@ -1119,6 +1121,18 @@ ocs_test_value_params(int (*value)(unsigned char *, unsigned long, T &), const T
 }
 
 /**
+ * @brief ocs::comm::MessageInfoHeader::parse() in the form of the other value parsers
+ * @param buffer the bytes, changed by the parser
+ * @param length how many
+ * @param[out] message the header parsed into
+ * @return what the parser returned
+ */
+static int
+ocs_test_parse_mih(unsigned char *buffer, const unsigned long length, ocs::comm::MessageInfoHeader &message) {
+   return message.parse(buffer, length);
+}
+
+/**
  * @brief A value filled by an earlier parse keeps nothing of before [T41-T48, T50]
  *
  * Runs every input of the fingerprint scenarios T02-T06 and T11-T13 through ocs_xml_parse_x() into a fresh and into
@@ -1140,7 +1154,8 @@ test_value_parsers() {
    CHECK(42, "CRM: a reused value gives the same code, fields and buffer as a fresh one on every input",
          ocs_test_value_reuse<cl_com_CRM_t>("CRM", crm_message(), ocs_xml_parse_crm, ocs_test_stale_crm()));
    CHECK(43, "MIH: a reused value gives the same code, fields and buffer as a fresh one on every input",
-         ocs_test_value_reuse<cl_com_MIH_t>("MIH", mih_message(), ocs_xml_parse_mih, ocs_test_stale_mih()));
+         ocs_test_value_reuse<ocs::comm::MessageInfoHeader>("MIH", mih_message(), ocs_test_parse_mih,
+                                                            ocs_test_stale_mih()));
    CHECK(44, "CCM: a reused value gives the same code, fields and buffer as a fresh one on every input",
          ocs_test_value_reuse<cl_com_CCM_t>("CCM", ccm, ocs_xml_parse_ccm,
                                             ocs_test_stale_version_only<cl_com_CCM_t>()));
@@ -1158,7 +1173,7 @@ test_value_parsers() {
    const bool params_ok =
            ocs_test_value_params<cl_com_CM_t>(ocs_xml_parse_cm, ocs_test_stale_cm()) &&
            ocs_test_value_params<cl_com_CRM_t>(ocs_xml_parse_crm, ocs_test_stale_crm()) &&
-           ocs_test_value_params<cl_com_MIH_t>(ocs_xml_parse_mih, ocs_test_stale_mih()) &&
+           ocs_test_value_params<ocs::comm::MessageInfoHeader>(ocs_test_parse_mih, ocs_test_stale_mih()) &&
            ocs_test_value_params<cl_com_CCM_t>(ocs_xml_parse_ccm, ocs_test_stale_version_only<cl_com_CCM_t>()) &&
            ocs_test_value_params<cl_com_CCRM_t>(ocs_xml_parse_ccrm, ocs_test_stale_version_only<cl_com_CCRM_t>()) &&
            ocs_test_value_params<cl_com_AM_t>(ocs_xml_parse_am, ocs_test_stale_am()) &&
@@ -1197,11 +1212,11 @@ int main(int argc, char *argv[]) {
        "the hash over all parses of each type equals the pinned one",
        {}, {11, 12, 13}, test_status_messages},
       {"XMLMSG-03", "incremental protocol of the GMSH parser (CS-3741)",
-       "cl_xml_parse_GMSH() always returns CL_RETVAL_OK and reports with dl and the used length how much of the "
+       "GeneralHeader::parse() always returns CL_RETVAL_OK and reports with dl and the used length how much of the "
        "header it has seen; it reads one byte beyond the length",
        {"parse every prefix of a GMSH, every variant with one byte replaced by X or removed, each from a fresh copy "
         "with a NUL behind it", "feed the GMSH byte by byte into one buffer and parse it in place after every byte",
-        "parse the dl values 0, ULONG_MAX, ULONG_MAX + 1, -1 and \" 7\"; parse without header or buffer"},
+        "parse the dl values 0, ULONG_MAX, ULONG_MAX + 1, -1 and \" 7\"; parse without buffer"},
        "return code, dl and used length are the pinned ones",
        {}, {21, 22, 23, 24, 25}, test_gmsh_incremental},
       {"XMLMSG-04", "every parser on every message type (CS-3741)",

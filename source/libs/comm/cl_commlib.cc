@@ -73,6 +73,7 @@
 #include "comm/ocs_EndpointList.h"
 #include "comm/ocs_ApplicationErrorList.h"
 #include "comm/ocs_FdList.h"
+#include "comm/ocs_MessageHeader.h"
 #include "comm/cl_communication.h"
 #include "comm/cl_tcp_framework.h"
 #include "comm/lists/ocs_ParameterList.h"
@@ -422,6 +423,22 @@ ocs_commlib_find_unsent(const ocs::comm::MessageList::Messages &messages,
    return std::find_if(from, messages.end(), [](const cl_com_message_t *message) {
       return message->message_state != CL_MS_PROTOCOL && message->message_state != CL_MS_READY;
    });
+}
+
+/** @brief The MIH a message is sent with
+ * @param message the message to be sent
+ * @return the header with the id, payload length, data format, acknowledge type, tag and response id of @p message
+ */
+static ocs::comm::MessageInfoHeader
+ocs_commlib_mih_of(const cl_com_message_t *message) {
+   ocs::comm::MessageInfoHeader mih;
+   mih.mid = message->message_id;
+   mih.dl = message->message_length;
+   mih.df = message->message_df;
+   mih.mat = message->message_mat;
+   mih.tag = message->message_tag;
+   mih.rid = message->message_response_id;
+   return mih;
 }
 
 /** @brief The host name cache
@@ -3809,7 +3826,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
       }
 
       if (message->message_state == CL_MS_RCV_MIH) {
-         cl_com_MIH_t mih_message;   // a stack value: no allocation per received message
+         ocs::comm::MessageInfoHeader mih_message;   // a stack value: no allocation per received message
          DPRINTF_LAYER(COMMD_LAYER, "CL_MS_RCV_MIH");
          size = connection->read_gmsh_header->dl -
                 (connection->data_read_buffer_pos - connection->data_read_buffer_processed);
@@ -3843,8 +3860,8 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
          }
          connection->statistic->real_bytes_received =
                  connection->statistic->real_bytes_received + connection->data_read_buffer_pos;
-         return_value = ocs_xml_parse_mih(&(connection->data_read_buffer[(connection->data_read_buffer_processed)]),
-                                          connection->read_gmsh_header->dl, mih_message);
+         return_value = mih_message.parse(&(connection->data_read_buffer[(connection->data_read_buffer_processed)]),
+                                          connection->read_gmsh_header->dl);
 
          if (return_value != CL_RETVAL_OK) {
             received_list_lock.unlock();
@@ -3852,7 +3869,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                received_queue_lock.unlock();
                messages_ready_lock.unlock();
             }
-            DPRINTF_LAYER(COMMD_LAYER, "ocs_xml_parse_mih returned %s", cl_get_error_text(return_value));
+            DPRINTF_LAYER(COMMD_LAYER, "MIH parse returned %s", cl_get_error_text(return_value));
             return return_value;
          }
 
@@ -5108,12 +5125,10 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
 
       if (message->message_state == CL_MS_INIT_SND) {
          // the GMSH announcing the MIH, written by the same code the wire format tests call (CS-3741)
-         ocs_xml_format_result mih_sizes;
-         const int format_retval = ocs_xml_format_mih_gmsh(connection->data_write_buffer.get(),
-                                                           connection->data_buffer_size, message->message_id,
-                                                           message->message_length, message->message_df,
-                                                           message->message_mat, message->message_tag,
-                                                           message->message_response_id, mih_sizes);
+         ocs::comm::FormatResult mih_sizes;
+         const int format_retval = ocs_commlib_mih_of(message).format_with_gmsh(connection->data_write_buffer.get(),
+                                                                                connection->data_buffer_size,
+                                                                                mih_sizes);
          if (format_retval != CL_RETVAL_OK) {
             return format_retval;
          }
@@ -5153,9 +5168,8 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
                  connection->statistic->real_bytes_sent + connection->data_write_buffer_pos;
 
          // sent with its real length below, not with the one the GMSH announced
-         ocs_xml_format_mih(connection->data_write_buffer.get(), connection->data_buffer_size, message->message_id,
-                            message->message_length, message->message_df, message->message_mat, message->message_tag,
-                            message->message_response_id);
+         [[maybe_unused]] const int mih_written =
+            ocs_commlib_mih_of(message).format(connection->data_write_buffer.get(), connection->data_buffer_size);
 
 #ifdef CL_DO_COMMLIB_DEBUG
           DPRINTF_LAYER(COMMD_LAYER, "write buffer: %s", ocs::uti::or_null((char*)connection->data_write_buffer.get()));

@@ -80,6 +80,7 @@
 #include "comm/ocs_AppMessageQueue.h"
 #include "comm/cl_communication.h"
 #include "comm/ocs_MessageList.h"
+#include "comm/ocs_MessageHeader.h"
 #include "comm/msg_commlib.h"
 
 /** @def CL_DO_COMMUNICATION_DEBUG
@@ -709,7 +710,7 @@ int cl_com_create_connection(cl_com_connection_t **connection) {
    // the buffers are not initialised, as before; the GMSH header and the statistics are zeroed
    (*connection)->data_read_buffer = std::make_unique_for_overwrite<cl_byte_t[]>((*connection)->data_buffer_size);
    (*connection)->data_write_buffer = std::make_unique_for_overwrite<cl_byte_t[]>((*connection)->data_buffer_size);
-   (*connection)->read_gmsh_header = std::make_unique<cl_com_GMSH_t>();
+   (*connection)->read_gmsh_header = std::make_unique<ocs::comm::GeneralHeader>();
    (*connection)->statistic = std::make_unique<cl_com_con_statistic_t>();
    gettimeofday(&((*connection)->statistic->last_update), nullptr);
 
@@ -4203,7 +4204,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          }
 
          // the GMSH and the CRM, written by the same code the wire format tests call (CS-3741)
-         ocs_xml_format_result crm_sizes;
+         ocs::comm::FormatResult crm_sizes;
          const int format_retval = ocs_xml_format_crm(connection->data_write_buffer.get(), connection->data_buffer_size,
                                                       connection_status, connection_status_text, *connection->remote,
                                                       params.c_str(), crm_sizes);
@@ -4318,7 +4319,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          connection->write_buffer_timeout_time = now.tv_sec + timeout;
 
          // the GMSH and the CM, written by the same code the wire format tests call (CS-3741)
-         ocs_xml_format_result cm_sizes;
+         ocs::comm::FormatResult cm_sizes;
          retval = ocs_xml_format_cm(connection->data_write_buffer.get(), connection->data_buffer_size,
                                     connection->data_format_type, connection->data_flow_type,
                                     connection->auto_close_type, *connection->remote, *connection->local,

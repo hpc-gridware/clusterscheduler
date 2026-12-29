@@ -34,16 +34,18 @@
 /*___INFO__MARK_END__*/
 
 /** @file
- * @brief The commlib's wire protocol: nine XML messages and their parsers
+ * @brief The commlib's wire protocol: the control messages and their parsers
  *
  * Everything the two sides of a connection say to each other. Each message
  * appears three times in this file: as the format string that builds it, as
- * the struct a parser fills, and as the `cl_xml_parse_*` function that does
- * the filling.
+ * the struct a parser fills, and as the `ocs_xml_parse_*` function that does
+ * the filling. The GMSH and the MIH, the two headers in front of every
+ * message, are ocs::comm::GeneralHeader and ocs::comm::MessageInfoHeader in
+ * ocs_MessageHeader.h (CS-3741).
  *
- * Reading order on the wire is always the same - a #CL_GMSH_MESSAGE giving
- * the byte length, then the message itself. That is why #cl_com_read_GMSH is
- * the first step of every read.
+ * Reading order on the wire is always the same - a GMSH giving the byte
+ * length, then the message itself. That is why cl_com_read_GMSH() is the
+ * first step of every read.
  *
  * @see @ref cl_communication.h, which drives these parsers
  */
@@ -57,76 +59,9 @@
 #include <arpa/inet.h>
 
 #include "comm/ocs_Endpoint.h"
+#include "comm/ocs_MessageHeader.h"
 #include "comm/ocs_XmlTypes.h"
 #include "uti/ocs_ByteBuffer.h"
-
-/** @name GMSH - Length prefix - every message is preceded by one
- *
- * The XML it is sent as, and what each placeholder stands for:
- *
- * @code
- *    <gmsh>
- *       <dl>GMSH_DL</dl>
- *    </gmsh>
- *
- *    GMSH_DL:     Data Length of the following XML struct in byte. (1 Byte = 8 bit)
- * @endcode
- * @{
- */
-#define CL_GMSH_MESSAGE      "<gmsh><dl>%lu</dl></gmsh>"   ///< The GMSH as a format string
-#define CL_GMSH_MESSAGE_SIZE 22   ///< Length of the GMSH format string without its parameters, for sizing the buffer
-/** @} */
-
-/** @name MIH - Message Information Header - what follows the prefix
- *
- * The XML it is sent as, and what each placeholder stands for:
- *
- * @code
- *    <mih version="MIH_VERSION">
- *       <mid>MIH_MID</mid>
- *       <dl>MIH_DL</dl>
- *       <df>MIH_DF</df>
- *       <mat>MIH_MAT</mat>
- *       <tag>MIH_TAG</tag>
- *       <rid>MIH_RID</rid>
- *    </mih>
- *
- *    MIH_VERSION: Version number of MIH (e.g. "0.4")
- *    MIH_MID:     Message ID (unsigned)
- *    MIH_DL:      Data Length of the following XML struct in byte
- *    MIH_DF:      Data Format of the following message:
- *                    "bin"  = binary message  "xml" (Binary or XML data encoding)
- *                    "xml"  = general xml message
- *                    "am"   = acknowledge message (AM)
- *                    "sim"  = status information message (SIM)
- *                    "sirm" = status information response message (SIRM)
- *                    "ccm"  = connection close message (CCM)
- *                    "ccrm" = connection close response message (CCRM)
- *    MIH_MAT:     Message Acknowledge Type:
- *                    "nak"  = not acknowledged
- *                    "ack"  = acknowledged after commlib has read the message
- *                    "sync" = acknowledged after application has read the message from NGC AND processed the message
- *    MIH_TAG:     User defined
- *    MIH_RID:     Response ID
- * @endcode
- * @{
- */
-#define CL_MIH_MESSAGE          "<mih version=\"%s\"><mid>%lu</mid><dl>%lu</dl><df>%s</df><mat>%s</mat><tag>%lu</tag><rid>%lu</rid></mih>"   ///< The MIH as a format string
-#define CL_MIH_MESSAGE_VERSION  "0.1"   ///< Protocol version this side writes into the MIH
-#define CL_MIH_MESSAGE_SIZE     87   ///< Length of the MIH format string without its parameters, for sizing the buffer
-#define CL_MIH_MESSAGE_ACK_TYPE_NAK     "nak"   ///< Acknowledge type `nak`: not acknowledged at all
-#define CL_MIH_MESSAGE_ACK_TYPE_ACK     "ack"   ///< Acknowledge type `ack`: acknowledged once the commlib has read it
-#define CL_MIH_MESSAGE_ACK_TYPE_SYNC    "sync"   ///< Acknowledge type `sync`: acknowledged only after the application took **and** processed it
-#define CL_MIH_MESSAGE_DATA_FORMAT_BIN  "bin"   ///< Payload is binary
-#define CL_MIH_MESSAGE_DATA_FORMAT_XML  "xml"   ///< Payload is XML
-#define CL_MIH_MESSAGE_DATA_FORMAT_AM   "am"   ///< Not payload: this message is an AM
-#define CL_MIH_MESSAGE_DATA_FORMAT_SIM  "sim"   ///< Not payload: this message is a SIM
-#define CL_MIH_MESSAGE_DATA_FORMAT_SIRM "sirm"   ///< Not payload: this message is a SIRM
-#define CL_MIH_MESSAGE_DATA_FORMAT_CCM  "ccm"   ///< Not payload: this message is a CCM
-#define CL_MIH_MESSAGE_DATA_FORMAT_CCRM "ccrm"   ///< Not payload: this message is a CCRM
-#define CL_MIH_MESSAGE_DATA_FORMAT_CM   "cm"   ///< Not payload: this message is a CM
-#define CL_MIH_MESSAGE_DATA_FORMAT_CRM  "crm"   ///< Not payload: this message is a CRM
-/** @} */
 
 /** @name AM - Acknowledge Message
  *
@@ -325,11 +260,6 @@
 
 
 /* XML data types */
-/** @brief A parsed GMSH - the length prefix */
-struct cl_com_GMSH_t {
-   unsigned long dl;   ///< Byte length of the message that follows
-};
-
 /** @brief A parsed CM - what a client says when it connects
  *
  * Filled by ocs_xml_parse_cm() into a value of the caller. A field the message does not carry keeps its default; an
@@ -358,20 +288,6 @@ struct cl_com_CRM_t {
    std::string formats;
    std::optional<cl_com_endpoint_t> rdata;                      ///< Who the service is
    std::optional<std::string> params;                           ///< Free-form parameters the service passes back
-};
-
-/** @brief A parsed MIH - the header of every message
- *
- * Filled by ocs_xml_parse_mih() into a value of the caller. A field the header does not carry keeps its default.
- */
-struct cl_com_MIH_t {
-   std::optional<std::string> version;          ///< Protocol version
-   unsigned long mid{0};                        ///< Message id
-   unsigned long dl{0};                         ///< Byte length of the payload
-   cl_xml_mih_data_format_t df{CL_MIH_DF_UNDEFINED}; ///< Whether payload follows, and in what form
-   cl_xml_ack_type_t mat{CL_MIH_MAT_UNDEFINED}; ///< What acknowledgement the sender wants
-   unsigned long tag{0};                        ///< The application's own tag, passed through untouched
-   unsigned long rid{0};                        ///< The message id this one answers, or 0
 };
 
 /** @brief A parsed AM - an acknowledgement
@@ -429,14 +345,9 @@ struct cl_com_CCRM_t {
 
 
 /* xml parsing functions */
-int cl_xml_parse_GMSH(unsigned char *buffer, unsigned long buffer_length, cl_com_GMSH_t *header,
-                      unsigned long *used_buffer_length);
-
 int ocs_xml_parse_cm(unsigned char *buffer, unsigned long buffer_length, cl_com_CM_t &message);
 
 int ocs_xml_parse_crm(unsigned char *buffer, unsigned long buffer_length, cl_com_CRM_t &message);
-
-int ocs_xml_parse_mih(unsigned char *buffer, unsigned long buffer_length, cl_com_MIH_t &message);
 
 int ocs_xml_parse_am(unsigned char *buffer, unsigned long buffer_length, cl_com_AM_t &message);
 
@@ -461,28 +372,13 @@ int ocs_xml_parse_ccrm(unsigned char *buffer, unsigned long buffer_length, cl_co
  * @{
  */
 
-/** @brief What a writer of a GMSH and its message computed, and what it wrote */
-struct ocs_xml_format_result {
-   unsigned long gmsh_size{0};    ///< Length of the GMSH as computed; the message is written at this offset
-   unsigned long message_size{0}; ///< Length of the message as computed - the `dl` written into the GMSH
-   int gmsh_written{-1};          ///< What snprintf() returned for the GMSH, its real length; -1: not written
-   int message_written{-1};       ///< What snprintf() returned for the message, its real length; -1: not written
-};
-
 int ocs_xml_format_cm(unsigned char *buffer, unsigned long buffer_size, cl_xml_data_format_t df,
                       cl_xml_connection_type_t ct, cl_xml_connection_autoclose_t ac, const cl_com_endpoint_t &dst,
-                      const cl_com_endpoint_t &rdata, unsigned long port, ocs_xml_format_result &result);
+                      const cl_com_endpoint_t &rdata, unsigned long port, ocs::comm::FormatResult &result);
 
 int ocs_xml_format_crm(unsigned char *buffer, unsigned long buffer_size, const char *connection_status,
                        const char *connection_status_text, const cl_com_endpoint_t &rdata, const char *params,
-                       ocs_xml_format_result &result);
-
-int ocs_xml_format_mih_gmsh(unsigned char *buffer, unsigned long buffer_size, unsigned long mid, unsigned long dl,
-                            cl_xml_mih_data_format_t df, cl_xml_ack_type_t mat, unsigned long tag, unsigned long rid,
-                            ocs_xml_format_result &result);
-
-int ocs_xml_format_mih(unsigned char *buffer, unsigned long buffer_size, unsigned long mid, unsigned long dl,
-                       cl_xml_mih_data_format_t df, cl_xml_ack_type_t mat, unsigned long tag, unsigned long rid);
+                       ocs::comm::FormatResult &result);
 
 ocs::ByteBuffer ocs_xml_format_am(unsigned long mid, int *written = nullptr);
 

@@ -33,7 +33,8 @@
 /*___INFO__MARK_END__*/
 
 /** @file
- * @brief The commlib's wire protocol: nine XML messages and their parsers
+ * @brief The commlib's wire protocol: the control messages and their parsers; the GMSH and the MIH are in
+ *        ocs_MessageHeader.cc (CS-3741)
  */
 
 #include <algorithm>
@@ -49,6 +50,7 @@
 #include "comm/lists/cl_errors.h"
 #include "comm/lists/cl_util.h"
 #include "comm/cl_xml_parsing.h"
+#include "comm/ocs_MessageHeader.h"
 #include "comm/ocs_XmlText.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_or_null.h"
@@ -62,75 +64,6 @@
 
 using ocs::comm::XmlScanner;
 using ocs::comm::XmlText;
-
-/** @brief Parse the length prefix out of a buffer
- * @param buffer the received bytes
- * @param buffer_length how many
- * @param header receives the parsed message
- * @param used_buffer_length receives how much of the buffer was consumed
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_xml_parse_GMSH(unsigned char *buffer, unsigned long buffer_length, cl_com_GMSH_t *header,
-                      unsigned long *used_buffer_length) {
-
-   unsigned long buf_pointer = 0;
-   unsigned long tag_begin = 0;
-   unsigned long tag_end = 0;
-   unsigned long dl_begin = 0;
-   unsigned long dl_end = 0;
-   bool closing_tag;
-
-   if (header == nullptr || buffer == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   header->dl = 0;
-   *used_buffer_length = 0;
-
-   while (buf_pointer <= buffer_length) {
-      switch (buffer[buf_pointer]) {
-         case '<':
-            tag_begin = buf_pointer + 1;
-            break;
-         case '>':
-            tag_end = buf_pointer - 1;
-            if (tag_begin < tag_end && tag_begin > 0) {
-               const char *charptr = (char *) &(buffer[tag_begin]);
-
-               if (charptr[0] == '/') {
-                  closing_tag = true;
-                  charptr++;
-               } else {
-                  closing_tag = false;
-               }
-
-               buffer[buf_pointer] = '\0';
-               if (closing_tag && strcmp(charptr, "gmsh") == 0) {
-                  if (*used_buffer_length == 0) {
-                     *used_buffer_length = buf_pointer + 1;
-                  }
-                  buf_pointer++;
-                  break;
-               } else if (strcmp(charptr, "dl") == 0) {
-                  if (!closing_tag) {
-                     dl_begin = buf_pointer + 1;
-                  } else {
-                     dl_end = buf_pointer - 1;
-                  }
-               }
-            }
-            break;
-      }
-      buf_pointer++;
-   }
-
-   if (dl_begin > 0 && dl_end >= dl_begin) {
-      char *charptr = (char *) &(buffer[dl_begin]);
-      buffer[dl_end] = '\0';
-      header->dl = cl_util_get_ulong_value(charptr);
-   }
-   return CL_RETVAL_OK;
-}
 
 /**
  * @brief The text of a range of the message, up to the first NUL in it
@@ -527,199 +460,6 @@ int ocs_xml_parse_crm(unsigned char *buffer, unsigned long buffer_length, cl_com
    }
    DPRINTF_LAYER(COMMD_LAYER, "params: %s", ocs::uti::or_null(XmlScanner::text(message.params)));
 #endif
-
-   return CL_RETVAL_OK;
-}
-
-/** @brief Parse a message information header out of a buffer
- * @param buffer the received bytes
- * @param buffer_length how many
- * @param[out] message reset to its defaults first, then receives the parsed message, which a failed parse may
- *            leave partly filled
- * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for no buffer, else a `CL_RETVAL_*` code
- */
-int ocs_xml_parse_mih(unsigned char *buffer, unsigned long buffer_length, cl_com_MIH_t &message) {
-   unsigned long buf_pointer = 0;
-   int in_tag = 0;
-   unsigned long tag_begin = 0;
-   unsigned long tag_end = 0;
-   unsigned long version_begin = 0;
-
-   unsigned long mid_begin = 0;
-   unsigned long mid_end = 0;
-   unsigned long dl_begin = 0;
-   unsigned long dl_end = 0;
-   unsigned long df_begin = 0;
-   unsigned long df_end = 0;
-   unsigned long mat_begin = 0;
-   unsigned long mat_end = 0;
-   unsigned long mtag_begin = 0;
-   unsigned long mtag_end = 0;
-   unsigned long rid_begin = 0;
-   unsigned long rid_end = 0;
-   bool closing_tag;
-
-   message = cl_com_MIH_t{};
-
-   if (buffer == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   while (buf_pointer < buffer_length) {
-      switch (buffer[buf_pointer]) {
-         case '=':
-            if (in_tag == 1) {
-               if (version_begin == 0 &&
-                   XmlScanner::is_version((const char *) buffer, tag_begin, buffer_length)) {
-                  version_begin = buf_pointer + 2;
-               }
-            }
-            break;
-         case '<':
-            in_tag = 1;
-            tag_begin = buf_pointer + 1;
-            break;
-         case '>':
-            in_tag = 0;
-            tag_end = buf_pointer - 1;
-            if (tag_begin < tag_end && tag_begin > 0) {
-               const char *charptr = (char *) &(buffer[tag_begin]);
-
-               if (charptr[0] == '/') {
-                  closing_tag = true;
-                  charptr++;
-               } else {
-                  closing_tag = false;
-               }
-
-               buffer[buf_pointer] = '\0';
-
-               if (strcmp(charptr, "mid") == 0) {
-                  if (!closing_tag) {
-                     mid_begin = tag_end + 2;
-                  } else {
-                     mid_end = tag_begin - 1;
-                  }
-               } else if (strcmp(charptr, "dl") == 0) {
-                  if (!closing_tag) {
-                     dl_begin = tag_end + 2;
-                  } else {
-                     dl_end = tag_begin - 1;
-                  }
-               } else if (strcmp(charptr, "df") == 0) {
-                  if (!closing_tag) {
-                     df_begin = tag_end + 2;
-                  } else {
-                     df_end = tag_begin - 1;
-                  }
-               } else if (strcmp(charptr, "mat") == 0) {
-                  if (!closing_tag) {
-                     mat_begin = tag_end + 2;
-                  } else {
-                     mat_end = tag_begin - 1;
-                  }
-               } else if (strcmp(charptr, "tag") == 0) {
-                  if (!closing_tag) {
-                     mtag_begin = tag_end + 2;
-                  } else {
-                     mtag_end = tag_begin - 1;
-                  }
-               } else if (strcmp(charptr, "rid") == 0) {
-                  if (!closing_tag) {
-                     rid_begin = tag_end + 2;
-                  } else {
-                     rid_end = tag_begin - 1;
-                  }
-               }
-            }
-            break;
-      }
-      buf_pointer++;
-   }
-
-
-   /* get version */
-   if (version_begin > 0 && version_begin < buffer_length) {
-      message.version = XmlScanner::version((char *) &(buffer[version_begin]), buffer_length - version_begin);
-   }
-
-
-   /* get mid */
-   if (mid_begin > 0 && mid_end >= mid_begin) {
-      char *charptr = (char *) &(buffer[mid_begin]);
-      buffer[mid_end] = '\0';
-      message.mid = cl_util_get_ulong_value(charptr);
-   }
-
-   /* get tag */
-   if (mtag_begin > 0 && mtag_end >= mtag_begin) {
-      char *charptr = (char *) &(buffer[mtag_begin]);
-      buffer[mtag_end] = '\0';
-      message.tag = cl_util_get_ulong_value(charptr);
-   }
-
-   /* get rid */
-   if (rid_begin > 0 && rid_end >= rid_begin) {
-      char *charptr = (char *) &(buffer[rid_begin]);
-      buffer[rid_end] = '\0';
-      message.rid = cl_util_get_ulong_value(charptr);
-   }
-
-   /* get dl */
-   if (dl_begin > 0 && dl_end >= dl_begin) {
-      char *charptr = (char *) &(buffer[dl_begin]);
-      buffer[dl_end] = '\0';
-      message.dl = cl_util_get_ulong_value(charptr);
-   }
-
-   /* get df */
-   if (df_begin > 0 && df_end >= df_begin) {
-      char *charptr = (char *) &(buffer[df_begin]);
-
-      buffer[df_end] = '\0';
-      if (strcmp(CL_MIH_MESSAGE_DATA_FORMAT_BIN, charptr) == 0) {
-         message.df = CL_MIH_DF_BIN;
-      } else if (strcmp(CL_MIH_MESSAGE_DATA_FORMAT_AM, charptr) == 0) {
-         message.df = CL_MIH_DF_AM;
-      } else if (strcmp(CL_MIH_MESSAGE_DATA_FORMAT_CCM, charptr) == 0) {
-         message.df = CL_MIH_DF_CCM;
-      } else if (strcmp(CL_MIH_MESSAGE_DATA_FORMAT_CCRM, charptr) == 0) {
-         message.df = CL_MIH_DF_CCRM;
-      } else if (strcmp(CL_MIH_MESSAGE_DATA_FORMAT_XML, charptr) == 0) {
-         message.df = CL_MIH_DF_XML;
-      } else if (strcmp(CL_MIH_MESSAGE_DATA_FORMAT_SIM, charptr) == 0) {
-         message.df = CL_MIH_DF_SIM;
-      } else if (strcmp(CL_MIH_MESSAGE_DATA_FORMAT_SIRM, charptr) == 0) {
-         message.df = CL_MIH_DF_SIRM;
-      }
-   }
-   /* get mat */
-   if (mat_begin > 0 && mat_end >= mat_begin) {
-      char *charptr = (char *) &(buffer[mat_begin]);
-
-      buffer[mat_end] = '\0';
-      if (strcmp(CL_MIH_MESSAGE_ACK_TYPE_NAK, charptr) == 0) {
-         message.mat = CL_MIH_MAT_NAK;
-      } else if (strcmp(CL_MIH_MESSAGE_ACK_TYPE_ACK, charptr) == 0) {
-         message.mat = CL_MIH_MAT_ACK;
-      } else if (strcmp(CL_MIH_MESSAGE_ACK_TYPE_SYNC, charptr) == 0) {
-         message.mat = CL_MIH_MAT_SYNC;
-      }
-   }
-
-#if CL_DO_XML_DEBUG
-   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(XmlScanner::text(message.version)));
-   DPRINTF_LAYER(COMMD_LAYER, "mid: %d", (int)message.mid);
-   DPRINTF_LAYER(COMMD_LAYER, "dl: %d", (int)message.dl);
-   DPRINTF_LAYER(COMMD_LAYER, "df: %s", ocs::comm::mih_data_format_name(message.df));
-   DPRINTF_LAYER(COMMD_LAYER, "mat: %s", ocs::uti::or_null(ocs::comm::ack_type_name(message.mat)));
-   DPRINTF_LAYER(COMMD_LAYER, "tag: %d", (int)message.tag);
-   DPRINTF_LAYER(COMMD_LAYER, "rid: %d", (int)message.rid);
-#endif
-
-   if (message.dl > ocs::comm::MAX_MESSAGE_LENGTH) {
-      return CL_RETVAL_MAX_MESSAGE_LENGTH_ERROR;
-   }
 
    return CL_RETVAL_OK;
 }
@@ -1213,11 +953,11 @@ int ocs_xml_parse_sim(unsigned char *buffer, unsigned long buffer_length, cl_com
  * @brief Write the GMSH and the CM of a client into a buffer
  *
  * The CM is sized from #CL_CONNECT_MESSAGE_SIZE plus the lengths of its values, the GMSH from
- * #CL_GMSH_MESSAGE_SIZE plus the length of that size. The GMSH is written at the start of the buffer, the CM at
- * offset `result.gmsh_size`; what is to be sent is `result.gmsh_size + result.message_size` bytes. Host and
- * component names are escaped with XmlText::escape() and counted with their escaped lengths (CS-3743);
- * a name without XML special characters is written as before. A data format, connection type or autoclose value
- * that is undefined is written as the empty string.
+ * ocs::comm::GeneralHeader::MIN_SIZE plus the length of that size. The GMSH is written at the start of the buffer
+ * by ocs::comm::GeneralHeader::format(), the CM at offset `result.gmsh_size`; what is to be sent is
+ * `result.gmsh_size + result.message_size` bytes. Host and component names are escaped with XmlText::escape() and
+ * counted with their escaped lengths (CS-3743); a name without XML special characters is written as before. A
+ * data format, connection type or autoclose value that is undefined is written as the empty string.
  *
  * @param buffer the write buffer of the connection
  * @param buffer_size its size
@@ -1234,12 +974,12 @@ int ocs_xml_parse_sim(unsigned char *buffer, unsigned long buffer_length, cl_com
 int ocs_xml_format_cm(unsigned char *buffer, const unsigned long buffer_size, const cl_xml_data_format_t df,
                       const cl_xml_connection_type_t ct, const cl_xml_connection_autoclose_t ac,
                       const cl_com_endpoint_t &dst, const cl_com_endpoint_t &rdata, const unsigned long port,
-                      ocs_xml_format_result &result) {
+                      ocs::comm::FormatResult &result) {
    const char *format_type = "";
    const char *flow_type = "";
    const char *autoclose = "";
 
-   result = ocs_xml_format_result{};
+   result = ocs::comm::FormatResult{};
 
    std::string dst_host;
    std::string dst_comp;
@@ -1287,15 +1027,14 @@ int ocs_xml_format_cm(unsigned char *buffer, const unsigned long buffer_size, co
    connect_message_size += cl_util_get_ulong_number_length(dst.comp_id);
 
    const unsigned long gmsh_message_size =
-      CL_GMSH_MESSAGE_SIZE + cl_util_get_ulong_number_length(connect_message_size);
+      ocs::comm::GeneralHeader::MIN_SIZE + cl_util_get_ulong_number_length(connect_message_size);
    result.gmsh_size = gmsh_message_size;
    result.message_size = connect_message_size;
 
    if (buffer_size < (connect_message_size + gmsh_message_size + 1)) {
       return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
    }
-   result.gmsh_written = snprintf(reinterpret_cast<char *>(buffer), buffer_size, CL_GMSH_MESSAGE,
-                                  connect_message_size);
+   result.gmsh_written = ocs::comm::GeneralHeader::format(buffer, buffer_size, connect_message_size);
    result.message_written = snprintf(reinterpret_cast<char *>(&buffer[gmsh_message_size]),
                                      buffer_size - gmsh_message_size, CL_CONNECT_MESSAGE,
                                      CL_CONNECT_MESSAGE_VERSION,
@@ -1318,9 +1057,10 @@ int ocs_xml_format_cm(unsigned char *buffer, const unsigned long buffer_size, co
  * The status text, the host and component name and the parameters are escaped with XmlText::escape()
  * (CS-3743, before only the parameters were, without checking the result); the condition is one of the constant
  * strings and written as it is. Text without XML special characters is written as before. The CRM is sized from
- * #CL_CONNECT_RESPONSE_MESSAGE_SIZE plus the escaped lengths of its values, the GMSH from #CL_GMSH_MESSAGE_SIZE plus
- * the length of that size. The GMSH is written at the start of the buffer, the CRM at offset `result.gmsh_size`;
- * what is to be sent is `result.gmsh_size + result.message_size` bytes.
+ * #CL_CONNECT_RESPONSE_MESSAGE_SIZE plus the escaped lengths of its values, the GMSH from
+ * ocs::comm::GeneralHeader::MIN_SIZE plus the length of that size. The GMSH is written at the start of the buffer
+ * by ocs::comm::GeneralHeader::format(), the CRM at offset `result.gmsh_size`; what is to be sent is
+ * `result.gmsh_size + result.message_size` bytes.
  *
  * @param buffer the write buffer of the connection
  * @param buffer_size its size
@@ -1335,8 +1075,8 @@ int ocs_xml_format_cm(unsigned char *buffer, const unsigned long buffer_size, co
  */
 int ocs_xml_format_crm(unsigned char *buffer, const unsigned long buffer_size, const char *connection_status,
                        const char *connection_status_text, const cl_com_endpoint_t &rdata, const char *params,
-                       ocs_xml_format_result &result) {
-   result = ocs_xml_format_result{};
+                       ocs::comm::FormatResult &result) {
+   result = ocs::comm::FormatResult{};
 
    std::string xml_status_text;
    std::string xml_host;
@@ -1364,7 +1104,7 @@ int ocs_xml_format_crm(unsigned char *buffer, const unsigned long buffer_size, c
    connect_response_message_size += xml_params.size();
 
    const unsigned long gmsh_message_size =
-      CL_GMSH_MESSAGE_SIZE + cl_util_get_ulong_number_length(connect_response_message_size);
+      ocs::comm::GeneralHeader::MIN_SIZE + cl_util_get_ulong_number_length(connect_response_message_size);
    result.gmsh_size = gmsh_message_size;
    result.message_size = connect_response_message_size;
 
@@ -1373,8 +1113,7 @@ int ocs_xml_format_crm(unsigned char *buffer, const unsigned long buffer_size, c
    }
 
    // the sizes were checked against buffer_size above, so nothing is cut
-   result.gmsh_written = snprintf(reinterpret_cast<char *>(buffer), buffer_size, CL_GMSH_MESSAGE,
-                                  connect_response_message_size);
+   result.gmsh_written = ocs::comm::GeneralHeader::format(buffer, buffer_size, connect_response_message_size);
 
    result.message_written = snprintf(reinterpret_cast<char *>(&buffer[gmsh_message_size]),
                                      buffer_size - gmsh_message_size, CL_CONNECT_RESPONSE_MESSAGE,
@@ -1386,84 +1125,6 @@ int ocs_xml_format_crm(unsigned char *buffer, const unsigned long buffer_size, c
                                      rdata.comp_id,
                                      xml_params.c_str());
    return CL_RETVAL_OK;
-}
-
-/**
- * @brief Size a MIH and write the GMSH announcing it into a buffer
- *
- * The first half of sending a message header: the GMSH goes out on its own, the MIH is written into the same
- * buffer by ocs_xml_format_mih() once the GMSH is sent, and then sent with its real length (`strlen()`), not with
- * the computed one. The MIH is sized from #CL_MIH_MESSAGE_SIZE plus the lengths of its values, the GMSH from
- * #CL_GMSH_MESSAGE_SIZE plus the length of that size.
- *
- * @param buffer the write buffer of the connection
- * @param buffer_size its size
- * @param mid the message id
- * @param dl the length of the payload
- * @param df the data format
- * @param mat the acknowledge type
- * @param tag the tag of the application
- * @param rid the id of the message this one answers
- * @param[out] result receives the computed sizes, also on an overflow, and the snprintf() result of the GMSH;
- *             `message_written` stays -1
- * @return #CL_RETVAL_OK, or #CL_RETVAL_STREAM_BUFFER_OVERFLOW if the MIH or the GMSH does not fit with a
- *         terminating NUL; nothing is written then
- */
-int ocs_xml_format_mih_gmsh(unsigned char *buffer, const unsigned long buffer_size, const unsigned long mid,
-                            const unsigned long dl, const cl_xml_mih_data_format_t df, const cl_xml_ack_type_t mat,
-                            const unsigned long tag, const unsigned long rid, ocs_xml_format_result &result) {
-   result = ocs_xml_format_result{};
-   unsigned long mih_message_size = CL_MIH_MESSAGE_SIZE;
-   mih_message_size += cl_util_get_ulong_number_length(mid);
-   mih_message_size += cl_util_get_ulong_number_length(dl);
-   mih_message_size += strlen(ocs::comm::mih_data_format_name(df));
-   mih_message_size += strlen(ocs::comm::ack_type_name(mat));
-   mih_message_size += cl_util_get_ulong_number_length(tag);
-   mih_message_size += cl_util_get_ulong_number_length(rid);
-   result.message_size = mih_message_size;
-
-   if (buffer_size < (mih_message_size + 1)) {
-      return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
-   }
-
-   const unsigned long gmsh_message_size = CL_GMSH_MESSAGE_SIZE + cl_util_get_ulong_number_length(mih_message_size);
-   result.gmsh_size = gmsh_message_size;
-   if (buffer_size < (gmsh_message_size + 1)) {
-      return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
-   }
-   result.gmsh_written = snprintf(reinterpret_cast<char *>(buffer), buffer_size, CL_GMSH_MESSAGE, mih_message_size);
-   return CL_RETVAL_OK;
-}
-
-/**
- * @brief Write a MIH into a buffer
- *
- * The second half of sending a message header, see ocs_xml_format_mih_gmsh(). The caller sends `strlen()` of the
- * buffer, which is the returned length unless the buffer was too small.
- *
- * @param buffer the write buffer of the connection
- * @param buffer_size its size
- * @param mid the message id
- * @param dl the length of the payload
- * @param df the data format
- * @param mat the acknowledge type
- * @param tag the tag of the application
- * @param rid the id of the message this one answers
- * @return what snprintf() returned: the real length of the MIH
- */
-int ocs_xml_format_mih(unsigned char *buffer, const unsigned long buffer_size, const unsigned long mid,
-                       const unsigned long dl, const cl_xml_mih_data_format_t df, const cl_xml_ack_type_t mat,
-                       const unsigned long tag, const unsigned long rid) {
-   return snprintf(reinterpret_cast<char *>(buffer),
-                   buffer_size,
-                   CL_MIH_MESSAGE,
-                   CL_MIH_MESSAGE_VERSION,
-                   mid,
-                   dl,
-                   ocs::comm::mih_data_format_name(df),
-                   ocs::comm::ack_type_name(mat),
-                   tag,
-                   rid);
 }
 
 /**

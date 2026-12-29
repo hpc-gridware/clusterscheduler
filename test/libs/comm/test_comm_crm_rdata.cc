@@ -122,9 +122,7 @@ ocs_test_service(const int listener, const std::string crm) {
       }
       received.append(buffer, got);
    }
-   char gmsh[64];
-   snprintf(gmsh, sizeof(gmsh), CL_GMSH_MESSAGE, static_cast<unsigned long>(crm.size()));
-   const std::string answer = std::string(gmsh) + crm;
+   const std::string answer = "<gmsh><dl>" + std::to_string(crm.size()) + "</dl></gmsh>" + crm;
    if (write(fd, answer.data(), answer.size()) == static_cast<ssize_t>(answer.size())) {
       answered = true;
    }

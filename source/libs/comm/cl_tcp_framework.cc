@@ -64,6 +64,7 @@
 #include "comm/cl_commlib.h"
 #include "comm/ocs_ConnectionList.h"
 #include "comm/ocs_FdList.h"
+#include "comm/ocs_MessageHeader.h"
 #include "comm/msg_commlib.h"
 
 #include "uti/ocs_Alloc.h"
@@ -973,11 +974,11 @@ int cl_com_tcp_read_GMSH(cl_com_connection_t *connection, unsigned long *only_on
    }
 
    /* first read size of gmsh header without data */
-   if (connection->data_read_buffer_pos < CL_GMSH_MESSAGE_SIZE) {
+   if (connection->data_read_buffer_pos < ocs::comm::GeneralHeader::MIN_SIZE) {
       data_read = 0;
       retval = cl_com_tcp_read(connection,
                                &(connection->data_read_buffer[connection->data_read_buffer_pos]),
-                               CL_GMSH_MESSAGE_SIZE - connection->data_read_buffer_pos,
+                               ocs::comm::GeneralHeader::MIN_SIZE - connection->data_read_buffer_pos,
                                &data_read);
       connection->data_read_buffer_pos = connection->data_read_buffer_pos + data_read;
       *only_one_read = data_read;
@@ -1026,8 +1027,8 @@ int cl_com_tcp_read_GMSH(cl_com_connection_t *connection, unsigned long *only_on
    }
 
    /* parse header */
-   retval = cl_xml_parse_GMSH(connection->data_read_buffer.get(), connection->data_read_buffer_pos,
-                              connection->read_gmsh_header.get(), &processed_data);
+   retval = connection->read_gmsh_header->parse(connection->data_read_buffer.get(), connection->data_read_buffer_pos,
+                                                processed_data);
    connection->data_read_buffer_processed = connection->data_read_buffer_processed + processed_data;
    if (connection->read_gmsh_header->dl == 0) {
       DPRINTF_LAYER(COMMT_LAYER, "gmsh header has dl=0 entry");

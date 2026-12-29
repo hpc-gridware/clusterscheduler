@@ -79,6 +79,7 @@
 #include <vector>
 #include "comm/lists/cl_lists.h"
 #include "comm/cl_xml_parsing.h"
+#include "comm/ocs_MessageHeader.h"
 #include "uti/ocs_Alloc.h"
 #include "uti/ocs_ByteBuffer.h"
 #include "uti/ocs_OpenSSL.h"
@@ -859,7 +860,8 @@ struct cl_com_connection_t {
    unsigned long data_buffer_size;      ///< Size of both buffers
    std::unique_ptr<cl_byte_t[]> data_read_buffer;    ///< Buffer bytes are read into
    std::unique_ptr<cl_byte_t[]> data_write_buffer;   ///< Buffer bytes are written from
-   std::unique_ptr<cl_com_GMSH_t> read_gmsh_header;  ///< The length prefix of the message currently being read
+   /// The length prefix of the message currently being read
+   std::unique_ptr<ocs::comm::GeneralHeader> read_gmsh_header;
 
    long read_buffer_timeout_time;       ///< When the read in progress gives up
    long write_buffer_timeout_time;      ///< When the write in progress gives up

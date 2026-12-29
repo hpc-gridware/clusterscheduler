@@ -19,8 +19,8 @@
 /*___INFO__MARK_END_NEW__*/
 
 /** @file
- * @brief XML escaping, the shared scanner helpers and the MIH value names of the commlib (CS-3741, moved from
- *        cl_xml_parsing.cc)
+ * @brief XML escaping and the shared scanner helpers of the commlib (CS-3741, moved from cl_xml_parsing.cc); the
+ *        MIH value names are defined in ocs_MessageHeader.cc
  */
 
 #include <cstring>
@@ -30,7 +30,6 @@
 
 #include "comm/lists/cl_errors.h"
 #include "comm/lists/cl_util.h"
-#include "comm/cl_xml_parsing.h"
 #include "comm/ocs_XmlText.h"
 #include "comm/ocs_XmlTypes.h"
 
@@ -376,56 +375,6 @@ namespace ocs::comm {
       }
       parsed.comp_id = cl_util_get_ulong_value(id.c_str());
       return true;
-   }
-
-   /** @brief The `mat` string a #cl_xml_ack_type_t is written as
-    * @param mat the value
-    * @return the string that goes into the MIH, e.g. `"ack"`; `"undefined"` for #CL_MIH_MAT_UNDEFINED and for a
-    *         value out of range
-    */
-   const char *ack_type_name(cl_xml_ack_type_t mat) {
-      switch (mat) {
-         case CL_MIH_MAT_NAK:
-            return CL_MIH_MESSAGE_ACK_TYPE_NAK;
-         case CL_MIH_MAT_ACK:
-            return CL_MIH_MESSAGE_ACK_TYPE_ACK;
-         case CL_MIH_MAT_SYNC:
-            return CL_MIH_MESSAGE_ACK_TYPE_SYNC;
-         case CL_MIH_MAT_UNDEFINED:
-            return "undefined";
-      }
-      return "undefined";
-   }
-
-   /** @brief The `df` string a #cl_xml_mih_data_format_t is written as
-    * @param df the value
-    * @return the string that goes into the MIH, e.g. `"bin"`; `"undefined"` for #CL_MIH_DF_UNDEFINED and for a
-    *         value out of range
-    */
-   const char *mih_data_format_name(cl_xml_mih_data_format_t df) {
-      switch (df) {
-         case CL_MIH_DF_BIN:
-            return CL_MIH_MESSAGE_DATA_FORMAT_BIN;
-         case CL_MIH_DF_XML:
-            return CL_MIH_MESSAGE_DATA_FORMAT_XML;
-         case CL_MIH_DF_AM:
-            return CL_MIH_MESSAGE_DATA_FORMAT_AM;
-         case CL_MIH_DF_SIM:
-            return CL_MIH_MESSAGE_DATA_FORMAT_SIM;
-         case CL_MIH_DF_SIRM:
-            return CL_MIH_MESSAGE_DATA_FORMAT_SIRM;
-         case CL_MIH_DF_CCM:
-            return CL_MIH_MESSAGE_DATA_FORMAT_CCM;
-         case CL_MIH_DF_CCRM:
-            return CL_MIH_MESSAGE_DATA_FORMAT_CCRM;
-         case CL_MIH_DF_CM:
-            return CL_MIH_MESSAGE_DATA_FORMAT_CM;
-         case CL_MIH_DF_CRM:
-            return CL_MIH_MESSAGE_DATA_FORMAT_CRM;
-         case CL_MIH_DF_UNDEFINED:
-            return "undefined";
-      }
-      return "undefined";
    }
 
 } // namespace ocs::comm

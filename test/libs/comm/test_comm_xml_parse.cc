@@ -55,6 +55,7 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_xml_parsing.h"
+#include "comm/ocs_MessageHeader.h"
 #include "comm/ocs_XmlText.h"
 
 #include "ocs_module_test.h"
@@ -412,7 +413,7 @@ ocs_test_same_endpoint(const std::string &what, const std::optional<cl_com_endpo
  * @return the bytes, NULs included
  */
 static std::string
-ocs_test_sent(const std::vector<unsigned char> &buffer, const ocs_xml_format_result &sizes) {
+ocs_test_sent(const std::vector<unsigned char> &buffer, const ocs::comm::FormatResult &sizes) {
    return {reinterpret_cast<const char *>(buffer.data()), sizes.gmsh_size + sizes.message_size};
 }
 
@@ -428,7 +429,7 @@ ocs_test_parse_copy(const std::string &bytes) {
    return copy;
 }
 
-/** @brief A MIH and the GMSH announcing it, with the bytes and sizes pinned from #CL_MIH_MESSAGE */
+/** @brief A MIH and the GMSH announcing it, with the bytes and sizes pinned from what the commlib wrote */
 struct OcsTestMihCase {
    const char *name;                ///< The value set
    unsigned long mid;               ///< Message id
@@ -459,22 +460,39 @@ static const OcsTestMihCase ocs_test_mih_cases[] = {
 };
 
 /**
+ * @brief The MIH of a case
+ * @param c the values
+ * @return the header with the values of @p c
+ */
+static ocs::comm::MessageInfoHeader
+ocs_test_mih_of(const OcsTestMihCase &c) {
+   ocs::comm::MessageInfoHeader mih;
+   mih.mid = c.mid;
+   mih.dl = c.dl;
+   mih.df = c.df;
+   mih.mat = c.mat;
+   mih.tag = c.tag;
+   mih.rid = c.rid;
+   return mih;
+}
+
+/**
  * @brief Write a MIH as the commlib does: GMSH first, then the MIH into the same buffer
  * @param c the values
- * @param[out] sizes what ocs_xml_format_mih_gmsh() computed
+ * @param[out] sizes what ocs::comm::MessageInfoHeader::format_with_gmsh() computed
  * @param[out] gmsh the GMSH bytes as sent (computed GMSH size)
  * @param[out] mih the MIH bytes as sent (strlen())
- * @param[out] written what ocs_xml_format_mih() returned
- * @return what ocs_xml_format_mih_gmsh() returned
+ * @param[out] written what ocs::comm::MessageInfoHeader::format() returned
+ * @return what ocs::comm::MessageInfoHeader::format_with_gmsh() returned
  */
 static int
-ocs_test_write_mih(const OcsTestMihCase &c, ocs_xml_format_result &sizes, std::string &gmsh, std::string &mih,
+ocs_test_write_mih(const OcsTestMihCase &c, ocs::comm::FormatResult &sizes, std::string &gmsh, std::string &mih,
                    int &written) {
    std::vector<unsigned char> buffer(OCS_TEST_WRITE_BUFFER_SIZE, 0);
-   const int ret = ocs_xml_format_mih_gmsh(buffer.data(), buffer.size(), c.mid, c.dl, c.df, c.mat, c.tag, c.rid,
-                                           sizes);
+   const ocs::comm::MessageInfoHeader header = ocs_test_mih_of(c);
+   const int ret = header.format_with_gmsh(buffer.data(), buffer.size(), sizes);
    gmsh.assign(reinterpret_cast<const char *>(buffer.data()), sizes.gmsh_size);
-   written = ocs_xml_format_mih(buffer.data(), buffer.size(), c.mid, c.dl, c.df, c.mat, c.tag, c.rid);
+   written = header.format(buffer.data(), buffer.size());
    mih = reinterpret_cast<const char *>(buffer.data());
    return ret;
 }
@@ -491,7 +509,7 @@ ocs_test_wire_mih(bool &gmsh_ok, bool &bytes_ok, bool &size_ok) {
    gmsh_ok = bytes_ok = size_ok = true;
    for (const OcsTestMihCase &c : ocs_test_mih_cases) {
       const std::string what = std::string("MIH ") + c.name;
-      ocs_xml_format_result sizes;
+      ocs::comm::FormatResult sizes;
       std::string gmsh;
       std::string mih;
       int written = 0;
@@ -567,7 +585,7 @@ static const OcsTestCmCase ocs_test_cm_cases[] = {
  * @return what ocs_xml_format_cm() returned
  */
 static int
-ocs_test_write_cm(const OcsTestCmCase &c, std::vector<unsigned char> &buffer, ocs_xml_format_result &sizes) {
+ocs_test_write_cm(const OcsTestCmCase &c, std::vector<unsigned char> &buffer, ocs::comm::FormatResult &sizes) {
    buffer.assign(OCS_TEST_WRITE_BUFFER_SIZE, 0);
    return ocs_xml_format_cm(buffer.data(), buffer.size(), c.df, c.ct, c.ac,
                             ocs_test_endpoint(c.dst_host, c.dst_comp, c.dst_id),
@@ -584,7 +602,7 @@ ocs_test_write_cm(const OcsTestCmCase &c, std::vector<unsigned char> &buffer, oc
  * @return true if all are equal
  */
 static bool
-ocs_test_same_sizes(const std::string &what, const ocs_xml_format_result &sizes, const unsigned long gmsh_size,
+ocs_test_same_sizes(const std::string &what, const ocs::comm::FormatResult &sizes, const unsigned long gmsh_size,
                     const unsigned long message_size, const int written) {
    bool ok = ocs_test_same_number(what + " gmsh_size", static_cast<long long>(sizes.gmsh_size),
                                   static_cast<long long>(gmsh_size));
@@ -607,7 +625,7 @@ ocs_test_wire_cm(bool &bytes_ok, bool &size_ok) {
    for (const OcsTestCmCase &c : ocs_test_cm_cases) {
       const std::string what = std::string("CM ") + c.name;
       std::vector<unsigned char> buffer;
-      ocs_xml_format_result sizes;
+      ocs::comm::FormatResult sizes;
       const int ret = ocs_test_write_cm(c, buffer, sizes);
       bytes_ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && bytes_ok;
       bytes_ok = ocs_test_same_text(what, ocs_test_sent(buffer, sizes),
@@ -667,7 +685,7 @@ static const OcsTestCrmCase ocs_test_crm_cases[] = {
  */
 static int
 ocs_test_write_crm(const char *status, const char *text, const cl_com_endpoint_t &rdata, const char *params,
-                   std::vector<unsigned char> &buffer, ocs_xml_format_result &sizes) {
+                   std::vector<unsigned char> &buffer, ocs::comm::FormatResult &sizes) {
    buffer.assign(OCS_TEST_WRITE_BUFFER_SIZE, 0);
    return ocs_xml_format_crm(buffer.data(), buffer.size(), status, text, rdata, params, sizes);
 }
@@ -684,7 +702,7 @@ ocs_test_wire_crm(bool &bytes_ok, bool &size_ok) {
    for (const OcsTestCrmCase &c : ocs_test_crm_cases) {
       const std::string what = std::string("CRM ") + c.name;
       std::vector<unsigned char> buffer;
-      ocs_xml_format_result sizes;
+      ocs::comm::FormatResult sizes;
       const int ret = ocs_test_write_crm(c.status, c.text, ocs_test_endpoint(c.host, c.comp, c.id), c.params, buffer,
                                          sizes);
       bytes_ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && bytes_ok;
@@ -926,7 +944,7 @@ test_wire_sizes() {
    for (const unsigned long spare : {0UL, 1UL}) {
       const std::string what = "CM in a buffer of size + " + std::to_string(spare);
       std::vector<unsigned char> buffer(cm.gmsh_size + cm.message_size + spare, 0);
-      ocs_xml_format_result sizes;
+      ocs::comm::FormatResult sizes;
       const int ret = ocs_xml_format_cm(buffer.data(), buffer.size(), cm.df, cm.ct, cm.ac,
                                         ocs_test_endpoint(cm.dst_host, cm.dst_comp, cm.dst_id),
                                         ocs_test_endpoint(cm.rdata_host, cm.rdata_comp, cm.rdata_id), cm.port, sizes);
@@ -940,7 +958,7 @@ test_wire_sizes() {
    for (const unsigned long spare : {0UL, 1UL}) {
       const std::string what = "CRM in a buffer of size + " + std::to_string(spare);
       std::vector<unsigned char> buffer(crm.gmsh_size + crm.message_size + spare, 0);
-      ocs_xml_format_result sizes;
+      ocs::comm::FormatResult sizes;
       const int ret = ocs_xml_format_crm(buffer.data(), buffer.size(), crm.status, crm.text,
                                          ocs_test_endpoint(crm.host, crm.comp, crm.id), crm.params, sizes);
       overflow_ok = ocs_test_same_number(what, ret, spare == 0 ? CL_RETVAL_STREAM_BUFFER_OVERFLOW : CL_RETVAL_OK) &&
@@ -952,9 +970,8 @@ test_wire_sizes() {
    for (const unsigned long spare : {0UL, 1UL}) {
       const std::string what = "MIH in a buffer of size + " + std::to_string(spare);
       std::vector<unsigned char> buffer(mih.message_size + spare, 0);
-      ocs_xml_format_result sizes;
-      const int ret = ocs_xml_format_mih_gmsh(buffer.data(), buffer.size(), mih.mid, mih.dl, mih.df, mih.mat,
-                                              mih.tag, mih.rid, sizes);
+      ocs::comm::FormatResult sizes;
+      const int ret = ocs_test_mih_of(mih).format_with_gmsh(buffer.data(), buffer.size(), sizes);
       overflow_ok = ocs_test_same_number(what, ret, spare == 0 ? CL_RETVAL_STREAM_BUFFER_OVERFLOW : CL_RETVAL_OK) &&
                     overflow_ok;
       overflow_ok = ocs_test_same_number(what + " gmsh_written", sizes.gmsh_written,
@@ -985,14 +1002,14 @@ ocs_test_round_trip_mih() {
    cases.push_back(at_limit);
    for (const OcsTestMihCase &c : cases) {
       const std::string what = std::string("MIH ") + c.name;
-      ocs_xml_format_result sizes;
+      ocs::comm::FormatResult sizes;
       std::string gmsh;
       std::string mih;
       int written = 0;
       ocs_test_write_mih(c, sizes, gmsh, mih, written);
       std::vector<unsigned char> copy = ocs_test_parse_copy(mih);
-      cl_com_MIH_t parsed;
-      const int ret = ocs_xml_parse_mih(copy.data(), mih.size(), parsed);
+      ocs::comm::MessageInfoHeader parsed;
+      const int ret = parsed.parse(copy.data(), mih.size());
       if (c.dl > ocs::comm::MAX_MESSAGE_LENGTH) {
          ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_MAX_MESSAGE_LENGTH_ERROR) && ok;
          continue;
@@ -1027,9 +1044,16 @@ ocs_test_round_trip_mih() {
          const std::string what = std::string("MIH df=") + ocs::comm::mih_data_format_name(df) + " mat=" +
                                   ocs::comm::ack_type_name(mat);
          std::vector<unsigned char> buffer(OCS_TEST_WRITE_BUFFER_SIZE, 0);
-         const int written = ocs_xml_format_mih(buffer.data(), buffer.size(), 1, 2, df, mat, 3, 4);
-         cl_com_MIH_t parsed;
-         const int ret = ocs_xml_parse_mih(buffer.data(), static_cast<unsigned long>(written), parsed);
+         ocs::comm::MessageInfoHeader header;
+         header.mid = 1;
+         header.dl = 2;
+         header.df = df;
+         header.mat = mat;
+         header.tag = 3;
+         header.rid = 4;
+         const int written = header.format(buffer.data(), buffer.size());
+         ocs::comm::MessageInfoHeader parsed;
+         const int ret = parsed.parse(buffer.data(), static_cast<unsigned long>(written));
          ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK) && ok;
          ok = ocs_test_same_number(what + " df", parsed.df, expected_df) &&
               ocs_test_same_number(what + " mat", parsed.mat, expected_mat) && parsed.mid == 1 && parsed.dl == 2 &&
@@ -1060,7 +1084,7 @@ ocs_test_round_trip_cm() {
    for (const OcsTestCmCase &c : cases) {
       const std::string what = std::string("CM ") + c.name;
       std::vector<unsigned char> buffer;
-      ocs_xml_format_result sizes;
+      ocs::comm::FormatResult sizes;
       ocs_test_write_cm(c, buffer, sizes);
       const std::string sent = ocs_test_sent(buffer, sizes).substr(sizes.gmsh_size);
       std::vector<unsigned char> copy = ocs_test_parse_copy(sent);
@@ -1104,7 +1128,7 @@ ocs_test_round_trip_one_crm(const std::string &what, const char *status, const c
                             const cl_com_endpoint_t &rdata, const char *params, const cl_xml_connection_status_t cs,
                             const cl_com_endpoint_t &expected_rdata, const char *expected_params) {
    std::vector<unsigned char> buffer;
-   ocs_xml_format_result sizes;
+   ocs::comm::FormatResult sizes;
    ocs_test_write_crm(status, text, rdata, params, buffer, sizes);
    const std::string sent = ocs_test_sent(buffer, sizes).substr(sizes.gmsh_size);
    std::vector<unsigned char> copy = ocs_test_parse_copy(sent);
