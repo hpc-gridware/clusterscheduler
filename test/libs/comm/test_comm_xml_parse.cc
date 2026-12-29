@@ -35,7 +35,7 @@
  *
  * The crafted buffer is placed flush against an unmapped guard page so the
  * out-of-bounds access faults deterministically: pre-fix the parser hands an
- * OOB pointer to the version helper (now ocs_xml_parse_version()) and strchr() reads the guard page
+ * OOB pointer to the version helper (now ocs::comm::XmlScanner::version()) and strchr() reads the guard page
  * (SIGSEGV); post-fix the clamp skips the call and the parser returns cleanly.
  */
 
@@ -55,6 +55,7 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_xml_parsing.h"
+#include "comm/ocs_XmlText.h"
 
 #include "ocs_module_test.h"
 
@@ -978,7 +979,7 @@ ocs_test_round_trip_mih() {
    bool ok = true;
    // the numbers come back, ULONG_MAX included; a dl above the commlib limit is refused, as it was not before
    // CS-3742, when %ld wrote it as -1 and the parser read 0
-   const OcsTestMihCase at_limit = {"max ids, dl at the limit", ULONG_MAX, CL_DEFINE_MAX_MESSAGE_LENGTH,
+   const OcsTestMihCase at_limit = {"max ids, dl at the limit", ULONG_MAX, ocs::comm::MAX_MESSAGE_LENGTH,
                                     CL_MIH_DF_BIN, CL_MIH_MAT_ACK, ULONG_MAX, ULONG_MAX, "", "", 0, 0, 0};
    std::vector<OcsTestMihCase> cases(std::begin(ocs_test_mih_cases), std::end(ocs_test_mih_cases));
    cases.push_back(at_limit);
@@ -992,7 +993,7 @@ ocs_test_round_trip_mih() {
       std::vector<unsigned char> copy = ocs_test_parse_copy(mih);
       cl_com_MIH_t parsed;
       const int ret = ocs_xml_parse_mih(copy.data(), mih.size(), parsed);
-      if (c.dl > CL_DEFINE_MAX_MESSAGE_LENGTH) {
+      if (c.dl > ocs::comm::MAX_MESSAGE_LENGTH) {
          ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_MAX_MESSAGE_LENGTH_ERROR) && ok;
          continue;
       }
@@ -1023,8 +1024,8 @@ ocs_test_round_trip_mih() {
    };
    for (const auto &[df, expected_df] : formats) {
       for (const auto &[mat, expected_mat] : acks) {
-         const std::string what = std::string("MIH df=") + cl_com_get_mih_df_string(df) + " mat=" +
-                                  cl_com_get_mih_mat_string(mat);
+         const std::string what = std::string("MIH df=") + ocs::comm::mih_data_format_name(df) + " mat=" +
+                                  ocs::comm::ack_type_name(mat);
          std::vector<unsigned char> buffer(OCS_TEST_WRITE_BUFFER_SIZE, 0);
          const int written = ocs_xml_format_mih(buffer.data(), buffer.size(), 1, 2, df, mat, 3, 4);
          cl_com_MIH_t parsed;
@@ -1250,10 +1251,10 @@ ocs_test_round_trip_sirm() {
 /** @brief A plain string and its pinned XML form */
 struct OcsTestEscape {
    const char *plain;     ///< The string
-   const char *escaped;   ///< What cl_com_transformString2XML() makes of it
+   const char *escaped;   ///< What ocs::comm::XmlText::escape() makes of it
 };
 
-/** @brief Escapes pinned from the table in cl_xml_parsing.cc - `\n` and `\r` are swapped there on purpose */
+/** @brief Escapes pinned from the table in ocs_XmlText.cc - `\n` and `\r` are swapped there on purpose */
 static const OcsTestEscape ocs_test_escapes[] = {
    {"", ""},
    {"plain text", "plain text"},
@@ -1304,8 +1305,8 @@ test_escapes() {
    for (const OcsTestEscape &e : ocs_test_escapes) {
       std::string escaped;
       std::string plain;
-      const int ret_to = cl_com_transformString2XML(e.plain, &escaped);
-      const int ret_from = cl_com_transformXML2String(escaped.c_str(), &plain);
+      const int ret_to = ocs::comm::XmlText::escape(e.plain, escaped);
+      const int ret_from = ocs::comm::XmlText::unescape(escaped.c_str(), plain);
       const std::string what = "escape of \"" + ocs_test_visible(e.plain) + "\"";
       round_trip_ok = ocs_test_same_number(what + " ret", ret_to, CL_RETVAL_OK) && round_trip_ok;
       round_trip_ok = ocs_test_same_number(what + " ret back", ret_from, CL_RETVAL_OK) && round_trip_ok;
@@ -1322,13 +1323,12 @@ test_escapes() {
    bool decode_ok = true;
    for (const OcsTestEscape &d : decodes) {
       std::string plain;
-      cl_com_transformXML2String(d.escaped, &plain);
+      ocs::comm::XmlText::unescape(d.escaped, plain);
       decode_ok = ocs_test_same_text("decode of \"" + std::string(d.escaped) + "\"", plain, d.plain) && decode_ok;
    }
    std::string unused;
-   decode_ok = cl_com_transformXML2String(nullptr, &unused) == CL_RETVAL_PARAMS &&
-               cl_com_transformString2XML(nullptr, &unused) == CL_RETVAL_PARAMS &&
-               cl_com_transformXML2String("", nullptr) == CL_RETVAL_PARAMS && decode_ok;
+   decode_ok = ocs::comm::XmlText::unescape(nullptr, unused) == CL_RETVAL_PARAMS &&
+               ocs::comm::XmlText::escape(nullptr, unused) == CL_RETVAL_PARAMS && decode_ok;
    CHECK(39, "COMM-XML: &#x0A; decodes to \\r, &#x0D; to \\n, an unknown & is dropped, nullptr is refused", decode_ok);
 }
 
@@ -1351,10 +1351,11 @@ test_mih_strings() {
    bool df_ok = true;
    for (const auto &[value, expected] : formats) {
       df_ok = ocs_test_same_text("df " + std::to_string(value),
-                                 cl_com_get_mih_df_string(static_cast<cl_xml_mih_data_format_t>(value)), expected) &&
+                                 ocs::comm::mih_data_format_name(static_cast<cl_xml_mih_data_format_t>(value)),
+                                 expected) &&
               df_ok;
    }
-   CHECK(40, "COMM-XML: cl_com_get_mih_df_string() for every value, out of range is \"undefined\"", df_ok);
+   CHECK(40, "COMM-XML: ocs::comm::mih_data_format_name() for every value, out of range is \"undefined\"", df_ok);
    const std::pair<int, const char *> acks[] = {
       {0, "undefined"}, {CL_MIH_MAT_UNDEFINED, "undefined"}, {CL_MIH_MAT_NAK, "nak"}, {CL_MIH_MAT_ACK, "ack"},
       {CL_MIH_MAT_SYNC, "sync"}, {7, "undefined"},
@@ -1362,10 +1363,10 @@ test_mih_strings() {
    bool mat_ok = true;
    for (const auto &[value, expected] : acks) {
       mat_ok = ocs_test_same_text("mat " + std::to_string(value),
-                                  cl_com_get_mih_mat_string(static_cast<cl_xml_ack_type_t>(value)), expected) &&
+                                  ocs::comm::ack_type_name(static_cast<cl_xml_ack_type_t>(value)), expected) &&
                mat_ok;
    }
-   CHECK(41, "COMM-XML: cl_com_get_mih_mat_string() for every value, out of range is \"undefined\"", mat_ok);
+   CHECK(41, "COMM-XML: ocs::comm::ack_type_name() for every value, out of range is \"undefined\"", mat_ok);
 }
 
 /**
@@ -1438,13 +1439,13 @@ int main(int argc, char *argv[]) {
        "and crm are read as undefined, a CM with undefined enums is refused",
        {}, {32, 33, 34, 35, 36, 37}, test_round_trip},
       {"XML-09", "XML escapes (CS-3741)",
-       "cl_com_transformString2XML() and cl_com_transformXML2String() map the special characters as pinned, "
+       "ocs::comm::XmlText::escape() and ocs::comm::XmlText::unescape() map the special characters as pinned, "
        "\\n and \\r swapped on purpose",
        {"escape and unescape & < > \" ' \\n \\r \\t, a mix and an entity", "unescape stray text"},
        "the escaped forms are the pinned ones and come back; stray & are dropped; nullptr is refused",
        {}, {38, 39}, test_escapes},
       {"XML-10", "df and mat strings (CS-3741)",
-       "cl_com_get_mih_df_string() and cl_com_get_mih_mat_string() name every enum value",
+       "ocs::comm::mih_data_format_name() and ocs::comm::ack_type_name() name every enum value",
        {"call both for every value and for values out of range"},
        "every value has its pinned string, out of range is \"undefined\"",
        {}, {40, 41}, test_mih_strings},

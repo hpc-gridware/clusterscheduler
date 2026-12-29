@@ -322,8 +322,8 @@ int cl_com_add_debug_message(cl_com_connection_t *connection, const char *messag
                             sender.c_str(),
                             direction,
                             receiver.c_str(),
-                            cl_com_get_mih_df_string(ms->message_df),
-                            cl_com_get_mih_mat_string(ms->message_mat),
+                            ocs::comm::mih_data_format_name(ms->message_df),
+                            ocs::comm::ack_type_name(ms->message_mat),
                             message_tag,
                             ms->message_id,
                             ms->message_response_id,
@@ -519,7 +519,7 @@ int cl_com_free_ssl_setup(cl_ssl_setup_t **del_setup) {
 /** @brief Give a buffer a size that a peer chose, reporting out of memory instead of terminating
  *
  * Used where commlib allocates a size a peer announced: the payload of a received message (up to
- * CL_DEFINE_MAX_MESSAGE_LENGTH) and the copy of a connect message for the debug clients (CS-3262). A broken or
+ * ocs::comm::MAX_MESSAGE_LENGTH) and the copy of a connect message for the debug clients (CS-3262). A broken or
  * malicious peer must not end the daemon, so the `std::bad_alloc` of the allocation is caught here and becomes
  * #CL_RETVAL_MALLOC; the caller closes the connection. Every other allocation of commlib terminates the process on
  * out of memory - also the dump of a received payload for an attached `qping -dump` client

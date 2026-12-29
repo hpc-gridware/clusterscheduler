@@ -49,6 +49,7 @@
 #include "comm/lists/cl_errors.h"
 #include "comm/lists/cl_util.h"
 #include "comm/cl_xml_parsing.h"
+#include "comm/ocs_XmlText.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_or_null.h"
 
@@ -59,270 +60,8 @@
  */
 #define CL_DO_XML_DEBUG 0
 
-/** @brief One entry of the XML escape table
- *
- * The length is stored rather than measured because the table is walked for
- * every character of every message.
- */
-struct cl_xml_sequence_t {
-   char character;          ///< The character in a plain string
-   const char *sequence;    ///< What it is written as in XML
-   int sequence_length;     ///< Length of `sequence`, precomputed
-};
-
-/* 
- * sequence array for XML escape sequences (used by cl_com_transformXML2String()
- * and cl_com_transformString2XML(). The first character has to be an "&" for sequence.
- * This is because cl_com_transformXML2String() is only checking for "&" characters when
- * parsing XML string in order to find sequences.
- */
-/** @brief Number of entries in the XML escape table
- *
- * @warning Must match `cl_com_sequence_array`; nothing checks it.
- */
-#define CL_XML_SEQUENCE_ARRAY_SIZE 8
-static const cl_xml_sequence_t cl_com_sequence_array[CL_XML_SEQUENCE_ARRAY_SIZE] = {
-        {'\n', "&#x0D;", 6}, /* carriage return */
-        {'\r', "&#x0A;", 6}, /* linefeed */
-        {'\t', "&#x09;", 6}, /* tab */
-        {'&',  "&amp;",  5}, /* amp */
-        {'<',  "&lt;",   4}, /* lower than */
-        {'>',  "&gt;",   4}, /* greater than */
-        {'"',  "&quot;", 6}, /* quote */
-        {'\'', "&apos;", 6}  /* apostrophe */
-};
-
-/** @brief Length of the longest sequence in `cl_com_sequence_array`: an escaped text is at most this many times
- *         longer than the plain one
- */
-static constexpr std::size_t OCS_XML_LONGEST_SEQUENCE = 6;
-
-
-static bool cl_xml_parse_is_version(const char *buffer, unsigned long start, unsigned long buffer_length);
-
-/** @brief Extract the value of an XML version="..." attribute from a buffer
- *
- * The last byte of the given range is set to `'\0'`, and the characters up to the next double quote are the value.
- * Hardened against a zero/underflowed @p buffer_length, which once caused an out-of-bounds write at
- * charptr[buffer_length - 1] (CWE-787/CWE-191, CS-2343); the callers additionally clamp version_begin <
- * buffer_length so the length can never underflow.
- *
- * @param charptr       pointer to the first character after version="
- * @param buffer_length number of valid bytes available at charptr
- * @return the value, which may be empty, or no value if there is no closing quote or no byte to read
- */
-static std::optional<std::string> ocs_xml_parse_version(char *charptr, const unsigned long buffer_length) {
-   if (charptr == nullptr || buffer_length == 0) {
-      return std::nullopt;
-   }
-   charptr[buffer_length - 1] = '\0';
-   if (const char *sign = strchr(charptr, '"'); sign != nullptr) {
-      return std::string(charptr, sign - charptr);
-   }
-   return std::nullopt;
-}
-
-#if CL_DO_XML_DEBUG
-/** @brief A parsed text field for the log
- * @param value the field
- * @return the text, or nullptr if the field is not set
- */
-static const char *ocs_xml_text(const std::optional<std::string> &value) {
-   return value ? value->c_str() : nullptr;
-}
-#endif
-
-/**
- * @brief Convert xml escape sequences to string
- *
- * Converts a xml string into standard string witout XML escape sequences.
- *
- * @code
- * Character      XML escape sequence        name
- *   '\n'         "&#x0D;"                   carriage return
- *   '\r'         "&#x0A;"                   linefeed
- *   '\t'         "&#x09;"                   tab
- *   '&'          "&amp;"                    amp
- *   '<'          "&lt;"                     lower than
- *   '>'          "&gt;"                     greater than
- *   '"'          "&quot;"                   quote
- *   '\''         "&apos;"                   apostrophe
- * @endcode
- *
- * @warning The first two rows are **swapped**, here and in
- *          `cl_com_sequence_array` that they describe: `'\n'` is linefeed
- *          (0x0A) and `'\r'` is carriage return (0x0D), but the array maps
- *          `'\n'` to `&#x0D;` and `'\r'` to `&#x0A;`. Two commlib peers
- *          round-trip correctly because both ends use the same table, which
- *          is why this has never shown up - but the XML on the wire carries
- *          the wrong character, and anything else reading it sees a carriage
- *          return where a newline was meant.
- *
- * An `&` that starts none of the sequences is dropped, the characters after it are kept.
- *
- * @param input xml sequence string
- * @param output receives the input with the xml escape sequences converted to standard string characters,
- *        replacing what it held
- *
- * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS if input or output is nullptr
- *
- * @note MT-NOTE: cl_com_transformXML2String() is MT safe
- *
- * @see #cl_com_transformString2XML
- */
-int cl_com_transformXML2String(const char *input, std::string *output) {
-   if (input == nullptr || output == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   const int input_length = strlen(input);
-
-   output->clear();
-   /* since output is shorter than input we don't calculate the output length */
-   output->reserve(input_length);
-
-   for (int i = 0; i < input_length; i++) {
-      if (input[i] == '&') {
-         /* found possible escape sequence */
-         for (int s = 0; s < CL_XML_SEQUENCE_ARRAY_SIZE; s++) {
-            int matched = 0;
-            for (int seq_count = 0;
-                 i + seq_count < input_length && seq_count < cl_com_sequence_array[s].sequence_length; seq_count++) {
-               if (input[i + seq_count] != cl_com_sequence_array[s].sequence[seq_count]) {
-                  break;
-               }
-               if (seq_count + 1 == cl_com_sequence_array[s].sequence_length) {
-                  /* match */
-                  output->push_back(cl_com_sequence_array[s].character);
-                  i += cl_com_sequence_array[s].sequence_length - 1;
-                  matched = 1;
-                  break;
-               }
-            }
-            if (matched == 1) {
-               break;
-            }
-         }
-         continue;
-      }
-      output->push_back(input[i]);
-   }
-   return CL_RETVAL_OK;
-}
-
-/**
- * @brief Convert special chars to escape sequences
- *
- * This function will parse the input char string and replace the character
- * by escape sequences in the output string.
- *
- * @param input input string without xml escape sequences
- * The mapping it applies:
- *
- * @code
- * Character      XML escape sequence        name
- *   '\n'         "&#x0D;"                   carriage return
- *   '\r'         "&#x0A;"                   linefeed
- *   '\t'         "&#x09;"                   tab
- *   '&'          "&amp;"                    amp
- *   '<'          "&lt;"                     lower than
- *   '>'          "&gt;"                     greater than
- *   '"'          "&quot;"                   quote
- *   '\''         "&apos;"                   apostrophe
- * @endcode
- *
- * @warning The first two rows are **swapped**, here and in
- *          `cl_com_sequence_array` that they describe: `'\n'` is linefeed
- *          (0x0A) and `'\r'` is carriage return (0x0D), but the array maps
- *          `'\n'` to `&#x0D;` and `'\r'` to `&#x0A;`. Two commlib peers
- *          round-trip correctly because both ends use the same table, which
- *          is why this has never shown up - but the XML on the wire carries
- *          the wrong character, and anything else reading it sees a carriage
- *          return where a newline was meant.
- *
- * @param output receives the escaped string, replacing what it held
- *
- * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS if input or output is nullptr
- *
- * @note MT-NOTE: cl_com_transformString2XML() is MT safe
- *
- * @see #cl_com_transformXML2String
- */
-int cl_com_transformString2XML(const char *input, std::string *output) {
-   if (input == nullptr || output == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   const int input_length = strlen(input);
-
-   output->clear();
-   /* reserve the double size of the original string and hope that it does not have to grow */
-   output->reserve(input_length * 2);
-   for (int i = 0; i < input_length; i++) {
-      const char *sequence = nullptr;
-      for (const cl_xml_sequence_t &entry : cl_com_sequence_array) {
-         if (input[i] == entry.character) {
-            sequence = entry.sequence;
-            break;
-         }
-      }
-
-      if (sequence != nullptr) {
-         output->append(sequence);
-      } else {
-         output->push_back(input[i]);
-      }
-   }
-   return CL_RETVAL_OK;
-}
-
-/** @brief The `mat` string a #cl_xml_ack_type_t is written as
- * @param mat the value
- * @return the string that goes into the MIH, e.g. `"ack"`
- */
-const char *cl_com_get_mih_mat_string(cl_xml_ack_type_t mat) {
-   switch (mat) {
-      case CL_MIH_MAT_NAK:
-         return CL_MIH_MESSAGE_ACK_TYPE_NAK;
-      case CL_MIH_MAT_ACK:
-         return CL_MIH_MESSAGE_ACK_TYPE_ACK;
-      case CL_MIH_MAT_SYNC:
-         return CL_MIH_MESSAGE_ACK_TYPE_SYNC;
-      case CL_MIH_MAT_UNDEFINED:
-         return "undefined";
-   }
-   return "undefined";
-}
-
-/** @brief The `df` string a #cl_xml_mih_data_format_t is written as
- * @param df the value
- * @return the string that goes into the MIH, e.g. `"bin"`
- */
-const char *cl_com_get_mih_df_string(cl_xml_mih_data_format_t df) {
-   switch (df) {
-      case CL_MIH_DF_BIN:
-         return CL_MIH_MESSAGE_DATA_FORMAT_BIN;
-      case CL_MIH_DF_XML:
-         return CL_MIH_MESSAGE_DATA_FORMAT_XML;
-      case CL_MIH_DF_AM:
-         return CL_MIH_MESSAGE_DATA_FORMAT_AM;
-      case CL_MIH_DF_SIM:
-         return CL_MIH_MESSAGE_DATA_FORMAT_SIM;
-      case CL_MIH_DF_SIRM:
-         return CL_MIH_MESSAGE_DATA_FORMAT_SIRM;
-      case CL_MIH_DF_CCM:
-         return CL_MIH_MESSAGE_DATA_FORMAT_CCM;
-      case CL_MIH_DF_CCRM:
-         return CL_MIH_MESSAGE_DATA_FORMAT_CCRM;
-      case CL_MIH_DF_CM:
-         return CL_MIH_MESSAGE_DATA_FORMAT_CM;
-      case CL_MIH_DF_CRM:
-         return CL_MIH_MESSAGE_DATA_FORMAT_CRM;
-      case CL_MIH_DF_UNDEFINED:
-         return "undefined";
-   }
-   return "undefined";
-}
+using ocs::comm::XmlScanner;
+using ocs::comm::XmlText;
 
 /** @brief Parse the length prefix out of a buffer
  * @param buffer the received bytes
@@ -407,98 +146,6 @@ ocs_xml_text_until_nul(const unsigned char *const buffer, const unsigned long be
    return {text, strnlen(text, end - begin + 1)};
 }
 
-/**
- * @brief Read the next quoted value of an endpoint tag
- *
- * Skips the text up to the next `"`, then reads up to the closing `"`, which is consumed. A value without its
- * closing quote ends at @p end. Like the C strings it replaces, a value ends at a NUL in it. The value is returned
- * as it is on the wire, XML escape sequences are not resolved.
- *
- * @param buffer the message
- * @param[in,out] i the position to start at; set behind the value
- * @param end the last position that belongs to the tag
- * @param[out] value the value
- * @param max_length the most characters the value may have on the wire
- * @return true if a value was read, false if it is longer than @p max_length characters
- */
-static bool
-ocs_xml_parse_quoted_value(const unsigned char *const buffer, unsigned long &i, const unsigned long end,
-                           std::string &value, const std::size_t max_length = ocs::comm::ENDPOINT_MAX_NAME_LENGTH) {
-   value.clear();
-   bool in_value = false;
-   while (i <= end) {
-      const char c = static_cast<char>(buffer[i]);
-      i++;
-      if (c == '\"') {
-         if (in_value) {
-            break;
-         }
-         in_value = true;
-         continue;
-      }
-      if (in_value) {
-         if (value.size() >= max_length) {
-            return false;
-         }
-         value.push_back(c);
-      }
-   }
-   // the value ends at a NUL in it, the parser writes one over every '>' it passes
-   value.resize(strnlen(value.c_str(), value.size()));
-   return true;
-}
-
-/**
- * @brief Read an escaped name of an endpoint tag and resolve its XML escape sequences
- *
- * The limit applies to the name as it is meant, not to its escaped form on the wire, which may be up to
- * #OCS_XML_LONGEST_SEQUENCE times longer (CS-3743).
- *
- * @param buffer the message
- * @param[in,out] i the position to start at; set behind the value
- * @param end the last position that belongs to the tag
- * @param[out] name the name, unescaped with cl_com_transformXML2String()
- * @return true on success, false if the name is longer than ocs::comm::ENDPOINT_MAX_NAME_LENGTH characters
- */
-static bool
-ocs_xml_parse_escaped_name(const unsigned char *const buffer, unsigned long &i, const unsigned long end,
-                           std::string &name) {
-   std::string escaped;
-   if (!ocs_xml_parse_quoted_value(buffer, i, end, escaped,
-                                   ocs::comm::ENDPOINT_MAX_NAME_LENGTH * OCS_XML_LONGEST_SEQUENCE) ||
-       cl_com_transformXML2String(escaped.c_str(), &name) != CL_RETVAL_OK) {
-      return false;
-   }
-   return name.size() <= ocs::comm::ENDPOINT_MAX_NAME_LENGTH;
-}
-
-/**
- * @brief Read the host, the component name and the component id of an endpoint tag
- *
- * Until CS-3574 a value was cut at 254 characters and its rest shifted the following values. Host and component
- * name are unescaped since CS-3743, the writers escape them.
- *
- * @param buffer the message
- * @param begin the first position of the tag's attributes
- * @param end the last position of the tag's attributes
- * @param[out] endpoint receives host, name and id
- * @return true on success, false if a name is longer than ocs::comm::ENDPOINT_MAX_NAME_LENGTH characters once
- *         unescaped, or the id longer than that on the wire
- */
-static bool
-ocs_xml_parse_endpoint(const unsigned char *const buffer, const unsigned long begin, const unsigned long end,
-                       cl_com_endpoint_t &endpoint) {
-   unsigned long i = begin;
-   std::string id;
-   if (!ocs_xml_parse_escaped_name(buffer, i, end, endpoint.comp_host) ||
-       !ocs_xml_parse_escaped_name(buffer, i, end, endpoint.comp_name) ||
-       !ocs_xml_parse_quoted_value(buffer, i, end, id)) {
-      return false;
-   }
-   endpoint.comp_id = cl_util_get_ulong_value(id.c_str());
-   return true;
-}
-
 /** @brief Parse a client's connect message out of a buffer
  *
  * Host and component names of `dst` and `rdata` are unescaped (CS-3743).
@@ -541,7 +188,7 @@ int ocs_xml_parse_cm(unsigned char *buffer, unsigned long buffer_length, cl_com_
          case '=':
             if (in_tag == 1) {
                if (version_begin == 0 &&
-                   cl_xml_parse_is_version((const char *) buffer, tag_begin, buffer_length)) {
+                   XmlScanner::is_version((const char *) buffer, tag_begin, buffer_length)) {
                   version_begin = buf_pointer + 2;
                }
             }
@@ -652,7 +299,7 @@ int ocs_xml_parse_cm(unsigned char *buffer, unsigned long buffer_length, cl_com_
 
    /* get version */
    if (version_begin > 0 && version_begin < buffer_length) {
-      message.version = ocs_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
+      message.version = XmlScanner::version((char *) &(buffer[version_begin]), buffer_length - version_begin);
       if (!message.version) {
          DPRINTF_LAYER(COMMD_LAYER, "version information undefined");
          return CL_RETVAL_UNKNOWN;
@@ -680,7 +327,7 @@ int ocs_xml_parse_cm(unsigned char *buffer, unsigned long buffer_length, cl_com_
    /* get rdata */
    if (rdata_begin > 0 && rdata_end >= rdata_begin) {
       message.rdata.emplace();
-      if (!ocs_xml_parse_endpoint(buffer, rdata_begin, rdata_end, *message.rdata)) {
+      if (!XmlScanner::endpoint(buffer, rdata_begin, rdata_end, *message.rdata)) {
          DPRINTF_LAYER(COMMD_LAYER, "rdata value too long");
          return CL_RETVAL_UNKNOWN;
       }
@@ -689,7 +336,7 @@ int ocs_xml_parse_cm(unsigned char *buffer, unsigned long buffer_length, cl_com_
    /* get dst data */
    if (dst_begin > 0 && dst_end >= dst_begin) {
       message.dst.emplace();
-      if (!ocs_xml_parse_endpoint(buffer, dst_begin, dst_end, *message.dst)) {
+      if (!XmlScanner::endpoint(buffer, dst_begin, dst_end, *message.dst)) {
          DPRINTF_LAYER(COMMD_LAYER, "dst value too long");
          return CL_RETVAL_UNKNOWN;
       }
@@ -747,7 +394,7 @@ int ocs_xml_parse_crm(unsigned char *buffer, unsigned long buffer_length, cl_com
          case '=':
             if (in_tag == 1) {
                if (version_begin == 0 &&
-                   cl_xml_parse_is_version((const char *) buffer, tag_begin, buffer_length)) {
+                   XmlScanner::is_version((const char *) buffer, tag_begin, buffer_length)) {
                   version_begin = buf_pointer + 2;
                }
             }
@@ -807,14 +454,14 @@ int ocs_xml_parse_crm(unsigned char *buffer, unsigned long buffer_length, cl_com
 
    /* get version */
    if (version_begin > 0 && version_begin < buffer_length) {
-      message.version = ocs_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
+      message.version = XmlScanner::version((char *) &(buffer[version_begin]), buffer_length - version_begin);
    }
 
    /* get cs_condition */
    if (cs_begin > 0 && cs_end >= cs_begin) {
       unsigned long i = cs_begin;
       std::string condition;
-      if (!ocs_xml_parse_quoted_value(buffer, i, cs_end, condition)) {
+      if (!XmlScanner::quoted_value(buffer, i, cs_end, condition)) {
          DPRINTF_LAYER(COMMD_LAYER, "cs condition too long");
          return CL_RETVAL_UNKNOWN;
       }
@@ -836,7 +483,7 @@ int ocs_xml_parse_crm(unsigned char *buffer, unsigned long buffer_length, cl_com
       // text, so only a damaged message is cut there. The escape sequences are resolved (CS-3743).
       const std::string escaped_text = i <= cs_end ? ocs_xml_text_until_nul(buffer, i, cs_end) : std::string();
       std::string cs_text;
-      const int ret_val = cl_com_transformXML2String(escaped_text.c_str(), &cs_text);
+      const int ret_val = XmlText::unescape(escaped_text.c_str(), cs_text);
       if (ret_val != CL_RETVAL_OK) {
          return ret_val;
       }
@@ -846,7 +493,7 @@ int ocs_xml_parse_crm(unsigned char *buffer, unsigned long buffer_length, cl_com
    /* get rdata */
    if (rdata_begin > 0 && rdata_end >= rdata_begin) {
       message.rdata.emplace();
-      if (!ocs_xml_parse_endpoint(buffer, rdata_begin, rdata_end, *message.rdata)) {
+      if (!XmlScanner::endpoint(buffer, rdata_begin, rdata_end, *message.rdata)) {
          DPRINTF_LAYER(COMMD_LAYER, "rdata value too long");
          return CL_RETVAL_UNKNOWN;
       }
@@ -860,7 +507,7 @@ int ocs_xml_parse_crm(unsigned char *buffer, unsigned long buffer_length, cl_com
       // A ':' or '=' in a name or value cannot be sent, as before.
       const std::string escaped_params = ocs_xml_text_until_nul(buffer, params_begin, params_end);
       std::string params;
-      const int ret_val = cl_com_transformXML2String(escaped_params.c_str(), &params);
+      const int ret_val = XmlText::unescape(escaped_params.c_str(), params);
       if (ret_val != CL_RETVAL_OK) {
          return ret_val;
       }
@@ -869,46 +516,19 @@ int ocs_xml_parse_crm(unsigned char *buffer, unsigned long buffer_length, cl_com
 
    message.formats = "not supported";
 #if CL_DO_XML_DEBUG
-   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(ocs_xml_text(message.version)));
+   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(XmlScanner::text(message.version)));
    DPRINTF_LAYER(COMMD_LAYER, "cs_condition: %d", (int)message.cs_condition);
-   DPRINTF_LAYER(COMMD_LAYER, "cs_text: %s", ocs::uti::or_null(ocs_xml_text(message.cs_text)));
+   DPRINTF_LAYER(COMMD_LAYER, "cs_text: %s", ocs::uti::or_null(XmlScanner::text(message.cs_text)));
    DPRINTF_LAYER(COMMD_LAYER, "formats: %s", message.formats.c_str());
    if (message.rdata) {
       DPRINTF_LAYER(COMMD_LAYER, "rdata->host: %s", message.rdata->comp_host.c_str());
       DPRINTF_LAYER(COMMD_LAYER, "rdata->comp: %s", message.rdata->comp_name.c_str());
       DPRINTF_LAYER(COMMD_LAYER, "rdata->id: %d", (int)message.rdata->comp_id);
    }
-   DPRINTF_LAYER(COMMD_LAYER, "params: %s", ocs::uti::or_null(ocs_xml_text(message.params)));
+   DPRINTF_LAYER(COMMD_LAYER, "params: %s", ocs::uti::or_null(XmlScanner::text(message.params)));
 #endif
 
    return CL_RETVAL_OK;
-}
-
-/** @brief Test whether the tag starting at @p start contains "version".
- *
- * Scans the tag (until '>' or the end of the buffer) for the literal
- * "version". The 7-byte compare is bounded by @p buffer_length so it cannot
- * read past the end of the untrusted buffer (CWE-125, CS-2343).
- *
- * @param buffer         the message buffer
- * @param start          index of the first character after the opening '<'
- * @param buffer_length  number of valid bytes in @p buffer
- * @return true if a "version" attribute name is present in the tag
- */
-static bool cl_xml_parse_is_version(const char *buffer, unsigned long start, unsigned long buffer_length) {
-   unsigned long i = 0;
-   bool found = false;
-
-   if (buffer != nullptr) {
-      for (i = start; (i < buffer_length) && (buffer[i] != '>'); i++) {
-         /* check for version string in tag - bound the 7-byte compare */
-         if (i + 7 <= buffer_length && strncmp(&buffer[i], "version", 7) == 0) {
-            found = true;
-            break;
-         }
-      }
-   }
-   return found;
 }
 
 /** @brief Parse a message information header out of a buffer
@@ -950,7 +570,7 @@ int ocs_xml_parse_mih(unsigned char *buffer, unsigned long buffer_length, cl_com
          case '=':
             if (in_tag == 1) {
                if (version_begin == 0 &&
-                   cl_xml_parse_is_version((const char *) buffer, tag_begin, buffer_length)) {
+                   XmlScanner::is_version((const char *) buffer, tag_begin, buffer_length)) {
                   version_begin = buf_pointer + 2;
                }
             }
@@ -1020,7 +640,7 @@ int ocs_xml_parse_mih(unsigned char *buffer, unsigned long buffer_length, cl_com
 
    /* get version */
    if (version_begin > 0 && version_begin < buffer_length) {
-      message.version = ocs_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
+      message.version = XmlScanner::version((char *) &(buffer[version_begin]), buffer_length - version_begin);
    }
 
 
@@ -1088,16 +708,16 @@ int ocs_xml_parse_mih(unsigned char *buffer, unsigned long buffer_length, cl_com
    }
 
 #if CL_DO_XML_DEBUG
-   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(ocs_xml_text(message.version)));
+   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(XmlScanner::text(message.version)));
    DPRINTF_LAYER(COMMD_LAYER, "mid: %d", (int)message.mid);
    DPRINTF_LAYER(COMMD_LAYER, "dl: %d", (int)message.dl);
-   DPRINTF_LAYER(COMMD_LAYER, "df: %s", cl_com_get_mih_df_string(message.df));
-   DPRINTF_LAYER(COMMD_LAYER, "mat: %s", ocs::uti::or_null(cl_com_get_mih_mat_string(message.mat)));
+   DPRINTF_LAYER(COMMD_LAYER, "df: %s", ocs::comm::mih_data_format_name(message.df));
+   DPRINTF_LAYER(COMMD_LAYER, "mat: %s", ocs::uti::or_null(ocs::comm::ack_type_name(message.mat)));
    DPRINTF_LAYER(COMMD_LAYER, "tag: %d", (int)message.tag);
    DPRINTF_LAYER(COMMD_LAYER, "rid: %d", (int)message.rid);
 #endif
 
-   if (message.dl > CL_DEFINE_MAX_MESSAGE_LENGTH) {
+   if (message.dl > ocs::comm::MAX_MESSAGE_LENGTH) {
       return CL_RETVAL_MAX_MESSAGE_LENGTH_ERROR;
    }
 
@@ -1153,7 +773,7 @@ int ocs_xml_parse_sirm(unsigned char *buffer, unsigned long buffer_length, cl_co
          case '=':
             if (in_tag == 1) {
                if (version_begin == 0 &&
-                   cl_xml_parse_is_version((const char *) buffer, tag_begin, buffer_length)) {
+                   XmlScanner::is_version((const char *) buffer, tag_begin, buffer_length)) {
                   version_begin = buf_pointer + 2;
                }
             }
@@ -1234,14 +854,14 @@ int ocs_xml_parse_sirm(unsigned char *buffer, unsigned long buffer_length, cl_co
 
    /* get version */
    if (version_begin > 0 && version_begin < buffer_length) {
-      message.version = ocs_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
+      message.version = XmlScanner::version((char *) &(buffer[version_begin]), buffer_length - version_begin);
    }
 
    /* get info */
    if (info_begin > 0 && info_end >= info_begin) {
       buffer[info_end] = '\0';
       std::string info;
-      cl_com_transformXML2String((char *) &(buffer[info_begin]), &info);
+      XmlText::unescape((char *) &(buffer[info_begin]), info);
       message.info = std::move(info);
    }
 
@@ -1291,7 +911,7 @@ int ocs_xml_parse_sirm(unsigned char *buffer, unsigned long buffer_length, cl_co
    }
 
 #if CL_DO_XML_DEBUG
-   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(ocs_xml_text(message.version)));
+   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(XmlScanner::text(message.version)));
    DPRINTF_LAYER(COMMD_LAYER, "mid: %d", (int)message.mid);
    DPRINTF_LAYER(COMMD_LAYER, "starttime: %d", (int)message.starttime);
    DPRINTF_LAYER(COMMD_LAYER, "runtime: %d", (int)message.runtime);
@@ -1299,7 +919,7 @@ int ocs_xml_parse_sirm(unsigned char *buffer, unsigned long buffer_length, cl_co
    DPRINTF_LAYER(COMMD_LAYER, "bwm: %d", (int)message.application_messages_bwm);
    DPRINTF_LAYER(COMMD_LAYER, "noc: %d", (int)message.application_connections_noc);
    DPRINTF_LAYER(COMMD_LAYER, "status: %d", (int)message.application_status);
-   DPRINTF_LAYER(COMMD_LAYER, "info: %s", ocs::uti::or_null(ocs_xml_text(message.info)));
+   DPRINTF_LAYER(COMMD_LAYER, "info: %s", ocs::uti::or_null(XmlScanner::text(message.info)));
 #endif
 
    return CL_RETVAL_OK;
@@ -1338,7 +958,7 @@ int ocs_xml_parse_am(unsigned char *buffer, unsigned long buffer_length, cl_com_
          case '=':
             if (in_tag == 1) {
                if (version_begin == 0 &&
-                   cl_xml_parse_is_version((const char *) buffer, tag_begin, buffer_length)) {
+                   XmlScanner::is_version((const char *) buffer, tag_begin, buffer_length)) {
                   version_begin = buf_pointer + 2;
                }
             }
@@ -1379,7 +999,7 @@ int ocs_xml_parse_am(unsigned char *buffer, unsigned long buffer_length, cl_com_
 
    /* get version */
    if (version_begin > 0 && version_begin < buffer_length) {
-      message.version = ocs_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
+      message.version = XmlScanner::version((char *) &(buffer[version_begin]), buffer_length - version_begin);
    }
 
 
@@ -1390,7 +1010,7 @@ int ocs_xml_parse_am(unsigned char *buffer, unsigned long buffer_length, cl_com_
    }
 
 #if CL_DO_XML_DEBUG
-   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(ocs_xml_text(message.version)));
+   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(XmlScanner::text(message.version)));
    DPRINTF_LAYER(COMMD_LAYER, "mid: %d", (int)message.mid);
 #endif
 
@@ -1423,7 +1043,7 @@ int ocs_xml_parse_ccm(unsigned char *buffer, unsigned long buffer_length, cl_com
          case '=':
             if (in_tag == 1) {
                if (version_begin == 0 &&
-                   cl_xml_parse_is_version((const char *) buffer, tag_begin, buffer_length)) {
+                   XmlScanner::is_version((const char *) buffer, tag_begin, buffer_length)) {
                   version_begin = buf_pointer + 2;
                }
             }
@@ -1452,11 +1072,11 @@ int ocs_xml_parse_ccm(unsigned char *buffer, unsigned long buffer_length, cl_com
 
    /* get version */
    if (version_begin > 0 && version_begin < buffer_length) {
-      message.version = ocs_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
+      message.version = XmlScanner::version((char *) &(buffer[version_begin]), buffer_length - version_begin);
    }
 
 #if CL_DO_XML_DEBUG
-   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(ocs_xml_text(message.version)));
+   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(XmlScanner::text(message.version)));
 #endif
    return CL_RETVAL_OK;
 }
@@ -1487,7 +1107,7 @@ int ocs_xml_parse_ccrm(unsigned char *buffer, unsigned long buffer_length, cl_co
          case '=':
             if (in_tag == 1) {
                if (version_begin == 0 &&
-                   cl_xml_parse_is_version((const char *) buffer, tag_begin, buffer_length)) {
+                   XmlScanner::is_version((const char *) buffer, tag_begin, buffer_length)) {
                   version_begin = buf_pointer + 2;
                }
             }
@@ -1517,11 +1137,11 @@ int ocs_xml_parse_ccrm(unsigned char *buffer, unsigned long buffer_length, cl_co
 
    /* get version */
    if (version_begin > 0 && version_begin < buffer_length) {
-      message.version = ocs_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
+      message.version = XmlScanner::version((char *) &(buffer[version_begin]), buffer_length - version_begin);
    }
 
 #if CL_DO_XML_DEBUG
-   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(ocs_xml_text(message.version)));
+   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(XmlScanner::text(message.version)));
 #endif
 
    return CL_RETVAL_OK;
@@ -1551,7 +1171,7 @@ int ocs_xml_parse_sim(unsigned char *buffer, unsigned long buffer_length, cl_com
          case '=':
             if (in_tag == 1) {
                if (version_begin == 0 &&
-                   cl_xml_parse_is_version((const char *) buffer, tag_begin, buffer_length)) {
+                   XmlScanner::is_version((const char *) buffer, tag_begin, buffer_length)) {
                   version_begin = buf_pointer + 2;
                }
             }
@@ -1580,32 +1200,13 @@ int ocs_xml_parse_sim(unsigned char *buffer, unsigned long buffer_length, cl_com
 
    /* get version */
    if (version_begin > 0 && version_begin < buffer_length) {
-      message.version = ocs_xml_parse_version((char *) &(buffer[version_begin]), buffer_length - version_begin);
+      message.version = XmlScanner::version((char *) &(buffer[version_begin]), buffer_length - version_begin);
    }
 
 #if CL_DO_XML_DEBUG
-   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(ocs_xml_text(message.version)));
+   DPRINTF_LAYER(COMMD_LAYER, "version: %s", ocs::uti::or_null(XmlScanner::text(message.version)));
 #endif
    return CL_RETVAL_OK;
-}
-
-/**
- * @brief Escape the host and the component name of an endpoint for the attributes of a CM or CRM
- *
- * Both are escaped with cl_com_transformString2XML(), the counterpart of ocs_xml_parse_endpoint() (CS-3743).
- *
- * @param endpoint the endpoint
- * @param[out] host receives the escaped host name
- * @param[out] comp receives the escaped component name
- * @return #CL_RETVAL_OK, or the error of cl_com_transformString2XML()
- */
-static int
-ocs_xml_escape_endpoint(const cl_com_endpoint_t &endpoint, std::string &host, std::string &comp) {
-   int ret_val = cl_com_transformString2XML(endpoint.comp_host.c_str(), &host);
-   if (ret_val == CL_RETVAL_OK) {
-      ret_val = cl_com_transformString2XML(endpoint.comp_name.c_str(), &comp);
-   }
-   return ret_val;
 }
 
 /**
@@ -1614,7 +1215,7 @@ ocs_xml_escape_endpoint(const cl_com_endpoint_t &endpoint, std::string &host, st
  * The CM is sized from #CL_CONNECT_MESSAGE_SIZE plus the lengths of its values, the GMSH from
  * #CL_GMSH_MESSAGE_SIZE plus the length of that size. The GMSH is written at the start of the buffer, the CM at
  * offset `result.gmsh_size`; what is to be sent is `result.gmsh_size + result.message_size` bytes. Host and
- * component names are escaped with cl_com_transformString2XML() and counted with their escaped lengths (CS-3743);
+ * component names are escaped with XmlText::escape() and counted with their escaped lengths (CS-3743);
  * a name without XML special characters is written as before. A data format, connection type or autoclose value
  * that is undefined is written as the empty string.
  *
@@ -1628,7 +1229,7 @@ ocs_xml_escape_endpoint(const cl_com_endpoint_t &endpoint, std::string &host, st
  * @param port the service port of the client
  * @param[out] result receives the computed sizes, also on an overflow, and the snprintf() results
  * @return #CL_RETVAL_OK, #CL_RETVAL_STREAM_BUFFER_OVERFLOW if both do not fit with a terminating NUL, or the error
- *         of cl_com_transformString2XML(); nothing is written then
+ *         of XmlText::escape(); nothing is written then
  */
 int ocs_xml_format_cm(unsigned char *buffer, const unsigned long buffer_size, const cl_xml_data_format_t df,
                       const cl_xml_connection_type_t ct, const cl_xml_connection_autoclose_t ac,
@@ -1644,9 +1245,9 @@ int ocs_xml_format_cm(unsigned char *buffer, const unsigned long buffer_size, co
    std::string dst_comp;
    std::string rdata_host;
    std::string rdata_comp;
-   int ret_val = ocs_xml_escape_endpoint(dst, dst_host, dst_comp);
+   int ret_val = XmlText::escape_endpoint(dst, dst_host, dst_comp);
    if (ret_val == CL_RETVAL_OK) {
-      ret_val = ocs_xml_escape_endpoint(rdata, rdata_host, rdata_comp);
+      ret_val = XmlText::escape_endpoint(rdata, rdata_host, rdata_comp);
    }
    if (ret_val != CL_RETVAL_OK) {
       return ret_val;
@@ -1714,7 +1315,7 @@ int ocs_xml_format_cm(unsigned char *buffer, const unsigned long buffer_size, co
 /**
  * @brief Write the GMSH and the CRM of a service into a buffer
  *
- * The status text, the host and component name and the parameters are escaped with cl_com_transformString2XML()
+ * The status text, the host and component name and the parameters are escaped with XmlText::escape()
  * (CS-3743, before only the parameters were, without checking the result); the condition is one of the constant
  * strings and written as it is. Text without XML special characters is written as before. The CRM is sized from
  * #CL_CONNECT_RESPONSE_MESSAGE_SIZE plus the escaped lengths of its values, the GMSH from #CL_GMSH_MESSAGE_SIZE plus
@@ -1729,7 +1330,7 @@ int ocs_xml_format_cm(unsigned char *buffer, const unsigned long buffer_size, co
  * @param params the parameter list of the service, not yet escaped
  * @param[out] result receives the computed sizes, also on an overflow, and the snprintf() results
  * @return #CL_RETVAL_OK, #CL_RETVAL_STREAM_BUFFER_OVERFLOW if both do not fit with a terminating NUL, or the error
- *         of cl_com_transformString2XML(), e.g. #CL_RETVAL_PARAMS for no status text or no parameters; nothing is
+ *         of XmlText::escape(), e.g. #CL_RETVAL_PARAMS for no status text or no parameters; nothing is
  *         written then
  */
 int ocs_xml_format_crm(unsigned char *buffer, const unsigned long buffer_size, const char *connection_status,
@@ -1741,12 +1342,12 @@ int ocs_xml_format_crm(unsigned char *buffer, const unsigned long buffer_size, c
    std::string xml_host;
    std::string xml_comp;
    std::string xml_params;
-   int ret_val = cl_com_transformString2XML(connection_status_text, &xml_status_text);
+   int ret_val = XmlText::escape(connection_status_text, xml_status_text);
    if (ret_val == CL_RETVAL_OK) {
-      ret_val = ocs_xml_escape_endpoint(rdata, xml_host, xml_comp);
+      ret_val = XmlText::escape_endpoint(rdata, xml_host, xml_comp);
    }
    if (ret_val == CL_RETVAL_OK) {
-      ret_val = cl_com_transformString2XML(params, &xml_params);
+      ret_val = XmlText::escape(params, xml_params);
    }
    if (ret_val != CL_RETVAL_OK) {
       return ret_val;
@@ -1815,8 +1416,8 @@ int ocs_xml_format_mih_gmsh(unsigned char *buffer, const unsigned long buffer_si
    unsigned long mih_message_size = CL_MIH_MESSAGE_SIZE;
    mih_message_size += cl_util_get_ulong_number_length(mid);
    mih_message_size += cl_util_get_ulong_number_length(dl);
-   mih_message_size += strlen(cl_com_get_mih_df_string(df));
-   mih_message_size += strlen(cl_com_get_mih_mat_string(mat));
+   mih_message_size += strlen(ocs::comm::mih_data_format_name(df));
+   mih_message_size += strlen(ocs::comm::ack_type_name(mat));
    mih_message_size += cl_util_get_ulong_number_length(tag);
    mih_message_size += cl_util_get_ulong_number_length(rid);
    result.message_size = mih_message_size;
@@ -1859,8 +1460,8 @@ int ocs_xml_format_mih(unsigned char *buffer, const unsigned long buffer_size, c
                    CL_MIH_MESSAGE_VERSION,
                    mid,
                    dl,
-                   cl_com_get_mih_df_string(df),
-                   cl_com_get_mih_mat_string(mat),
+                   ocs::comm::mih_data_format_name(df),
+                   ocs::comm::ack_type_name(mat),
                    tag,
                    rid);
 }
@@ -1936,7 +1537,7 @@ ocs::ByteBuffer ocs_xml_format_ccrm(int *written) {
 /**
  * @brief The payload of a status answer (SIRM)
  *
- * The info text is escaped with cl_com_transformString2XML(). Sized from #CL_SIRM_MESSAGE_SIZE plus the lengths of
+ * The info text is escaped with XmlText::escape(). Sized from #CL_SIRM_MESSAGE_SIZE plus the lengths of
  * the numbers and of the escaped text.
  *
  * @param mid the id of the SIM being answered
@@ -1949,13 +1550,13 @@ ocs::ByteBuffer ocs_xml_format_ccrm(int *written) {
  * @param infotext text the application reports, not yet escaped
  * @param[out] payload receives the payload, its size is the computed length; untouched on an error
  * @param[out] written receives the real length of the text; may be nullptr
- * @return #CL_RETVAL_OK, or the error of cl_com_transformString2XML() (#CL_RETVAL_PARAMS for no @p infotext)
+ * @return #CL_RETVAL_OK, or the error of XmlText::escape() (#CL_RETVAL_PARAMS for no @p infotext)
  */
 int ocs_xml_format_sirm(const unsigned long mid, const unsigned long starttime, const unsigned long runtime,
                         const unsigned long brm, const unsigned long bwm, const unsigned long noc,
                         const unsigned long status, const char *infotext, ocs::ByteBuffer &payload, int *written) {
    std::string xml_infotext;
-   const int ret_val = cl_com_transformString2XML(infotext, &xml_infotext);
+   const int ret_val = XmlText::escape(infotext, xml_infotext);
    if (ret_val != CL_RETVAL_OK) {
       return ret_val;
    }

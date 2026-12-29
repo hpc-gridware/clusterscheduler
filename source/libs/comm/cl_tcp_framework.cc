@@ -803,8 +803,8 @@ int cl_com_tcp_write(cl_com_connection_t *connection, cl_byte_t *message, ssize_
       return CL_RETVAL_PARAMS;
    }
 
-   if (size > CL_DEFINE_MAX_MESSAGE_LENGTH) {
-      DPRINTF_LAYER(COMMT_LAYER, "data to write is > max message length = %d", CL_DEFINE_MAX_MESSAGE_LENGTH);
+   if (size > static_cast<ssize_t>(ocs::comm::MAX_MESSAGE_LENGTH)) {
+      DPRINTF_LAYER(COMMT_LAYER, "data to write is > max message length = %lu", ocs::comm::MAX_MESSAGE_LENGTH);
       cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_MAX_READ_SIZE, nullptr);
       return CL_RETVAL_MAX_READ_SIZE;
    }
@@ -899,8 +899,8 @@ cl_com_tcp_read(cl_com_connection_t *connection, cl_byte_t *message, ssize_t siz
       return CL_RETVAL_PARAMS;
    }
 
-   if (size > CL_DEFINE_MAX_MESSAGE_LENGTH) {
-      DPRINTF_LAYER(COMMT_LAYER, "data to read is > max message length = %d", CL_DEFINE_MAX_MESSAGE_LENGTH);
+   if (size > static_cast<ssize_t>(ocs::comm::MAX_MESSAGE_LENGTH)) {
+      DPRINTF_LAYER(COMMT_LAYER, "data to read is > max message length = %lu", ocs::comm::MAX_MESSAGE_LENGTH);
       cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_MAX_READ_SIZE, nullptr);
       return CL_RETVAL_MAX_READ_SIZE;
    }
@@ -1033,8 +1033,8 @@ int cl_com_tcp_read_GMSH(cl_com_connection_t *connection, unsigned long *only_on
       DPRINTF_LAYER(COMMT_LAYER, "gmsh header has dl=0 entry");
       return CL_RETVAL_GMSH_ERROR;
    }
-   if (connection->read_gmsh_header->dl > CL_DEFINE_MAX_MESSAGE_LENGTH) {
-      DPRINTF_LAYER(COMMT_LAYER, "gmsh header dl entry is larger than CL_DEFINE_MAX_MESSAGE_LENGTH");
+   if (connection->read_gmsh_header->dl > ocs::comm::MAX_MESSAGE_LENGTH) {
+      DPRINTF_LAYER(COMMT_LAYER, "gmsh header dl entry is larger than ocs::comm::MAX_MESSAGE_LENGTH");
       cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_MAX_MESSAGE_LENGTH_ERROR, nullptr);
       return CL_RETVAL_MAX_MESSAGE_LENGTH_ERROR;
    }

@@ -3864,7 +3864,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
          message->message_tag = mih_message.tag;
          message->message_response_id = mih_message.rid;
          // A zero length payload is refused as before, when a 0 byte allocation returned nullptr; no sender makes one.
-         // The size is the one the peer announced (up to CL_DEFINE_MAX_MESSAGE_LENGTH): out of memory closes this
+         // The size is the one the peer announced (up to ocs::comm::MAX_MESSAGE_LENGTH): out of memory closes this
          // connection instead of ending the daemon (CS-3262). The message stays in the received list in state
          // CL_MS_RCV_MIH with an empty payload and is freed when the connection is closed.
          if (message->message_length == 0 ||
@@ -3954,7 +3954,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
                break;
             default:
                DPRINTF_LAYER(COMMD_LAYER, "received protocol message: %s",
-                             cl_com_get_mih_df_string(message->message_df));
+                             ocs::comm::mih_data_format_name(message->message_df));
                message->message_state = CL_MS_PROTOCOL;
                break;
          }
