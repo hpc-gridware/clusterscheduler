@@ -144,6 +144,81 @@ namespace ocs::comm {
       [[nodiscard]] int client_in_port() const noexcept {
          return connect_in_port;
       }
+
+      /**
+       * @brief Checks whether the connection is encrypted with TLS
+       * @return true if the transport has a TLS layer, i.e. it does a TLS handshake before the commlib protocol
+       *         starts; always false without OpenSSL
+       */
+      [[nodiscard]] bool uses_tls() const;
+
+#if defined(OCS_WITH_OPENSSL)
+      /**
+       * @brief Does the last write have to be repeated?
+       *
+       * Only meaningful when the transport carries a TLS connection: an `SSL_write()` may have to be reissued with
+       * the identical buffer after `SSL_ERROR_WANT_READ` or `SSL_ERROR_WANT_WRITE`.
+       *
+       * @return true when the write must be repeated unchanged
+       */
+      [[nodiscard]] bool write_repeat_required() const;
+#endif
+
+      /**
+       * @brief Write to the connection over TCP, through the TLS layer if there is one
+       *
+       * One write() or `SSL_write()` call. A write interrupted or refused with EWOULDBLOCK/EAGAIN counts as zero
+       * bytes written.
+       *
+       * @param connection the connection owning this transport; its write timeout is checked
+       * @param message the bytes
+       * @param size how many
+       * @param only_one_write receives how many bytes went out
+       * @return #CL_RETVAL_OK when all bytes went out; #CL_RETVAL_UNCOMPLETE_WRITE when not all did, or
+       *         #CL_RETVAL_SEND_TIMEOUT once the write timeout of the connection is reached;
+       *         #CL_RETVAL_PARAMS for a missing buffer or counter, a size of zero or no socket;
+       *         #CL_RETVAL_MAX_READ_SIZE for more than ocs::comm::MAX_MESSAGE_LENGTH bytes;
+       *         #CL_RETVAL_PIPE_ERROR for EPIPE; #CL_RETVAL_SEND_ERROR for another write or TLS error
+       */
+      [[nodiscard]] int write(cl_com_connection_t &connection, cl_byte_t *message, ssize_t size,
+                              unsigned long *only_one_write);
+
+      /**
+       * @brief Read from the connection over TCP, through the TLS layer if there is one
+       *
+       * One read() or `SSL_read()` call. A read interrupted or refused with EWOULDBLOCK/EAGAIN, or failing with
+       * errno 0, counts as zero bytes read; a plain read() returning 0 means the peer disconnected.
+       *
+       * @param connection the connection owning this transport; its read timeout is checked
+       * @param message buffer to read into
+       * @param size how many bytes are wanted
+       * @param only_one_read receives how many bytes came in
+       * @return #CL_RETVAL_OK when all bytes came in; #CL_RETVAL_UNCOMPLETE_READ when not all did, or
+       *         #CL_RETVAL_READ_TIMEOUT once a read timeout of the connection is set and reached;
+       *         #CL_RETVAL_PARAMS for a missing buffer or counter, no socket or a size of zero;
+       *         #CL_RETVAL_MAX_READ_SIZE for more than ocs::comm::MAX_MESSAGE_LENGTH bytes;
+       *         #CL_RETVAL_PIPE_ERROR for EPIPE; #CL_RETVAL_READ_ERROR for another read or TLS error or a peer
+       *         that disconnected
+       */
+      [[nodiscard]] int read(cl_com_connection_t &connection, cl_byte_t *message, ssize_t size,
+                             unsigned long *only_one_read);
+
+      /**
+       * @brief Read the GMSH, the length prefix of a message, over TCP and parse it
+       *
+       * Static because a GMSH already complete in the read buffer is parsed without the transport: a connection
+       * without one only fails with #CL_RETVAL_NO_FRAMEWORK_INIT once bytes have to be read.
+       *
+       * @param connection the connection; reads into its data read buffer and parses into its read_gmsh_header
+       * @param only_one_read receives how many bytes the last read brought in
+       * @return #CL_RETVAL_OK when the GMSH is complete and parsed, or the result of its parsing;
+       *         #CL_RETVAL_PARAMS for a missing counter; #CL_RETVAL_NO_FRAMEWORK_INIT for a connection without
+       *         transport that has to read; what read() returns when it fails;
+       *         #CL_RETVAL_STREAM_BUFFER_OVERFLOW when the header does not fit the buffer;
+       *         #CL_RETVAL_GMSH_ERROR for no end tag or a data length of zero;
+       *         #CL_RETVAL_MAX_MESSAGE_LENGTH_ERROR for a data length above ocs::comm::MAX_MESSAGE_LENGTH
+       */
+      [[nodiscard]] static int read_gmsh(cl_com_connection_t &connection, unsigned long *only_one_read);
    };
 
 } // namespace ocs::comm

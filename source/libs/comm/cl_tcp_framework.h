@@ -39,7 +39,8 @@
  * The transport behind #cl_framework_t. Every `cl_com_*` call in
  * `cl_communication.cc` that touches a socket dispatches here, for
  * #CL_CT_TCP and #CL_CT_SSL_TLS alike - TLS adds its encryption on top of
- * these same socket operations.
+ * these same socket operations. Reading and writing are members of
+ * ocs::comm::TcpConnection (CS-3748).
  */
 
 #include <netinet/in.h>
@@ -62,18 +63,4 @@ int cl_com_tcp_connection_request_handler(cl_com_connection_t *connection, cl_co
 
 int cl_com_tcp_connection_request_handler_cleanup(cl_com_connection_t *connection); /* CR check */
 
-bool cl_com_tcp_uses_tls(cl_com_connection_t *connection);
-
 int cl_com_tcp_connection_complete_accept(cl_com_connection_t *connection);
-
-/* connection establish help functions */
-int cl_com_tcp_read_GMSH(cl_com_connection_t *connection, unsigned long *only_one_read);
-
-#if defined(OCS_WITH_OPENSSL)
-bool cl_com_tcp_write_repeat_required(cl_com_connection_t *connection);
-#endif
-int cl_com_tcp_write(cl_com_connection_t *connection, cl_byte_t *message, ssize_t size,
-                     unsigned long *only_one_write);
-
-int
-cl_com_tcp_read(cl_com_connection_t *connection, cl_byte_t *message, ssize_t size, unsigned long *only_one_read);

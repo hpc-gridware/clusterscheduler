@@ -781,7 +781,7 @@ int cl_com_read_GMSH(cl_com_connection_t *connection, unsigned long *only_one_re
    switch (connection->framework_type) {
       case CL_CT_TCP:
       case CL_CT_SSL_TLS: {
-         return cl_com_tcp_read_GMSH(connection, only_one_read);
+         return ocs::comm::TcpConnection::read_gmsh(*connection, only_one_read);
       }
       case CL_CT_UNDEFINED: {
          break;
@@ -3394,7 +3394,7 @@ int cl_com_connection_request_handler(cl_com_connection_t *connection, cl_com_co
          switch (connection->framework_type) {
             case CL_CT_TCP:
             case CL_CT_SSL_TLS: {
-               if (cl_com_tcp_uses_tls(*new_connection)) {
+               if ((*new_connection)->tcp != nullptr && (*new_connection)->tcp->uses_tls()) {
                   // the TLS handshake comes first, see cl_com_tcp_connection_complete_accept()
                   (*new_connection)->connection_state = CL_ACCEPTING;
                   (*new_connection)->connection_sub_state = CL_COM_ACCEPT_INIT;
@@ -3630,7 +3630,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
    // A previous SSL_write might have reported SSL_ERROR_WANT_WRITE or SSL_ERROR_WANT_READ.
    // In this case we have to repeate the SSL_write call, even if the socket is ready to read.
 #if defined(OCS_WITH_OPENSSL)
-   if (cl_com_tcp_write_repeat_required(connection)) {
+   if (connection->tcp != nullptr && connection->tcp->write_repeat_required()) {
       // need to repeat an earlier write operation
       select_mode = CL_W_SELECT;
    }
@@ -4638,7 +4638,20 @@ int cl_com_read(cl_com_connection_t *connection, cl_byte_t *message, unsigned lo
    switch (connection->framework_type) {
       case CL_CT_TCP:
       case CL_CT_SSL_TLS: {
-         return cl_com_tcp_read(connection, message, size, only_one_read);
+         ocs::comm::TcpConnection *tcp = connection->tcp.get();
+         if (tcp == nullptr) {
+            // the argument checks of the transport come first, as before it became a member
+            if (message == nullptr) {
+               DPRINTF_LAYER(COMMT_LAYER, "no message buffer");
+               return CL_RETVAL_PARAMS;
+            }
+            if (only_one_read == nullptr) {
+               DPRINTF_LAYER(COMMT_LAYER, "only_one_read is nullptr");
+               return CL_RETVAL_PARAMS;
+            }
+            return CL_RETVAL_NO_FRAMEWORK_INIT;
+         }
+         return tcp->read(*connection, message, size, only_one_read);
       }
       case CL_CT_UNDEFINED: {
          break;
@@ -4694,7 +4707,20 @@ cl_com_write(cl_com_connection_t *connection, cl_byte_t *message, unsigned long 
    switch (connection->framework_type) {
       case CL_CT_TCP:
       case CL_CT_SSL_TLS: {
-         return cl_com_tcp_write(connection, message, size, only_one_write);
+         ocs::comm::TcpConnection *tcp = connection->tcp.get();
+         if (tcp == nullptr) {
+            // the argument checks of the transport come first, as before it became a member
+            if (message == nullptr) {
+               DPRINTF_LAYER(COMMT_LAYER, "no message to write");
+               return CL_RETVAL_PARAMS;
+            }
+            if (only_one_write == nullptr) {
+               DPRINTF_LAYER(COMMT_LAYER, "only_one_write is nullptr");
+               return CL_RETVAL_PARAMS;
+            }
+            return CL_RETVAL_NO_FRAMEWORK_INIT;
+         }
+         return tcp->write(*connection, message, size, only_one_write);
       }
       case CL_CT_UNDEFINED: {
          break;
