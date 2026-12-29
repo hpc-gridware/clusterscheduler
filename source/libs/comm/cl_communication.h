@@ -37,8 +37,9 @@
  * @brief The protocol layer under the public interface
  *
  * What #cl_commlib_send_message and friends are built on: opening and closing
- * a connection, the GMSH/MIH read and write path, host name resolution and
- * its cache, and the accept loop of a service.
+ * a connection, the GMSH/MIH read and write path and the accept loop of a
+ * service. Host name resolution and its cache are in @ref ocs_HostResolve.h,
+ * which this header includes.
  *
  * Nothing here is framework specific - a `cl_com_*` call in this file
  * dispatches on #cl_com_connection_t::framework_type into
@@ -57,12 +58,12 @@
 #include "comm/cl_data_types.h"
 #include "comm/ocs_ConnectionList.h"
 #include "comm/ocs_Endpoint.h"
+#include "comm/ocs_HostResolve.h"
 #include "comm/ocs_XmlTypes.h"
 #include "uti/ocs_ByteBuffer.h"
 
 namespace ocs::comm {
    class EndpointList;   ///< The known endpoints, see `ocs_EndpointList.h`
-   class HostList;       ///< The host name cache, see `ocs_HostList.h`
 }
 
 /** @name Default timeouts, in seconds
@@ -132,47 +133,7 @@ int cl_com_endpoint_list_refresh(ocs::comm::EndpointList *endpoint_list);
 /* debug client functions */
 int cl_com_add_debug_message(cl_com_connection_t *connection, const char *message, cl_com_message_t *ms);
 
-int cl_com_gethostname(std::string *unique_hostname, struct in_addr *copy_addr, struct hostent **he_copy,
-                       int *system_error_value);
-
-int cl_com_host_list_refresh(ocs::comm::HostList *host_list);
-
-int cl_com_host_list_forget_host(const char *hostname, int *removed);
-
-int cl_com_cached_gethostbyname(const char *hostname, std::string *unique_hostname, struct in_addr *copy_addr,
-                                struct hostent **he_copy, int *system_error_value);
-
-int cl_com_cached_gethostbyaddr(struct in_addr *addr, std::string *unique_hostname, struct hostent **he_copy,
-                                int *system_error_val);
-
-const char *cl_com_get_h_error_string(int h_error);
-
-int cl_com_compare_hosts(const char *host1, const char *host2);
-
-int ocs_compare_hosts(std::string_view host1, std::string_view host2);
-
-int cl_com_set_resolve_method(cl_host_resolve_method_t method, char *local_domain_name);
-
 int cl_com_free_handle_statistic(cl_com_handle_statistic_t **statistic);
-
-/** @brief Take the part of a resolver result the commlib uses
- *
- * @param he the resolver result
- * @return the name, the aliases and the addresses of @p he
- */
-cl_com_hostent_t ocs_commlib_hostent_value(const struct hostent &he);
-
-int cl_com_free_hostspec(cl_com_host_spec_t **hostspec);
-
-/** @brief Write a resolver result to the log
- *
- * @param hostent_p the result
- * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for nullptr or a result without address
- *
- * @note Like #cl_com_dump_endpoint, defined only behind
- *       `CL_DO_COMMUNICATION_DEBUG`.
- */
-int cl_com_print_host_info(const cl_com_hostent_t *hostent_p);
 
 
 int cl_com_create_debug_client_setup(cl_debug_client_setup_t **new_setup,
