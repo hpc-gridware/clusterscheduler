@@ -150,6 +150,14 @@ target_link_libraries(test_comm_close_unread PRIVATE comm commlists uti ${SGE_LI
 add_test(NAME test_comm_close_unread COMMAND test_comm_close_unread)
 set_tests_properties(test_comm_close_unread PROPERTIES TIMEOUT 120)
 
+# CS-3748: the plain TCP transport pinned before it is dissolved into classes; replaces write(), connect(),
+# getsockopt() and gettimeofday() in the test binary and finds the C library's versions with dlsym()
+add_executable(test_comm_tcp_transport test_comm_tcp_transport.cc)
+target_include_directories(test_comm_tcp_transport PRIVATE "./")
+target_link_libraries(test_comm_tcp_transport PRIVATE comm commlists uti ${SGE_LIBS} ${CMAKE_DL_LIBS})
+add_test(NAME test_comm_tcp_transport COMMAND test_comm_tcp_transport)
+set_tests_properties(test_comm_tcp_transport PROPERTIES TIMEOUT 60)
+
 # the list programs of libs/comm and libs/comm/lists, module tests since CS-3262 step 8a: they pin the lists before the
 # containers are replaced
 foreach (list_test test_comm_string_list test_cl_parameter_list test_cl_util test_cl_thread
@@ -169,6 +177,6 @@ if (INSTALL_SGE_TEST)
            test_comm_handle_api test_comm_close_receive test_comm_message_list test_comm_connection_list
            test_comm_string_list test_cl_parameter_list test_cl_util test_cl_thread test_cl_thread_list
            test_cl_hostalias_list test_comm_ssl_setup test_comm_handle_lifecycle test_comm_close_ack
-           test_comm_shutdown_ccrm test_comm_close_unread
+           test_comm_shutdown_ccrm test_comm_close_unread test_comm_tcp_transport
            DESTINATION testbin/${SGE_ARCH})
 endif ()
