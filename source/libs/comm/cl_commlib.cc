@@ -1751,7 +1751,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
             break;
          }
          DPRINTF_LAYER(COMMD_LAYER, "creating read condition ...");
-         return_value = cl_thread_create_thread_condition(&(new_handle->read_condition));
+         return_value = ocs::comm::ThreadCondition::create(&new_handle->read_condition);
          if (return_value != CL_RETVAL_OK) {
             DPRINTF_LAYER(COMMD_LAYER, "could not setup read condition");
             thread_start_error = 1;
@@ -1759,7 +1759,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          }
 
          DPRINTF_LAYER(COMMD_LAYER, "creating application read condition ...");
-         return_value = cl_thread_create_thread_condition(&(new_handle->app_condition));
+         return_value = ocs::comm::ThreadCondition::create(&new_handle->app_condition);
          if (return_value != CL_RETVAL_OK) {
             DPRINTF_LAYER(COMMD_LAYER, "could not setup application read condition");
             thread_start_error = 1;
@@ -1767,7 +1767,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          }
 
          DPRINTF_LAYER(COMMD_LAYER, "creating write condition ...");
-         return_value = cl_thread_create_thread_condition(&(new_handle->write_condition));
+         return_value = ocs::comm::ThreadCondition::create(&new_handle->write_condition);
          if (return_value != CL_RETVAL_OK) {
             DPRINTF_LAYER(COMMD_LAYER, "could not setup write condition");
             thread_start_error = 1;
@@ -1830,10 +1830,10 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       if (cl_com_create_threads == CL_RW_THREAD) {
          // threads that were started before the failing one use the handle: stop and join them first (CS-3467)
          cl_commlib_delete_handle_threads(new_handle);
-         for (cl_thread_condition_t **condition : {&new_handle->write_condition, &new_handle->app_condition,
-                                                   &new_handle->read_condition}) {
+         for (ocs::comm::ThreadCondition::Ptr *condition : {&new_handle->write_condition, &new_handle->app_condition,
+                                                             &new_handle->read_condition}) {
             if (*condition != nullptr) {
-               cl_thread_delete_thread_condition(condition);
+               ocs::comm::ThreadCondition::destroy(condition);
             }
          }
          // the read thread may have accepted connections meanwhile: close them as cl_commlib_shutdown_handle() does
@@ -2213,9 +2213,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
                DPRINTF_LAYER(COMMD_LAYER, "APPLICATION WAITING for CCRM");
                // @todo CS-980 Do we really want to wait for the CCRM?
                // If there is a single client not responding, we will wait for the shutdown timeout (2 minutes)
-               return_value = cl_thread_wait_for_thread_condition(handle->read_condition,
-                                                                  handle->select_sec_timeout,
-                                                                  handle->select_usec_timeout);
+               return_value = handle->read_condition->wait(handle->select_sec_timeout, handle->select_usec_timeout);
                if (return_value == CL_RETVAL_CONDITION_WAIT_TIMEOUT) {
                   DPRINTF_LAYER(COMMD_LAYER, "APPLICATION GOT CONDITION WAIT TIMEOUT WHILE WAITING FOR CCRM");
                }
@@ -2322,7 +2320,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
 
             /* all threads are down, deleteing condition variables */
             DPRINTF_LAYER(COMMD_LAYER, "shutdown handle write condition ...");
-            ret_val = cl_thread_delete_thread_condition(&(handle->write_condition));
+            ret_val = ocs::comm::ThreadCondition::destroy(&handle->write_condition);
             if (ret_val != CL_RETVAL_OK) {
                DPRINTF_LAYER(COMMD_LAYER, "error shutting down handle write condition %s", cl_get_error_text(ret_val));
             } else {
@@ -2330,7 +2328,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
             }
 
             DPRINTF_LAYER(COMMD_LAYER, "shutdown handle application read condition ...");
-            ret_val = cl_thread_delete_thread_condition(&(handle->app_condition));
+            ret_val = ocs::comm::ThreadCondition::destroy(&handle->app_condition);
             if (ret_val != CL_RETVAL_OK) {
                DPRINTF_LAYER(COMMD_LAYER, "error shutting down handle application read condition %s",
                              cl_get_error_text(ret_val));
@@ -2339,7 +2337,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
             }
 
             DPRINTF_LAYER(COMMD_LAYER, "shutdown handle read condition ...");
-            ret_val = cl_thread_delete_thread_condition(&(handle->read_condition));
+            ret_val = ocs::comm::ThreadCondition::destroy(&handle->read_condition);
             if (ret_val != CL_RETVAL_OK) {
                DPRINTF_LAYER(COMMD_LAYER, "error shutting down handle read condition %s", cl_get_error_text(ret_val));
             } else {
@@ -3191,9 +3189,7 @@ int cl_commlib_trigger(cl_com_handle_t *handle, int synchron) {
             if (handle->messages_ready_for_read == 0 && synchron == 1) {
                DPRINTF_LAYER(COMMD_LAYER, "NO MESSAGES to READ, WAITING ...");
                messages_ready_lock.unlock();
-               ret_val = cl_thread_wait_for_thread_condition(handle->app_condition,
-                                                             handle->select_sec_timeout,
-                                                             handle->select_usec_timeout);
+               ret_val = handle->app_condition->wait(handle->select_sec_timeout, handle->select_usec_timeout);
             } else {
                messages_ready_lock.unlock();
             }
@@ -3224,7 +3220,9 @@ static bool cl_com_trigger_external_fds(cl_com_handle_t *handle, cl_select_metho
    bool written = false;
    const bool retval = handle->file_descriptor_list->dispatch(mode, written);
    if (written) {
-      cl_thread_trigger_thread_condition(handle->app_condition, 1);
+      if (handle->app_condition != nullptr) {
+         handle->app_condition->trigger(true);
+      }
    }
    return retval;
 }
@@ -3737,7 +3735,9 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
             handle->messages_ready_for_read = handle->messages_ready_for_read + 1;
             messages_ready_lock.unlock();
 
-            cl_thread_trigger_thread_condition(handle->app_condition, 1);
+            if (handle->app_condition != nullptr) {
+               handle->app_condition->trigger(true);
+            }
 
          }
          connection->statistic->bytes_received = connection->statistic->bytes_received + size;
@@ -4250,7 +4250,9 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
             connection->handler->received_message_queue->push(received_queue_lock, connection);
             connection->handler->messages_ready_for_read = connection->handler->messages_ready_for_read + 1;
 
-            cl_thread_trigger_thread_condition(connection->handler->app_condition, 1);
+            if (connection->handler->app_condition != nullptr) {
+               connection->handler->app_condition->trigger(true);
+            }
          }
       }
 
@@ -5240,7 +5242,9 @@ static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
             return return_value;
          }
          if (message->message_snd_pointer == message->message_length) {
-            cl_thread_trigger_thread_condition(connection->handler->app_condition, 1);
+            if (connection->handler->app_condition != nullptr) {
+               connection->handler->app_condition->trigger(true);
+            }
             message->message_state = CL_MS_READY;
          } else {
             return CL_RETVAL_SEND_ERROR;
@@ -5702,8 +5706,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
             prevent this we do the core part of the trigger and wait
             for the timeout or till a new message was received */
          if (cl_com_create_threads == CL_RW_THREAD) {
-            cl_thread_wait_for_thread_condition(handle->app_condition, handle->select_sec_timeout,
-                                                handle->select_usec_timeout);
+            handle->app_condition->wait(handle->select_sec_timeout, handle->select_usec_timeout);
          }
       } else {
          messages_ready_lock.unlock();
@@ -5734,9 +5737,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                break;
             case CL_RW_THREAD:
                cl_thread_trigger_event(handle->read_thread);
-               return_value = cl_thread_wait_for_thread_condition(handle->app_condition,
-                                                                  handle->select_sec_timeout,
-                                                                  handle->select_usec_timeout);
+               return_value = handle->app_condition->wait(handle->select_sec_timeout, handle->select_usec_timeout);
 
                if (return_value == CL_RETVAL_CONDITION_WAIT_TIMEOUT) {
                   DPRINTF_LAYER(COMMD_LAYER, "APPLICATION GOT CONDITION WAIT TIMEOUT");
@@ -6130,9 +6131,7 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, const char *un_resolved_ho
                cl_commlib_trigger(handle, 1);
                break;
             case CL_RW_THREAD:
-               cl_thread_wait_for_thread_condition(handle->read_condition,
-                                                   handle->select_sec_timeout,
-                                                   handle->select_usec_timeout);
+               handle->read_condition->wait(handle->select_sec_timeout, handle->select_usec_timeout);
                break;
          } /* switch */
       } else {
@@ -6556,9 +6555,7 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, const char *un_resolved
                   break;
                case CL_RW_THREAD:
                   /* we just want to trigger write , no wait for read*/
-                  cl_thread_wait_for_thread_condition(handle->read_condition,
-                                                      handle->select_sec_timeout,
-                                                      handle->select_usec_timeout);
+                  handle->read_condition->wait(handle->select_sec_timeout, handle->select_usec_timeout);
                   break;
             }
          }
@@ -6749,9 +6746,7 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
             cl_commlib_trigger(handle, 1);
             break;
          case CL_RW_THREAD:
-            cl_thread_wait_for_thread_condition(handle->read_condition,
-                                                handle->select_sec_timeout,
-                                                handle->select_usec_timeout);
+            handle->read_condition->wait(handle->select_sec_timeout, handle->select_usec_timeout);
             break;
       }
    } /* while(1) */
@@ -7816,8 +7811,12 @@ static void *cl_com_handle_read_thread(void *t_conf) {
          we will do a wait by itself (because we have no descriptors
          for reading) or when we have received a message */
       if (wait_for_events || message_received != 0) {
-         cl_thread_trigger_thread_condition(handle->read_condition, 1);
-         cl_thread_trigger_thread_condition(handle->app_condition, 1);
+         if (handle->read_condition != nullptr) {
+            handle->read_condition->trigger(true);
+         }
+         if (handle->app_condition != nullptr) {
+            handle->app_condition->trigger(true);
+         }
 
          /* if we have received a message which was no protocol message
             trigger application ( cl_commlib_receive_message() ) */

@@ -2282,7 +2282,7 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
    shepherd_trace("parent: shutting down commlib_to_pty thread");
    cl_thread_shutdown(thread_commlib_to_pty);
 
-   // Workaround for CS-982 - the trigger_thread_condition below does *not* wake up commlib_to_pty thread.
+   // Workaround for CS-982 - the condition trigger below does *not* wake up commlib_to_pty thread.
    cl_com_ignore_timeouts(true);
 
    /*
@@ -2294,7 +2294,10 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
    {
       // CS-3404: commlib_to_pty may still be swapping the handle after a reconnect
       ocs::uti::ScopedMutex comm_guard("comm_mutex", &g_comm_mutex);
-      cl_thread_trigger_thread_condition(g_comm_handle->app_condition, 1);
+      // a handle without commlib threads has no application condition, the trigger is then a no-op as before
+      if (g_comm_handle->app_condition != nullptr) {
+         g_comm_handle->app_condition->trigger(true);
+      }
    }
 #ifdef EXTENSIVE_TRACING
    shepherd_trace("parent: after cl_thread_trigger_thread_condition()");

@@ -579,9 +579,10 @@ struct cl_com_handle_t {
 
    /** @name Only used in #CL_RW_THREAD mode
     * @{ */
-   cl_thread_condition_t *app_condition;    ///< Signalled by the read thread when a message is ready for the application
-   cl_thread_condition_t *read_condition;   ///< Wakes the read thread
-   cl_thread_condition_t *write_condition;  ///< Wakes the write thread
+   /// Signalled by the read thread when a message is ready for the application
+   ocs::comm::ThreadCondition::Ptr app_condition;
+   ocs::comm::ThreadCondition::Ptr read_condition;    ///< Wakes the read thread
+   ocs::comm::ThreadCondition::Ptr write_condition;   ///< Wakes the write thread
    cl_thread_settings_t *service_thread;    ///< Accepts connections and does the periodic housekeeping
    cl_thread_settings_t *read_thread;       ///< Reads from connections
    cl_thread_settings_t *write_thread;      ///< Writes to connections

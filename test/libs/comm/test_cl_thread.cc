@@ -93,7 +93,44 @@
 
 #include "ocs_module_test.h"
 
+namespace ocs::comm {
+   /** @brief Module test access to the internals of a ThreadCondition: its trigger counter and its primitives */
+   struct ThreadConditionTestAccess {
+      /**
+       * @brief The pending triggers of a condition, read without its mutex
+       * @param condition the condition
+       * @return the trigger counter
+       */
+      static unsigned long
+      trigger_count(const ThreadCondition &condition) {
+         return condition.trigger_count_;
+      }
+
+      /**
+       * @brief The mutex of a condition
+       * @param condition the condition
+       * @return the mutex
+       */
+      static pthread_mutex_t *
+      mutex(ThreadCondition &condition) {
+         return &condition.mutex_;
+      }
+
+      /**
+       * @brief The condition variable of a condition
+       * @param condition the condition
+       * @return the condition variable
+       */
+      static pthread_cond_t *
+      cond(ThreadCondition &condition) {
+         return &condition.cond_;
+      }
+   };
+}
+
 namespace {
+   using ocs::comm::ThreadCondition;
+   using ConditionAccess = ocs::comm::ThreadConditionTestAccess;
 
    /** @brief How many threads THREAD-01 starts */
    constexpr int THREAD_COUNT = 10;
@@ -293,31 +330,35 @@ namespace {
     */
    void
    test_condition() {
-      cl_thread_condition_t *condition = nullptr;
-      CHECK(31, "a condition is created", cl_thread_create_thread_condition(&condition) == CL_RETVAL_OK &&
-                                          condition != nullptr && condition->trigger_count == 0);
-      cl_thread_trigger_thread_condition(condition, 0);
-      cl_thread_trigger_thread_condition(condition, 1);
-      CHECK(32, "two triggers before the wait are counted", condition->trigger_count == 2);
+      ThreadCondition::Ptr condition;
+      CHECK(31, "a condition is created", ThreadCondition::create(&condition) == CL_RETVAL_OK &&
+                                          condition != nullptr && ConditionAccess::trigger_count(*condition) == 0);
+      condition->trigger(false);
+      condition->trigger(true);
+      CHECK(32, "two triggers before the wait are counted", ConditionAccess::trigger_count(*condition) == 2);
       CHECK(33, "each pending trigger ends one wait at once",
-            cl_thread_wait_for_thread_condition(condition, 0, 1000) == CL_RETVAL_OK &&
-            cl_thread_wait_for_thread_condition(condition, 0, 1000) == CL_RETVAL_OK && condition->trigger_count == 0);
+            condition->wait(0, 1000) == CL_RETVAL_OK && condition->wait(0, 1000) == CL_RETVAL_OK &&
+            ConditionAccess::trigger_count(*condition) == 0);
       CHECK(34, "without a pending trigger the wait times out",
-            cl_thread_wait_for_thread_condition(condition, 0, 1000) == CL_RETVAL_CONDITION_WAIT_TIMEOUT);
-      cl_thread_trigger_thread_condition(condition, 0);
+            condition->wait(0, 1000) == CL_RETVAL_CONDITION_WAIT_TIMEOUT);
+      condition->trigger(false);
       CHECK(35, "clearing drops a pending trigger",
-            cl_thread_clear_triggered_conditions(condition) == CL_RETVAL_OK && condition->trigger_count == 0 &&
-            cl_thread_wait_for_thread_condition(condition, 0, 1000) == CL_RETVAL_CONDITION_WAIT_TIMEOUT);
-      cl_thread_condition_t *kept = condition;
+            condition->clear() == CL_RETVAL_OK && ConditionAccess::trigger_count(*condition) == 0 &&
+            condition->wait(0, 1000) == CL_RETVAL_CONDITION_WAIT_TIMEOUT);
+      const ThreadCondition *kept = condition.get();
       CHECK(36, "creating into a set pointer is CL_RETVAL_PARAMS",
-            cl_thread_create_thread_condition(&condition) == CL_RETVAL_PARAMS && condition == kept);
-      CHECK(37, "the condition is deleted and the pointer set to nullptr",
-            cl_thread_delete_thread_condition(&condition) == CL_RETVAL_OK && condition == nullptr);
-      CHECK(38, "nullptr conditions are CL_RETVAL_PARAMS",
-            cl_thread_delete_thread_condition(&condition) == CL_RETVAL_PARAMS &&
-            cl_thread_wait_for_thread_condition(nullptr, 0, 1000) == CL_RETVAL_PARAMS &&
-            cl_thread_trigger_thread_condition(nullptr, 0) == CL_RETVAL_PARAMS &&
-            cl_thread_clear_triggered_conditions(nullptr) == CL_RETVAL_PARAMS);
+            ThreadCondition::create(&condition) == CL_RETVAL_PARAMS && condition.get() == kept);
+      CHECK(37, "the condition is destroyed and the pointer left empty",
+            ThreadCondition::destroy(&condition) == CL_RETVAL_OK && condition == nullptr);
+      // the wait, trigger and clear of a missing condition are refused by the thread functions that use it
+      cl_thread_settings_t no_conditions;
+      CHECK(38, "empty or missing conditions are CL_RETVAL_PARAMS",
+            ThreadCondition::destroy(&condition) == CL_RETVAL_PARAMS &&
+            ThreadCondition::destroy(nullptr) == CL_RETVAL_PARAMS &&
+            ThreadCondition::create(nullptr) == CL_RETVAL_PARAMS &&
+            cl_thread_wait_for_event(&no_conditions, 0, 1000) == CL_RETVAL_PARAMS &&
+            cl_thread_trigger_event(&no_conditions) == CL_RETVAL_PARAMS &&
+            cl_thread_clear_events(&no_conditions) == CL_RETVAL_PARAMS);
    }
 
    /**
@@ -358,10 +399,10 @@ namespace {
     * @return nothing
     */
    void
-   fake_wakeup(cl_thread_condition_t *condition) {
-      pthread_mutex_lock(&condition->thread_mutex_lock);
-      pthread_cond_broadcast(&condition->thread_cond_var);
-      pthread_mutex_unlock(&condition->thread_mutex_lock);
+   fake_wakeup(ThreadCondition *condition) {
+      pthread_mutex_lock(ConditionAccess::mutex(*condition));
+      pthread_cond_broadcast(ConditionAccess::cond(*condition));
+      pthread_mutex_unlock(ConditionAccess::mutex(*condition));
    }
 
    /** @brief The result of a wait in another thread, and how long it took */
@@ -381,10 +422,10 @@ namespace {
     * @return nothing
     */
    void
-   wait_and_record(cl_thread_condition_t *condition, const long sec, const long micro_sec, WaitResult &wait) {
+   wait_and_record(ThreadCondition *condition, const long sec, const long micro_sec, WaitResult &wait) {
       const auto start = std::chrono::steady_clock::now();
       wait.about_to_wait = true;
-      wait.result = cl_thread_wait_for_thread_condition(condition, sec, micro_sec);
+      wait.result = condition->wait(sec, micro_sec);
       wait.millis = static_cast<long>(std::chrono::duration_cast<std::chrono::milliseconds>(
               std::chrono::steady_clock::now() - start).count());
       wait.done = true;
@@ -396,8 +437,9 @@ namespace {
     */
    void
    test_spurious_wakeup() {
-      cl_thread_condition_t *condition = nullptr;
-      cl_thread_create_thread_condition(&condition);
+      ThreadCondition::Ptr condition_owner;
+      ThreadCondition::create(&condition_owner);
+      ThreadCondition *condition = condition_owner.get();
 
       WaitResult long_wait;
       std::thread waiter([condition, &long_wait] { wait_and_record(condition, 3, 0, long_wait); });
@@ -406,10 +448,11 @@ namespace {
       fake_wakeup(condition);
       std::this_thread::sleep_for(std::chrono::milliseconds(300));
       CHECK(51, "a wake-up without a trigger does not end a wait of 3 s", !long_wait.done);
-      cl_thread_trigger_thread_condition(condition, 0);
+      condition->trigger(false);
       waiter.join();
       CHECK(52, "the trigger that follows ends the wait with CL_RETVAL_OK",
-            long_wait.result == CL_RETVAL_OK && long_wait.millis < 2500 && condition->trigger_count == 0);
+            long_wait.result == CL_RETVAL_OK && long_wait.millis < 2500 &&
+            ConditionAccess::trigger_count(*condition) == 0);
 
       WaitResult short_wait;
       std::thread short_waiter([condition, &short_wait] { wait_and_record(condition, 0, 500 * 1000, short_wait); });
@@ -419,7 +462,7 @@ namespace {
       short_waiter.join();
       CHECK(53, "after a wake-up without a trigger the wait times out at its original end, not earlier",
             short_wait.result == CL_RETVAL_CONDITION_WAIT_TIMEOUT && short_wait.millis >= 450);
-      cl_thread_delete_thread_condition(&condition);
+      ThreadCondition::destroy(&condition_owner);
    }
 
    /**
@@ -428,8 +471,9 @@ namespace {
     */
    void
    test_broadcast() {
-      cl_thread_condition_t *condition = nullptr;
-      cl_thread_create_thread_condition(&condition);
+      ThreadCondition::Ptr condition_owner;
+      ThreadCondition::create(&condition_owner);
+      ThreadCondition *condition = condition_owner.get();
       std::array<WaitResult, 3> waits;
       std::vector<std::thread> waiters;
       for (WaitResult &wait : waits) {
@@ -440,7 +484,7 @@ namespace {
       }
       // a waiter that reaches the wait only after the broadcast would sleep its full 5 s: give them ample time
       std::this_thread::sleep_for(std::chrono::milliseconds(500));
-      CHECK(61, "the broadcast trigger succeeds", cl_thread_trigger_thread_condition(condition, 1) == CL_RETVAL_OK);
+      CHECK(61, "the broadcast trigger succeeds", condition->trigger(true) == CL_RETVAL_OK);
       for (std::thread &waiter : waiters) {
          waiter.join();
       }
@@ -450,9 +494,9 @@ namespace {
       }
       CHECK(62, "one broadcast ends all three waits with CL_RETVAL_OK", all_woken);
       CHECK(63, "the broadcast's trigger is used up, a later wait times out",
-            condition->trigger_count == 0 &&
-            cl_thread_wait_for_thread_condition(condition, 0, 1000) == CL_RETVAL_CONDITION_WAIT_TIMEOUT);
-      cl_thread_delete_thread_condition(&condition);
+            ConditionAccess::trigger_count(*condition) == 0 &&
+            condition->wait(0, 1000) == CL_RETVAL_CONDITION_WAIT_TIMEOUT);
+      ThreadCondition::destroy(&condition_owner);
    }
 
    /**
@@ -464,23 +508,24 @@ namespace {
     */
    void
    test_counter_mutex() {
-      cl_thread_condition_t *condition = nullptr;
-      cl_thread_create_thread_condition(&condition);
-      cl_thread_trigger_thread_condition(condition, 0);
+      ThreadCondition::Ptr condition_owner;
+      ThreadCondition::create(&condition_owner);
+      ThreadCondition *condition = condition_owner.get();
+      condition->trigger(false);
 
       std::atomic<bool> cleared{false};
-      pthread_mutex_lock(&condition->thread_mutex_lock);
+      pthread_mutex_lock(ConditionAccess::mutex(*condition));
       std::thread clearer([condition, &cleared] {
-         cl_thread_clear_triggered_conditions(condition);
+         condition->clear();
          cleared = true;
       });
       std::this_thread::sleep_for(std::chrono::milliseconds(200));
       const bool cleared_while_held = cleared;
-      const unsigned long count_while_held = condition->trigger_count;
-      pthread_mutex_unlock(&condition->thread_mutex_lock);
+      const unsigned long count_while_held = ConditionAccess::trigger_count(*condition);
+      pthread_mutex_unlock(ConditionAccess::mutex(*condition));
       clearer.join();
       CHECK(71, "clearing waits for the condition mutex", !cleared_while_held && count_while_held == 1);
-      CHECK(72, "and then drops the pending trigger", cleared && condition->trigger_count == 0);
+      CHECK(72, "and then drops the pending trigger", cleared && ConditionAccess::trigger_count(*condition) == 0);
 
       // many triggers and clears against one waiter: every wait ends, nothing deadlocks
       std::atomic<bool> stop{false};
@@ -490,33 +535,33 @@ namespace {
       // still pending then, so the wait after stop ends at once
       std::thread waiter([condition, &stop, &waits_triggered] {
          while (!stop || waits_triggered == 0) {
-            if (cl_thread_wait_for_thread_condition(condition, 0, 20000) == CL_RETVAL_OK) {
+            if (condition->wait(0, 20000) == CL_RETVAL_OK) {
                ++waits_triggered;
             }
          }
       });
       std::thread trigger([condition, &stop] {
          for (int i = 0; i < 2000; ++i) {
-            cl_thread_trigger_thread_condition(condition, i % 10 == 0 ? 1 : 0);
+            condition->trigger(i % 10 == 0);
             if (i % 3 == 0) {
-               cl_thread_clear_triggered_conditions(condition);
+               condition->clear();
             }
          }
          stop = true;
-         cl_thread_trigger_thread_condition(condition, 1);
+         condition->trigger(true);
       });
       trigger.join();
       waiter.join();
-      cl_thread_clear_triggered_conditions(condition);
+      condition->clear();
       std::thread late_trigger([condition] {
          std::this_thread::sleep_for(std::chrono::milliseconds(100));
-         cl_thread_trigger_thread_condition(condition, 0);
+         condition->trigger(false);
       });
-      const int late_wait = cl_thread_wait_for_thread_condition(condition, 2, 0);
+      const int late_wait = condition->wait(2, 0);
       late_trigger.join();
       CHECK(73, "triggers from another thread end waits, and a trigger after them ends a wait without timing out",
             waits_triggered > 0 && late_wait == CL_RETVAL_OK);
-      cl_thread_delete_thread_condition(&condition);
+      ThreadCondition::destroy(&condition_owner);
    }
 
    // ---------------------------------------------------------------------------------------------------------------
@@ -1220,7 +1265,7 @@ main(int argc, char *argv[]) {
        "a trigger that arrives before the wait is counted and ends a later wait at once; clearing drops pending "
        "triggers",
        {"trigger a condition twice, then wait three times", "trigger, clear and wait",
-        "create into a set pointer, delete, pass nullptr"},
+        "create into a set pointer, destroy, pass nullptr and settings without conditions"},
        "two waits return CL_RETVAL_OK, the third and the one after clearing time out, nullptr is CL_RETVAL_PARAMS",
        {}, {31, 32, 33, 34, 35, 36, 37, 38}, test_condition},
       {"THREAD-05", "thread state letters and arguments (CS-3262)",
@@ -1229,7 +1274,7 @@ main(int argc, char *argv[]) {
        "the letters are exact, nullptr is CL_RETVAL_PARAMS (CL_RETVAL_THREAD_CANCELSTATE_ERROR for the cancel test)",
        {}, {41, 42, 43, 44}, test_states_and_arguments},
       {"THREAD-06", "thread condition and spurious wake-ups (CS-3262)",
-       "cl_thread_wait_for_thread_condition() ends only for a trigger, a broadcast or its timeout; a wake-up without "
+       "ThreadCondition::wait() ends only for a trigger, a broadcast or its timeout; a wake-up without "
        "a trigger waits again for the rest of the time (before the fix it was reported as a trigger)",
        {"let a thread wait 3 s, wake it without a trigger, then trigger it",
         "let a thread wait 500 ms and wake it without a trigger after 100 ms"},
@@ -1241,7 +1286,7 @@ main(int argc, char *argv[]) {
        "all three waits end with CL_RETVAL_OK in less than 4 s, the later wait times out",
        {}, {61, 62, 63}, test_broadcast},
       {"THREAD-08", "thread condition counters under one mutex (CS-3262)",
-       "cl_thread_clear_triggered_conditions() and the trigger take the condition mutex that a waiter holds from "
+       "ThreadCondition::clear() and the trigger take the condition mutex that a waiter holds from "
        "its check of the counters to its wait",
        {"hold the condition mutex while another thread clears", "trigger and clear against a waiting thread"},
        "the clear waits for the mutex and then drops the trigger; every wait ends",

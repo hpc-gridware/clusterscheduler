@@ -381,17 +381,17 @@ namespace {
       CHECK(53, "freeing none is refused", cl_com_free_debug_client_setup(&dc_setup) == CL_RETVAL_PARAMS &&
                                            cl_com_free_debug_client_setup(nullptr) == CL_RETVAL_PARAMS);
 
-      cl_thread_condition_t *condition = nullptr;
+      ocs::comm::ThreadCondition::Ptr condition;
       CHECK(60, "a thread condition is created",
-            cl_thread_create_thread_condition(&condition) == CL_RETVAL_OK && condition != nullptr);
-      cl_thread_condition_t *cond_kept = condition;
+            ocs::comm::ThreadCondition::create(&condition) == CL_RETVAL_OK && condition != nullptr);
+      const ocs::comm::ThreadCondition *cond_kept = condition.get();
       CHECK(61, "creating into a set pointer or without a target is refused",
-            cl_thread_create_thread_condition(&condition) == CL_RETVAL_PARAMS && condition == cond_kept &&
-            cl_thread_create_thread_condition(nullptr) == CL_RETVAL_PARAMS);
-      CHECK(62, "it is deleted and the pointer reset",
-            cl_thread_delete_thread_condition(&condition) == CL_RETVAL_OK && condition == nullptr);
-      CHECK(63, "deleting none is refused", cl_thread_delete_thread_condition(&condition) == CL_RETVAL_PARAMS &&
-                                            cl_thread_delete_thread_condition(nullptr) == CL_RETVAL_PARAMS);
+            ocs::comm::ThreadCondition::create(&condition) == CL_RETVAL_PARAMS && condition.get() == cond_kept &&
+            ocs::comm::ThreadCondition::create(nullptr) == CL_RETVAL_PARAMS);
+      CHECK(62, "it is destroyed and the pointer reset",
+            ocs::comm::ThreadCondition::destroy(&condition) == CL_RETVAL_OK && condition == nullptr);
+      CHECK(63, "destroying none is refused", ocs::comm::ThreadCondition::destroy(&condition) == CL_RETVAL_PARAMS &&
+                                              ocs::comm::ThreadCondition::destroy(nullptr) == CL_RETVAL_PARAMS);
 
       cl_ssl_setup_t *ssl_setup = nullptr;
       CHECK(70, "freeing no SSL setup is refused", cl_com_free_ssl_setup(&ssl_setup) == CL_RETVAL_PARAMS &&

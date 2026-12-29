@@ -20,7 +20,7 @@
 
 /*
  * Module test of lock paths of the commlib (CS-3341):
- *   - a thread cancelled while it waits in cl_thread_wait_for_thread_condition() leaves the mutex of
+ *   - a thread cancelled while it waits in ocs::comm::ThreadCondition::wait() leaves the mutex of
  *     the condition free; before the fix it stayed locked by the dead thread.
  *
  * Each scenario runs the critical call in a thread of its own and waits for it with a deadline, so
@@ -46,7 +46,24 @@
 #include "uti/ocs_strerror.h"
 #include "ocs_test_number.h"
 
+namespace ocs::comm {
+   /** @brief Module test access to the internals of a ThreadCondition: its mutex */
+   struct ThreadConditionTestAccess {
+      /**
+       * @brief The mutex of a condition
+       * @param condition the condition
+       * @return the mutex
+       */
+      static pthread_mutex_t *
+      mutex(ThreadCondition &condition) {
+         return &condition.mutex_;
+      }
+   };
+}
+
 namespace {
+   using ocs::comm::ThreadCondition;
+   using ConditionAccess = ocs::comm::ThreadConditionTestAccess;
 
    /** @brief Wait until a flag is set or a deadline passes
     * @param flag the flag
@@ -76,7 +93,7 @@ namespace {
 
    /** @brief State shared with the thread that waits on the condition */
    struct ConditionWait {
-      cl_thread_condition_t *condition{nullptr}; ///< the condition
+      ThreadCondition::Ptr condition;            ///< the condition
       long sec{0};                               ///< wait time, 0 for a wait without a timeout
       std::atomic<bool> entered{false};          ///< set right before the wait
    };
@@ -91,7 +108,7 @@ namespace {
       pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, nullptr);
       pthread_setcanceltype(PTHREAD_CANCEL_DEFERRED, nullptr);
       wait->entered.store(true);
-      cl_thread_wait_for_thread_condition(wait->condition, wait->sec, 0);
+      wait->condition->wait(wait->sec, 0);
       return nullptr;
    }
 
@@ -106,7 +123,7 @@ namespace {
       wait.sec = sec;
       char text[256];
 
-      bool ok = cl_thread_create_thread_condition(&wait.condition) == CL_RETVAL_OK;
+      bool ok = ThreadCondition::create(&wait.condition) == CL_RETVAL_OK;
       pthread_t thread;
       ok = ok && pthread_create(&thread, nullptr, wait_on_condition, &wait) == 0;
       ok = ok && wait_for(wait.entered, 5000);
@@ -121,9 +138,9 @@ namespace {
 
       int trylock = -1;
       if (ok) {
-         trylock = pthread_mutex_trylock(&wait.condition->thread_mutex_lock);
+         trylock = pthread_mutex_trylock(ConditionAccess::mutex(*wait.condition));
          if (trylock == 0) {
-            pthread_mutex_unlock(&wait.condition->thread_mutex_lock);
+            pthread_mutex_unlock(ConditionAccess::mutex(*wait.condition));
          }
       }
       snprintf(text, sizeof(text), "CANCEL: the mutex of the condition is free after the %s", label);
@@ -135,9 +152,8 @@ namespace {
       // a further waiter is woken by a trigger, which needs the mutex
       bool woken = false;
       if (trylock == 0) {
-         woken = cl_thread_trigger_thread_condition(wait.condition, 0) == CL_RETVAL_OK &&
-                 cl_thread_wait_for_thread_condition(wait.condition, 1, 0) == CL_RETVAL_OK &&
-                 cl_thread_delete_thread_condition(&wait.condition) == CL_RETVAL_OK;
+         woken = wait.condition->trigger(false) == CL_RETVAL_OK && wait.condition->wait(1, 0) == CL_RETVAL_OK &&
+                 ThreadCondition::destroy(&wait.condition) == CL_RETVAL_OK;
       }
       snprintf(text, sizeof(text), "CANCEL: the condition works and is freed after the %s", label);
       CHECK(first_check + 2, text, woken);
@@ -165,7 +181,7 @@ namespace {
 int main(int argc, char *argv[]) {
    const int ret = ocs::module_test::run(argc, argv, {
       {"CLOCK-03", "thread cancelled in a condition wait (CS-3341)",
-       "a thread cancelled in cl_thread_wait_for_thread_condition() leaves the mutex of the condition free",
+       "a thread cancelled in ocs::comm::ThreadCondition::wait() leaves the mutex of the condition free",
        {"let a thread with deferred cancellation wait on a condition, without and with a timeout",
         "cancel and join it", "try the mutex of the condition, trigger, wait and free the condition"},
        "the mutex is free and the condition can be used and freed",

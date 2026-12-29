@@ -111,7 +111,7 @@ sge_listener_terminate() {
       cl_thread_shutdown(pool_thread);
    }
 
-   // @todo CS-982: broadcasting the app_condition of the commlib handle (cl_thread_trigger_thread_condition())
+   // @todo CS-982: broadcasting the app_condition of the commlib handle (ocs::comm::ThreadCondition::trigger())
    //       should let the listener threads leave sge_gdi_get_any_request() at once (untried since the fix of
    //       CS-1735); shutting them down takes more than a second now.
 
