@@ -45,6 +45,12 @@
  *   - TLIST-05 deleting every thread empties the list, which can then be freed;
  *   - TLIST-06 a thread is found by its pthread (runs right after TLIST-02, while both threads live).
  *
+ * CS-3760 step 1 pins what the conversion of the thread layer into classes must keep:
+ *   - TLIST-07 a thread that never calls cl_thread_func_startup() times out after about 6 s, and create_thread()
+ *     cancels and joins it;
+ *   - TLIST-08 the scheduler pattern: the thread takes itself out of the list and frees its settings and the list
+ *     from a cleanup handler while its creator joins a copy of its pthread.
+ *
  * Every thread ends after about 5 s at the latest, so a missed shutdown fails a check instead of hanging.
  */
 
@@ -58,6 +64,7 @@
 #include <vector>
 
 #include <pthread.h>
+#include <unistd.h>
 
 #include "comm/lists/cl_lists.h"
 
@@ -396,6 +403,176 @@ namespace {
       CHECK(43, "the list is empty when it is freed", empty_before);
    }
 
+   // ---------------------------------------------------------------------------------------------------------------
+   // CS-3760 step 1: pins of the thread list before the thread layer is converted into classes
+   // ---------------------------------------------------------------------------------------------------------------
+
+   /** @brief What the thread of TLIST-07 reports back */
+   struct NeverStartedReport {
+      std::atomic<bool> body_ran{false};    ///< the thread body ran
+      std::atomic<bool> cancelled{false};   ///< the thread was cancelled, its cleanup handler ran
+   };
+
+   /** @brief The report of the thread of TLIST-07 */
+   NeverStartedReport never_started;
+
+   /**
+    * @brief Cleanup handler of the thread of TLIST-07
+    * @param arg unused
+    * @return nothing
+    */
+   void
+   mark_never_started_cancelled([[maybe_unused]] void *arg) {
+      never_started.cancelled = true;
+   }
+
+   /**
+    * @brief Thread body of TLIST-07: never calls cl_thread_func_startup() and sleeps at a cancellation point
+    *
+    * A new pthread has cancellation enabled until cl_thread_func_startup(), so the cancel of
+    * ocs::comm::ThreadList::create_thread() ends it in sleep(). Without a cancel it gives up after about 60 s,
+    * so a failing check does not hang the test.
+    *
+    * @param t_conf the thread's settings, unused
+    * @return nullptr
+    */
+   void *
+   never_starting_main([[maybe_unused]] void *t_conf) {
+      pthread_cleanup_push(mark_never_started_cancelled, nullptr);
+         never_started.body_ran = true;
+         for (int i = 0; i < 60; ++i) {
+            sleep(1);
+         }
+      pthread_cleanup_pop(0);
+      return nullptr;
+   }
+
+   /**
+    * @brief TLIST-07: a thread that never announces its startup
+    *
+    * Costs about 6 s: cl_thread_setup() polls the startup 60 times for 100 ms before it gives up, and nothing
+    * shortens that without reaching into the settings.
+    *
+    * @return nothing
+    */
+   void
+   test_start_timeout() {
+      ocs::comm::ThreadList list;
+      cl_thread_settings_t *settings = nullptr;
+      const auto start = std::chrono::steady_clock::now();
+      const int ret = list.create_thread(&settings, "never started", 1, never_starting_main, nullptr, nullptr,
+                                         CL_TT_USER1);
+      const auto elapsed = std::chrono::steady_clock::now() - start;
+      CHECK(61, "a thread that never calls cl_thread_func_startup() fails with CL_RETVAL_THREAD_START_TIMEOUT",
+            ret == CL_RETVAL_THREAD_START_TIMEOUT && never_started.body_ran);
+      CHECK(62, "the creator waits about 6 s for it, not less than 5 s",
+            elapsed >= std::chrono::seconds(5) && elapsed < std::chrono::seconds(30));
+      CHECK(63, "create_thread() cancelled and joined the thread before it returned", never_started.cancelled);
+      CHECK(64, "nothing is handed out and the list stays empty", settings == nullptr && list.size() == 0);
+   }
+
+   /** @brief Rounds of the thread of TLIST-08, 20 ms each, so that it ends by itself after about 30 s */
+   constexpr int SELF_REMOVAL_ROUNDS = 1500;
+
+   /** @brief What the thread of TLIST-08 reports back */
+   struct SelfRemovalReport {
+      std::atomic<int> rounds{0};                          ///< rounds of the thread's loop
+      std::atomic<bool> handler_ran{false};                ///< the self removal handler ran to its end
+      std::atomic<bool> saw_canceled{false};               ///< the handler saw state "c"
+      std::atomic<bool> config_unset{false};               ///< no thread config after cl_thread_unset_thread_config()
+      std::atomic<int> delete_result{CL_RETVAL_UNKNOWN};   ///< result of delete_thread_without_join()
+      std::atomic<bool> list_empty{false};                 ///< the list was empty after the delete
+   };
+
+   /** @brief The report of the thread of TLIST-08 */
+   SelfRemovalReport self_removal;
+
+   /** @brief The list of TLIST-08; the thread frees it from its cleanup handler, as the scheduler frees its pool */
+   ocs::comm::ThreadList *self_removal_list = nullptr;
+
+   /**
+    * @brief Cleanup handler of TLIST-08, after sge_scheduler_cleanup_thread(): the dying thread unsets its thread
+    *        config, takes itself out of the list without join, frees its settings and the list
+    * @param t_conf the settings of the dying thread; freed here, not used afterwards
+    * @return nothing
+    */
+   void
+   self_removal_cleanup(void *t_conf) {
+      auto *config = static_cast<cl_thread_settings_t *>(t_conf);
+      self_removal.saw_canceled = strcmp(cl_thread_get_state(config), "c") == 0;
+      cl_thread_unset_thread_config();
+      self_removal.config_unset = cl_thread_get_thread_config() == nullptr;
+      self_removal.delete_result = self_removal_list->delete_thread_without_join(self_removal_list->first());
+      self_removal.list_empty = self_removal_list->size() == 0;
+      delete self_removal_list;
+      self_removal_list = nullptr;
+      self_removal.handler_ran = true;
+   }
+
+   /**
+    * @brief Thread body of TLIST-08: a cancel loop with the self removal handler around the cancel test
+    *
+    * No handler is pushed around the whole body: once the self removal handler ran, the settings are gone.
+    *
+    * @param t_conf the thread's settings
+    * @return nullptr
+    */
+   void *
+   self_removal_main(void *t_conf) {
+      auto *config = static_cast<cl_thread_settings_t *>(t_conf);
+      cl_thread_func_startup(config);
+      while (self_removal.rounds < SELF_REMOVAL_ROUNDS) {
+         pthread_cleanup_push(self_removal_cleanup, config);
+            cl_thread_func_testcancel(config);
+         pthread_cleanup_pop(0);
+         ++self_removal.rounds;
+         cl_thread_wait_for_event(config, 0, 20 * 1000);
+      }
+      cl_thread_func_cleanup(config);
+      return nullptr;
+   }
+
+   /**
+    * @brief TLIST-08: the scheduler pattern, a thread that removes and frees itself while its creator joins it
+    * @return nothing
+    */
+   void
+   test_self_removal() {
+      self_removal_list = new ocs::comm::ThreadList();
+      cl_thread_settings_t *settings = nullptr;
+      const int ret = self_removal_list->create_thread(&settings, "self removal", 1, self_removal_main, nullptr,
+                                                       nullptr, CL_TT_SCHEDULER);
+      const bool created = ret == CL_RETVAL_OK && settings != nullptr;
+      bool cancelled = false;
+      bool joined = false;
+      void *result = nullptr;
+      if (created) {
+         // copied before the cancel, as sge_scheduler_terminate() does; direct field access, an accessor once the
+         // fields become private in the lifecycle step of CS-3760
+         const pthread_t thread = *(settings->thread_pointer);
+         cancelled = pthread_cancel(thread) == 0;
+         joined = pthread_join(thread, &result) == 0;
+      }
+      CHECK(71, "the thread is created in a list of its own", created);
+      CHECK(72, "its copied pthread is cancelled and joined, it ended by the cancel",
+            cancelled && joined && result == PTHREAD_CANCELED);
+      CHECK(73, "the handler around cl_thread_func_testcancel() ran after the default cleanup function, state \"c\"",
+            self_removal.handler_ran && self_removal.saw_canceled);
+      CHECK(74, "cl_thread_unset_thread_config() in the handler leaves the thread without thread config",
+            self_removal.config_unset);
+      CHECK(75, "the dying thread takes itself out of the list with delete_thread_without_join()",
+            self_removal.delete_result == CL_RETVAL_OK && self_removal.list_empty);
+      CHECK(76, "the dying thread freed the list", self_removal_list == nullptr);
+      if (self_removal_list != nullptr) {
+         // the thread did not free the list; it ended or was never started, and is joined if it ran
+         if (created) {
+            self_removal_list->delete_thread_without_join(settings);
+         }
+         delete self_removal_list;
+         self_removal_list = nullptr;
+      }
+   }
+
 } // namespace
 
 /** @brief Run the scenarios
@@ -441,5 +618,19 @@ main(int argc, char *argv[]) {
        {"delete the first thread until the list is empty", "clean up the list"},
        "two deletes, every thread cleaned up, the list freed and the pointer nullptr",
        {}, {41, 42, 43}, test_delete_all},
+      {"TLIST-07", "thread that never starts (CS-3760)",
+       "cl_thread_setup() gives up on a thread that never calls cl_thread_func_startup() after about 6 s; "
+       "ocs::comm::ThreadList::create_thread() then cancels and joins it, which works because cancellation is still "
+       "enabled before the startup",
+       {"create a thread that sleeps at a cancellation point and never announces its startup"},
+       "CL_RETVAL_THREAD_START_TIMEOUT after 5 to 30 s, the thread was cancelled and joined, the list is empty",
+       {}, {61, 62, 63, 64}, test_start_timeout},
+      {"TLIST-08", "thread that frees itself from its cleanup handler (CS-3760)",
+       "as the scheduler does, a cancelled thread unsets its thread config, removes and frees its settings with "
+       "delete_thread_without_join() and frees the list from its cleanup handler, while the creator joins a copy of "
+       "its pthread",
+       {"create the thread in a list of its own", "copy its pthread, cancel and join it"},
+       "the join succeeds with PTHREAD_CANCELED, the handler ran in state \"c\", removed the thread and freed the list",
+       {}, {71, 72, 73, 74, 75, 76}, test_self_removal},
    });
 }
