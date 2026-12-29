@@ -293,7 +293,7 @@ sge_gdi_add_job(ocs::tom::ElementPtr<ocs::tom::JB> &jep, ocs::tom::ListPtr<ocs::
    uint32_t start;
    uint32_t end;
    uint32_t step;
-   //cl_thread_settings_t *tc = cl_thread_get_thread_config();
+   //ocs::comm::Thread *tc = cl_thread_get_thread_config();
    std::string jsv_thread_name = "jsv_" + std::string(component_get_thread_name())
                                + "_" + std::to_string(component_get_thread_id());
 

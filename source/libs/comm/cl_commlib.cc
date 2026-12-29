@@ -101,7 +101,7 @@
 #define CL_DO_SEND_ACK_AT_COMMLIB_LAYER
 #endif
 
-static void cl_thread_read_write_thread_cleanup_function(cl_thread_settings_t *thread_config);
+static void cl_thread_read_write_thread_cleanup_function(ocs::comm::Thread *thread_config);
 
 static int cl_commlib_delete_handle_threads(cl_com_handle_t *handle);
 
@@ -766,7 +766,7 @@ static int cl_commlib_check_callback_functions() {
     * this is the only chance to be in the application context (thread).
     *
     */
-   cl_thread_settings_t *actual_thread = nullptr;
+   ocs::comm::Thread *actual_thread = nullptr;
    bool is_commlib_thread = false;
 
    switch (cl_com_create_threads) {
@@ -775,7 +775,7 @@ static int cl_commlib_check_callback_functions() {
       default:
          actual_thread = cl_thread_get_thread_config();
          if (actual_thread != nullptr) {
-            if (actual_thread->thread_type == CL_TT_COMMLIB) {
+            if (actual_thread->thread_type == ocs::comm::ThreadType::COMMLIB) {
                DPRINTF_LAYER(COMMD_LAYER, "called by commlib internal thread");
                is_commlib_thread = true;
             }
@@ -883,7 +883,7 @@ void ocs_comm_enable_debug_messages() {
 int cl_com_setup_commlib(cl_thread_mode_t t_mode) {
    DENTER(COMMD_LAYER);
    int ret_val = CL_RETVAL_OK;
-   cl_thread_settings_t *thread_p = nullptr;
+   ocs::comm::Thread *thread_p = nullptr;
    bool duplicate_call = false;
    bool different_thread_mode = false;
    char *help = nullptr;
@@ -1000,7 +1000,7 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode) {
 
                ret_val = cl_com_thread_list->create_thread(&thread_p,
                                                            "trigger_thread", 1, cl_com_trigger_thread, nullptr, nullptr,
-                                                           CL_TT_COMMLIB);
+                                                           ocs::comm::ThreadType::COMMLIB);
                pthread_sigmask(SIG_SETMASK, &old_sigmask, nullptr);
             }
 
@@ -1032,7 +1032,7 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode) {
 int cl_com_cleanup_commlib() {
    DENTER(COMMD_LAYER);
    int ret_val = CL_RETVAL_OK;
-   cl_thread_settings_t *thread_p = nullptr;
+   ocs::comm::Thread *thread_p = nullptr;
 
    /* lock handle list mutex */
    ocs::uti::ScopedMutex handle_list_mutex_lock("cl_com_handle_list_mutex", &cl_com_handle_list_mutex);
@@ -1327,7 +1327,7 @@ int cl_com_update_ssl_configuration(cl_ssl_setup_t *new_config) {
  */
 static int
 ocs_commlib_start_rw_thread(cl_com_handle_t *handle, const char *name, const int id,
-                            void *(*start_routine)(void *), cl_thread_settings_t **thread) {
+                            void *(*start_routine)(void *), ocs::comm::Thread **thread) {
    // out of memory terminates the process (CS-3105)
    std::unique_ptr<cl_com_thread_data_t> thread_data(ocs::uti::create<cl_com_thread_data_t>());
    thread_data->handle = handle;
@@ -1336,7 +1336,7 @@ ocs_commlib_start_rw_thread(cl_com_handle_t *handle, const char *name, const int
    sge_thread_block_all_signals(&old_sigmask);
    const int ret = cl_com_thread_list->create_thread(thread, name, id, start_routine,
                                                      cl_thread_read_write_thread_cleanup_function, thread_data.get(),
-                                                     CL_TT_COMMLIB);
+                                                     ocs::comm::ThreadType::COMMLIB);
    pthread_sigmask(SIG_SETMASK, &old_sigmask, nullptr);
    if (ret == CL_RETVAL_OK || ret == CL_RETVAL_THREAD_START_TIMEOUT) {
       // the thread ran: it frees the data itself, also when it was cancelled after a start timeout
@@ -1783,7 +1783,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
 
             return_value = cl_com_thread_list->create_thread(&(new_handle->service_thread),
                                                              help_buffer, 2, cl_com_handle_service_thread, nullptr,
-                                                             (void *) new_handle, CL_TT_COMMLIB);
+                                                             (void *) new_handle, ocs::comm::ThreadType::COMMLIB);
 
             pthread_sigmask(SIG_SETMASK, &old_sigmask, nullptr);
          }
@@ -1928,7 +1928,7 @@ int cl_commlib_handle_update_ssl_client_context(cl_com_handle_t *handle) {
  * @return CL_RETVAL_OK or the error of the first thread that could not be joined or cleaned up
  */
 static int cl_commlib_delete_handle_threads(cl_com_handle_t *handle) {
-   cl_thread_settings_t *threads[] = {handle->write_thread, handle->read_thread, handle->service_thread};
+   ocs::comm::Thread *threads[] = {handle->write_thread, handle->read_thread, handle->service_thread};
    int ret_val = CL_RETVAL_OK;
 
    // other threads use these pointers, reset them before the threads are shut down
@@ -1937,7 +1937,7 @@ static int cl_commlib_delete_handle_threads(cl_com_handle_t *handle) {
    handle->service_thread = nullptr;
 
    // the joined threads must leave the list, or a later ocs::comm::ThreadList::delete_thread() joins them again
-   std::array<std::unique_ptr<cl_thread_settings_t>, std::size(threads)> owned;
+   std::array<std::unique_ptr<ocs::comm::Thread>, std::size(threads)> owned;
    for (std::size_t i = 0; i < std::size(threads); ++i) {
       if (threads[i] != nullptr) {
          if (cl_com_thread_list != nullptr) {
@@ -1951,12 +1951,12 @@ static int cl_commlib_delete_handle_threads(cl_com_handle_t *handle) {
       }
    }
 
-   for (cl_thread_settings_t *thread : threads) {
+   for (ocs::comm::Thread *thread : threads) {
       if (thread != nullptr) {
          cl_thread_shutdown(thread);
       }
    }
-   for (cl_thread_settings_t *thread : threads) {
+   for (ocs::comm::Thread *thread : threads) {
       if (thread != nullptr) {
          int ret = cl_thread_join(thread);
          if (ret != CL_RETVAL_OK) {
@@ -1969,7 +1969,7 @@ static int cl_commlib_delete_handle_threads(cl_com_handle_t *handle) {
    }
 
    // all handle threads have terminated, none of them can trigger another one any more
-   for (std::unique_ptr<cl_thread_settings_t> &thread : owned) {
+   for (std::unique_ptr<ocs::comm::Thread> &thread : owned) {
       if (thread != nullptr) {
          int ret = cl_thread_cleanup(thread.get());
          if (ret != CL_RETVAL_OK) {
@@ -7334,14 +7334,14 @@ int cl_commlib_get_connect_time(cl_com_handle_t *handle,
 
 /** @brief Main function of the commlib trigger thread, which does the periodic work such as the host list refresh
  *
- * @param t_conf the cl_thread_settings_t of the thread
+ * @param t_conf the ocs::comm::Thread of the thread
  * @return nullptr
  */
 static void *cl_com_trigger_thread(void *t_conf) {
    int ret_val = CL_RETVAL_OK;
    int do_exit = 0;
-   /* get pointer to cl_thread_settings_t struct */
-   cl_thread_settings_t *thread_config = (cl_thread_settings_t *) t_conf;
+   /* get pointer to ocs::comm::Thread struct */
+   ocs::comm::Thread *thread_config = (ocs::comm::Thread *) t_conf;
 
    /* set thread config data */
    if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
@@ -7395,7 +7395,7 @@ static void *cl_com_trigger_thread(void *t_conf) {
  * the next event. In debug builds (CL_DO_COMMLIB_DEBUG) the thread list is locked by a scoped guard while it is
  * checked for threads that did not reach a cancellation point for 15 seconds.
  *
- * @param t_conf the cl_thread_settings_t of the thread
+ * @param t_conf the ocs::comm::Thread of the thread
  * @return nullptr
  */
 static void *cl_com_handle_service_thread(void *t_conf) {
@@ -7404,8 +7404,8 @@ static void *cl_com_handle_service_thread(void *t_conf) {
    cl_com_handle_t *handle = nullptr;
 
 
-   /* get pointer to cl_thread_settings_t struct */
-   cl_thread_settings_t *thread_config = (cl_thread_settings_t *) t_conf;
+   /* get pointer to ocs::comm::Thread struct */
+   ocs::comm::Thread *thread_config = (ocs::comm::Thread *) t_conf;
 
    /* set thread config data */
    if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
@@ -7434,7 +7434,7 @@ static void *cl_com_handle_service_thread(void *t_conf) {
          gettimeofday(&now,nullptr);
 
          // under the list mutex, so that no thread is freed while it is looked at
-         cl_com_thread_list->for_each([&now](const cl_thread_settings_t &thread) {
+         cl_com_thread_list->for_each([&now](const ocs::comm::Thread &thread) {
             if (thread.thread_last_cancel_test_time.tv_sec + 15 < now.tv_sec) {
                DPRINTF_LAYER(COMMD_LAYER, "POSSIBLE DEADLOCK DETECTED (thread_list) => %s", thread.thread_name.c_str());
             }
@@ -7480,7 +7480,7 @@ static void *cl_com_handle_service_thread(void *t_conf) {
  *                      cl_com_create_handle(), or nullptr once released
  * @return nothing
  */
-static void cl_thread_read_write_thread_cleanup_function(cl_thread_settings_t *thread_config) {
+static void cl_thread_read_write_thread_cleanup_function(ocs::comm::Thread *thread_config) {
    if (thread_config != nullptr) {
       if (thread_config->thread_user_data != nullptr) {
          auto *thread_data = static_cast<cl_com_thread_data_t *>(thread_config->thread_user_data);
@@ -7498,7 +7498,7 @@ static void cl_thread_read_write_thread_cleanup_function(cl_thread_settings_t *t
  * Flushes the send message queue, polls the connections for reading and reads them. The send message queue and
  * the connection list are locked by scoped guards, each only during its part of a loop round.
  *
- * @param t_conf the cl_thread_settings_t of the thread
+ * @param t_conf the ocs::comm::Thread of the thread
  * @return nullptr
  */
 static void *cl_com_handle_read_thread(void *t_conf) {
@@ -7513,8 +7513,8 @@ static void *cl_com_handle_read_thread(void *t_conf) {
    cl_com_thread_data_t *thread_data = nullptr;
    ocs::comm::ConnectionPoll *connection_poll = nullptr;
 
-   /* get pointer to cl_thread_settings_t struct */
-   cl_thread_settings_t *thread_config = (cl_thread_settings_t *) t_conf;
+   /* get pointer to ocs::comm::Thread struct */
+   ocs::comm::Thread *thread_config = (ocs::comm::Thread *) t_conf;
 
    /* get handle from thread_config */
    thread_data = (cl_com_thread_data_t *) thread_config->thread_user_data;
@@ -7900,7 +7900,7 @@ static int cl_com_handle_ccm_process(cl_com_connection_t *connection) {
  * Flushes the send message queue, polls the connections for writing and writes them. The send message queue and
  * the connection list are locked by scoped guards, each only during its part of a loop round.
  *
- * @param t_conf the cl_thread_settings_t of the thread
+ * @param t_conf the ocs::comm::Thread of the thread
  * @return nullptr
  */
 static void *cl_com_handle_write_thread(void *t_conf) {
@@ -7914,8 +7914,8 @@ static void *cl_com_handle_write_thread(void *t_conf) {
    cl_com_thread_data_t *thread_data = nullptr;
    ocs::comm::ConnectionPoll *connection_poll = nullptr;
 
-   /* get pointer to cl_thread_settings_t struct */
-   cl_thread_settings_t *thread_config = (cl_thread_settings_t *) t_conf;
+   /* get pointer to ocs::comm::Thread struct */
+   ocs::comm::Thread *thread_config = (ocs::comm::Thread *) t_conf;
 
    /* get handle from thread_config */
    thread_data = (cl_com_thread_data_t *) thread_config->thread_user_data;

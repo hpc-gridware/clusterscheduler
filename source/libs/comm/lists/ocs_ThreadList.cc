@@ -30,7 +30,7 @@ namespace ocs::comm {
    ThreadList::~ThreadList() {
       if (!entries_.empty()) {
          ERROR("commlib: thread list is not empty, threads left: %d", static_cast<int>(entries_.size()));
-         for (std::unique_ptr<cl_thread_settings_t> &entry : entries_) {
+         for (std::unique_ptr<Thread> &entry : entries_) {
             // NOLINTNEXTLINE(bugprone-unused-return-value): a thread still in the list may run, keep its settings
             entry.release();
          }
@@ -38,15 +38,15 @@ namespace ocs::comm {
    }
 
    ThreadList::Entries::iterator
-   ThreadList::find_locked(const cl_thread_settings_t *thread) {
+   ThreadList::find_locked(const Thread *thread) {
       return std::find_if(entries_.begin(), entries_.end(),
-                          [thread](const std::unique_ptr<cl_thread_settings_t> &entry) {
+                          [thread](const std::unique_ptr<Thread> &entry) {
                              return entry.get() == thread;
                           });
    }
 
    int
-   ThreadList::finish_thread(std::unique_ptr<cl_thread_settings_t> thread, const bool join) {
+   ThreadList::finish_thread(std::unique_ptr<Thread> thread, const bool join) {
       int ret_val = CL_RETVAL_OK;
       if (join) {
          ret_val = cl_thread_shutdown(thread.get());
@@ -60,15 +60,15 @@ namespace ocs::comm {
    }
 
    int
-   ThreadList::create_thread(cl_thread_settings_t **new_thread, const char *name, const int id,
-                             void *(*start_routine)(void *), const cl_thread_cleanup_func_t cleanup_func,
-                             void *user_data, const cl_thread_type_t thread_type) {
+   ThreadList::create_thread(Thread **new_thread, const char *name, const int id,
+                             void *(*start_routine)(void *), const ThreadCleanupFunc cleanup_func,
+                             void *user_data, const ThreadType thread_type) {
       if (start_routine == nullptr || name == nullptr || new_thread == nullptr) {
          return CL_RETVAL_PARAMS;
       }
       *new_thread = nullptr;
 
-      auto thread = std::make_unique<cl_thread_settings_t>();
+      auto thread = std::make_unique<Thread>();
       const int ret_val =
               cl_thread_setup(thread.get(), name, id, start_routine, cleanup_func, user_data, thread_type);
       if (ret_val != CL_RETVAL_OK) {
@@ -85,11 +85,11 @@ namespace ocs::comm {
    }
 
    int
-   ThreadList::delete_thread(cl_thread_settings_t *thread) {
+   ThreadList::delete_thread(Thread *thread) {
       if (thread == nullptr) {
          return CL_RETVAL_PARAMS;
       }
-      std::unique_ptr<cl_thread_settings_t> removed = remove(thread);
+      std::unique_ptr<Thread> removed = remove(thread);
       if (removed == nullptr) {
          return CL_RETVAL_THREAD_NOT_FOUND;
       }
@@ -97,11 +97,11 @@ namespace ocs::comm {
    }
 
    int
-   ThreadList::delete_thread_without_join(cl_thread_settings_t *thread) {
+   ThreadList::delete_thread_without_join(Thread *thread) {
       if (thread == nullptr) {
          return CL_RETVAL_PARAMS;
       }
-      std::unique_ptr<cl_thread_settings_t> removed = remove(thread);
+      std::unique_ptr<Thread> removed = remove(thread);
       if (removed == nullptr) {
          return CL_RETVAL_THREAD_NOT_FOUND;
       }
@@ -110,11 +110,11 @@ namespace ocs::comm {
 
    int
    ThreadList::delete_thread_by_id(const int id) {
-      std::unique_ptr<cl_thread_settings_t> removed;
+      std::unique_ptr<Thread> removed;
       {
          std::lock_guard<std::mutex> lock(mutex_);
          const auto found = std::find_if(entries_.begin(), entries_.end(),
-                                         [id](const std::unique_ptr<cl_thread_settings_t> &entry) {
+                                         [id](const std::unique_ptr<Thread> &entry) {
                                             return entry->thread_id == id;
                                          });
          if (found == entries_.end()) {
@@ -126,22 +126,22 @@ namespace ocs::comm {
       return finish_thread(std::move(removed), true);
    }
 
-   std::unique_ptr<cl_thread_settings_t>
-   ThreadList::remove(const cl_thread_settings_t *thread) {
+   std::unique_ptr<Thread>
+   ThreadList::remove(const Thread *thread) {
       std::lock_guard<std::mutex> lock(mutex_);
       const auto found = find_locked(thread);
       if (found == entries_.end()) {
          return nullptr;
       }
-      std::unique_ptr<cl_thread_settings_t> removed = std::move(*found);
+      std::unique_ptr<Thread> removed = std::move(*found);
       entries_.erase(found);
       return removed;
    }
 
-   cl_thread_settings_t *
+   Thread *
    ThreadList::find_by_id(const int id) const {
       std::lock_guard<std::mutex> lock(mutex_);
-      for (const std::unique_ptr<cl_thread_settings_t> &entry : entries_) {
+      for (const std::unique_ptr<Thread> &entry : entries_) {
          if (entry->thread_id == id) {
             return entry.get();
          }
@@ -149,13 +149,13 @@ namespace ocs::comm {
       return nullptr;
    }
 
-   cl_thread_settings_t *
+   Thread *
    ThreadList::find_by_name(const char *name) const {
       if (name == nullptr) {
          return nullptr;
       }
       std::lock_guard<std::mutex> lock(mutex_);
-      for (const std::unique_ptr<cl_thread_settings_t> &entry : entries_) {
+      for (const std::unique_ptr<Thread> &entry : entries_) {
          if (entry->thread_name == name) {
             return entry.get();
          }
@@ -163,13 +163,13 @@ namespace ocs::comm {
       return nullptr;
    }
 
-   cl_thread_settings_t *
+   Thread *
    ThreadList::find_by_self(const pthread_t *thread) const {
       if (thread == nullptr) {
          return nullptr;
       }
       std::lock_guard<std::mutex> lock(mutex_);
-      for (const std::unique_ptr<cl_thread_settings_t> &entry : entries_) {
+      for (const std::unique_ptr<Thread> &entry : entries_) {
          const pthread_t *const candidate = entry->thread_pointer.get();
          if (candidate != nullptr && pthread_equal(*candidate, *thread) != 0) {
             return entry.get();
@@ -178,27 +178,27 @@ namespace ocs::comm {
       return nullptr;
    }
 
-   cl_thread_settings_t *
+   Thread *
    ThreadList::first() const {
       std::lock_guard<std::mutex> lock(mutex_);
       return entries_.empty() ? nullptr : entries_.front().get();
    }
 
-   std::vector<cl_thread_settings_t *>
+   std::vector<Thread *>
    ThreadList::threads() const {
       std::lock_guard<std::mutex> lock(mutex_);
-      std::vector<cl_thread_settings_t *> result;
+      std::vector<Thread *> result;
       result.reserve(entries_.size());
-      for (const std::unique_ptr<cl_thread_settings_t> &entry : entries_) {
+      for (const std::unique_ptr<Thread> &entry : entries_) {
          result.push_back(entry.get());
       }
       return result;
    }
 
    void
-   ThreadList::for_each(const std::function<void(const cl_thread_settings_t &)> &fn) const {
+   ThreadList::for_each(const std::function<void(const Thread &)> &fn) const {
       std::lock_guard<std::mutex> lock(mutex_);
-      for (const std::unique_ptr<cl_thread_settings_t> &entry : entries_) {
+      for (const std::unique_ptr<Thread> &entry : entries_) {
          fn(*entry);
       }
    }

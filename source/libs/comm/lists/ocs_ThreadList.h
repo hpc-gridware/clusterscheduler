@@ -47,7 +47,7 @@ namespace ocs::comm {
     * so a thread may look itself or others up in the list while it starts or ends.
     */
    class ThreadList {
-      using Entries = std::list<std::unique_ptr<cl_thread_settings_t>>;
+      using Entries = std::list<std::unique_ptr<Thread>>;
 
       mutable std::mutex mutex_;   ///< guards entries_
       Entries entries_;            ///< the threads, in the order they were added
@@ -57,7 +57,7 @@ namespace ocs::comm {
        * @param thread the settings of the thread
        * @return the entry, or entries_.end()
        */
-      Entries::iterator find_locked(const cl_thread_settings_t *thread);
+      Entries::iterator find_locked(const Thread *thread);
 
       /**
        * @brief Shut a thread down, wait for it and free it
@@ -65,7 +65,7 @@ namespace ocs::comm {
        * @param join whether to shut the thread down and wait for its end; without, it is only cleaned up
        * @return #CL_RETVAL_OK, else the first error of shutdown, join and cleanup
        */
-      static int finish_thread(std::unique_ptr<cl_thread_settings_t> thread, bool join);
+      static int finish_thread(std::unique_ptr<Thread> thread, bool join);
 
    public:
       ThreadList() = default;
@@ -95,9 +95,9 @@ namespace ocs::comm {
        * @param thread_type what kind of thread it is
        * @return #CL_RETVAL_OK, #CL_RETVAL_PARAMS, or the error of cl_thread_setup()
        */
-      int create_thread(cl_thread_settings_t **new_thread, const char *name, int id,
-                        void *(*start_routine)(void *), cl_thread_cleanup_func_t cleanup_func, void *user_data,
-                        cl_thread_type_t thread_type);
+      int create_thread(Thread **new_thread, const char *name, int id,
+                        void *(*start_routine)(void *), ThreadCleanupFunc cleanup_func, void *user_data,
+                        ThreadType thread_type);
 
       /**
        * @brief Take a thread out of the list, shut it down, wait for it and free it
@@ -105,7 +105,7 @@ namespace ocs::comm {
        * @return #CL_RETVAL_OK, #CL_RETVAL_PARAMS for nullptr, #CL_RETVAL_THREAD_NOT_FOUND, or the first error of
        *         shutdown, join and cleanup
        */
-      int delete_thread(cl_thread_settings_t *thread);
+      int delete_thread(Thread *thread);
 
       /**
        * @brief Take a thread out of the list and free it without shutting it down or waiting for it
@@ -116,7 +116,7 @@ namespace ocs::comm {
        * @param thread the thread
        * @return #CL_RETVAL_OK, #CL_RETVAL_PARAMS for nullptr, #CL_RETVAL_THREAD_NOT_FOUND, or the error of cleanup
        */
-      int delete_thread_without_join(cl_thread_settings_t *thread);
+      int delete_thread_without_join(Thread *thread);
 
       /**
        * @brief Take the thread with an id out of the list, shut it down, wait for it and free it
@@ -134,40 +134,40 @@ namespace ocs::comm {
        * @param thread the thread
        * @return the settings, nullptr if the thread is not in the list
        */
-      std::unique_ptr<cl_thread_settings_t> remove(const cl_thread_settings_t *thread);
+      std::unique_ptr<Thread> remove(const Thread *thread);
 
       /**
        * @brief Find a thread by its id
        * @param id the thread id
        * @return the settings, valid while the thread is in the list, or nullptr
        */
-      [[nodiscard]] cl_thread_settings_t *find_by_id(int id) const;
+      [[nodiscard]] Thread *find_by_id(int id) const;
 
       /**
        * @brief Find a thread by its name
        * @param name the thread name, may be nullptr
        * @return the settings, valid while the thread is in the list, or nullptr
        */
-      [[nodiscard]] cl_thread_settings_t *find_by_name(const char *name) const;
+      [[nodiscard]] Thread *find_by_name(const char *name) const;
 
       /**
        * @brief Find a thread by its pthread
        * @param thread the pthread, may be nullptr
        * @return the settings, valid while the thread is in the list, or nullptr
        */
-      [[nodiscard]] cl_thread_settings_t *find_by_self(const pthread_t *thread) const;
+      [[nodiscard]] Thread *find_by_self(const pthread_t *thread) const;
 
       /**
        * @brief The first thread of the list
        * @return the settings, valid while the thread is in the list, or nullptr for an empty list
        */
-      [[nodiscard]] cl_thread_settings_t *first() const;
+      [[nodiscard]] Thread *first() const;
 
       /**
        * @brief The threads of the list, in order
        * @return the settings, each valid while its thread is in the list
        */
-      [[nodiscard]] std::vector<cl_thread_settings_t *> threads() const;
+      [[nodiscard]] std::vector<Thread *> threads() const;
 
       /**
        * @brief Call a function for each thread under the list mutex, so that no thread can be deleted meanwhile
@@ -177,7 +177,7 @@ namespace ocs::comm {
        * @param fn called with the settings of each thread, in order
        * @return nothing
        */
-      void for_each(const std::function<void(const cl_thread_settings_t &)> &fn) const;
+      void for_each(const std::function<void(const Thread &)> &fn) const;
 
       /**
        * @brief Number of threads

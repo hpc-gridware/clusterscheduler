@@ -54,7 +54,7 @@ add_active_threads(const ocs::comm::ThreadList *threads, const ocs::tom::List<oc
    if (threads == nullptr) {
       DRETURN_VOID;
    }
-   const std::vector<cl_thread_settings_t *> pool = threads->threads();
+   const std::vector<ocs::comm::Thread *> pool = threads->threads();
    if (pool.empty()) {
       DRETURN_VOID;
    }

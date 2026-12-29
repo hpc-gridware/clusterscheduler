@@ -140,8 +140,8 @@ void sighandler_client(
  * @return 0 on success, 1 on a usage error or failure
  */
 extern int main(int argc, char **argv) {
-   cl_thread_settings_t *thread_p = nullptr;
-   cl_thread_settings_t *dummy_thread_p = nullptr;
+   ocs::comm::Thread *thread_p = nullptr;
+   ocs::comm::Thread *dummy_thread_p = nullptr;
    struct sigaction sa;
    struct timeval now;
    struct timeval last;
@@ -192,13 +192,13 @@ extern int main(int argc, char **argv) {
    printf("create application threads ...\n");
    thread_list = new ocs::comm::ThreadList();
    thread_list->create_thread(&dummy_thread_p, "message_thread_1", 100,
-                              my_message_thread, nullptr, nullptr, CL_TT_USER1);
+                              my_message_thread, nullptr, nullptr, ocs::comm::ThreadType::USER1);
 #if 1
    thread_list->create_thread(&dummy_thread_p, "message_thread_2", 101,
-                              my_message_thread, nullptr, nullptr, CL_TT_USER1);
+                              my_message_thread, nullptr, nullptr, ocs::comm::ThreadType::USER1);
 #endif
    thread_list->create_thread(&dummy_thread_p, "event_thread", 3, my_event_thread,
-                              nullptr, nullptr, CL_TT_USER1);
+                              nullptr, nullptr, ocs::comm::ThreadType::USER1);
 
    gettimeofday(&last, nullptr);
    usec_last = (last.tv_sec * 1000000.0) + last.tv_usec;
@@ -284,8 +284,8 @@ extern int main(int argc, char **argv) {
 
 void *my_message_thread(void *t_conf) {
    int do_exit = 0;
-   /* get pointer to cl_thread_settings_t struct */
-   cl_thread_settings_t *thread_config = (cl_thread_settings_t *) t_conf;
+   /* get pointer to ocs::comm::Thread struct */
+   ocs::comm::Thread *thread_config = (ocs::comm::Thread *) t_conf;
 
    /* set thread config data */
    if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
@@ -361,8 +361,8 @@ void *my_message_thread(void *t_conf) {
 
 void *my_event_thread(void *t_conf) {
    int do_exit = 0;
-   /* get pointer to cl_thread_settings_t struct */
-   cl_thread_settings_t *thread_config = (cl_thread_settings_t *) t_conf;
+   /* get pointer to ocs::comm::Thread struct */
+   ocs::comm::Thread *thread_config = (ocs::comm::Thread *) t_conf;
 
    /* set thread config data */
    if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {

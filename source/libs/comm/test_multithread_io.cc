@@ -97,8 +97,8 @@ void sighandler_client(
  * @return 0 on success, 1 on failure
  */
 extern int main() {
-   cl_thread_settings_t *thread_p = nullptr;
-   cl_thread_settings_t *dummy_thread_p = nullptr;
+   ocs::comm::Thread *thread_p = nullptr;
+   ocs::comm::Thread *dummy_thread_p = nullptr;
    struct sigaction sa;
 
 
@@ -128,16 +128,16 @@ extern int main() {
 
    /* setup first thread */
    thread_list->create_thread(&dummy_thread_p, "1st thread", 1, my_multi_thread,
-                              nullptr, nullptr, CL_TT_USER1);
+                              nullptr, nullptr, ocs::comm::ThreadType::USER1);
 
 #if 1
    /* setup second thread */
    thread_list->create_thread(&dummy_thread_p, "2nd thread", 2, my_multi_thread,
-                              nullptr, nullptr, CL_TT_USER1);
+                              nullptr, nullptr, ocs::comm::ThreadType::USER1);
 
    /* setup third thread */
    thread_list->create_thread(&dummy_thread_p, "3nd thread", 3,
-                              my_multi_read_thread, nullptr, nullptr, CL_TT_USER1);
+                              my_multi_read_thread, nullptr, nullptr, ocs::comm::ThreadType::USER1);
 #endif
 
    while (do_shutdown == 0) {
@@ -195,13 +195,13 @@ extern int main() {
 }
 
 /** @brief Sender thread: sends a short text message to the test server until the thread is told to exit
- * @param t_conf the cl_thread_settings_t of the thread
+ * @param t_conf the ocs::comm::Thread of the thread
  * @return nullptr
  */
 void *my_multi_thread(void *t_conf) {
    int do_exit = 0;
-   /* get pointer to cl_thread_settings_t struct */
-   cl_thread_settings_t *thread_config = (cl_thread_settings_t *) t_conf;
+   /* get pointer to ocs::comm::Thread struct */
+   ocs::comm::Thread *thread_config = (ocs::comm::Thread *) t_conf;
 
    /* set thread config data */
    if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
@@ -244,8 +244,8 @@ void *my_multi_thread(void *t_conf) {
 
 void *my_multi_read_thread(void *t_conf) {
    int do_exit = 0;
-   /* get pointer to cl_thread_settings_t struct */
-   cl_thread_settings_t *thread_config = (cl_thread_settings_t *) t_conf;
+   /* get pointer to ocs::comm::Thread struct */
+   ocs::comm::Thread *thread_config = (ocs::comm::Thread *) t_conf;
 
    /* set thread config data */
    if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {

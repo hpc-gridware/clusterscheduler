@@ -99,9 +99,10 @@ sge_event_master_initialize() {
    DPRINTF("event master functionality has been initialized\n");
 
    Main_Control.event_master_thread_pool = new ocs::comm::ThreadList();
-   cl_thread_settings_t *dummy_thread_p = nullptr;
+   ocs::comm::Thread *dummy_thread_p = nullptr;
    Main_Control.event_master_thread_pool->create_thread(&dummy_thread_p, to_cstr(EVENT_MASTER_THREAD), 0,
-                                                        sge_event_master_main, nullptr, nullptr, CL_TT_EVENT_MASTER);
+                                                        sge_event_master_main, nullptr, nullptr,
+                                                        ocs::comm::ThreadType::EVENT_MASTER);
    DRETURN_VOID;
 }
 
@@ -115,14 +116,14 @@ sge_event_master_terminate() {
     * trigger pthread_cancel for each thread so that further
     * shutdown process will be faster
     */
-   for (cl_thread_settings_t *pool_thread : Main_Control.event_master_thread_pool->threads()) {
+   for (ocs::comm::Thread *pool_thread : Main_Control.event_master_thread_pool->threads()) {
       cl_thread_shutdown(pool_thread);
    }
 
    // wakeup event master thread
    sge_event_master_flush_requests(true);
 
-   cl_thread_settings_t *thread = Main_Control.event_master_thread_pool->first();
+   ocs::comm::Thread *thread = Main_Control.event_master_thread_pool->first();
    while (thread != nullptr) {
       DPRINTF(SFN " gets canceled\n", thread->thread_name.c_str());
       Main_Control.event_master_thread_pool->delete_thread(thread);
@@ -143,7 +144,7 @@ sge_event_master_terminate() {
 sge_event_master_main(void *arg) {
    DENTER(TOP_LAYER);
 
-   auto *thread_config = static_cast<cl_thread_settings_t *>(arg);
+   auto *thread_config = static_cast<ocs::comm::Thread *>(arg);
    monitoring_t monitor;
    monitoring_t *p_monitor = &monitor;
    uint64_t next_prof_output = 0;

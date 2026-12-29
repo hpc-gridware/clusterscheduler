@@ -583,9 +583,9 @@ struct cl_com_handle_t {
    ocs::comm::ThreadCondition::Ptr app_condition;
    ocs::comm::ThreadCondition::Ptr read_condition;    ///< Wakes the read thread
    ocs::comm::ThreadCondition::Ptr write_condition;   ///< Wakes the write thread
-   cl_thread_settings_t *service_thread;    ///< Accepts connections and does the periodic housekeeping
-   cl_thread_settings_t *read_thread;       ///< Reads from connections
-   cl_thread_settings_t *write_thread;      ///< Writes to connections
+   ocs::comm::Thread *service_thread;    ///< Accepts connections and does the periodic housekeeping
+   ocs::comm::Thread *read_thread;       ///< Reads from connections
+   ocs::comm::Thread *write_thread;      ///< Writes to connections
    /** @} */
 
    pthread_mutex_t messages_ready_mutex;    ///< Guards #messages_ready_for_read

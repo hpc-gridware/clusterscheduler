@@ -70,11 +70,11 @@ void
 sge_signaler_initialize() {
    DENTER(TOP_LAYER);
 
-   cl_thread_settings_t *dummy_thread_p = nullptr;
+   ocs::comm::Thread *dummy_thread_p = nullptr;
 
    Main_Control.signal_thread_pool = new ocs::comm::ThreadList();
    Main_Control.signal_thread_pool->create_thread(&dummy_thread_p, to_cstr(SIGNAL_THREAD), 0,
-                                                  sge_signaler_main, nullptr, nullptr, CL_TT_SIGNALER);
+                                                  sge_signaler_main, nullptr, nullptr, ocs::comm::ThreadType::SIGNALER);
    DRETURN_VOID;
 }
 
@@ -85,7 +85,7 @@ void
 sge_signaler_initiate_termination() {
    DENTER(TOP_LAYER);
 
-   cl_thread_settings_t *thread = Main_Control.signal_thread_pool->first();
+   ocs::comm::Thread *thread = Main_Control.signal_thread_pool->first();
    if (thread != nullptr) {
       pthread_kill(*(thread->thread_pointer), SIGINT);
       DPRINTF("send SIGINT to " SFN "\n", thread->thread_name.c_str());
@@ -100,7 +100,7 @@ void
 sge_signaler_terminate() {
    DENTER(TOP_LAYER);
 
-   cl_thread_settings_t *thread = Main_Control.signal_thread_pool->first();
+   ocs::comm::Thread *thread = Main_Control.signal_thread_pool->first();
    if (thread != nullptr) {
       DPRINTF("getting canceled\n");
       Main_Control.signal_thread_pool->delete_thread(thread);
@@ -130,7 +130,7 @@ void *
 sge_signaler_main(void *arg) {
    DENTER(TOP_LAYER);
 
-   auto *thread_config = (cl_thread_settings_t *) arg;
+   auto *thread_config = (ocs::comm::Thread *) arg;
    bool is_continue = true;
    sigset_t sig_set;
    int sig_num;

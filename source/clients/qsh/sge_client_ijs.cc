@@ -768,7 +768,7 @@ static bool client_may_read_stdin() {
  * When the keepalive gives up, it restores the terminal, sets g_keepalive_timeout
  * and ends the session like a `~.` disconnect (CS-3237).
  *
- * @param t_conf Pointer to cl_thread_settings_t struct of the thread.
+ * @param t_conf Pointer to ocs::comm::Thread struct of the thread.
  * @return Always nullptr.
  * @note MT-NOTE: MT-safe.
  */
@@ -781,7 +781,7 @@ void *tty_to_commlib(void *t_conf) {
    // the terminal input of one round for suspend_handler(); kept across rounds so its capacity is reused
    std::string dbuf;
 
-   cl_thread_func_startup(static_cast<cl_thread_settings_t *>(t_conf));
+   cl_thread_func_startup(static_cast<ocs::comm::Thread *>(t_conf));
 
    /*
     * allocate working buffer
@@ -873,7 +873,7 @@ void *tty_to_commlib(void *t_conf) {
       int ret = select(fd_max + 1, &read_fds, &write_fds, nullptr, &timeout);
       DPRINTF("tty_to_commlib: select returned %d\n", ret);
 
-      cl_thread_func_testcancel(static_cast<cl_thread_settings_t *>(t_conf));
+      cl_thread_func_testcancel(static_cast<ocs::comm::Thread *>(t_conf));
 
       // Check for window changed events and send them to the client - but only if a client is connected.
       if (g_client_connected) {
@@ -1118,7 +1118,7 @@ void *tty_to_commlib(void *t_conf) {
    }
 
    /* clean up */
-   cl_thread_func_cleanup(static_cast<cl_thread_settings_t *>(t_conf));
+   cl_thread_func_cleanup(static_cast<ocs::comm::Thread *>(t_conf));
 
    DPRINTF("tty_to_commlib: exiting tty_to_commlib thread!\n");
    DRETURN(nullptr);
@@ -1136,7 +1136,7 @@ void *tty_to_commlib(void *t_conf) {
  * X11_CLOSE_MSG it shuts the corresponding X11 connection down, tty_to_commlib
  * then closes it (CS-3404).
  *
- * @param t_conf Pointer to cl_thread_settings_t struct of the thread.
+ * @param t_conf Pointer to ocs::comm::Thread struct of the thread.
  * @return Always nullptr.
  * @note MT-NOTE: MT-safe.
  */
@@ -1147,7 +1147,7 @@ void *commlib_to_tty(void *t_conf) {
    std::string          err_msg;
    int                  ret = 0, do_exit = 0;
 
-   cl_thread_func_startup(static_cast<cl_thread_settings_t *>(t_conf));
+   cl_thread_func_startup(static_cast<ocs::comm::Thread *>(t_conf));
 
    while (do_exit == 0) {
       // Wait for a message. The wait is not unbounded: comm_open_connection() sets the synchronous receive
@@ -1171,7 +1171,7 @@ void *commlib_to_tty(void *t_conf) {
       }
       DPRINTF("commlib_to_tty: received a message\n");
 
-      cl_thread_func_testcancel(static_cast<cl_thread_settings_t *>(t_conf));
+      cl_thread_func_testcancel(static_cast<ocs::comm::Thread *>(t_conf));
 
       // exit if tty_to_commlib triggered an escape disconnect
       if (g_escape_disconnect) {
@@ -1471,7 +1471,7 @@ void *commlib_to_tty(void *t_conf) {
       comm_free_message(&recv_mess, err_msg);
    }
 
-   cl_thread_func_cleanup(static_cast<cl_thread_settings_t *>(t_conf));
+   cl_thread_func_cleanup(static_cast<ocs::comm::Thread *>(t_conf));
    DPRINTF("commlib_to_tty: exiting commlib_to_tty thread!\n");
    DRETURN(nullptr);
 }
@@ -1517,8 +1517,8 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
    DENTER(TOP_LAYER);
 
    int               ret = 0, ret_val = 0;
-   cl_thread_settings_t *pthread_tty_to_commlib = nullptr;
-   cl_thread_settings_t *pthread_commlib_to_tty = nullptr;
+   ocs::comm::Thread *pthread_tty_to_commlib = nullptr;
+   ocs::comm::Thread *pthread_commlib_to_tty = nullptr;
    std::unique_ptr<ocs::comm::ThreadList> thread_lib_handle;
 
    if (handle == nullptr || p_exit_status == nullptr || remote_host == nullptr) {
@@ -1626,7 +1626,7 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
    DPRINTF("creating worker threads\n");
    DPRINTF("creating tty_to_commlib thread\n");
    ret = thread_lib_handle->create_thread(&pthread_tty_to_commlib, "tty_to_commlib thread", 1, tty_to_commlib,
-                                          nullptr, nullptr, CL_TT_IJS);
+                                          nullptr, nullptr, ocs::comm::ThreadType::IJS);
    if (ret != CL_RETVAL_OK) {
       err_msg.clear();
       ocs::uti::sprintf_append(err_msg, "can't create tty_to_commlib thread: %s",
@@ -1637,7 +1637,7 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
 
    DPRINTF("creating commlib_to_tty thread\n");
    ret = thread_lib_handle->create_thread(&pthread_commlib_to_tty, "commlib_to_tty thread", 1, commlib_to_tty,
-                                          nullptr, nullptr, CL_TT_IJS);
+                                          nullptr, nullptr, ocs::comm::ThreadType::IJS);
    if (ret != CL_RETVAL_OK) {
       err_msg.clear();
       ocs::uti::sprintf_append(err_msg, "can't create commlib_to_tty thread: %s",

@@ -46,7 +46,9 @@
 #include <string>
 #include <vector>
 
-struct cl_thread_settings_t;      ///< Forward declaration, see `cl_thread.h`
+namespace ocs::comm {
+   struct Thread;   ///< Forward declaration, see `ocs_Thread.h`
+}
 
 /* THREAD_LIST: ocs::comm::ThreadList since CS-3262 step 8i, see ocs_ThreadList.h */
 

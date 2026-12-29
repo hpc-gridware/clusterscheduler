@@ -583,7 +583,7 @@ void
 sge_timer_initialize(monitoring_t *monitor) {
    DENTER(TOP_LAYER);
 
-   cl_thread_settings_t *dummy_thread_p = nullptr;
+   ocs::comm::Thread *dummy_thread_p = nullptr;
    ocs::tom::ListPtr<ocs::tom::AN> answer_list;
 
    te_init();
@@ -616,7 +616,7 @@ sge_timer_initialize(monitoring_t *monitor) {
 
    Main_Control.timer_thread_pool = new ocs::comm::ThreadList();
    Main_Control.timer_thread_pool->create_thread(&dummy_thread_p, to_cstr(TIMER_THREAD), 0,
-                                                 sge_timer_main, nullptr, nullptr, CL_TT_TIMER);
+                                                 sge_timer_main, nullptr, nullptr, ocs::comm::ThreadType::TIMER);
    DRETURN_VOID;
 }
 
@@ -627,7 +627,7 @@ void
 sge_timer_terminate() {
    DENTER(TOP_LAYER);
 
-   for (cl_thread_settings_t *pool_thread : Main_Control.timer_thread_pool->threads()) {
+   for (ocs::comm::Thread *pool_thread : Main_Control.timer_thread_pool->threads()) {
       cl_thread_shutdown(pool_thread);
    }
 
@@ -636,7 +636,7 @@ sge_timer_terminate() {
    pthread_cond_broadcast(&Event_Control.cond_var);
    event_lock.unlock();
 
-   cl_thread_settings_t *thread = Main_Control.timer_thread_pool->first();
+   ocs::comm::Thread *thread = Main_Control.timer_thread_pool->first();
    while (thread != nullptr) {
       DPRINTF("getting canceled\n");
       Main_Control.timer_thread_pool->delete_thread(thread);
@@ -690,7 +690,7 @@ sge_timer_terminate() {
 sge_timer_main(void *arg) {
    DENTER(TOP_LAYER);
 
-   auto *thread_config = static_cast<cl_thread_settings_t*>(arg);
+   auto *thread_config = static_cast<ocs::comm::Thread*>(arg);
    monitoring_t monitor;
    monitoring_t *p_monitor = &monitor;
 

@@ -99,7 +99,7 @@ sge_worker_initialize() {
    DENTER(TOP_LAYER);
 
    const int max_initial_worker_threads = ocs::Bootstrap::get_worker_thread_count();
-   cl_thread_settings_t *dummy_thread_p = nullptr;
+   ocs::comm::Thread *dummy_thread_p = nullptr;
 
    sge_init_job_number();
    sge_init_ar_id();
@@ -115,7 +115,8 @@ sge_worker_initialize() {
    Main_Control.worker_thread_pool = new ocs::comm::ThreadList();
    for (int i = 0; i < max_initial_worker_threads; i++) {
       Main_Control.worker_thread_pool->create_thread(&dummy_thread_p, to_cstr(WORKER_THREAD),
-                                                     i, sge_worker_main, nullptr, nullptr, CL_TT_WORKER);
+                                                     i, sge_worker_main, nullptr, nullptr,
+                                                     ocs::comm::ThreadType::WORKER);
    }
    DRETURN_VOID;
 }
@@ -140,7 +141,7 @@ sge_worker_terminate() {
     * trigger pthread_cancel for each thread so that further 
     * shutdown process will be faster
     */
-   for (cl_thread_settings_t *pool_thread : Main_Control.worker_thread_pool->threads()) {
+   for (ocs::comm::Thread *pool_thread : Main_Control.worker_thread_pool->threads()) {
       cl_thread_shutdown(pool_thread);
    }
 
@@ -149,7 +150,7 @@ sge_worker_terminate() {
    /*
     * Shutdown/delete the threads and wait for termination
     */
-   cl_thread_settings_t *thread = Main_Control.worker_thread_pool->first();
+   ocs::comm::Thread *thread = Main_Control.worker_thread_pool->first();
    while (thread != nullptr) {
       DPRINTF("gets canceled\n");
       Main_Control.worker_thread_pool->delete_thread(thread);
@@ -219,7 +220,7 @@ sge_worker_terminate() {
 sge_worker_main(void *arg) {
    DENTER(TOP_LAYER);
 
-   auto *thread_config = (cl_thread_settings_t *) arg;
+   auto *thread_config = (ocs::comm::Thread *) arg;
    monitoring_t monitor;
    monitoring_t *p_monitor = &monitor;
    uint64_t next_prof_output = 0;

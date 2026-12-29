@@ -431,7 +431,7 @@ sge_scheduler_initialize(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
       }
 
       if (start_thread) {
-         cl_thread_settings_t *dummy_thread_p = nullptr;
+         ocs::comm::Thread *dummy_thread_p = nullptr;
 
          /*
           * initialize the thread pool
@@ -443,7 +443,7 @@ sge_scheduler_initialize(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
           */
          Main_Control.scheduler_thread_pool->create_thread(&dummy_thread_p, to_cstr(SCHEDD_THREAD),
                                                            Master_Scheduler.thread_id, sge_scheduler_main, nullptr,
-                                                           nullptr, CL_TT_SCHEDULER);
+                                                           nullptr, ocs::comm::ThreadType::SCHEDULER);
 
          /*
           * Increase the thread id so that the next instance of a scheduler will have a
@@ -504,7 +504,7 @@ sge_scheduler_cleanup_thread(void *arg) {
       /*
        * Delete the scheduler thread but don't wait for termination
        */
-      cl_thread_settings_t *thread = Main_Control.scheduler_thread_pool->first();
+      ocs::comm::Thread *thread = Main_Control.scheduler_thread_pool->first();
       Main_Control.scheduler_thread_pool->delete_thread_without_join(thread);
 
       /*
@@ -550,7 +550,7 @@ sge_scheduler_terminate(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
    ocs_scheduler_join_ended_thread();
 
    if (Master_Scheduler.is_running) {
-      cl_thread_settings_t *thread = Main_Control.scheduler_thread_pool->first();
+      ocs::comm::Thread *thread = Main_Control.scheduler_thread_pool->first();
       pthread_t thread_id = *(thread->thread_pointer);
 
       pthread_cancel(thread_id);
@@ -671,7 +671,7 @@ static bool scheduler_hash_threshold_from_env(const char *name, std::uint32_t *v
  * a run when the interval is due and jobs are running, but not more often than the schedule interval, so that
  * their tickets reach the execution daemons on a quiet cluster as well (CS-3393).
  *
- * @param arg pointer to the thread function (type cl_thread_settings_t*)
+ * @param arg pointer to the thread function (type ocs::comm::Thread*)
  *
  * @return always nullptr
  *
@@ -686,7 +686,7 @@ static bool scheduler_hash_threshold_from_env(const char *name, std::uint32_t *v
 sge_scheduler_main(void *arg) {
    DENTER(TOP_LAYER);
 
-   auto *thread_config = (cl_thread_settings_t *) arg;
+   auto *thread_config = (ocs::comm::Thread *) arg;
    uint64_t next_prof_output = 0;
    monitoring_t monitor;
    sge_evc_class_t *evc = nullptr;

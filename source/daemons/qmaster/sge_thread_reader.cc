@@ -177,7 +177,7 @@ sge_reader_initialize() {
    DENTER(TOP_LAYER);
 
    const int max_initial_reader_threads = ocs::Bootstrap::get_reader_thread_count();
-   cl_thread_settings_t *dummy_thread_p = nullptr;
+   ocs::comm::Thread *dummy_thread_p = nullptr;
 
    if (ocs::Bootstrap::is_reader_thread_count_auto()) {
       INFO(MSG_QMASTER_READERTHREADS_AUTO_II, ocs_available_cpus(), max_initial_reader_threads);
@@ -186,7 +186,8 @@ sge_reader_initialize() {
    Main_Control.reader_thread_pool = new ocs::comm::ThreadList();
    for (int i = 0; i < max_initial_reader_threads; i++) {
       Main_Control.reader_thread_pool->create_thread(&dummy_thread_p, to_cstr(READER_THREAD),
-                                                     i, sge_reader_main, nullptr, nullptr, CL_TT_READER);
+                                                     i, sge_reader_main, nullptr, nullptr,
+                                                     ocs::comm::ThreadType::READER);
    }
    DRETURN_VOID;
 }
@@ -202,7 +203,7 @@ sge_reader_terminate() {
     * trigger pthread_cancel for each thread so that further
     * shutdown process will be faster
     */
-   for (cl_thread_settings_t *pool_thread : Main_Control.reader_thread_pool->threads()) {
+   for (ocs::comm::Thread *pool_thread : Main_Control.reader_thread_pool->threads()) {
       cl_thread_shutdown(pool_thread);
    }
 
@@ -212,7 +213,7 @@ sge_reader_terminate() {
    /*
     * Shutdown/delete the threads and wait for termination
     */
-   cl_thread_settings_t *thread = Main_Control.reader_thread_pool->first();
+   ocs::comm::Thread *thread = Main_Control.reader_thread_pool->first();
    while (thread != nullptr) {
       DPRINTF("gets canceled\n");
       Main_Control.reader_thread_pool->delete_thread(thread);
@@ -234,7 +235,7 @@ sge_reader_terminate() {
 sge_reader_main(void *arg) {
    DENTER(TOP_LAYER);
 
-   auto *thread_config = (cl_thread_settings_t *) arg;
+   auto *thread_config = (ocs::comm::Thread *) arg;
    monitoring_t monitor;
    monitoring_t *p_monitor = &monitor;
    uint64_t next_prof_output = 0;

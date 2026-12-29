@@ -76,13 +76,14 @@ void
 sge_listener_initialize() {
    DENTER(TOP_LAYER);
    const int max_initial_listener_threads = ocs::Bootstrap::get_listener_thread_count();
-   cl_thread_settings_t *dummy_thread_p = nullptr;
+   ocs::comm::Thread *dummy_thread_p = nullptr;
 
    INFO(MSG_QMASTER_THREADCOUNT_IS, max_initial_listener_threads, to_cstr(LISTENER_THREAD));
    Main_Control.listener_thread_pool = new ocs::comm::ThreadList();
    for (int i = 0; i < max_initial_listener_threads; i++) {
       Main_Control.listener_thread_pool->create_thread(&dummy_thread_p, to_cstr(LISTENER_THREAD), i,
-                                                       sge_listener_main, nullptr, nullptr, CL_TT_LISTENER);
+                                                       sge_listener_main, nullptr, nullptr,
+                                                       ocs::comm::ThreadType::LISTENER);
    }
    DRETURN_VOID;
 }
@@ -107,7 +108,7 @@ sge_listener_terminate() {
     * trigger pthread_cancel for each thread so that further
     * shutdown process will be faster
     */
-   for (cl_thread_settings_t *pool_thread : Main_Control.listener_thread_pool->threads()) {
+   for (ocs::comm::Thread *pool_thread : Main_Control.listener_thread_pool->threads()) {
       cl_thread_shutdown(pool_thread);
    }
 
@@ -118,7 +119,7 @@ sge_listener_terminate() {
    /*
     * delete all threads and wait for termination
     */
-   cl_thread_settings_t *thread = Main_Control.listener_thread_pool->first();
+   ocs::comm::Thread *thread = Main_Control.listener_thread_pool->first();
    while (thread != nullptr) {
       DPRINTF(SFN " gets canceled\n", thread->thread_name.c_str());
       Main_Control.listener_thread_pool->delete_thread(thread);
@@ -137,7 +138,7 @@ sge_listener_terminate() {
 [[noreturn]] void *
 sge_listener_main(void *arg) {
    DENTER(TOP_LAYER);
-   auto *thread_config = static_cast<cl_thread_settings_t *>(arg);
+   auto *thread_config = static_cast<ocs::comm::Thread *>(arg);
    monitoring_t monitor;
    uint64_t next_prof_output = 0;
 

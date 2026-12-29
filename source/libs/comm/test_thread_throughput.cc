@@ -102,9 +102,10 @@ void sighandler_client(
 }
 
 /** @brief Thread cleanup handler
- * @param thread_config the thread's settings
+ * @param thread_config the thread
+ * @return nothing
  */
-void my_cleanup_func(cl_thread_settings_t *thread_config) {
+void my_cleanup_func(ocs::comm::Thread *thread_config) {
    cl_com_handle_t *handle = nullptr;
    printf("my thread cleanup called: thread state is: %s\n", cl_thread_get_state(thread_config));
    handle = (cl_com_handle_t *) thread_config->thread_user_data;
@@ -134,9 +135,9 @@ void my_cleanup_func(cl_thread_settings_t *thread_config) {
  * @return 0 after a timed run, 1 on a usage error or after a run ended by a signal
  */
 extern int main(int argc, char **argv) {
-   cl_thread_settings_t *thread_p = nullptr;
-   cl_thread_settings_t *dummy_thread_p = nullptr;
-   cl_thread_settings_t *sender_thread = nullptr;
+   ocs::comm::Thread *thread_p = nullptr;
+   ocs::comm::Thread *dummy_thread_p = nullptr;
+   ocs::comm::Thread *sender_thread = nullptr;
 
    struct sigaction sa;
    cl_com_handle_t *handle = nullptr;
@@ -217,12 +218,12 @@ extern int main(int argc, char **argv) {
    for (i = 1; i <= TEST_RECEIVER_COUNT; i++) {
       printf("starting receiver thread %i\n", i);
       thread_list->create_thread(&dummy_thread_p, "receiver", i,
-                                 my_receive_thread, my_cleanup_func, nullptr, CL_TT_USER1);
+                                 my_receive_thread, my_cleanup_func, nullptr, ocs::comm::ThreadType::USER1);
    }
    thread_list->create_thread(&sender_thread, "sender1", 1, my_sender_thread,
-                              my_cleanup_func, nullptr, CL_TT_USER1);
+                              my_cleanup_func, nullptr, ocs::comm::ThreadType::USER1);
    thread_list->create_thread(&sender_thread, "sender2", 2, my_sender_thread,
-                              my_cleanup_func, nullptr, CL_TT_USER1);
+                              my_cleanup_func, nullptr, ocs::comm::ThreadType::USER1);
 
 
 
@@ -362,8 +363,8 @@ void *my_receive_thread(void *t_conf) {
    unsigned long message_counter = 0;
 
 
-   /* get pointer to cl_thread_settings_t struct */
-   cl_thread_settings_t *thread_config = (cl_thread_settings_t *) t_conf;
+   /* get pointer to ocs::comm::Thread struct */
+   ocs::comm::Thread *thread_config = (ocs::comm::Thread *) t_conf;
 
    /* set thread config data */
    if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
@@ -453,8 +454,8 @@ void *my_sender_thread(void *t_conf) {
    unsigned long message_counter = 0;
 
 
-   /* get pointer to cl_thread_settings_t struct */
-   cl_thread_settings_t *thread_config = (cl_thread_settings_t *) t_conf;
+   /* get pointer to ocs::comm::Thread struct */
+   ocs::comm::Thread *thread_config = (ocs::comm::Thread *) t_conf;
 
    /* set thread config data */
    if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {

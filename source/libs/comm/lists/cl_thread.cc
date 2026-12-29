@@ -118,13 +118,13 @@ ocs_thread_set_start_hook(const ocs_thread_start_hook_t hook) {
  *         #CL_RETVAL_THREAD_START_TIMEOUT when it never signalled, else a
  *         `CL_RETVAL_*` code
  */
-int cl_thread_setup(cl_thread_settings_t *thread_config,
+int cl_thread_setup(ocs::comm::Thread *thread_config,
                     const char *name,
                     int id,
                     void *(*start_routine)(void *),
-                    cl_thread_cleanup_func_t cleanup_func,
+                    ocs::comm::ThreadCleanupFunc cleanup_func,
                     void *user_data,
-                    cl_thread_type_t thread_type) {
+                    ocs::comm::ThreadType thread_type) {
 
    int retry = 0;
    int ret_val;
@@ -153,7 +153,7 @@ int cl_thread_setup(cl_thread_settings_t *thread_config,
    }
 
    // published to the new thread by pthread_create()
-   thread_config->thread_state.store(CL_THREAD_STARTING, std::memory_order_relaxed);
+   thread_config->thread_state.store(ocs::comm::ThreadState::STARTING, std::memory_order_relaxed);
 
    thread_config->thread_cleanup_func = cleanup_func;
    thread_config->thread_user_data = user_data;
@@ -195,7 +195,7 @@ int cl_thread_setup(cl_thread_settings_t *thread_config,
 
       /* wait for thread startup condition variable set */
       // pairs with the release store of cl_thread_func_startup(): what the thread initialised before is visible
-      while (thread_config->thread_state.load(std::memory_order_acquire) == CL_THREAD_STARTING) {
+      while (thread_config->thread_state.load(std::memory_order_acquire) == ocs::comm::ThreadState::STARTING) {
          thread_config->thread_startup_condition->wait(0, 100 * 1000);
          retry++;
          if (retry > 60) {
@@ -204,7 +204,7 @@ int cl_thread_setup(cl_thread_settings_t *thread_config,
       }
    } else {
       /* this is creator thread setting */
-      thread_config->thread_state.store(CL_THREAD_CREATOR, std::memory_order_relaxed);
+      thread_config->thread_state.store(ocs::comm::ThreadState::CREATOR, std::memory_order_relaxed);
       if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
          DPRINTF_LAYER(COMMT_LAYER, "cl_thread_set_thre_config() error for thread -> %s",
                        thread_config->thread_name.c_str());
@@ -220,7 +220,7 @@ int cl_thread_setup(cl_thread_settings_t *thread_config,
  * @return #CL_RETVAL_OK on success, #CL_RETVAL_THREAD_NOT_FOUND if no pthread was created, else a `CL_RETVAL_*`
  *         code
  */
-int cl_thread_join(cl_thread_settings_t *thread_config) {
+int cl_thread_join(ocs::comm::Thread *thread_config) {
 
    if (thread_config == nullptr) {
       return CL_RETVAL_PARAMS;
@@ -251,12 +251,12 @@ int cl_thread_join(cl_thread_settings_t *thread_config) {
  * @return the settings, or nullptr when called from a thread that was not
  *         set up through this module
  */
-cl_thread_settings_t *cl_thread_get_thread_config() {
+ocs::comm::Thread *cl_thread_get_thread_config() {
    /* cl_thread_setup  will set the thread specific data */
-   cl_thread_settings_t *settings = nullptr;
+   ocs::comm::Thread *settings = nullptr;
    ocs::uti::ScopedMutex config_key_lock("global_thread_config_key_mutex", &global_thread_config_key_mutex);
    if (global_thread_config_key_done != 0) {
-      settings = (cl_thread_settings_t *) pthread_getspecific(global_thread_config_key);
+      settings = (ocs::comm::Thread *) pthread_getspecific(global_thread_config_key);
    }
    return settings;
 }
@@ -265,7 +265,7 @@ cl_thread_settings_t *cl_thread_get_thread_config() {
  * @param thread_config the thread's settings
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_thread_cleanup(cl_thread_settings_t *thread_config) {
+int cl_thread_cleanup(ocs::comm::Thread *thread_config) {
    // release the conditions, clear the name and free the pthread storage of the settings
    int ret_val;
 
@@ -300,14 +300,14 @@ int cl_thread_cleanup(cl_thread_settings_t *thread_config) {
 
 /** @brief Ask a thread to end
  *
- * Cancels the thread and wakes it, so that a thread sleeping in
- * #cl_thread_wait_for_event notices at its next cancel test.
+ * Only cancels the thread; it does not wake it. A thread sleeping in #cl_thread_wait_for_event acts on the cancel
+ * at its next cancel test, after a trigger or the end of its wait; cl_thread_join() triggers it before it waits.
  *
  * @param thread_config the thread's settings
  * @return #CL_RETVAL_OK on success, #CL_RETVAL_THREAD_NOT_FOUND if no pthread was created, else a `CL_RETVAL_*`
  *         code
  */
-int cl_thread_shutdown(cl_thread_settings_t *thread_config) {
+int cl_thread_shutdown(ocs::comm::Thread *thread_config) {
    int ret_val;
 
    if (thread_config == nullptr) {
@@ -338,7 +338,7 @@ int cl_thread_shutdown(cl_thread_settings_t *thread_config) {
  * @return #CL_RETVAL_OK when triggered, #CL_RETVAL_CONDITION_WAIT_TIMEOUT
  *         when the time ran out, else a `CL_RETVAL_*` code
  */
-int cl_thread_wait_for_event(cl_thread_settings_t *thread_config, long sec, long micro_sec) {
+int cl_thread_wait_for_event(ocs::comm::Thread *thread_config, long sec, long micro_sec) {
 
    int ret = CL_RETVAL_OK;
 
@@ -347,7 +347,7 @@ int cl_thread_wait_for_event(cl_thread_settings_t *thread_config, long sec, long
    }
 
    thread_config->thread_event_count = thread_config->thread_event_count + 1;
-   thread_config->thread_state.store(CL_THREAD_WAITING, std::memory_order_release);
+   thread_config->thread_state.store(ocs::comm::ThreadState::WAITING, std::memory_order_release);
 #if CL_DO_THREAD_DEBUG
    DPRINTF_LAYER(COMMT_LAYER, "cl_thread_wait_for_event() start waiting ...");
 #endif
@@ -361,7 +361,7 @@ int cl_thread_wait_for_event(cl_thread_settings_t *thread_config, long sec, long
       ret = CL_RETVAL_PARAMS;
    }
 
-   thread_config->thread_state.store(CL_THREAD_RUNNING, std::memory_order_release);
+   thread_config->thread_state.store(ocs::comm::ThreadState::RUNNING, std::memory_order_release);
 #if CL_DO_THREAD_DEBUG
    DPRINTF_LAYER(COMMT_LAYER, "cl_thread_wait_for_event() wake up");
 #endif
@@ -375,7 +375,7 @@ int cl_thread_wait_for_event(cl_thread_settings_t *thread_config, long sec, long
  * @return the letter, see #cl_thread_convert_state_id, or a message when
  *         `thread_config` is nullptr
  */
-const char *cl_thread_get_state(cl_thread_settings_t *thread_config) {
+const char *cl_thread_get_state(ocs::comm::Thread *thread_config) {
 
    if (thread_config == nullptr) {
       return "got no thread config";
@@ -386,27 +386,27 @@ const char *cl_thread_get_state(cl_thread_settings_t *thread_config) {
 
 /** @brief Turn a thread state into the letter that is shown for it
  *
- * These letters are what `qping -info` prints in its thread listing.
+ * Only the module tests and the test programs print these letters; no daemon or client does.
  *
- * @param thread_state one of the `CL_THREAD_*` states
+ * @param thread_state the state, one of the ocs::comm::ThreadState values or 0 before cl_thread_setup()
  * @return `"r"` running, `"w"` waiting, `"d"` exited, `"s"` starting,
  *         `"c"` cancelled, `"m"` the main thread, `"?"` anything else
  */
-const char *cl_thread_convert_state_id(int thread_state) {
+const char *cl_thread_convert_state_id(const ocs::comm::ThreadState thread_state) {
 
 
    switch (thread_state) {
-      case CL_THREAD_RUNNING:
+      case ocs::comm::ThreadState::RUNNING:
          return "r";
-      case CL_THREAD_WAITING:
+      case ocs::comm::ThreadState::WAITING:
          return "w";
-      case CL_THREAD_EXIT:
+      case ocs::comm::ThreadState::EXIT:
          return "d";
-      case CL_THREAD_STARTING:
+      case ocs::comm::ThreadState::STARTING:
          return "s";
-      case CL_THREAD_CANCELED:
+      case ocs::comm::ThreadState::CANCELED:
          return "c";
-      case CL_THREAD_CREATOR:
+      case ocs::comm::ThreadState::CREATOR:
          return "m"; /* m for Main thread */
       default:
          return "?";
@@ -417,7 +417,7 @@ const char *cl_thread_convert_state_id(int thread_state) {
  * @param thread_config the thread's settings
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_thread_clear_events(cl_thread_settings_t *thread_config) {
+int cl_thread_clear_events(ocs::comm::Thread *thread_config) {
    if (thread_config == nullptr) {
       return CL_RETVAL_PARAMS;
    }
@@ -431,7 +431,7 @@ int cl_thread_clear_events(cl_thread_settings_t *thread_config) {
  * @param thread_config the thread's settings
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_thread_trigger_event(cl_thread_settings_t *thread_config) {
+int cl_thread_trigger_event(ocs::comm::Thread *thread_config) {
    int ret_val;
    if (thread_config == nullptr) {
       return CL_RETVAL_PARAMS;
@@ -455,7 +455,7 @@ int cl_thread_trigger_event(cl_thread_settings_t *thread_config) {
  * @param thread_config the thread's settings
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_thread_func_testcancel(cl_thread_settings_t *thread_config) {
+int cl_thread_func_testcancel(ocs::comm::Thread *thread_config) {
    if (thread_config == nullptr) {
       return CL_RETVAL_THREAD_CANCELSTATE_ERROR;
    }
@@ -507,21 +507,21 @@ static int cl_thread_set_default_cancel_method() {
  * first thing a thread main function does after its initialisation. Also sets
  * the thread's commlib name, e.g. "qmaster_read", as its OS thread name, so
  * that perf, top -H and /proc tell the commlib threads apart (CS-3012). A thread
- * of the commlib itself (#CL_TT_COMMLIB) also gets name and id as its component
+ * of the commlib itself (ocs::comm::ThreadType::COMMLIB) also gets name and id as its component
  * thread name and id, which label its debug messages (CS-3534); the threads of an
  * application set those themselves.
  *
  * @param thread_config the thread's settings
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_thread_func_startup(cl_thread_settings_t *thread_config) {
+int cl_thread_func_startup(ocs::comm::Thread *thread_config) {
    int ret_val = CL_RETVAL_OK;
    if (thread_config == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
    cl_thread_set_default_cancel_method();
-   if (thread_config->thread_type == CL_TT_COMMLIB) {
+   if (thread_config->thread_type == ocs::comm::ThreadType::COMMLIB) {
       // labels the debug messages of the thread and sets the OS thread name; the threads of an application name
       // themselves before they get here
       component_set_thread_name(thread_config->thread_name.c_str());
@@ -542,7 +542,7 @@ int cl_thread_func_startup(cl_thread_settings_t *thread_config) {
 
    if (ret_val == CL_RETVAL_OK) {
       // releases the creator polling in cl_thread_setup()
-      thread_config->thread_state.store(CL_THREAD_RUNNING, std::memory_order_release);
+      thread_config->thread_state.store(ocs::comm::ThreadState::RUNNING, std::memory_order_release);
    }
    DPRINTF_LAYER(COMMT_LAYER, "cl_thread_func_startup() done");
    return ret_val;
@@ -552,7 +552,7 @@ int cl_thread_func_startup(cl_thread_settings_t *thread_config) {
  * @param thread_config the settings to store
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_thread_set_thread_config(cl_thread_settings_t *thread_config) {
+int cl_thread_set_thread_config(ocs::comm::Thread *thread_config) {
 
    cl_thread_set_default_cancel_method();
 
@@ -585,11 +585,11 @@ int cl_thread_unset_thread_config() {
  * @param thread_config the thread's settings
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_thread_func_cleanup(cl_thread_settings_t *thread_config) {
+int cl_thread_func_cleanup(ocs::comm::Thread *thread_config) {
    if (thread_config == nullptr) {
       return CL_RETVAL_PARAMS;
    }
-   thread_config->thread_state.store(CL_THREAD_EXIT, std::memory_order_release);
+   thread_config->thread_state.store(ocs::comm::ThreadState::EXIT, std::memory_order_release);
    DPRINTF_LAYER(COMMT_LAYER, "cl_thread_func_cleanup() called");
    cl_thread_unset_thread_config();
    return CL_RETVAL_OK;
@@ -603,9 +603,9 @@ int cl_thread_func_cleanup(cl_thread_settings_t *thread_config) {
  * @param thread_config the thread's settings
  * @return nothing
  */
-void cl_thread_default_cleanup_function(cl_thread_settings_t *thread_config) {
+void cl_thread_default_cleanup_function(ocs::comm::Thread *thread_config) {
    if (thread_config != nullptr) {
-      thread_config->thread_state.store(CL_THREAD_CANCELED, std::memory_order_release);
+      thread_config->thread_state.store(ocs::comm::ThreadState::CANCELED, std::memory_order_release);
       DPRINTF_LAYER(COMMT_LAYER, "cl_thread_default_cleanup_function() called");
       /*  There is no need to unset thread config */
    }
