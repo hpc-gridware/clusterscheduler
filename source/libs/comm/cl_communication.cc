@@ -1233,7 +1233,17 @@ int cl_com_open_connection(cl_com_connection_t *connection, int timeout, cl_com_
          case CL_CT_SSL_TLS: {
             connection->connection_type = CL_COM_SEND_RECEIVE;
 
-            retval = cl_com_tcp_open_connection(connection, timeout);
+            if (connection->tcp == nullptr) {
+               // no transport to connect with: missing endpoints are reported first, as before open() became a
+               // member of the transport
+               if (connection->remote == nullptr || connection->local == nullptr) {
+                  retval = CL_RETVAL_PARAMS;
+               } else {
+                  retval = CL_RETVAL_NO_FRAMEWORK_INIT;
+               }
+            } else {
+               retval = connection->tcp->open(*connection, timeout);
+            }
             if (retval == CL_RETVAL_OK) {
                /* OK set follow state */
                connection->connection_state = CL_CONNECTING;
@@ -1880,7 +1890,7 @@ int cl_com_connection_get_connect_port(cl_com_connection_t *connection, int *por
          if (connection->tcp == nullptr) {
             return CL_RETVAL_UNKNOWN;
          }
-         *port = connection->tcp->connect_port;
+         *port = connection->tcp->connect_port();
          return CL_RETVAL_OK;
       }
       case CL_CT_UNDEFINED: {
@@ -1905,7 +1915,7 @@ int cl_com_connection_set_connect_port(cl_com_connection_t *connection, int port
          if (connection->tcp == nullptr) {
             return CL_RETVAL_UNKNOWN;
          }
-         connection->tcp->connect_port = port;
+         connection->tcp->set_connect_port(port);
          return CL_RETVAL_OK;
       }
       case CL_CT_UNDEFINED: {

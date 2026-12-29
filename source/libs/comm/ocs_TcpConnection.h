@@ -50,7 +50,7 @@ namespace ocs::comm {
    class TcpConnection {
    public:
       int server_port{0};       ///< Port a service listens on
-      int connect_port{0};      ///< Port a client connects to
+      int connect_to_port{0};   ///< Port a client connects to, see connect_port()
       int connect_in_port{0};   ///< Remote port the client came from, for the reserved port check
       int sockfd{-1};           ///< The socket
       int pre_sockfd{-1};       ///< A socket bound but not yet listening, for #CL_COMMLIB_DELAYED_LISTEN
@@ -132,6 +132,22 @@ namespace ocs::comm {
        */
       [[nodiscard]] int service_port() const noexcept {
          return server_port;
+      }
+
+      /**
+       * @brief The port a client connection connects to
+       * @return the port, 0 or less when none is set yet
+       */
+      [[nodiscard]] int connect_port() const noexcept {
+         return connect_to_port;
+      }
+
+      /**
+       * @brief Set the port a client connection connects to, e.g. the one found for a known endpoint
+       * @param port the port
+       */
+      void set_connect_port(int port) noexcept {
+         connect_to_port = port;
       }
 
       /**
@@ -219,6 +235,44 @@ namespace ocs::comm {
        *         #CL_RETVAL_MAX_MESSAGE_LENGTH_ERROR for a data length above ocs::comm::MAX_MESSAGE_LENGTH
        */
       [[nodiscard]] static int read_gmsh(cl_com_connection_t &connection, unsigned long *only_one_read);
+
+      /**
+       * @brief Open a tcp/ip connection
+       *
+       * Called repeatedly from the poll loop, each call advances the connection sub state. The first call creates
+       * a new socket, from a reserved local port for #CL_TCP_RESERVED_PORT, and sets the SO_REUSEADDR socket option
+       * and the O_NONBLOCK file descriptor flag. After that the socket tries to connect the service handler on the
+       * connect_port() (set with setup()) on the host of the remote endpoint of the connection. After a successful
+       * connect the TCP_NODELAY socket option is set; with a TLS layer the TLS handshake follows, step by step as
+       * well.
+       *
+       * @param connection the connection owning this transport, which already carries the remote endpoint - host,
+       *        component name and id used to be three separate parameters here
+       * @param timeout timeout for the connect and for the TLS handshake, in seconds
+       * @return #CL_RETVAL_OK when connected; #CL_RETVAL_UNCOMPLETE_WRITE while the connect or the handshake is
+       *         still in progress; #CL_RETVAL_PARAMS for a connection without remote or local endpoint;
+       *         #CL_RETVAL_NO_PORT_ERROR without connect port; #CL_RETVAL_CONNECT_ERROR for a connection not in
+       *         state #CL_OPENING or a failed connect; #CL_RETVAL_CONNECT_TIMEOUT when the connect timed out;
+       *         another CL_RETVAL_* code when the socket cannot be created or set up or the host not resolved;
+       *         #CL_RETVAL_SSL_CONNECT_ERROR or #CL_RETVAL_SSL_CONNECT_HANDSHAKE_TIMEOUT when the TLS handshake
+       *         fails; #CL_RETVAL_UNKNOWN for an unexpected sub state. An error after the socket was created
+       *         closes it
+       *
+       * @see `cl_com_open_connection()`
+       */
+      [[nodiscard]] int open(cl_com_connection_t &connection, int timeout);
+
+   private:
+#if defined(OCS_WITH_OPENSSL)
+      /**
+       * @brief Closes the socket of a connection whose TLS connect failed and reports the error
+       *
+       * @param retval the commlib error code to report
+       * @param error_text additional error text, may be nullptr
+       * @return retval
+       */
+      int ssl_connect_failed(int retval, const char *error_text);
+#endif
    };
 
 } // namespace ocs::comm
