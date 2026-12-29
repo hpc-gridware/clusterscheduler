@@ -46,6 +46,7 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_xml_parsing.h"
+#include "comm/ocs_ConnectMessage.h"
 #include "comm/ocs_MessageHeader.h"
 
 #include "ocs_module_test.h"
@@ -100,8 +101,8 @@ text(const std::optional<cl_com_endpoint_t> &endpoint) {
  */
 static std::string
 parse_cm(unsigned char *buffer, const unsigned long length) {
-   cl_com_CM_t message;
-   const int ret = ocs_xml_parse_cm(buffer, length, message);
+   ocs::comm::ConnectMessage message;
+   const int ret = message.parse(buffer, length);
    std::string line = std::to_string(ret);
    if (ret == CL_RETVAL_OK) {
       line += " v=" + text(message.version) + " df=" + std::to_string(message.df) +
@@ -119,8 +120,8 @@ parse_cm(unsigned char *buffer, const unsigned long length) {
  */
 static std::string
 parse_crm(unsigned char *buffer, const unsigned long length) {
-   cl_com_CRM_t message;
-   const int ret = ocs_xml_parse_crm(buffer, length, message);
+   ocs::comm::ConnectResponse message;
+   const int ret = message.parse(buffer, length);
    std::string line = std::to_string(ret);
    if (ret == CL_RETVAL_OK) {
       line += " v=" + text(message.version) + " cs=" + std::to_string(message.cs_condition) +
@@ -313,9 +314,9 @@ format(const char *format, ...) {
  */
 static std::string
 cm_message() {
-   return format(CL_CONNECT_MESSAGE, CL_CONNECT_MESSAGE_VERSION, "bin", CL_CONNECT_MESSAGE_DATA_FLOW_MESSAGE,
-                 "server.example.com", "qmaster", 1UL, "client.example.com", "qsub", 4711UL, 6444UL,
-                 CL_CONNECT_MESSAGE_AUTOCLOSE_ENABLED);
+   return "<cm version=\"0.4\"><df>bin</df><ct>message</ct>"
+          "<dst host=\"server.example.com\" comp=\"qmaster\" id=\"1\"></dst>"
+          "<rdata host=\"client.example.com\" comp=\"qsub\" id=\"4711\"></rdata><port>6444</port><ac>enabled</ac></cm>";
 }
 
 /** @brief A CRM as a service sends it
@@ -323,9 +324,9 @@ cm_message() {
  */
 static std::string
 crm_message() {
-   return format(CL_CONNECT_RESPONSE_MESSAGE, CL_CONNECT_RESPONSE_MESSAGE_VERSION,
-                 CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED, "access denied", "client.example.com",
-                 "qsub", 4711UL, "gdi_timeout=60:gdi_retries=0");
+   return "<crm version=\"0.3\"><cs condition=\"access denied\">access denied</cs>"
+          "<rdata host=\"client.example.com\" comp=\"qsub\" id=\"4711\"></rdata>"
+          "<params>gdi_timeout=60:gdi_retries=0</params></crm>";
 }
 
 /** @brief A MIH as the commlib sends it
@@ -618,15 +619,15 @@ ocs_test_matrix_line(const int ret, const std::string &filled) {
 }
 
 /**
- * @brief ocs_xml_parse_cm() as a matrix line
+ * @brief ocs::comm::ConnectMessage::parse() as a matrix line
  * @param buffer the bytes, changed by the parser
  * @param length how many
  * @return the line
  */
 static std::string
 ocs_test_matrix_cm(unsigned char *buffer, const unsigned long length) {
-   cl_com_CM_t m;
-   const int ret = ocs_xml_parse_cm(buffer, length, m);
+   ocs::comm::ConnectMessage m;
+   const int ret = m.parse(buffer, length);
    std::string filled;
    ocs_test_filled(filled, "v", m.version.has_value());
    ocs_test_filled(filled, "df", m.df != CL_CM_DF_UNDEFINED);
@@ -639,15 +640,15 @@ ocs_test_matrix_cm(unsigned char *buffer, const unsigned long length) {
 }
 
 /**
- * @brief ocs_xml_parse_crm() as a matrix line
+ * @brief ocs::comm::ConnectResponse::parse() as a matrix line
  * @param buffer the bytes, changed by the parser
  * @param length how many
  * @return the line
  */
 static std::string
 ocs_test_matrix_crm(unsigned char *buffer, const unsigned long length) {
-   cl_com_CRM_t m;
-   const int ret = ocs_xml_parse_crm(buffer, length, m);
+   ocs::comm::ConnectResponse m;
+   const int ret = m.parse(buffer, length);
    std::string filled;
    ocs_test_filled(filled, "v", m.version.has_value());
    ocs_test_filled(filled, "cs", m.cs_condition != CL_CRM_CS_UNDEFINED);
@@ -769,12 +770,12 @@ ocs_test_matrix_row(const char *parser_name, const Parser &parse, const std::vec
 static void
 test_cross_type_matrix() {
    //                 GMSH   MIH    CM     CRM    AM     SIM    SIRM   CCM    CCRM
-   CHECK(31, "matrix: ocs_xml_parse_cm() refuses every other type, keeping a df it found",
+   CHECK(31, "matrix: the CM parser refuses every other type, keeping a df it found",
          ocs_test_matrix_row("CM", ocs_test_matrix_cm,
                              {"unknown filled=-", "unknown filled=df", "ok filled=v,df,ct,ac,port,dst,rdata",
                               "unknown filled=-", "unknown filled=-", "unknown filled=-", "unknown filled=-",
                               "unknown filled=-", "unknown filled=-"}));
-   CHECK(32, "matrix: ocs_xml_parse_crm() accepts every type, reading the version and the rdata of a CM",
+   CHECK(32, "matrix: the CRM parser accepts every type, reading the version and the rdata of a CM",
          ocs_test_matrix_row("CRM", ocs_test_matrix_crm,
                              {"ok filled=-", "ok filled=v", "ok filled=v,rdata", "ok filled=v,cs,text,rdata,params",
                               "ok filled=v", "ok filled=v", "ok filled=v", "ok filled=v", "ok filled=v"}));
@@ -829,7 +830,7 @@ ocs_test_dump(const std::optional<cl_com_endpoint_t> &endpoint) {
  * @return the fields as one line
  */
 static std::string
-ocs_test_dump(const cl_com_CM_t &m) {
+ocs_test_dump(const ocs::comm::ConnectMessage &m) {
    return "v=" + text(m.version) + " df=" + std::to_string(m.df) + " ct=" + std::to_string(m.ct) +
           " ac=" + std::to_string(m.ac) + " port=" + std::to_string(m.port) + " dst=" + ocs_test_dump(m.dst) +
           " rdata=" + ocs_test_dump(m.rdata);
@@ -841,7 +842,7 @@ ocs_test_dump(const cl_com_CM_t &m) {
  * @return the fields as one line
  */
 static std::string
-ocs_test_dump(const cl_com_CRM_t &m) {
+ocs_test_dump(const ocs::comm::ConnectResponse &m) {
    return "v=" + text(m.version) + " cs=" + std::to_string(m.cs_condition) + " text=" + text(m.cs_text) +
           " formats=" + text(m.formats.c_str()) + " rdata=" + ocs_test_dump(m.rdata) + " params=" + text(m.params);
 }
@@ -931,9 +932,9 @@ ocs_test_stale_endpoint() {
  * @brief A CM with every field away from its default, as a value left from an earlier parse
  * @return the message
  */
-static cl_com_CM_t
+static ocs::comm::ConnectMessage
 ocs_test_stale_cm() {
-   cl_com_CM_t m;
+   ocs::comm::ConnectMessage m;
    m.version = "stale";
    m.df = CL_CM_DF_XML;
    m.ct = CL_CM_CT_STREAM;
@@ -948,9 +949,9 @@ ocs_test_stale_cm() {
  * @brief A CRM with every field away from its default, as a value left from an earlier parse
  * @return the message
  */
-static cl_com_CRM_t
+static ocs::comm::ConnectResponse
 ocs_test_stale_crm() {
-   cl_com_CRM_t m;
+   ocs::comm::ConnectResponse m;
    m.version = "stale";
    m.cs_condition = CL_CRM_CS_NOT_READY;
    m.cs_text = "stale text";
@@ -1121,6 +1122,30 @@ ocs_test_value_params(int (*value)(unsigned char *, unsigned long, T &), const T
 }
 
 /**
+ * @brief ocs::comm::ConnectMessage::parse() in the form of the other value parsers
+ * @param buffer the bytes, changed by the parser
+ * @param length how many
+ * @param[out] message the message parsed into
+ * @return what the parser returned
+ */
+static int
+ocs_test_parse_cm(unsigned char *buffer, const unsigned long length, ocs::comm::ConnectMessage &message) {
+   return message.parse(buffer, length);
+}
+
+/**
+ * @brief ocs::comm::ConnectResponse::parse() in the form of the other value parsers
+ * @param buffer the bytes, changed by the parser
+ * @param length how many
+ * @param[out] message the message parsed into
+ * @return what the parser returned
+ */
+static int
+ocs_test_parse_crm(unsigned char *buffer, const unsigned long length, ocs::comm::ConnectResponse &message) {
+   return message.parse(buffer, length);
+}
+
+/**
  * @brief ocs::comm::MessageInfoHeader::parse() in the form of the other value parsers
  * @param buffer the bytes, changed by the parser
  * @param length how many
@@ -1150,9 +1175,11 @@ test_value_parsers() {
    const std::string ccrm = format(CL_CCRM_MESSAGE, CL_CCRM_MESSAGE_VERSION);
 
    CHECK(41, "CM: a reused value gives the same code, fields and buffer as a fresh one on every input",
-         ocs_test_value_reuse<cl_com_CM_t>("CM", cm_message(), ocs_xml_parse_cm, ocs_test_stale_cm()));
+         ocs_test_value_reuse<ocs::comm::ConnectMessage>("CM", cm_message(), ocs_test_parse_cm,
+                                                         ocs_test_stale_cm()));
    CHECK(42, "CRM: a reused value gives the same code, fields and buffer as a fresh one on every input",
-         ocs_test_value_reuse<cl_com_CRM_t>("CRM", crm_message(), ocs_xml_parse_crm, ocs_test_stale_crm()));
+         ocs_test_value_reuse<ocs::comm::ConnectResponse>("CRM", crm_message(), ocs_test_parse_crm,
+                                                          ocs_test_stale_crm()));
    CHECK(43, "MIH: a reused value gives the same code, fields and buffer as a fresh one on every input",
          ocs_test_value_reuse<ocs::comm::MessageInfoHeader>("MIH", mih_message(), ocs_test_parse_mih,
                                                             ocs_test_stale_mih()));
@@ -1171,8 +1198,8 @@ test_value_parsers() {
          ocs_test_value_reuse<cl_com_SIRM_t>("SIRM", sirm, ocs_xml_parse_sirm, ocs_test_stale_sirm()));
 
    const bool params_ok =
-           ocs_test_value_params<cl_com_CM_t>(ocs_xml_parse_cm, ocs_test_stale_cm()) &&
-           ocs_test_value_params<cl_com_CRM_t>(ocs_xml_parse_crm, ocs_test_stale_crm()) &&
+           ocs_test_value_params<ocs::comm::ConnectMessage>(ocs_test_parse_cm, ocs_test_stale_cm()) &&
+           ocs_test_value_params<ocs::comm::ConnectResponse>(ocs_test_parse_crm, ocs_test_stale_crm()) &&
            ocs_test_value_params<ocs::comm::MessageInfoHeader>(ocs_test_parse_mih, ocs_test_stale_mih()) &&
            ocs_test_value_params<cl_com_CCM_t>(ocs_xml_parse_ccm, ocs_test_stale_version_only<cl_com_CCM_t>()) &&
            ocs_test_value_params<cl_com_CCRM_t>(ocs_xml_parse_ccrm, ocs_test_stale_version_only<cl_com_CCRM_t>()) &&
@@ -1198,7 +1225,7 @@ int main(int argc, char *argv[]) {
 
    int ret = ocs::module_test::run(argc, argv, {
       {"XMLMSG-01", "parses of connect, close and header messages (CS-3262)",
-       "ocs_xml_parse_cm(), _crm(), _mih(), _ccm() and _ccrm() return the same codes and fields for well-formed, "
+       "the CM, CRM, MIH, CCM and CCRM parsers return the same codes and fields for well-formed, "
        "truncated and damaged messages as the parsers did before their results became owned objects",
        {"parse a CM as a client sends it", "parse each message, every prefix of it and every variant with one "
         "byte replaced by one of \"<>/= or removed"},

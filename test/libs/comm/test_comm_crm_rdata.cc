@@ -228,8 +228,7 @@ ocs_test_connect(const std::string &crm, const unsigned long comp_id = 1) {
  */
 static void
 test_connected_without_rdata() {
-   const bool ran = ocs_test_connect("<crm version=\"" CL_CONNECT_RESPONSE_MESSAGE_VERSION "\"><cs condition=\""
-                                     CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK "\">ok</cs>"
+   const bool ran = ocs_test_connect("<crm version=\"0.3\"><cs condition=\"connected\">ok</cs>"
                                      "<params></params></crm>");
    CHECK(1, "the service answered the client with a CRM without rdata", ran);
    CHECK(2, "the client refuses the CRM with CL_RETVAL_CONNECT_ERROR, once, and stays alive",
@@ -242,8 +241,7 @@ test_connected_without_rdata() {
  */
 static void
 test_denied_without_rdata() {
-   const bool ran = ocs_test_connect("<crm version=\"" CL_CONNECT_RESPONSE_MESSAGE_VERSION "\"><cs condition=\""
-                                     CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED "\">denied</cs>"
+   const bool ran = ocs_test_connect("<crm version=\"0.3\"><cs condition=\"access denied\">denied</cs>"
                                      "<params></params></crm>");
    CHECK(3, "the service answered the client with a denying CRM without rdata", ran);
    CHECK(4, "the client reports the denial (CL_RETVAL_ACCESS_DENIED), nothing else, and stays alive",
@@ -267,7 +265,7 @@ ocs_test_crm_with_rdata(const char *const condition, const char *const rdata_hos
       printf("   cannot resolve the own host name, rdata names localhost\n");
       host = "localhost";
    }
-   return std::string("<crm version=\"" CL_CONNECT_RESPONSE_MESSAGE_VERSION "\"><cs condition=\"") + condition +
+   return std::string("<crm version=\"0.3\"><cs condition=\"") + condition +
           "\">" + text + "</cs><rdata host=\"" + host + "\" comp=\"server\" id=\"7\"></rdata><params>" +
           TEST_PARAMETER + "=" + value + "</params></crm>";
 }
@@ -279,7 +277,7 @@ ocs_test_crm_with_rdata(const char *const condition, const char *const rdata_hos
 static void
 test_denied_with_rdata_and_params() {
    cl_com_remove_parameter_list_value(TEST_PARAMETER);
-   const bool ran = ocs_test_connect(ocs_test_crm_with_rdata(CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED),
+   const bool ran = ocs_test_connect(ocs_test_crm_with_rdata("access denied"),
                                      0);
    CHECK(5, "the service answered the client with a denying CRM with rdata and parameters", ran);
    CHECK(6, "the client reports the denial (CL_RETVAL_ACCESS_DENIED)", reported_error == CL_RETVAL_ACCESS_DENIED);
@@ -294,7 +292,7 @@ test_denied_with_rdata_and_params() {
 static void
 test_connected_with_rdata_and_params() {
    cl_com_remove_parameter_list_value(TEST_PARAMETER);
-   const bool ran = ocs_test_connect(ocs_test_crm_with_rdata(CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK), 0);
+   const bool ran = ocs_test_connect(ocs_test_crm_with_rdata("connected"), 0);
    CHECK(8, "the service answered the client with an admitting CRM with rdata and parameters", ran);
    CHECK(9, "the client takes over component id 7 and the parameter, and reports no error",
          client_comp_id == 7 && ocs_test_parameter_set() && client_error == 0);
@@ -309,7 +307,7 @@ static void
 test_connected_with_other_host() {
    cl_com_remove_parameter_list_value(TEST_PARAMETER);
    const bool ran = ocs_test_connect(
-           ocs_test_crm_with_rdata(CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, "crm-rdata.invalid"), 0);
+           ocs_test_crm_with_rdata("connected", "crm-rdata.invalid"), 0);
    CHECK(10, "the service answered the client with an admitting CRM that names another host", ran);
    CHECK(11, "the client closes the connection, keeps component id 0 and does not take over the parameter",
          client_comp_id == 0 && !ocs_test_parameter_set());
@@ -333,7 +331,7 @@ test_connected_with_other_host() {
 static void
 test_connected_with_escaped_param() {
    cl_com_remove_parameter_list_value(TEST_PARAMETER);
-   const bool ran = ocs_test_connect(ocs_test_crm_with_rdata(CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, nullptr,
+   const bool ran = ocs_test_connect(ocs_test_crm_with_rdata("connected", nullptr,
                                                              "ok", "a&amp;b&lt;c&gt;d&quot;e&apos;f&#x0D;g&#x0A;h"
                                                              "&#x09;i"),
                                      0);
@@ -351,7 +349,7 @@ test_connected_with_escaped_param() {
 static void
 test_denied_with_escaped_text() {
    cl_com_remove_parameter_list_value(TEST_PARAMETER);
-   const bool ran = ocs_test_connect(ocs_test_crm_with_rdata(CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED,
+   const bool ran = ocs_test_connect(ocs_test_crm_with_rdata("access denied",
                                                              nullptr, "not &lt;allowed&gt; &amp; &quot;denied&quot;"),
                                      0);
    CHECK(15, "the service answered the client with a denying CRM with an escaped status text", ran);

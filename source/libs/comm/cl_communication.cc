@@ -80,6 +80,7 @@
 #include "comm/ocs_AppMessageQueue.h"
 #include "comm/cl_communication.h"
 #include "comm/ocs_MessageList.h"
+#include "comm/ocs_ConnectMessage.h"
 #include "comm/ocs_MessageHeader.h"
 #include "comm/msg_commlib.h"
 
@@ -3708,9 +3709,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             }
          }
 
-         cl_com_CM_t cm_message;
-         retval = ocs_xml_parse_cm(&(connection->data_read_buffer[(connection->data_read_buffer_processed)]),
-                                   connection->read_gmsh_header->dl, cm_message);
+         ocs::comm::ConnectMessage cm_message;
+         retval = cm_message.parse(&(connection->data_read_buffer[(connection->data_read_buffer_processed)]),
+                                   connection->read_gmsh_header->dl);
          if (retval != CL_RETVAL_OK) {
             return retval;
          }
@@ -3970,7 +3971,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
       }
 
       if (connection->connection_sub_state == CL_COM_READ_INIT_CRM) {
-         const char *connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK;
+         // the condition the CRM is sent with; kept apart from crm_state, which may already be set on entry
+         cl_xml_connection_status_t connection_status = CL_CRM_CS_CONNECTED;
          const char *connection_status_text = MSG_CL_TCP_FW_CONNECTION_STATUS_TEXT_OK;
 
          DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_READ_INIT_CRM");
@@ -3981,7 +3983,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             } else {
                connection_status_text = connection->crm_state_error.c_str();
             }
-            connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED;
+            connection_status = CL_CRM_CS_DENIED;
             DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::uti::or_null(connection_status_text));
          }
 
@@ -4003,7 +4005,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ACCESS_DENIED, error_text.c_str());
 
                connection->crm_state = CL_CRM_CS_DENIED;
-               connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED;
+               connection_status = CL_CRM_CS_DENIED;
 
                /* overwrite the last error */
                connection->crm_state_error = error_text;
@@ -4021,7 +4023,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                                    connection->remote->comp_id, &refusal_text)) {
                   DPRINTF_LAYER(COMMD_LAYER, "application refuses endpoint for now: %s", refusal_text.c_str());
                   connection->crm_state = CL_CRM_CS_NOT_READY;
-                  connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_READY;
+                  connection_status = CL_CRM_CS_NOT_READY;
                   connection->crm_state_error = std::move(refusal_text);
                   connection_status_text = connection->crm_state_error.c_str();
                }
@@ -4055,7 +4057,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                   cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ENDPOINT_NOT_UNIQUE, error_text.c_str());
 
                   connection->crm_state = CL_CRM_CS_ENDPOINT_NOT_UNIQUE; /* CL_CRM_CS_DENIED; */
-                  connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_UNIQUE;
+                  connection_status = CL_CRM_CS_ENDPOINT_NOT_UNIQUE;
 
                   /* overwrite the last error */
                   connection->crm_state_error = error_text;
@@ -4072,7 +4074,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                    */
                   if (!connection_list.index(connection_list_lock, connection)) {
                      connection->crm_state = CL_CRM_CS_ENDPOINT_NOT_UNIQUE;
-                     connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_UNIQUE;
+                     connection_status = CL_CRM_CS_ENDPOINT_NOT_UNIQUE;
                      connection_status_text = MSG_CL_TCP_FW_CONNECTION_STATUS_TEXT_ENDPOINT_NOT_UNIQUE_ERROR;
                   }
                }
@@ -4111,7 +4113,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                                                        error_text.c_str());
 
                      connection->crm_state = CL_CRM_CS_DENIED;
-                     connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED;
+                     connection_status = CL_CRM_CS_DENIED;
 
                      /* overwrite the last error */
                      connection->crm_state_error = error_text;
@@ -4138,7 +4140,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                                                        error_text.c_str());
 
                      connection->crm_state = CL_CRM_CS_DENIED;
-                     connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED;
+                     connection_status = CL_CRM_CS_DENIED;
 
                      /* overwrite the last error */
                      connection->crm_state_error = error_text;
@@ -4187,7 +4189,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                      cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_NO_RESERVED_PORT_CONNECTION,
                                                        error_text.c_str());
                      connection->crm_state = CL_CRM_CS_DENIED;
-                     connection_status = CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED;
+                     connection_status = CL_CRM_CS_DENIED;
                      /* overwrite the last error */
                      connection->crm_state_error = error_text;
                      connection_status_text = connection->crm_state_error.c_str();
@@ -4204,10 +4206,14 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          }
 
          // the GMSH and the CRM, written by the same code the wire format tests call (CS-3741)
+         ocs::comm::ConnectResponse crm_message;
+         crm_message.cs_condition = connection_status;
+         crm_message.cs_text = connection_status_text;
+         crm_message.rdata = *connection->remote;
+         crm_message.params = std::move(params);
          ocs::comm::FormatResult crm_sizes;
-         const int format_retval = ocs_xml_format_crm(connection->data_write_buffer.get(), connection->data_buffer_size,
-                                                      connection_status, connection_status_text, *connection->remote,
-                                                      params.c_str(), crm_sizes);
+         const int format_retval = crm_message.format(connection->data_write_buffer.get(),
+                                                      connection->data_buffer_size, crm_sizes);
          if (format_retval != CL_RETVAL_OK) {
             return format_retval;
          }
@@ -4319,11 +4325,15 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          connection->write_buffer_timeout_time = now.tv_sec + timeout;
 
          // the GMSH and the CM, written by the same code the wire format tests call (CS-3741)
+         ocs::comm::ConnectMessage cm_message;
+         cm_message.df = connection->data_format_type;
+         cm_message.ct = connection->data_flow_type;
+         cm_message.ac = connection->auto_close_type;
+         cm_message.port = local_service_port_number;
+         cm_message.dst = *connection->remote;
+         cm_message.rdata = *connection->local;
          ocs::comm::FormatResult cm_sizes;
-         retval = ocs_xml_format_cm(connection->data_write_buffer.get(), connection->data_buffer_size,
-                                    connection->data_format_type, connection->data_flow_type,
-                                    connection->auto_close_type, *connection->remote, *connection->local,
-                                    local_service_port_number, cm_sizes);
+         retval = cm_message.format(connection->data_write_buffer.get(), connection->data_buffer_size, cm_sizes);
          if (retval != CL_RETVAL_OK) {
             return retval;
          }
@@ -4406,9 +4416,9 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                return retval;
             }
          }
-         cl_com_CRM_t crm_message;
-         retval = ocs_xml_parse_crm(&(connection->data_read_buffer[(connection->data_read_buffer_processed)]),
-                                    connection->read_gmsh_header->dl, crm_message);
+         ocs::comm::ConnectResponse crm_message;
+         retval = crm_message.parse(&(connection->data_read_buffer[(connection->data_read_buffer_processed)]),
+                                    connection->read_gmsh_header->dl);
          if (retval != CL_RETVAL_OK) {
             return retval;
          }
@@ -4505,7 +4515,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                           (int) connection->local->comp_id);
          }
 
-         // here we fetch the parameter from crm_message, unescaped by ocs_xml_parse_crm() (CS-3743),
+         // here we fetch the parameter from crm_message, unescaped by ConnectResponse::parse() (CS-3743),
          // parse it into tokens and
          // set the parameter list values
          if (crm_message.params && !crm_message.params->empty()) {

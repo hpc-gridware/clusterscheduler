@@ -41,7 +41,9 @@
  * the struct a parser fills, and as the `ocs_xml_parse_*` function that does
  * the filling. The GMSH and the MIH, the two headers in front of every
  * message, are ocs::comm::GeneralHeader and ocs::comm::MessageInfoHeader in
- * ocs_MessageHeader.h (CS-3741).
+ * ocs_MessageHeader.h, the CM and the CRM of the connect handshake are
+ * ocs::comm::ConnectMessage and ocs::comm::ConnectResponse in
+ * ocs_ConnectMessage.h (CS-3741).
  *
  * Reading order on the wire is always the same - a GMSH giving the byte
  * length, then the message itself. That is why cl_com_read_GMSH() is the
@@ -80,93 +82,6 @@
 #define CL_AM_MESSAGE       "<am version=\"%s\"><mid>%lu</mid></am>"   ///< The AM as a format string
 #define CL_AM_MESSAGE_VERSION "0.1"   ///< Protocol version this side writes into the AM
 #define CL_AM_MESSAGE_SIZE  34   ///< Length of the AM format string without its parameters, for sizing the buffer
-/** @} */
-
-/** @name CM - Connect Message - a client announcing itself
- *
- * The XML it is sent as, and what each placeholder stands for:
- *
- * @code
- *    <cm version="CM_VERSION">
- *       <df>CM_DF</df>
- *       <ct>CM_CT</ct>
- *       <src host="CM_SRC_HOST" comp="CM_SRC_COMP" id="CM_SRC_ID"></src>
- *       <dst host="CM_DST_HOST" comp="CM_DST_COMP" id="CM_DST_ID"></dst>
- *       <rdata host="CM_RDATA_HOST" comp="CM_RDATA_COMP" id="CM_RDATA_ID"></rdata>
- *       <port>CM_PORT</port>
- *       <ac>CM_AC</ac>
- *    </cm>
- *
- *    CM_VERSION:     Version number of CM (e.g. "0.4")
- *    CM_DF:          "bin" or "xml" (connection Binary or XML data encoding)
- *    CM_CT:          "stream" or "message" (connection data flow control)
- *    CM_SRC_HOST:    Host name of source endpoint
- *    CM_SRC_COMP:    Component name of source endpoint
- *    CM_SRC_ID:      Component id of source endpoint
- *    CM_DST_HOST:    Host name of destination endpoint
- *    CM_DST_COMP:    Component name of destination endpoint
- *    CM_DST_ID:      Component id of destination endpoint
- *    CM_RDATA_HOST:  Host name of routing host endpoint
- *    CM_RDATA_COMP:  Component name of routing host endpoint
- *    CM_RDATA_ID:    Component id of routing host endpoint
- *    CM_PORT:        port where client is reachable (e.g. "0" not reachable, "5000" for port 5000 )
- *    CM_AC:          "enabled" or "disabled", used for auto close of connected clients when max. connection
- *                    count is reached at service component.
- * @endcode
- * @{
- */
-#define CL_CONNECT_MESSAGE         "<cm version=\"%s\"><df>%s</df><ct>%s</ct><dst host=\"%s\" comp=\"%s\" id=\"%lu\"></dst><rdata host=\"%s\" comp=\"%s\" id=\"%lu\"></rdata><port>%lu</port><ac>%s</ac></cm>"   ///< The CM as a format string
-#define CL_CONNECT_MESSAGE_VERSION "0.4"   ///< Protocol version this side writes into the CM
-#define CL_CONNECT_MESSAGE_SIZE   100 + 33   ///< Length of the CM format string without its parameters, for sizing the buffer
-#define CL_CONNECT_MESSAGE_DATA_FORMAT_BIN    "bin"   ///< The client asks for binary payload
-#define CL_CONNECT_MESSAGE_DATA_FORMAT_XML    "xml"   ///< The client asks for XML payload
-#define CL_CONNECT_MESSAGE_DATA_FLOW_STREAM   "stream"   ///< The client asks for a stream oriented connection
-#define CL_CONNECT_MESSAGE_DATA_FLOW_MESSAGE  "message"   ///< The client asks for a message oriented connection
-#define CL_CONNECT_MESSAGE_AUTOCLOSE_ENABLED  "enabled"   ///< The client allows the service to close this connection to make room
-#define CL_CONNECT_MESSAGE_AUTOCLOSE_DISABLED "disabled"   ///< The client does not allow that
-/** @} */
-
-/** @name CRM - Connect Response Message - admitted or refused
- *
- * The XML it is sent as, and what each placeholder stands for:
- *
- * @code
- *    <crm version="CRM_VERSION">
- *       <cs condition="CRM_CS_CONDITION">CRM_CS_TEXT</cs>
- *       <src host="CRM_SRC_HOST" comp="CRM_SRC_COMP" id="CRM_SRC_ID"></src>
- *       <dst host="CRM_DST_HOST" comp="CRM_DST_COMP" id="CRM_DST_ID"></dst>
- *       <rdata host="CRM_RDATA_HOST" comp="CRM_RDATA_COMP" id="CRM_RDATA_ID"></rdata>
- *       <params>CRM_QMASTER_PARAMS</params>
- *    </crm>
- *
- *    CRM_VERSION:        Version number of CRM (e.g. "0.4")
- *    CRM_CS_CONDITION:   Connection Status:
- *                           "connected"                -> No Errors
- *                           "access denied"            -> Service doesn't allow client to connect
- *                           "unsupported data format"  -> Message Format error
- *                           "endpoint not unique"      -> Client is already connected
- *    CRM_CS_TEXT:        User defined connection status error text
- *    CRM_SRC_HOST:       Host name of source endpoint
- *    CRM_SRC_COMP:       Component name of source endpoint
- *    CRM_SRC_ID:         Component id of source endpoint
- *    CRM_DST_HOST:       Host name of destination endpoint
- *    CRM_DST_COMP:       Component name of destination endpoint
- *    CRM_DST_ID:         Component id of destination endpoint
- *    CRM_RDATA_HOST:     Host name of routing host endpoint
- *    CRM_RDATA_COMP:     Component name of routing host endpoint
- *    CRM_RDATA_ID:       Component id of routing host endpoint
- *    CRM_QMASTER_PARAMS: Qmaster params eg: name=value:name=value:.....
- * @endcode
- * @{
- */
-#define CL_CONNECT_RESPONSE_MESSAGE                              "<crm version=\"%s\"><cs condition=\"%s\">%s</cs><rdata host=\"%s\" comp=\"%s\" id=\"%lu\"></rdata><params>%s</params></crm>"   ///< The CRM as a format string
-#define CL_CONNECT_RESPONSE_MESSAGE_VERSION                      "0.3"   ///< Protocol version this side writes into the CRM
-#define CL_CONNECT_RESPONSE_MESSAGE_SIZE                         101   ///< Length of the CRM format string without its parameters, for sizing the buffer
-#define CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK         "connected"   ///< The service admits the client
-#define CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED     "access denied"   ///< Refused, see #CL_CRM_CS_DENIED
-#define CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_UNIQUE "endpoint not unique"   ///< Refused: a component of that name and id is already connected
-#define CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_UNSUP_DATA_FORMAT "unsupported data format"   ///< Refused: the service does not speak the data format the client asked for
-#define CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_READY  "service not ready"   ///< Refused for now, see #CL_CRM_CS_NOT_READY
 /** @} */
 
 /** @name SIM - Status Information Message - what `qping` sends
@@ -260,36 +175,6 @@
 
 
 /* XML data types */
-/** @brief A parsed CM - what a client says when it connects
- *
- * Filled by ocs_xml_parse_cm() into a value of the caller. A field the message does not carry keeps its default; an
- * optional field is not set.
- */
-struct cl_com_CM_t {
-   std::optional<std::string> version;              ///< Protocol version the client speaks
-   cl_xml_data_format_t df{CL_CM_DF_UNDEFINED};     ///< Payload encoding it asks for
-   cl_xml_connection_type_t ct{CL_CM_CT_UNDEFINED}; ///< Stream or message oriented
-   cl_xml_connection_autoclose_t ac{CL_CM_AC_UNDEFINED}; ///< Whether the service may close this connection
-   unsigned long port{0};                           ///< The port the client itself listens on, if any
-   /// Who the client thinks it is connecting to - need not be what the service calls itself
-   std::optional<cl_com_endpoint_t> dst;
-   std::optional<cl_com_endpoint_t> rdata;          ///< Who the client is
-};
-
-/** @brief A parsed CRM - the service's answer to a CM
- *
- * Filled by ocs_xml_parse_crm() into a value of the caller. An optional field the message does not carry is not set.
- */
-struct cl_com_CRM_t {
-   std::optional<std::string> version;                          ///< Protocol version the service speaks
-   cl_xml_connection_status_t cs_condition{CL_CRM_CS_UNDEFINED}; ///< Admitted, or why not
-   std::optional<std::string> cs_text;                          ///< The refusal in words, shown to the user
-   /// Comma separated list of data formats the service accepts. @todo Not implemented - always "not supported"
-   std::string formats;
-   std::optional<cl_com_endpoint_t> rdata;                      ///< Who the service is
-   std::optional<std::string> params;                           ///< Free-form parameters the service passes back
-};
-
 /** @brief A parsed AM - an acknowledgement
  *
  * Filled by ocs_xml_parse_am() into a value of the caller.
@@ -345,10 +230,6 @@ struct cl_com_CCRM_t {
 
 
 /* xml parsing functions */
-int ocs_xml_parse_cm(unsigned char *buffer, unsigned long buffer_length, cl_com_CM_t &message);
-
-int ocs_xml_parse_crm(unsigned char *buffer, unsigned long buffer_length, cl_com_CRM_t &message);
-
 int ocs_xml_parse_am(unsigned char *buffer, unsigned long buffer_length, cl_com_AM_t &message);
 
 int ocs_xml_parse_sim(unsigned char *buffer, unsigned long buffer_length, cl_com_SIM_t &message);
@@ -367,18 +248,10 @@ int ocs_xml_parse_ccrm(unsigned char *buffer, unsigned long buffer_length, cl_co
  * and what is sent; the writers expose it next to what snprintf() really wrote, so that a test can compare the two
  * (CS-3741). They do not check that the two agree.
  *
- * Free text is escaped with ocs::comm::XmlText::escape() and unescaped by the parsers: the host and component names
- * of a CM and a CRM, the status text and the parameters of a CRM (CS-3743) and the info text of a SIRM.
+ * Free text is escaped with ocs::comm::XmlText::escape() and unescaped by the parsers: here the info text of a
+ * SIRM; the free text of the CM and the CRM is escaped the same way (CS-3743).
  * @{
  */
-
-int ocs_xml_format_cm(unsigned char *buffer, unsigned long buffer_size, cl_xml_data_format_t df,
-                      cl_xml_connection_type_t ct, cl_xml_connection_autoclose_t ac, const cl_com_endpoint_t &dst,
-                      const cl_com_endpoint_t &rdata, unsigned long port, ocs::comm::FormatResult &result);
-
-int ocs_xml_format_crm(unsigned char *buffer, unsigned long buffer_size, const char *connection_status,
-                       const char *connection_status_text, const cl_com_endpoint_t &rdata, const char *params,
-                       ocs::comm::FormatResult &result);
 
 ocs::ByteBuffer ocs_xml_format_am(unsigned long mid, int *written = nullptr);
 

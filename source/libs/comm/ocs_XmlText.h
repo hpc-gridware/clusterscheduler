@@ -79,7 +79,7 @@ namespace ocs::comm {
    /**
     * @brief Scanner helpers shared by several message parsers of the commlib
     *
-    * Internal to the parsers in cl_xml_parsing.cc; not meant for other users. A helper that only one parser needs
+    * Internal to the message parsers of the commlib; not meant for other users. A helper that only one parser needs
     * stays a file local function beside that parser.
     */
    class XmlScanner {

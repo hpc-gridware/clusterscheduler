@@ -55,24 +55,25 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_xml_parsing.h"
+#include "comm/ocs_ConnectMessage.h"
 #include "comm/ocs_MessageHeader.h"
 #include "comm/ocs_XmlText.h"
 
 #include "ocs_module_test.h"
 
-/** @brief Run ocs_xml_parse_cm() with @p payload placed flush against a guard
+/** @brief Run ocs::comm::ConnectMessage::parse() with @p payload placed flush against a guard
  * page, so any read past the buffer end faults deterministically (CS-2343).
  *
  * @param payload  message body bytes (not NUL-terminated on the wire)
  * @param len      number of bytes in @p payload
  * @param msg_out  out: parsed CM message, a default one if no page could be mapped
- * @return the ocs_xml_parse_cm() return value
+ * @return the ocs::comm::ConnectMessage::parse() return value
  */
-static int parse_cm_at_guard(const char *payload, size_t len, cl_com_CM_t &msg_out) {
+static int parse_cm_at_guard(const char *payload, size_t len, ocs::comm::ConnectMessage &msg_out) {
    const long ps = sysconf(_SC_PAGESIZE);
    char *region = static_cast<char *>(mmap(nullptr, 2 * ps, PROT_READ | PROT_WRITE,
                                            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-   msg_out = cl_com_CM_t{};
+   msg_out = ocs::comm::ConnectMessage{};
    if (region == MAP_FAILED) {
       return CL_RETVAL_MALLOC;
    }
@@ -81,7 +82,7 @@ static int parse_cm_at_guard(const char *payload, size_t len, cl_com_CM_t &msg_o
    char *const buf = region + ps - len;             // last payload byte ends at the boundary
    memcpy(buf, payload, len);
 
-   const int ret = ocs_xml_parse_cm(reinterpret_cast<unsigned char *>(buf), len, msg_out);
+   const int ret = msg_out.parse(reinterpret_cast<unsigned char *>(buf), len);
    munmap(region, 2 * ps);
    return ret;
 }
@@ -97,8 +98,8 @@ test_valid_version() {
    // otherwise incomplete, so the parser returns an error - we only assert the
    // version value here, proving the fix preserves valid parsing.
    char ok_buf[] = "<port>1</port><z version=\"9.0\">";
-   cl_com_CM_t msg;
-   ocs_xml_parse_cm(reinterpret_cast<unsigned char *>(ok_buf), strlen(ok_buf), msg);
+   ocs::comm::ConnectMessage msg;
+   [[maybe_unused]] const int ret = msg.parse(reinterpret_cast<unsigned char *>(ok_buf), strlen(ok_buf));
    CHECK(1, "COMM-XML: valid version -> parsed as \"9.0\"", msg.version == "9.0");
 }
 
@@ -117,7 +118,7 @@ static void
 test_version_at_buffer_end() {
    printf("\n--- COMM-XML: version= at buffer end (CS-2343) ---\n");
    const char attack[] = "<port>1</port><z version=";
-   cl_com_CM_t msg;
+   ocs::comm::ConnectMessage msg;
    int ret = parse_cm_at_guard(attack, sizeof(attack) - 1, msg);
    CHECK(2, "COMM-XML: version= at end does not crash, rejected cleanly",
          ret == CL_RETVAL_UNKNOWN);
@@ -155,17 +156,17 @@ test_am_mid() {
    CHECK(7, "COMM-XML: the ACK of message 4294967295 names it", ocs_test_am_round_trip(4294967295UL) == 4294967295UL);
 }
 
-/** @brief Run ocs_xml_parse_crm() with @p payload placed flush against a guard page
+/** @brief Run ocs::comm::ConnectResponse::parse() with @p payload placed flush against a guard page
  * @param payload  message body bytes (not NUL-terminated on the wire)
  * @param len      number of bytes in @p payload
  * @param msg_out  out: parsed CRM message, a default one if no page could be mapped
- * @return the ocs_xml_parse_crm() return value
+ * @return the ocs::comm::ConnectResponse::parse() return value
  */
-static int parse_crm_at_guard(const char *payload, size_t len, cl_com_CRM_t &msg_out) {
+static int parse_crm_at_guard(const char *payload, size_t len, ocs::comm::ConnectResponse &msg_out) {
    const long ps = sysconf(_SC_PAGESIZE);
    char *region = static_cast<char *>(mmap(nullptr, 2 * ps, PROT_READ | PROT_WRITE,
                                            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-   msg_out = cl_com_CRM_t{};
+   msg_out = ocs::comm::ConnectResponse{};
    if (region == MAP_FAILED) {
       return CL_RETVAL_MALLOC;
    }
@@ -174,60 +175,48 @@ static int parse_crm_at_guard(const char *payload, size_t len, cl_com_CRM_t &msg
    char *const buf = region + ps - len;             // last payload byte ends at the boundary
    memcpy(buf, payload, len);
 
-   const int ret = ocs_xml_parse_crm(reinterpret_cast<unsigned char *>(buf), len, msg_out);
+   const int ret = msg_out.parse(reinterpret_cast<unsigned char *>(buf), len);
    munmap(region, 2 * ps);
    return ret;
 }
 
 /**
- * @brief Format a CM as the commlib writes it and parse it
- * @param dst_host the host of the destination
- * @param rdata_host the host of the client
- * @param rdata_comp the component name of the client
+ * @brief Build a CM as the commlib writes it, with the names taken as they are, and parse it
+ * @param dst_host the host of the destination, as it is on the wire
+ * @param rdata_host the host of the client, as it is on the wire
+ * @param rdata_comp the component name of the client, as it is on the wire
  * @param[out] msg the parsed message, a default one if the parse failed
- * @return the ocs_xml_parse_cm() return value
+ * @return the ocs::comm::ConnectMessage::parse() return value
  */
 static int
 ocs_test_cm_parse(const std::string &dst_host, const std::string &rdata_host, const std::string &rdata_comp,
-                  cl_com_CM_t &msg) {
-   const char *fmt = CL_CONNECT_MESSAGE;
-   const int length = snprintf(nullptr, 0, fmt, CL_CONNECT_MESSAGE_VERSION, CL_CONNECT_MESSAGE_DATA_FORMAT_BIN,
-                               CL_CONNECT_MESSAGE_DATA_FLOW_MESSAGE, dst_host.c_str(), "qmaster", 1UL,
-                               rdata_host.c_str(), rdata_comp.c_str(), 4711UL, 6444UL,
-                               CL_CONNECT_MESSAGE_AUTOCLOSE_DISABLED);
-   std::string buffer(static_cast<std::size_t>(length) + 1, '\0');
-   snprintf(buffer.data(), buffer.size(), fmt, CL_CONNECT_MESSAGE_VERSION, CL_CONNECT_MESSAGE_DATA_FORMAT_BIN,
-            CL_CONNECT_MESSAGE_DATA_FLOW_MESSAGE, dst_host.c_str(), "qmaster", 1UL, rdata_host.c_str(),
-            rdata_comp.c_str(), 4711UL, 6444UL, CL_CONNECT_MESSAGE_AUTOCLOSE_DISABLED);
-   const int ret = ocs_xml_parse_cm(reinterpret_cast<unsigned char *>(buffer.data()),
-                                    static_cast<unsigned long>(length), msg);
+                  ocs::comm::ConnectMessage &msg) {
+   std::string buffer = "<cm version=\"0.4\"><df>bin</df><ct>message</ct><dst host=\"" + dst_host +
+                        "\" comp=\"qmaster\" id=\"1\"></dst><rdata host=\"" + rdata_host + "\" comp=\"" +
+                        rdata_comp + "\" id=\"4711\"></rdata><port>6444</port><ac>disabled</ac></cm>";
+   const int ret = msg.parse(reinterpret_cast<unsigned char *>(buffer.data()),
+                             static_cast<unsigned long>(buffer.size()));
    if (ret != CL_RETVAL_OK) {
-      msg = cl_com_CM_t{};
+      msg = ocs::comm::ConnectMessage{};
    }
    return ret;
 }
 
 /**
- * @brief Format a CRM as the commlib writes it and parse it
- * @param rdata_host the host of the service
- * @param params the parameters of the service
+ * @brief Build a CRM as the commlib writes it, with host and parameters taken as they are, and parse it
+ * @param rdata_host the host of the service, as it is on the wire
+ * @param params the parameters of the service, as they are on the wire
  * @param[out] msg the parsed message, a default one if the parse failed
- * @return the ocs_xml_parse_crm() return value
+ * @return the ocs::comm::ConnectResponse::parse() return value
  */
 static int
-ocs_test_crm_parse(const std::string &rdata_host, const std::string &params, cl_com_CRM_t &msg) {
-   const char *fmt = CL_CONNECT_RESPONSE_MESSAGE;
-   const int length = snprintf(nullptr, 0, fmt, CL_CONNECT_RESPONSE_MESSAGE_VERSION,
-                               CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, "ok", rdata_host.c_str(), "qmaster",
-                               1UL, params.c_str());
-   std::string buffer(static_cast<std::size_t>(length) + 1, '\0');
-   snprintf(buffer.data(), buffer.size(), fmt, CL_CONNECT_RESPONSE_MESSAGE_VERSION,
-            CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, "ok", rdata_host.c_str(), "qmaster", 1UL,
-            params.c_str());
-   const int ret = ocs_xml_parse_crm(reinterpret_cast<unsigned char *>(buffer.data()),
-                                     static_cast<unsigned long>(length), msg);
+ocs_test_crm_parse(const std::string &rdata_host, const std::string &params, ocs::comm::ConnectResponse &msg) {
+   std::string buffer = "<crm version=\"0.3\"><cs condition=\"connected\">ok</cs><rdata host=\"" + rdata_host +
+                        "\" comp=\"qmaster\" id=\"1\"></rdata><params>" + params + "</params></crm>";
+   const int ret = msg.parse(reinterpret_cast<unsigned char *>(buffer.data()),
+                             static_cast<unsigned long>(buffer.size()));
    if (ret != CL_RETVAL_OK) {
-      msg = cl_com_CRM_t{};
+      msg = ocs::comm::ConnectResponse{};
    }
    return ret;
 }
@@ -244,7 +233,7 @@ ocs_test_crm_parse(const std::string &rdata_host, const std::string &params, cl_
 static void
 test_cm_field_length() {
    printf("\n--- COMM-XML: endpoint fields of a CM (CS-3574) ---\n");
-   cl_com_CM_t msg;
+   ocs::comm::ConnectMessage msg;
 
    int ret = ocs_test_cm_parse("dsthost", "clienthost", "qsub", msg);
    CHECK(8, "COMM-XML: a CM is parsed into its endpoint fields",
@@ -291,7 +280,7 @@ test_cm_field_length() {
 static void
 test_crm_field_length() {
    printf("\n--- COMM-XML: fields of a CRM (CS-3574) ---\n");
-   cl_com_CRM_t msg;
+   ocs::comm::ConnectResponse msg;
 
    std::string params;
    for (int i = 0; i < 40; i++) {
@@ -529,7 +518,7 @@ ocs_test_wire_mih(bool &gmsh_ok, bool &bytes_ok, bool &size_ok) {
    }
 }
 
-/** @brief A CM and its GMSH, with the bytes and sizes pinned from #CL_CONNECT_MESSAGE */
+/** @brief A CM and its GMSH, with the bytes and sizes pinned from what the commlib wrote */
 struct OcsTestCmCase {
    const char *name;                   ///< The value set
    cl_xml_data_format_t df;            ///< Data format
@@ -578,18 +567,33 @@ static const OcsTestCmCase ocs_test_cm_cases[] = {
 };
 
 /**
+ * @brief The CM of a case
+ * @param c the values
+ * @return the message with the values of @p c, both endpoints set
+ */
+static ocs::comm::ConnectMessage
+ocs_test_cm_of(const OcsTestCmCase &c) {
+   ocs::comm::ConnectMessage cm;
+   cm.df = c.df;
+   cm.ct = c.ct;
+   cm.ac = c.ac;
+   cm.port = c.port;
+   cm.dst = ocs_test_endpoint(c.dst_host, c.dst_comp, c.dst_id);
+   cm.rdata = ocs_test_endpoint(c.rdata_host, c.rdata_comp, c.rdata_id);
+   return cm;
+}
+
+/**
  * @brief Write a CM case into a zero-filled buffer
  * @param c the values
  * @param[out] buffer the write buffer
- * @param[out] sizes what ocs_xml_format_cm() computed and wrote
- * @return what ocs_xml_format_cm() returned
+ * @param[out] sizes what ocs::comm::ConnectMessage::format() computed and wrote
+ * @return what ocs::comm::ConnectMessage::format() returned
  */
 static int
 ocs_test_write_cm(const OcsTestCmCase &c, std::vector<unsigned char> &buffer, ocs::comm::FormatResult &sizes) {
    buffer.assign(OCS_TEST_WRITE_BUFFER_SIZE, 0);
-   return ocs_xml_format_cm(buffer.data(), buffer.size(), c.df, c.ct, c.ac,
-                            ocs_test_endpoint(c.dst_host, c.dst_comp, c.dst_id),
-                            ocs_test_endpoint(c.rdata_host, c.rdata_comp, c.rdata_id), c.port, sizes);
+   return ocs_test_cm_of(c).format(buffer.data(), buffer.size(), sizes);
 }
 
 /**
@@ -634,10 +638,10 @@ ocs_test_wire_cm(bool &bytes_ok, bool &size_ok) {
    }
 }
 
-/** @brief A CRM and its GMSH, with the bytes and sizes pinned from #CL_CONNECT_RESPONSE_MESSAGE */
+/** @brief A CRM and its GMSH, with the bytes and sizes pinned from what the commlib wrote */
 struct OcsTestCrmCase {
-   const char *name;             ///< The value set
-   const char *status;           ///< Condition
+   const char *name;                  ///< The value set
+   cl_xml_connection_status_t status; ///< Condition
    const char *text;             ///< Status text
    const char *host;             ///< rdata host
    const char *comp;             ///< rdata component name
@@ -651,27 +655,49 @@ struct OcsTestCrmCase {
 };
 
 /**
- * @brief CRM value sets: empty, typical, ULONG_MAX, XML characters - escaped in the status text, the host, the
+ * @brief CRM value sets: typical, ULONG_MAX, XML characters - escaped in the status text, the host, the
  *        component name (since CS-3743) and the params (`\n` as `&#x0D;`, `\r` as `&#x0A;`, the table is swapped)
+ *
+ * The "min" set writes the condition "connected" since CS-3741, the writer refuses an undefined condition; the
+ * former bytes with an empty condition are parsed in ocs_test_round_trip_crm() instead.
  */
 static const OcsTestCrmCase ocs_test_crm_cases[] = {
-   {"min", "", "", "", "", 0, "",
-    "<gmsh><dl>102</dl></gmsh><crm version=\"0.3\"><cs condition=\"\"></cs><rdata host=\"\" comp=\"\" id=\"0\">"
-    "</rdata><params></params></crm>", 0, 25, 102, 102},
-   {"typical", CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, "ok", "server.example.com", "qmaster", 1,
+   {"min", CL_CRM_CS_CONNECTED, "", "", "", 0, "",
+    "<gmsh><dl>111</dl></gmsh><crm version=\"0.3\"><cs condition=\"connected\"></cs><rdata host=\"\" comp=\"\" "
+    "id=\"0\"></rdata><params></params></crm>", 0, 25, 111, 111},
+   {"typical", CL_CRM_CS_CONNECTED, "ok", "server.example.com", "qmaster", 1,
     "gdi_timeout=60:gdi_retries=0",
     "<gmsh><dl>166</dl></gmsh><crm version=\"0.3\"><cs condition=\"connected\">ok</cs>"
     "<rdata host=\"server.example.com\" comp=\"qmaster\" id=\"1\"></rdata><params>gdi_timeout=60:gdi_retries=0"
     "</params></crm>", 0, 25, 166, 166},
-   {"max", CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED, "denied", "h", "q", ULONG_MAX, "p",
+   {"max", CL_CRM_CS_DENIED, "denied", "h", "q", ULONG_MAX, "p",
     "<gmsh><dl>143</dl></gmsh><crm version=\"0.3\"><cs condition=\"access denied\">denied</cs>"
     "<rdata host=\"h\" comp=\"q\" id=\"18446744073709551615\"></rdata><params>p</params></crm>", 0, 25, 143, 143},
-   {"special", CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_READY, "not <ready>", "s&t", "<q>", 5,
+   {"special", CL_CRM_CS_NOT_READY, "not <ready>", "s&t", "<q>", 5,
     "a&b<c>d\"e'f\ng\rh\ti",
     "<gmsh><dl>204</dl></gmsh><crm version=\"0.3\"><cs condition=\"service not ready\">not &lt;ready&gt;</cs>"
     "<rdata host=\"s&amp;t\" comp=\"&lt;q&gt;\" id=\"5\"></rdata>"
     "<params>a&amp;b&lt;c&gt;d&quot;e&apos;f&#x0D;g&#x0A;h&#x09;i</params></crm>", 0, 25, 204, 204},
 };
+
+/**
+ * @brief A CRM with every field the writer needs set
+ * @param status the condition
+ * @param text the status text
+ * @param rdata the service
+ * @param params the parameters, not escaped
+ * @return the message
+ */
+static ocs::comm::ConnectResponse
+ocs_test_crm_of(const cl_xml_connection_status_t status, const char *text, const cl_com_endpoint_t &rdata,
+                const char *params) {
+   ocs::comm::ConnectResponse crm;
+   crm.cs_condition = status;
+   crm.cs_text = text;
+   crm.rdata = rdata;
+   crm.params = params;
+   return crm;
+}
 
 /**
  * @brief Write a CRM into a zero-filled buffer
@@ -680,14 +706,14 @@ static const OcsTestCrmCase ocs_test_crm_cases[] = {
  * @param rdata the service
  * @param params the parameters, not escaped
  * @param[out] buffer the write buffer
- * @param[out] sizes what ocs_xml_format_crm() computed and wrote
- * @return what ocs_xml_format_crm() returned
+ * @param[out] sizes what ocs::comm::ConnectResponse::format() computed and wrote
+ * @return what ocs::comm::ConnectResponse::format() returned
  */
 static int
-ocs_test_write_crm(const char *status, const char *text, const cl_com_endpoint_t &rdata, const char *params,
-                   std::vector<unsigned char> &buffer, ocs::comm::FormatResult &sizes) {
+ocs_test_write_crm(const cl_xml_connection_status_t status, const char *text, const cl_com_endpoint_t &rdata,
+                   const char *params, std::vector<unsigned char> &buffer, ocs::comm::FormatResult &sizes) {
    buffer.assign(OCS_TEST_WRITE_BUFFER_SIZE, 0);
-   return ocs_xml_format_crm(buffer.data(), buffer.size(), status, text, rdata, params, sizes);
+   return ocs_test_crm_of(status, text, rdata, params).format(buffer.data(), buffer.size(), sizes);
 }
 
 /**
@@ -870,7 +896,7 @@ ocs_test_wire_sirm(bool &bytes_ok, bool &size_ok) {
 /**
  * @brief Every control message is written byte for byte as its format string defines it [T15-T23]
  *
- * The expectations are written from the format macros, not produced by the writers. Values: 0 and empty names,
+ * The expectations are written from the format strings, not produced by the writers. Values: 0 and empty names,
  * typical values, ULONG_MAX - written with all its 20 digits since CS-3742 - and the XML special characters.
  *
  * @return nothing; CHECK records the results
@@ -908,7 +934,65 @@ test_wire_bytes() {
 }
 
 /**
- * @brief The computed size of every control message against its real length, and the error codes [T24-T31]
+ * @brief Write a CM or CRM that its writer must refuse, and check that nothing was written
+ * @param what the case, for the failure message
+ * @param message the message
+ * @return true if the writer returned #CL_RETVAL_PARAMS, left the buffer untouched and reported no sizes
+ */
+template<typename T>
+static bool
+ocs_test_refused(const std::string &what, const T &message) {
+   std::vector<unsigned char> buffer(OCS_TEST_WRITE_BUFFER_SIZE, 0);
+   ocs::comm::FormatResult sizes;
+   sizes.gmsh_size = 4711;   // the writer resets it
+   const int ret = message.format(buffer.data(), buffer.size(), sizes);
+   bool ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_PARAMS);
+   ok = ocs_test_same_number(what + " first byte", buffer[0], 0) && ok;
+   ok = ocs_test_same_number(what + " gmsh_size", static_cast<long long>(sizes.gmsh_size), 0) && ok;
+   ok = ocs_test_same_number(what + " gmsh_written", sizes.gmsh_written, -1) && ok;
+   ok = ocs_test_same_number(what + " message_written", sizes.message_written, -1) && ok;
+   return ok;
+}
+
+/**
+ * @brief The writers of CM and CRM refuse a message they cannot write completely (CS-3741)
+ *
+ * The endpoints, the status text and the parameters were references or pointers the callers always set before
+ * CS-3741; now they are optional members. The condition was a string, now it is the enum value, of which
+ * #CL_CRM_CS_UNDEFINED and values out of range have no string.
+ *
+ * @return true if every such message is refused and nothing written
+ */
+static bool
+ocs_test_refused_cm_crm() {
+   bool ok = true;
+   ocs::comm::ConnectMessage cm = ocs_test_cm_of(ocs_test_cm_cases[2]);
+   cm.dst.reset();
+   ok = ocs_test_refused("CM without dst", cm) && ok;
+   cm = ocs_test_cm_of(ocs_test_cm_cases[2]);
+   cm.rdata.reset();
+   ok = ocs_test_refused("CM without rdata", cm) && ok;
+
+   const cl_com_endpoint_t service = ocs_test_endpoint("server.example.com", "qmaster", 1);
+   for (const int status : {0, static_cast<int>(CL_CRM_CS_UNDEFINED), 7}) {
+      ok = ocs_test_refused("CRM condition " + std::to_string(status),
+                            ocs_test_crm_of(static_cast<cl_xml_connection_status_t>(status), "ok", service, "")) &&
+           ok;
+   }
+   ocs::comm::ConnectResponse crm = ocs_test_crm_of(CL_CRM_CS_CONNECTED, "ok", service, "");
+   crm.cs_text.reset();
+   ok = ocs_test_refused("CRM without text", crm) && ok;
+   crm = ocs_test_crm_of(CL_CRM_CS_CONNECTED, "ok", service, "");
+   crm.rdata.reset();
+   ok = ocs_test_refused("CRM without rdata", crm) && ok;
+   crm = ocs_test_crm_of(CL_CRM_CS_CONNECTED, "ok", service, "");
+   crm.params.reset();
+   ok = ocs_test_refused("CRM without params", crm) && ok;
+   return ok;
+}
+
+/**
+ * @brief The computed size of every control message against its real length, and the error codes [T24-T31, T44]
  *
  * The two agree for every value set. Until CS-3742 they differed for numbers above LONG_MAX: the size counted the
  * `%lu` digits, the text had the `%ld` form `-1`.
@@ -945,9 +1029,7 @@ test_wire_sizes() {
       const std::string what = "CM in a buffer of size + " + std::to_string(spare);
       std::vector<unsigned char> buffer(cm.gmsh_size + cm.message_size + spare, 0);
       ocs::comm::FormatResult sizes;
-      const int ret = ocs_xml_format_cm(buffer.data(), buffer.size(), cm.df, cm.ct, cm.ac,
-                                        ocs_test_endpoint(cm.dst_host, cm.dst_comp, cm.dst_id),
-                                        ocs_test_endpoint(cm.rdata_host, cm.rdata_comp, cm.rdata_id), cm.port, sizes);
+      const int ret = ocs_test_cm_of(cm).format(buffer.data(), buffer.size(), sizes);
       overflow_ok = ocs_test_same_number(what, ret, spare == 0 ? CL_RETVAL_STREAM_BUFFER_OVERFLOW : CL_RETVAL_OK) &&
                     overflow_ok;
       overflow_ok = ocs_test_same_number(what + " first byte", buffer[0], spare == 0 ? 0 : '<') && overflow_ok;
@@ -959,8 +1041,8 @@ test_wire_sizes() {
       const std::string what = "CRM in a buffer of size + " + std::to_string(spare);
       std::vector<unsigned char> buffer(crm.gmsh_size + crm.message_size + spare, 0);
       ocs::comm::FormatResult sizes;
-      const int ret = ocs_xml_format_crm(buffer.data(), buffer.size(), crm.status, crm.text,
-                                         ocs_test_endpoint(crm.host, crm.comp, crm.id), crm.params, sizes);
+      const int ret = ocs_test_crm_of(crm.status, crm.text, ocs_test_endpoint(crm.host, crm.comp, crm.id),
+                                      crm.params).format(buffer.data(), buffer.size(), sizes);
       overflow_ok = ocs_test_same_number(what, ret, spare == 0 ? CL_RETVAL_STREAM_BUFFER_OVERFLOW : CL_RETVAL_OK) &&
                     overflow_ok;
       overflow_ok = ocs_test_same_number(what + " first byte", buffer[0], spare == 0 ? 0 : '<') && overflow_ok;
@@ -985,6 +1067,9 @@ test_wire_sizes() {
    const int ret = ocs_xml_format_sirm(1, 2, 3, 4, 5, 6, 7, nullptr, untouched, &written);
    CHECK(31, "COMM-XML: a SIRM without info text is refused with CL_RETVAL_PARAMS, nothing written",
          ret == CL_RETVAL_PARAMS && untouched.size() == 0 && written == -1);
+
+   CHECK(44, "COMM-XML: a CM without dst or rdata and a CRM with an undefined condition or without text, rdata or "
+             "params are refused with CL_RETVAL_PARAMS, nothing written", ocs_test_refused_cm_crm());
 }
 
 /**
@@ -1088,8 +1173,8 @@ ocs_test_round_trip_cm() {
       ocs_test_write_cm(c, buffer, sizes);
       const std::string sent = ocs_test_sent(buffer, sizes).substr(sizes.gmsh_size);
       std::vector<unsigned char> copy = ocs_test_parse_copy(sent);
-      cl_com_CM_t parsed;
-      const int ret = ocs_xml_parse_cm(copy.data(), sent.size(), parsed);
+      ocs::comm::ConnectMessage parsed;
+      const int ret = parsed.parse(copy.data(), sent.size());
       // undefined data format, connection type and autoclose are written as empty strings and refused
       const bool undefined = c.df == CL_CM_DF_UNDEFINED;
       ok = ocs_test_same_number(what + " ret", ret, undefined ? CL_RETVAL_UNKNOWN : CL_RETVAL_OK) && ok;
@@ -1112,28 +1197,22 @@ ocs_test_round_trip_cm() {
 }
 
 /**
- * @brief Write a CRM, parse it back as the client reads it and compare the fields
+ * @brief Parse a CRM as the client reads it and compare the fields
  * @param what the case, for the failure message
- * @param status the condition written
- * @param text the status text written
- * @param rdata the service written
- * @param params the parameters written, not escaped
+ * @param sent the CRM as it is on the wire, without its GMSH
+ * @param text the status text expected
  * @param cs the condition expected
  * @param expected_rdata the endpoint expected
  * @param expected_params the parameters expected, unescaped by the parser since CS-3743, nullptr: not set
  * @return true if the parse gives these fields
  */
 static bool
-ocs_test_round_trip_one_crm(const std::string &what, const char *status, const char *text,
-                            const cl_com_endpoint_t &rdata, const char *params, const cl_xml_connection_status_t cs,
-                            const cl_com_endpoint_t &expected_rdata, const char *expected_params) {
-   std::vector<unsigned char> buffer;
-   ocs::comm::FormatResult sizes;
-   ocs_test_write_crm(status, text, rdata, params, buffer, sizes);
-   const std::string sent = ocs_test_sent(buffer, sizes).substr(sizes.gmsh_size);
+ocs_test_parse_one_crm(const std::string &what, const std::string &sent, const char *text,
+                       const cl_xml_connection_status_t cs, const cl_com_endpoint_t &expected_rdata,
+                       const char *expected_params) {
    std::vector<unsigned char> copy = ocs_test_parse_copy(sent);
-   cl_com_CRM_t parsed;
-   const int ret = ocs_xml_parse_crm(copy.data(), sent.size(), parsed);
+   ocs::comm::ConnectResponse parsed;
+   const int ret = parsed.parse(copy.data(), sent.size());
    bool ok = ocs_test_same_number(what + " ret", ret, CL_RETVAL_OK);
    ok = ocs_test_same_text(what + " version", parsed.version.value_or("null"), "0.3") && ok;
    ok = ocs_test_same_number(what + " cs", parsed.cs_condition, cs) && ok;
@@ -1146,42 +1225,79 @@ ocs_test_round_trip_one_crm(const std::string &what, const char *status, const c
 }
 
 /**
+ * @brief Write a CRM, parse it back as the client reads it and compare the fields
+ * @param what the case, for the failure message
+ * @param status the condition written, and expected back
+ * @param text the status text written
+ * @param rdata the service written
+ * @param params the parameters written, not escaped
+ * @param expected_rdata the endpoint expected
+ * @param expected_params the parameters expected, unescaped by the parser since CS-3743, nullptr: not set
+ * @return true if the writer succeeds and the parse gives these fields
+ */
+static bool
+ocs_test_round_trip_one_crm(const std::string &what, const cl_xml_connection_status_t status, const char *text,
+                            const cl_com_endpoint_t &rdata, const char *params,
+                            const cl_com_endpoint_t &expected_rdata, const char *expected_params) {
+   std::vector<unsigned char> buffer;
+   ocs::comm::FormatResult sizes;
+   const int ret = ocs_test_write_crm(status, text, rdata, params, buffer, sizes);
+   bool ok = ocs_test_same_number(what + " write", ret, CL_RETVAL_OK);
+   const std::string sent = ocs_test_sent(buffer, sizes).substr(sizes.gmsh_size);
+   return ocs_test_parse_one_crm(what, sent, text, status, expected_rdata, expected_params) && ok;
+}
+
+/**
  * @brief Parse CRMs back: every condition, empty values, ULONG_MAX and XML special characters
  * @return true if every parse gives the pinned fields
  */
 static bool
 ocs_test_round_trip_crm() {
    const cl_com_endpoint_t service = ocs_test_endpoint("server.example.com", "qmaster", 1);
-   const std::pair<const char *, cl_xml_connection_status_t> conditions[] = {
-      {CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, CL_CRM_CS_CONNECTED},
-      {CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED, CL_CRM_CS_DENIED},
-      {CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_UNIQUE, CL_CRM_CS_ENDPOINT_NOT_UNIQUE},
-      {CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_UNSUP_DATA_FORMAT, CL_CRM_CS_UNSUPPORTED},
-      {CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_NOT_READY, CL_CRM_CS_NOT_READY},
-      {"bogus", CL_CRM_CS_UNDEFINED},
+   // every condition is written as its pinned string and read back as the value it was written from
+   const std::pair<cl_xml_connection_status_t, const char *> conditions[] = {
+      {CL_CRM_CS_CONNECTED, "connected"},
+      {CL_CRM_CS_DENIED, "access denied"},
+      {CL_CRM_CS_ENDPOINT_NOT_UNIQUE, "endpoint not unique"},
+      {CL_CRM_CS_UNSUPPORTED, "unsupported data format"},
+      {CL_CRM_CS_NOT_READY, "service not ready"},
    };
    bool ok = true;
-   for (const auto &[status, cs] : conditions) {
-      ok = ocs_test_round_trip_one_crm(std::string("CRM ") + status, status, "ok", service,
-                                       "gdi_timeout=60:gdi_retries=0", cs, service, "gdi_timeout=60:gdi_retries=0") &&
-           ok;
+   for (const auto &[cs, condition] : conditions) {
+      const std::string what = std::string("CRM ") + condition;
+      std::vector<unsigned char> buffer;
+      ocs::comm::FormatResult sizes;
+      const int ret = ocs_test_write_crm(cs, "ok", service, "gdi_timeout=60:gdi_retries=0", buffer, sizes);
+      const std::string sent = ocs_test_sent(buffer, sizes).substr(sizes.gmsh_size);
+      ok = ocs_test_same_number(what + " write", ret, CL_RETVAL_OK) && ok;
+      ok = ocs_test_same_text(what + " wire", sent,
+                              std::string("<crm version=\"0.3\"><cs condition=\"") + condition +
+                              "\">ok</cs><rdata host=\"server.example.com\" comp=\"qmaster\" id=\"1\"></rdata>"
+                              "<params>gdi_timeout=60:gdi_retries=0</params></crm>") && ok;
+      ok = ocs_test_parse_one_crm(what, sent, "ok", cs, service, "gdi_timeout=60:gdi_retries=0") && ok;
    }
-   // empty params leave the field unset
-   ok = ocs_test_round_trip_one_crm("CRM min", "", "", ocs_test_endpoint("", "", 0), "", CL_CRM_CS_UNDEFINED,
-                                    ocs_test_endpoint("", "", 0), nullptr) && ok;
+   // an unknown condition is read as undefined; it cannot be written
+   ok = ocs_test_parse_one_crm("CRM bogus",
+                               "<crm version=\"0.3\"><cs condition=\"bogus\">ok</cs>"
+                               "<rdata host=\"server.example.com\" comp=\"qmaster\" id=\"1\"></rdata>"
+                               "<params>gdi_timeout=60:gdi_retries=0</params></crm>",
+                               "ok", CL_CRM_CS_UNDEFINED, service, "gdi_timeout=60:gdi_retries=0") && ok;
+   // the bytes the writer produced for an empty condition before CS-3741: empty params leave the field unset
+   ok = ocs_test_parse_one_crm("CRM min",
+                               "<crm version=\"0.3\"><cs condition=\"\"></cs><rdata host=\"\" comp=\"\" id=\"0\">"
+                               "</rdata><params></params></crm>",
+                               "", CL_CRM_CS_UNDEFINED, ocs_test_endpoint("", "", 0), nullptr) && ok;
    // ULONG_MAX is read back as ULONG_MAX
-   ok = ocs_test_round_trip_one_crm("CRM max", CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED, "denied",
-                                    ocs_test_endpoint("h", "q", ULONG_MAX), "p", CL_CRM_CS_DENIED,
-                                    ocs_test_endpoint("h", "q", ULONG_MAX), "p") && ok;
+   ok = ocs_test_round_trip_one_crm("CRM max", CL_CRM_CS_DENIED, "denied", ocs_test_endpoint("h", "q", ULONG_MAX),
+                                    "p", ocs_test_endpoint("h", "q", ULONG_MAX), "p") && ok;
    // status text, host, component name and params come back unchanged, the parser unescapes them (CS-3743)
    const cl_com_endpoint_t special_service = ocs_test_endpoint(OCS_TEST_SPECIAL_NAME, OCS_TEST_SPECIAL_NAME, 5);
-   ok = ocs_test_round_trip_one_crm("CRM special", CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_DENIED,
-                                    OCS_TEST_SPECIAL_NAME, special_service, OCS_TEST_SPECIAL_NAME, CL_CRM_CS_DENIED,
-                                    special_service, OCS_TEST_SPECIAL_NAME) && ok;
+   ok = ocs_test_round_trip_one_crm("CRM special", CL_CRM_CS_DENIED, OCS_TEST_SPECIAL_NAME, special_service,
+                                    OCS_TEST_SPECIAL_NAME, special_service, OCS_TEST_SPECIAL_NAME) && ok;
    // escaping touches neither ':' nor '=', so special characters in names and values keep the parameter syntax
    const char *const special_params = "a&b=<1>:c\"d=e'f\ng\rh\ti";
-   ok = ocs_test_round_trip_one_crm("CRM special params", CL_CONNECT_RESPONSE_MESSAGE_CONNECTION_STATUS_OK, "ok",
-                                    service, special_params, CL_CRM_CS_CONNECTED, service, special_params) && ok;
+   ok = ocs_test_round_trip_one_crm("CRM special params", CL_CRM_CS_CONNECTED, "ok", service, special_params,
+                                    service, special_params) && ok;
    return ok;
 }
 
@@ -1404,7 +1520,7 @@ int main(int argc, char *argv[]) {
 
    int ret = ocs::module_test::run(argc, argv, {
       {"XML-01", "version attribute of a commlib message",
-       "ocs_xml_parse_cm() extracts a well-formed version attribute unchanged",
+       "ocs::comm::ConnectMessage::parse() extracts a well-formed version attribute unchanged",
        {"parse a CM message with <port> and version=\"9.0\""},
        "the parsed version is \"9.0\"",
        {}, {1}, test_valid_version},
@@ -1421,8 +1537,8 @@ int main(int argc, char *argv[]) {
        "every parsed id equals the id that was formatted",
        {}, {4, 5, 6, 7}, test_am_mid},
       {"XML-04", "endpoint fields of a connect message (CS-3574)",
-       "ocs_xml_parse_cm() reads host, component name and id of both endpoints exactly and refuses a field longer "
-       "than a host name may be",
+       "ocs::comm::ConnectMessage::parse() reads host, component name and id of both endpoints exactly and refuses "
+       "a field longer than a host name may be",
        {"format CMs as the commlib sends them: short names, a host of ENDPOINT_MAX_NAME_LENGTH characters, a host and "
         "a component name of 300 characters", "the longest host and one name longer, made of escaped characters",
         "parse them"},
@@ -1430,7 +1546,8 @@ int main(int argc, char *argv[]) {
        "refused",
        {}, {8, 9, 10, 11, 42, 43}, test_cm_field_length},
       {"XML-05", "fields of a connect response (CS-3574)",
-       "ocs_xml_parse_crm() keeps parameters of any length and refuses a host longer than a host name may be",
+       "ocs::comm::ConnectResponse::parse() keeps parameters of any length and refuses a host longer than a host "
+       "name may be",
        {"format a CRM with parameters of more than 254 characters", "format a CRM with a host of 300 characters",
         "parse them", "parse a CRM starting with </params> flush against an unmapped guard page"},
        "the parameters and the endpoint come back exactly, the CRM with the long host is refused, a CRM starting "
@@ -1442,7 +1559,7 @@ int main(int argc, char *argv[]) {
        "(CS-3743)",
        {"write every message with 0 and empty names, typical values and ULONG_MAX, the CRM params and SIRM info "
         "with & < > \" ' \\n \\r \\t, the CM and CRM names and the CRM status text with XML characters",
-        "compare the bytes sent with the ones written from the format macros"},
+        "compare the bytes sent with the ones written from the format strings"},
        "every message is the pinned text; ULONG_MAX is written with all its 20 digits (CS-3742), no NULs are sent "
        "behind a message",
        {}, {15, 16, 17, 18, 19, 20, 21, 22, 23}, test_wire_bytes},
@@ -1451,10 +1568,11 @@ int main(int argc, char *argv[]) {
        "refused",
        {"write every message and compare the computed size, the GMSH dl and the snprintf() result",
         "write CM, CRM and the GMSH of a MIH into a buffer of exactly size and of size + 1 bytes",
-        "write a SIRM without info text"},
+        "write a SIRM without info text", "write a CM without dst or rdata, a CRM with an undefined condition or "
+        "without text, rdata or params"},
        "sizes as pinned: equal for all values, ULONG_MAX included (CS-3742); STREAM_BUFFER_OVERFLOW without the "
-       "byte for the NUL; CL_RETVAL_PARAMS without info text",
-       {}, {24, 25, 26, 27, 28, 29, 30, 31}, test_wire_sizes},
+       "byte for the NUL; CL_RETVAL_PARAMS without info text and for the incomplete CM and CRM",
+       {}, {24, 25, 26, 27, 28, 29, 30, 31, 44}, test_wire_sizes},
       {"XML-08", "parse(write(x)) for every control message (CS-3741)",
        "every message comes back from its parser with the fields it was written with, or with today's losses",
        {"write each message as in XML-06, every MIH df and mat and every CRM condition", "parse a fresh copy of "
