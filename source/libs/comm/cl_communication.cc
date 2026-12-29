@@ -101,7 +101,10 @@ static int cl_com_gethostbyname(const char *hostname, std::optional<cl_com_hoste
 static int cl_com_gethostbyaddr(const struct in_addr *addr, std::optional<cl_com_hostent_t> &hostent,
                                 int *system_error_retval);
 
-static bool cl_ingore_timeout = false;
+/// Set by cl_com_ignore_timeouts() from signal handlers and other threads, read by the commlib threads
+/// (CS-3761): a lock-free atomic is both async-signal-safe and free of data races.
+static std::atomic<bool> cl_ingore_timeout{false};
+static_assert(std::atomic<bool>::is_always_lock_free, "the ignore-timeouts flag is written from signal handlers");
 
 static bool cl_com_is_ip_address_string(const char *hostname, struct in_addr *addr);
 
@@ -1085,17 +1088,18 @@ void cl_com_ignore_timeouts(bool flag) {
     * ATTENTION: This function must be signal handler save!!!
     * DO NOT call functions which call lock functions !!!
     */
-   cl_ingore_timeout = flag;
+   cl_ingore_timeout.store(flag);
 }
 
 /** @brief Is the abort flag set?
  * @return what #cl_com_ignore_timeouts was last given
  */
 bool cl_com_get_ignore_timeouts_flag() {
-   if (cl_ingore_timeout) {
+   const bool ignore = cl_ingore_timeout.load();
+   if (ignore) {
       DPRINTF_LAYER(COMMD_LAYER, "ignoring all communication timeouts");
    }
-   return cl_ingore_timeout;
+   return ignore;
 }
 
 
