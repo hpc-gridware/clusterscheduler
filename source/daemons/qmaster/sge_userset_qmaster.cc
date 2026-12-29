@@ -688,9 +688,10 @@ int userset_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPt
    }
 
    /* the manager/operator usersets back the manager/operator lists (CS-2394).
-    * They may be changed via the userset interface, but only by a manager, they must
-    * stay an ACL and must not lose root or the admin user - the same guarantees the
-    * (retired) qconf -am/-dm/-ao/-do path always gave. */
+    * They may be changed via the userset interface, but only by a manager, and they must
+    * not lose root or the admin user - the same guarantees the (retired) qconf
+    * -am/-dm/-ao/-do path always gave. ACL has to be part of their type; DEPT may be
+    * added, the manager/operator rights do not depend on it (CS-3706). */
    if (strcmp(userset_name, MANAGER_USERSET) == 0 || strcmp(userset_name, OPERATOR_USERSET) == 0) {
       const char *manop_name = (strcmp(userset_name, MANAGER_USERSET) == 0) ? MSG_OBJ_MANAGER : MSG_OBJ_OPERATOR;
 

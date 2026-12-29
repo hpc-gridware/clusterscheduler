@@ -192,7 +192,7 @@ manager` and `qconf -am user` are two ways of doing the same thing. Because thes
 permissions of the cluster, three restrictions apply to them and to no other access list:
 
 * they cannot be deleted (`qconf -dul`, `-Du`),
-* their *type* must remain *ACL*,
+* their *type* must contain *ACL* (the default), *DEPT* can be added,
 * the user *root* and the admin user cannot be removed from them — the same rule `-dm`/`-do` always enforced,
   now also enforced when going through `-du`/`-mu`.
 

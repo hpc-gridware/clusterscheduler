@@ -67,7 +67,10 @@ The *manager* and *operator* access lists are created automatically and always c
 apply to them, and to them only:
 
 * They cannot be deleted (`qconf -dul`, `-Du`).
-* Their *type* must remain *ACL*.
+* Their *type* must contain *ACL*, which is the default. *DEPT* can be added to use the list as a department as
+  well; this does not change the permissions of its members. A manager or operator who is also a member of
+  another department should then submit jobs with the `-dept` switch, because the assignment of the jobs to a
+  department is unpredictable otherwise (see *entries* below).
 * The user *root* and the admin user cannot be removed from them - neither via `qconf -dm`/`-do` nor via
   the access list options `-du`, `-mu`, `-Mu`.
 
