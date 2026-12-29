@@ -50,6 +50,9 @@
  * - TCPT-07 poll modes: CL_R_SELECT on an idle service settles to CL_RETVAL_SELECT_TIMEOUT (T60), CL_W_SELECT
  *   without connections returns CL_RETVAL_NO_SELECT_DESCRIPTORS (T61), a pending connect makes CL_R_SELECT mark the
  *   service ready (T62).
+ * - TCPT-08 failed socket setup (Linux, CS-3750): an open whose setsockopt(SO_REUSEADDR) fails returns
+ *   CL_RETVAL_SETSOCKOPT_ERROR (T70) and leaves no descriptor open (T71); a service handle whose SO_REUSEADDR fails
+ *   is not created (T72) and leaves no descriptor open (T73).
  *
  * The commlib runs without threads (CL_NO_THREAD): the handles move only when the test thread triggers them, so a
  * changed write() can be aimed at one socket without a race. The time the commlib reads comes from the test's own
@@ -64,6 +67,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
 #include <map>
 #include <string>
 #include <utility>
@@ -171,6 +175,8 @@ namespace {
    std::atomic<bool> so_error_in_progress{false}; ///< SO_ERROR of connect_fd reads EINPROGRESS
 
    std::atomic<long> clock_offset{0};             ///< seconds the test binary's gettimeofday() adds
+   std::atomic<bool> fail_reuseaddr{false};       ///< setsockopt(SO_REUSEADDR) fails with EINVAL
+   std::atomic<int> reuseaddr_failed{0};          ///< how many setsockopt(SO_REUSEADDR) calls were made to fail
 
    /**
     * @brief The C library's definition of a function this binary replaces
@@ -350,6 +356,33 @@ getsockopt(const int fd, const int level, const int optname, void *optval, sockl
       return -1;
    }
    return next_getsockopt(fd, level, optname, optval, optlen);
+}
+
+/**
+ * @brief The test binary's setsockopt(): fails SO_REUSEADDR with EINVAL while the test asks for it
+ * @param fd the socket
+ * @param level the protocol level
+ * @param optname the option
+ * @param optval its value
+ * @param optlen the length of the value
+ * @return 0 on success, -1 with errno set
+ */
+extern "C" int
+setsockopt(const int fd, const int level, const int optname, const void *optval, const socklen_t optlen) noexcept(
+        noexcept(::setsockopt(std::declval<int>(), std::declval<int>(), std::declval<int>(),
+                              std::declval<const void *>(), std::declval<socklen_t>()))) {
+   using SetsockoptFunction = int (*)(int, int, int, const void *, socklen_t);
+   static const SetsockoptFunction next_setsockopt = ocs_test_next<SetsockoptFunction>("setsockopt");
+   if (fail_reuseaddr.load() && level == SOL_SOCKET && optname == SO_REUSEADDR) {
+      ++reuseaddr_failed;
+      errno = EINVAL;
+      return -1;
+   }
+   if (next_setsockopt == nullptr) {
+      errno = ENOSYS;
+      return -1;
+   }
+   return next_setsockopt(fd, level, optname, optval, optlen);
 }
 
 /**
@@ -1181,6 +1214,75 @@ test_poll_modes() {
    ocs_test_down();
 }
 
+#if defined(__linux__)
+/**
+ * @brief How many descriptors the process has open
+ * @return the number of entries in /proc/self/fd, -1 if it cannot be read
+ */
+static int
+ocs_test_open_fds() {
+   std::error_code error;
+   int count = 0;
+   for (std::filesystem::directory_iterator it("/proc/self/fd", error), end; !error && it != end; it.increment(error)) {
+      ++count;
+   }
+   return error ? -1 : count;
+}
+#endif
+
+/**
+ * @brief TCPT-08: a socket whose setup fails is closed, on the client and on the service side (CS-3750)
+ * @return nothing; CHECK records the results
+ */
+static void
+test_setup_failure_closes_socket() {
+#if !defined(__linux__)
+   ocs::module_test::unsupported("Linux only: the test binary replaces setsockopt() and counts /proc/self/fd there");
+#else
+   int error = CL_RETVAL_OK;
+   client = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, false, UNCONNECTED_PORT, CL_TCP_DEFAULT,
+                                 "client", 1, 0, 10000);
+   cl_com_connection_t *connection = nullptr;
+   const bool prepared = client != nullptr && cl_com_setup_connection(client, &connection) == CL_RETVAL_OK;
+   int open_ret = CL_RETVAL_UNKNOWN;
+   int client_before = -1;
+   int client_after = -2;
+   if (prepared) {
+      client_before = ocs_test_open_fds();
+      reuseaddr_failed = 0;
+      fail_reuseaddr = true;
+      open_ret = ocs_test_open_step(connection, CONNECT_TIMEOUT);
+      fail_reuseaddr = false;
+      client_after = ocs_test_open_fds();
+      printf("   client: open returned %s, %d descriptors before, %d after, %d setsockopt calls failed\n",
+             cl_get_error_text(open_ret), client_before, client_after, reuseaddr_failed.load());
+   }
+   if (connection != nullptr) {
+      cl_com_close_connection(&connection);
+   }
+   CHECK(70, "an open whose SO_REUSEADDR fails returns CL_RETVAL_SETSOCKOPT_ERROR",
+         prepared && open_ret == CL_RETVAL_SETSOCKOPT_ERROR && reuseaddr_failed > 0);
+   CHECK(71, "an open whose SO_REUSEADDR fails leaves no descriptor open",
+         client_before >= 0 && client_after == client_before);
+   ocs_test_down();
+
+   const int service_before = ocs_test_open_fds();
+   reuseaddr_failed = 0;
+   fail_reuseaddr = true;
+   server = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, true, 0, CL_TCP_DEFAULT, "server", SERVER_ID,
+                                 0, 10000);
+   fail_reuseaddr = false;
+   const bool refused = server == nullptr;
+   const int service_after = ocs_test_open_fds();
+   printf("   service: handle %s, %d descriptors before, %d after, %d setsockopt calls failed\n",
+          refused ? "refused" : "created", service_before, service_after, reuseaddr_failed.load());
+   CHECK(72, "a service handle whose SO_REUSEADDR fails is not created", refused && reuseaddr_failed > 0);
+   CHECK(73, "a service handle whose SO_REUSEADDR fails leaves no descriptor open",
+         service_before >= 0 && service_after == service_before);
+   ocs_test_down();
+#endif
+}
+
 /**
  * @brief Run the scenarios of the TCP transport with the commlib set up without threads
  * @param argc number of arguments
@@ -1252,6 +1354,13 @@ int main(int argc, char *argv[]) {
        "SELECT_TIMEOUT for the idle service, NO_SELECT_DESCRIPTORS for writing without connections, OK with the "
        "service marked ready once a connect is pending",
        {}, {60, 61, 62}, test_poll_modes},
+      {"TCPT-08", "failed socket setup (CS-3750)",
+       "a client socket or a service socket whose SO_REUSEADDR cannot be set is closed again (Linux only)",
+       {"let setsockopt(SO_REUSEADDR) fail", "make an open step of a client connection",
+        "create a service handle"},
+       "the open returns CL_RETVAL_SETSOCKOPT_ERROR, the service handle is not created, and the process has as "
+       "many descriptors open as before",
+       {}, {70, 71, 72, 73}, test_setup_failure_closes_socket},
    });
 
    ocs_test_down();

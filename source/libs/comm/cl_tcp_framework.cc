@@ -322,6 +322,8 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
       /* set local address reuse socket option */
       if (setsockopt(private_com->sockfd, SOL_SOCKET, SO_REUSEADDR, (char *) &on, sizeof(on)) != 0) {
          DPRINTF_LAYER(COMMT_LAYER, "could not set SO_REUSEADDR");
+         shutdown(private_com->sockfd, 2);
+         close(private_com->sockfd);
          private_com->sockfd = -1;
          cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_SETSOCKOPT_ERROR, MSG_CL_TCP_FW_SETSOCKOPT_ERROR);
          return CL_RETVAL_SETSOCKOPT_ERROR;
@@ -330,6 +332,8 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
       /* this is a non blocking socket */
       if (fcntl(private_com->sockfd, F_SETFL, O_NONBLOCK) != 0) {
          DPRINTF_LAYER(COMMT_LAYER, "could not set O_NONBLOCK");
+         shutdown(private_com->sockfd, 2);
+         close(private_com->sockfd);
          private_com->sockfd = -1;
          cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_FCNTL_ERROR, MSG_CL_TCP_FW_FCNTL_ERROR);
          return CL_RETVAL_FCNTL_ERROR;
@@ -1179,6 +1183,8 @@ int cl_com_tcp_connection_request_handler_setup(cl_com_connection_t *connection,
 
    if (setsockopt(sockfd, SOL_SOCKET, SO_REUSEADDR, (char *) &on, sizeof(on)) != 0) {
       DPRINTF_LAYER(COMMT_LAYER, "could not set SO_REUSEADDR");
+      shutdown(sockfd, 2);
+      close(sockfd);
       return CL_RETVAL_SETSOCKOPT_ERROR;
    }
 
