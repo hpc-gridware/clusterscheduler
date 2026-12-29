@@ -1,0 +1,149 @@
+#pragma once
+/*___INFO__MARK_BEGIN_NEW__*/
+/***************************************************************************
+ *
+ *  Copyright 2026 HPC-Gridware GmbH
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ *
+ ***************************************************************************/
+/*___INFO__MARK_END_NEW__*/
+
+
+/** @file
+ * @brief The per connection state of the TCP transport, for #CL_CT_TCP and #CL_CT_SSL_TLS alike (CS-3748)
+ *
+ * Owned by #cl_com_connection_t::tcp. The transport functions that still live in `cl_tcp_framework.cc` work on
+ * its data members directly until they become members of this class.
+ */
+
+#include <memory>
+
+#include <netinet/in.h>
+
+#include "comm/cl_data_types.h"
+
+namespace ocs::comm {
+
+   /**
+    * @brief What the TCP transport hangs off a connection: the socket, the ports and the TLS layer
+    *
+    * The `ssl_connection` member is why this class also serves #CL_CT_SSL_TLS: the TLS framework is this transport
+    * plus an OpenSSL connection on top, rather than a separate transport.
+    *
+    * Made by setup(), released by close() or with the connection. The destructor releases the TLS layer before it
+    * shuts the socket down and closes it (CS-1858).
+    *
+    * The data members are public while the transport functions in `cl_tcp_framework.cc` still work on them; they
+    * become private once those functions are members of this class.
+    */
+   class TcpConnection {
+   public:
+      int server_port{0};       ///< Port a service listens on
+      int connect_port{0};      ///< Port a client connects to
+      int connect_in_port{0};   ///< Remote port the client came from, for the reserved port check
+      int sockfd{-1};           ///< The socket
+      int pre_sockfd{-1};       ///< A socket bound but not yet listening, for #CL_COMMLIB_DELAYED_LISTEN
+      struct sockaddr_in client_addr{};   ///< Address of the peer
+#if defined(OCS_WITH_OPENSSL)
+      /** @brief The TLS layer, when the framework is #CL_CT_SSL_TLS. Released before the socket is closed (CS-1858) */
+      std::unique_ptr<ocs::uti::OpenSSL::OpenSSLConnection> ssl_connection;
+#endif
+
+      /** @brief A transport without socket and ports */
+      TcpConnection() = default;
+
+      /**
+       * @brief Release the TLS layer, then shut the socket down and close it
+       *
+       * The TLS layer goes first: its SSL_shutdown() writes a TLS close_notify to the socket. Closed before, the
+       * descriptor number could already be reused, e.g. for the log file in another thread, and the close_notify
+       * would be written into that unrelated file (CS-1858). A socket bound but not listening yet (`pre_sockfd`)
+       * is not closed here, as before.
+       */
+      ~TcpConnection();
+
+      TcpConnection(const TcpConnection &) = delete;              ///< Owns a socket, not copyable
+      TcpConnection &operator=(const TcpConnection &) = delete;   ///< Owns a socket, not copyable
+      TcpConnection(TcpConnection &&) = delete;                   ///< Owns a socket, not movable
+      TcpConnection &operator=(TcpConnection &&) = delete;        ///< Owns a socket, not movable
+
+      /**
+       * @brief Create a connection carrying the TCP transport
+       *
+       * Creates the connection with cl_com_create_connection(), sets its modes and attaches a new transport with
+       * the given ports. For #CL_CT_SSL_TLS with a handle the transport gets a TLS layer from the server or the
+       * client context of the handle. When the connection is used to provide a service the server_port must be
+       * specified, when it is used to connect to a service the connect_port. The transport is released by close()
+       * or with the connection, see cl_com_close_connection().
+       *
+       * @param handle the handle the connection belongs to, may be nullptr: then there is no TLS layer
+       * @param connection receives the new connection; must point to nullptr
+       * @param server_port port to provide a tcp service
+       * @param connect_port port to connect to
+       * @param data_flow_type #CL_CM_CT_STREAM or #CL_CM_CT_MESSAGE
+       * @param auto_close_mode whether a service may close it to make room
+       * @param framework_type #CL_CT_TCP or #CL_CT_SSL_TLS, both handled here
+       * @param data_format_type binary or XML payload
+       * @param tcp_connect_mode whether to use a reserved local port
+       * @param we_are_server true when this will be the listening side
+       * @return #CL_RETVAL_OK; #CL_RETVAL_PARAMS for no connection pointer, one that is not empty or a wrong data
+       *         flow type; #CL_RETVAL_WRONG_FRAMEWORK for an undefined framework; #CL_RETVAL_MALLOC if the TLS
+       *         layer cannot be created; on an error after the connection was created it is closed again
+       */
+      [[nodiscard]] static int setup(cl_com_handle_t *handle,
+                                     cl_com_connection_t **connection,
+                                     int server_port,
+                                     int connect_port,
+                                     cl_xml_connection_type_t data_flow_type,
+                                     cl_xml_connection_autoclose_t auto_close_mode,
+                                     cl_framework_t framework_type,
+                                     cl_xml_data_format_t data_format_type,
+                                     cl_tcp_connect_t tcp_connect_mode,
+                                     bool we_are_server = false);
+
+      /**
+       * @brief Release the transport of a connection: TLS layer first, then the socket, see ~TcpConnection()
+       * @param connection the connection; its transport is nullptr afterwards
+       * @return #CL_RETVAL_OK, or #CL_RETVAL_NO_FRAMEWORK_INIT if the connection has no transport
+       */
+      static int close(cl_com_connection_t &connection);
+
+      /**
+       * @brief The socket of the transport: the listening or connected one, else the one bound but not listening
+       *        yet
+       * @return the descriptor, negative if there is none
+       */
+      [[nodiscard]] int fd() const;
+
+      /**
+       * @brief The port a service connection listens on
+       * @return the port
+       */
+      [[nodiscard]] int service_port() const noexcept {
+         return server_port;
+      }
+
+      /**
+       * @brief The remote port a client connected from
+       *
+       * Below 1024 means the peer was privileged, which is what makes reserved port security checkable.
+       *
+       * @return the port
+       */
+      [[nodiscard]] int client_in_port() const noexcept {
+         return connect_in_port;
+      }
+   };
+
+} // namespace ocs::comm

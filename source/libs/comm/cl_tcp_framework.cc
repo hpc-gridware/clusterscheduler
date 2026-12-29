@@ -65,6 +65,7 @@
 #include "comm/ocs_ConnectionList.h"
 #include "comm/ocs_FdList.h"
 #include "comm/ocs_MessageHeader.h"
+#include "comm/ocs_TcpConnection.h"
 #include "comm/msg_commlib.h"
 
 #include "uti/ocs_Alloc.h"
@@ -76,144 +77,19 @@
 #include "uti/ocs_or_null.h"
 #include "uti/ocs_string_format.h"
 
-/** @brief What the TCP framework hangs off a connection
- *
- * Reached through #cl_com_connection_t::com_private. The `ssl_connection`
- * member is why this file also serves #CL_CT_SSL_TLS: the newer TLS framework
- * is this one plus an OpenSSL connection on top, rather than a separate
- * transport.
- */
-struct cl_com_tcp_private_t {
-   int server_port{0};       ///< Port a service listens on
-   int connect_port{0};      ///< Port a client connects to
-   int connect_in_port{0};   ///< Remote port the client came from, for the reserved port check
-   int sockfd{-1};           ///< The socket
-   int pre_sockfd{-1};       ///< A socket bound but not yet listening, for #CL_COMMLIB_DELAYED_LISTEN
-   struct sockaddr_in client_addr{};   ///< Address of the peer
-#if defined (OCS_WITH_OPENSSL)
-   /** @brief The TLS layer, when the framework is #CL_CT_SSL_TLS. Released before the socket is closed (CS-1858) */
-   std::unique_ptr<ocs::uti::OpenSSL::OpenSSLConnection> ssl_connection;
-#endif
-};
-
-static cl_com_tcp_private_t *cl_com_tcp_get_private(cl_com_connection_t *connection);
-
-static int cl_com_tcp_free_com_private(cl_com_connection_t *connection);
-
 static int cl_com_tcp_connection_request_handler_setup_finalize(cl_com_connection_t *connection);
-
-/** @brief The socket behind a connection
- * @param connection the connection
- * @param fd receives it
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_tcp_get_fd(cl_com_connection_t *connection, int *fd) {
-   cl_com_tcp_private_t *private_com = nullptr;
-   if (connection == nullptr || fd == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   if ((private_com = cl_com_tcp_get_private(connection)) != nullptr) {
-      if (private_com->sockfd < 0) {
-         DPRINTF_LAYER(COMMT_LAYER, "return pre_sockfd: %d", private_com->pre_sockfd);
-         *fd = private_com->pre_sockfd;
-      } else {
-         DPRINTF_LAYER(COMMT_LAYER, "return final sockfd: %d", private_com->sockfd);
-         *fd = private_com->sockfd;
-      }
-      return CL_RETVAL_OK;
-   }
-   DPRINTF_LAYER(COMMT_LAYER, "cannot get private connection data object!");
-   return CL_RETVAL_UNKNOWN;
-}
-
-/** @brief The port a service connection listens on
- * @param connection the connection
- * @param port receives it
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_tcp_get_service_port(cl_com_connection_t *connection, int *port) {
-   cl_com_tcp_private_t *private_com = nullptr;
-   if (connection == nullptr || port == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   if ((private_com = cl_com_tcp_get_private(connection)) != nullptr) {
-      *port = private_com->server_port;
-      return CL_RETVAL_OK;
-   }
-   return CL_RETVAL_UNKNOWN;
-}
-
-/** @brief The remote port a client connected from
- *
- * Below 1024 means the peer was privileged, which is what makes reserved
- * port security checkable.
- *
- * @param connection the connection
- * @param port receives it
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_tcp_get_client_socket_in_port(cl_com_connection_t *connection, int *port) {
-   cl_com_tcp_private_t *private_com = nullptr;
-   if (connection == nullptr || port == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   if ((private_com = cl_com_tcp_get_private(connection)) != nullptr) {
-      *port = private_com->connect_in_port;
-      return CL_RETVAL_OK;
-   }
-   return CL_RETVAL_UNKNOWN;
-}
-
-/** @brief The port a connection connects to
- * @param connection the connection
- * @param port receives it
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_tcp_get_connect_port(cl_com_connection_t *connection, int *port) {
-   cl_com_tcp_private_t *private_com = nullptr;
-   if (connection == nullptr || port == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   if ((private_com = cl_com_tcp_get_private(connection)) != nullptr) {
-      *port = private_com->connect_port;
-      return CL_RETVAL_OK;
-   }
-   return CL_RETVAL_UNKNOWN;
-}
-
-/** @brief Set the port a connection connects to
- * @param connection the connection
- * @param port the port
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_tcp_set_connect_port(cl_com_connection_t *connection, int port) {
-   cl_com_tcp_private_t *private_com = nullptr;
-   if (connection == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   if ((private_com = cl_com_tcp_get_private(connection)) != nullptr) {
-      private_com->connect_port = port;
-      return CL_RETVAL_OK;
-   }
-   return CL_RETVAL_UNKNOWN;
-}
 
 #if defined(OCS_WITH_OPENSSL)
 /**
  * @brief Closes the socket of a connection whose TLS connect failed and reports the error.
  *
- * @param private_com the private data of the connection
+ * @param private_com the transport of the connection
  * @param retval the commlib error code to report
  * @param error_text additional error text, may be nullptr
  *
  * @return retval
  */
-static int cl_com_tcp_ssl_connect_failed(cl_com_tcp_private_t *private_com, int retval,
+static int cl_com_tcp_ssl_connect_failed(ocs::comm::TcpConnection *private_com, int retval,
                                          const char *error_text) {
    std::string error;
    private_com->ssl_connection->set_fd(-1, error);
@@ -231,7 +107,7 @@ static int cl_com_tcp_ssl_connect_failed(cl_com_tcp_private_t *private_com, int 
  * This function will create a new socket file descriptor and set the
  * SO_REUSEADDR socket option and the O_NONBLOCK file descriptor flag.
  * After that the socket will try to connect the service handler on the
- * given connect_port (set with cl_com_tcp_setup_connection()) on the
+ * given connect_port (set with ocs::comm::TcpConnection::setup()) on the
  * host specified with comp_host. After a successful connect the
  * TCP_NODELAY socket option is set.
  *
@@ -245,7 +121,7 @@ static int cl_com_tcp_ssl_connect_failed(cl_com_tcp_private_t *private_com, int 
  * @see `cl_com_open_connection()`
  */
 int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
-   cl_com_tcp_private_t *private_com = nullptr;
+   ocs::comm::TcpConnection *private_com = nullptr;
 
    int tmp_error = CL_RETVAL_OK;
 
@@ -253,7 +129,7 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
       return CL_RETVAL_PARAMS;
    }
 
-   private_com = cl_com_tcp_get_private(connection);
+   private_com = connection->tcp.get();
    if (private_com == nullptr) {
       return CL_RETVAL_NO_FRAMEWORK_INIT;
    }
@@ -556,190 +432,6 @@ int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout) {
 
 
 
-/**
- * @brief Setup a connection type
- *
- * This function is used to setup the connection type. It will malloc
- * a cl_com_tcp_private_t structure and set the pointer
- * connection->com_private to this structure.
- * When the connection structure is used to provide a service the server_port
- * must be specified. If the connection is used to be a client to a service
- * the connect_port must be specified.
- * The memory obtained by the malloc() call for the cl_com_tcp_private_t structure
- * is released by a call to cl_com_tcp_close_connection()
- *
- * @param handle the handle the connection belongs to
- * @param connection empty connection structure
- * @param server_port port to provide a tcp service
- * @param connect_port port to connect to
- * @param data_flow_type CL_COM_STREAM or CL_COM_MESSAGE
- * @param auto_close_mode whether a service may close it to make room
- * @param framework_type #CL_CT_TCP or #CL_CT_SSL_TLS, both handled here
- * @param data_format_type binary or XML payload
- * @param tcp_connect_mode whether to use a reserved local port
- * @param we_are_server true when this will be the listening side
- *
- * @return CL_COMM_XXXX error value or CL_RETVAL_OK for no errors
- *
- * @see #cl_com_close_connection
- */
-int cl_com_tcp_setup_connection(cl_com_handle_t *handle,
-                                cl_com_connection_t **connection,
-                                int server_port,
-                                int connect_port,
-                                cl_xml_connection_type_t data_flow_type,
-                                cl_xml_connection_autoclose_t auto_close_mode,
-                                cl_framework_t framework_type,
-                                cl_xml_data_format_t data_format_type, cl_tcp_connect_t tcp_connect_mode,
-                                bool we_are_server) {
-   cl_com_tcp_private_t *com_private = nullptr;
-   int ret_val;
-   if (connection == nullptr || *connection != nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   if (data_flow_type != CL_CM_CT_STREAM && data_flow_type != CL_CM_CT_MESSAGE) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   /* create new connection */
-   if ((ret_val = cl_com_create_connection(connection)) != CL_RETVAL_OK) {
-      return ret_val;
-   }
-
-   /* check for correct framework specification */
-   switch (framework_type) {
-      case CL_CT_TCP:
-      case CL_CT_SSL_TLS:
-         break;
-      case CL_CT_UNDEFINED: {
-         DPRINTF_LAYER(COMMT_LAYER, "unexpected framework: %s", cl_com_get_framework_type(*connection));
-         cl_com_close_connection(connection);
-         return CL_RETVAL_WRONG_FRAMEWORK;
-      }
-   }
-
-   // create private data structure, freed by cl_com_tcp_free_com_private(); out of memory terminates (CS-3105)
-   com_private = ocs::uti::create<cl_com_tcp_private_t>();
-
-   /* set com_private to com_private pointer */
-   (*connection)->com_private = com_private;
-
-   /* set modes */
-   (*connection)->auto_close_type = auto_close_mode;
-   (*connection)->data_flow_type = data_flow_type;
-   (*connection)->connection_type = CL_COM_SEND_RECEIVE;
-   (*connection)->framework_type = framework_type;
-   (*connection)->data_format_type = data_format_type;
-   (*connection)->tcp_connect_mode = tcp_connect_mode;
-
-   /* setup tcp private struct */
-   com_private->server_port = server_port;
-   com_private->connect_port = connect_port;
-
-#if defined(OCS_WITH_OPENSSL)
-   ocs::uti::OpenSSL::OpenSSLContext *ssl_context = nullptr;
-   if (framework_type == CL_CT_SSL_TLS && handle != nullptr) {
-      if (we_are_server) {
-         ssl_context = handle->ssl_server_context.get();
-      } else {
-         ssl_context = handle->ssl_client_context.get();
-      }
-   }
-   if (ssl_context != nullptr) {
-      std::string error;
-      DPRINTF_LAYER(COMMT_LAYER, "creating SSL connection with certificate: %s",
-                    ocs::uti::or_null(ssl_context->get_cert_file()));
-      com_private->ssl_connection.reset(ocs::uti::OpenSSL::OpenSSLConnection::create(ssl_context, error));
-      if (com_private->ssl_connection == nullptr) {
-         DPRINTF_LAYER(COMMT_LAYER, "error creating SSL connection: %s", error.c_str());
-         cl_com_close_connection(connection);
-         return CL_RETVAL_MALLOC;
-      }
-   }
-#endif
-
-   return CL_RETVAL_OK;
-}
-
-
-/**
- * @brief Free private struct of a tcp connection
- *
- * This function will free the com_private struct pointer of a tcp connection
- * struct
- *
- * @param connection pointer to tcp/ip connection
- *
- * @return CL_RETVAL_XXXX error or CL_RETVAL_OK on success
- */
-static int cl_com_tcp_free_com_private(cl_com_connection_t *connection) {
-
-   if (connection == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   if (connection->com_private == nullptr) {
-      return CL_RETVAL_NO_FRAMEWORK_INIT;
-   }
-
-   // frees the TLS layer with it, whose SSL_shutdown() writes to the socket: the caller closes the socket only
-   // afterwards (CS-1858)
-   auto *private_to_free = static_cast<cl_com_tcp_private_t *>(connection->com_private);
-   connection->com_private = nullptr;
-   ocs::uti::destroy(private_to_free);
-   return CL_RETVAL_OK;
-}
-
-
-/**
- * @brief Close and shutdown a tcp connection
- *
- * This function will shutdown and close the connection (if open) and free
- * the connection->com_private pointer for a tcp connection.
- *
- * @param connection connection pointer
- *
- * @return CL_RETVAL_XXXX error or CL_RETVAL_OK on success
- *
- * @see #cl_com_close_connection
- */
-int cl_com_tcp_close_connection(cl_com_connection_t **connection) {
-   const cl_com_tcp_private_t *private_com = nullptr;
-
-   if (connection == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   if (*connection == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   private_com = cl_com_tcp_get_private(*connection);
-
-   if (private_com == nullptr) {
-      return CL_RETVAL_NO_FRAMEWORK_INIT;
-   }
-
-   // Save the socket fd before freeing com_private (which frees the memory private_com points to).
-   int sockfd = private_com->sockfd;
-
-   // Free the SSL object BEFORE closing the socket fd.
-   // The destructor calls SSL_shutdown which writes a TLS close_notify to the socket. With TLS 1.3
-   // that write produces an Application Data record (type=0x17). If we close(sockfd) first, the OS
-   // can immediately reuse that fd number (e.g. for the log file in another thread), and then the
-   // destructor's SSL_shutdown mistakenly writes the close_notify into that unrelated file (CS-1858).
-   const int retval = cl_com_tcp_free_com_private(*connection);
-
-   // Now close the TCP socket (after SSL_shutdown has completed and ssl_connection is freed).
-   if (sockfd >= 0) {
-      DPRINTF_LAYER(COMMT_LAYER, "closing connection");
-      shutdown(sockfd, 2);
-      close(sockfd);
-   }
-
-   return retval;
-}
-
 #if defined(OCS_WITH_OPENSSL)
 // check if a SSL_write call needs to be repeated due to SSL_ERROR_WANT_READ or SSL_ERROR_WANT_WRITE
 /** @brief Does the last write have to be repeated?
@@ -753,7 +445,7 @@ int cl_com_tcp_close_connection(cl_com_connection_t **connection) {
 bool cl_com_tcp_write_repeat_required(cl_com_connection_t *connection) {
    bool ret = false;
 
-   cl_com_tcp_private_t *private_com = cl_com_tcp_get_private(connection);
+   const ocs::comm::TcpConnection *private_com = connection != nullptr ? connection->tcp.get() : nullptr;
    if (private_com != nullptr &&
        private_com->ssl_connection != nullptr &&
        private_com->ssl_connection->repeat_write_required()) {
@@ -774,7 +466,7 @@ bool cl_com_tcp_write_repeat_required(cl_com_connection_t *connection) {
  */
 int cl_com_tcp_write(cl_com_connection_t *connection, cl_byte_t *message, ssize_t size,
                      unsigned long *only_one_write) {
-   cl_com_tcp_private_t *private_com = nullptr;
+   ocs::comm::TcpConnection *private_com = nullptr;
    ssize_t data_written = 0;
    int my_errno;
 
@@ -793,7 +485,7 @@ int cl_com_tcp_write(cl_com_connection_t *connection, cl_byte_t *message, ssize_
       return CL_RETVAL_PARAMS;
    }
 
-   private_com = cl_com_tcp_get_private(connection);
+   private_com = connection->tcp.get();
    if (private_com == nullptr) {
       return CL_RETVAL_NO_FRAMEWORK_INIT;
    }
@@ -869,7 +561,7 @@ int cl_com_tcp_write(cl_com_connection_t *connection, cl_byte_t *message, ssize_
  */
 int
 cl_com_tcp_read(cl_com_connection_t *connection, cl_byte_t *message, ssize_t size, unsigned long *only_one_read) {
-   cl_com_tcp_private_t *private_com = nullptr;
+   ocs::comm::TcpConnection *private_com = nullptr;
    ssize_t data_read = 0;
    int my_errno;
 
@@ -888,7 +580,7 @@ cl_com_tcp_read(cl_com_connection_t *connection, cl_byte_t *message, ssize_t siz
       return CL_RETVAL_PARAMS;
    }
 
-   private_com = cl_com_tcp_get_private(connection);
+   private_com = connection->tcp.get();
    if (private_com == nullptr) {
       return CL_RETVAL_NO_FRAMEWORK_INIT;
    }
@@ -1053,14 +745,14 @@ int cl_com_tcp_read_GMSH(cl_com_connection_t *connection, unsigned long *only_on
  *         #CL_RETVAL_LISTEN_ERROR when listen() fails; the socket is closed then
  */
 static int cl_com_tcp_connection_request_handler_setup_finalize(cl_com_connection_t *connection) {
-   cl_com_tcp_private_t *private_com = nullptr;
+   ocs::comm::TcpConnection *private_com = nullptr;
    int sockfd = 0;
 
    if (connection == nullptr) {
       DPRINTF_LAYER(COMMT_LAYER, "no connection");
       return CL_RETVAL_PARAMS;
    }
-   private_com = cl_com_tcp_get_private(connection);
+   private_com = connection->tcp.get();
    if (private_com == nullptr) {
       DPRINTF_LAYER(COMMT_LAYER, "framework not initalized");
       return CL_RETVAL_PARAMS;
@@ -1131,7 +823,7 @@ static int cl_com_tcp_connection_request_handler_setup_finalize(cl_com_connectio
 int cl_com_tcp_connection_request_handler_setup(cl_com_connection_t *connection, bool only_prepare_service) {
    int sockfd = 0;
    struct sockaddr_in serv_addr;
-   cl_com_tcp_private_t *private_com = nullptr;
+   ocs::comm::TcpConnection *private_com = nullptr;
    int on = 1;
    int ret;
 
@@ -1142,7 +834,7 @@ int cl_com_tcp_connection_request_handler_setup(cl_com_connection_t *connection,
       return CL_RETVAL_PARAMS;
    }
 
-   private_com = cl_com_tcp_get_private(connection);
+   private_com = connection->tcp.get();
    if (private_com == nullptr) {
       DPRINTF_LAYER(COMMT_LAYER, "framework not initalized");
       return CL_RETVAL_NO_FRAMEWORK_INIT;
@@ -1243,14 +935,14 @@ int cl_com_tcp_connection_request_handler_setup(cl_com_connection_t *connection,
  */
 int cl_com_tcp_connection_request_handler_cleanup(cl_com_connection_t *connection) {
 
-   cl_com_tcp_private_t *private_com = nullptr;
+   ocs::comm::TcpConnection *private_com = nullptr;
 
    DPRINTF_LAYER(COMMT_LAYER, "cleanup of request handler ...");
    if (connection == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
-   private_com = cl_com_tcp_get_private(connection);
+   private_com = connection->tcp.get();
    if (private_com == nullptr) {
       return CL_RETVAL_NO_FRAMEWORK_INIT;
    }
@@ -1290,7 +982,7 @@ int cl_com_tcp_connection_request_handler(cl_com_connection_t *connection, cl_co
    int sso;
    socklen_t fromlen = 0;
    int retval;
-   cl_com_tcp_private_t *private_com = nullptr;
+   ocs::comm::TcpConnection *private_com = nullptr;
 
    if (connection == nullptr || new_connection == nullptr) {
       DPRINTF_LAYER(COMMT_LAYER, "no connection or no accept connection");
@@ -1302,7 +994,7 @@ int cl_com_tcp_connection_request_handler(cl_com_connection_t *connection, cl_co
       return CL_RETVAL_PARAMS;
    }
 
-   private_com = cl_com_tcp_get_private(connection);
+   private_com = connection->tcp.get();
    if (private_com == nullptr) {
       DPRINTF_LAYER(COMMT_LAYER, "framework is not initalized");
       return CL_RETVAL_NO_FRAMEWORK_INIT;
@@ -1319,7 +1011,7 @@ int cl_com_tcp_connection_request_handler(cl_com_connection_t *connection, cl_co
    new_sfd = accept(private_com->sockfd, (struct sockaddr *) &cli_addr, &fromlen);
    if (new_sfd > -1) {
       std::string resolved_host_name;
-      cl_com_tcp_private_t *tmp_private = nullptr;
+      ocs::comm::TcpConnection *tmp_private = nullptr;
 
       if (new_sfd < 3) {
          DPRINTF_LAYER(COMMT_LAYER, "The file descriptor is < 3. Will dup fd to be >= 3! fd value: %d", new_sfd);
@@ -1348,15 +1040,20 @@ int cl_com_tcp_connection_request_handler(cl_com_connection_t *connection, cl_co
 
       tmp_connection = nullptr;
       /* setup a tcp connection where autoclose is still undefined */
-      if ((retval = cl_com_tcp_setup_connection(connection->handler,
-                                                &tmp_connection,
-                                                private_com->server_port,
-                                                private_com->connect_port,
-                                                connection->data_flow_type,
-                                                CL_CM_AC_UNDEFINED,
-                                                connection->framework_type,
-                                                connection->data_format_type, connection->tcp_connect_mode, true)) != CL_RETVAL_OK) {
-         cl_com_tcp_close_connection(&tmp_connection);
+      if ((retval = ocs::comm::TcpConnection::setup(connection->handler,
+                                                    &tmp_connection,
+                                                    private_com->server_port,
+                                                    private_com->connect_port,
+                                                    connection->data_flow_type,
+                                                    CL_CM_AC_UNDEFINED,
+                                                    connection->framework_type,
+                                                    connection->data_format_type,
+                                                    connection->tcp_connect_mode,
+                                                    true)) != CL_RETVAL_OK) {
+         // setup() closed a connection it had created already, so tmp_connection is nullptr here as a rule
+         if (tmp_connection != nullptr) {
+            ocs::comm::TcpConnection::close(*tmp_connection);
+         }
          shutdown(new_sfd, 2);
          close(new_sfd);
          return retval;
@@ -1371,8 +1068,8 @@ int cl_com_tcp_connection_request_handler(cl_com_connection_t *connection, cl_co
          tmp_connection->client_host_name = std::move(resolved_host_name);
       }
 
-      /* setup cl_com_tcp_private_t */
-      tmp_private = cl_com_tcp_get_private(tmp_connection);
+      /* setup the transport */
+      tmp_private = tmp_connection->tcp.get();
       if (tmp_private != nullptr) {
          tmp_private->sockfd = new_sfd;   /* fd from accept() call */
          tmp_private->connect_in_port = ntohs(cli_addr.sin_port);
@@ -1435,7 +1132,7 @@ int cl_com_tcp_connection_request_handler(cl_com_connection_t *connection, cl_co
  */
 bool cl_com_tcp_uses_tls(cl_com_connection_t *connection) {
 #if defined(OCS_WITH_OPENSSL)
-   cl_com_tcp_private_t *private_com = cl_com_tcp_get_private(connection);
+   const ocs::comm::TcpConnection *private_com = connection != nullptr ? connection->tcp.get() : nullptr;
    return private_com != nullptr && private_com->ssl_connection != nullptr;
 #else
    return false;
@@ -1468,7 +1165,7 @@ int cl_com_tcp_connection_complete_accept(cl_com_connection_t *connection) {
       return CL_RETVAL_PARAMS;
    }
 
-   cl_com_tcp_private_t *private_com = cl_com_tcp_get_private(connection);
+   ocs::comm::TcpConnection *private_com = connection->tcp.get();
    if (private_com == nullptr) {
       return CL_RETVAL_NO_FRAMEWORK_INIT;
    }
@@ -1519,23 +1216,6 @@ int cl_com_tcp_connection_complete_accept(cl_com_connection_t *connection) {
 */
 
 /**
- * @brief Get cl_com_tcp_private_t struct of a connection
- *
- * This function returns the com_private pointer of the connection and does
- * a type cast.
- *
- * @param connection tcp connection to get private struct
- *
- * @return pointer to private tcp data of tcp connection
- */
-static cl_com_tcp_private_t *cl_com_tcp_get_private(cl_com_connection_t *connection) {  /* CR check */
-   if (connection != nullptr) {
-      return (cl_com_tcp_private_t *)connection->com_private;
-   }
-   return nullptr;
-}
-
-/**
  * @brief Wait with `poll()` until connections or external file descriptors are ready
  *
  * Collects the file descriptors of the connections, of the service connection and of the external descriptors of
@@ -1569,7 +1249,7 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                                                cl_select_method_t select_mode) {
    int select_back;
    cl_com_connection_t *connection = nullptr;
-   cl_com_tcp_private_t *con_private = nullptr;
+   ocs::comm::TcpConnection *con_private = nullptr;
 
    int max_fd = -1;
    int server_fd = -1;
@@ -1656,11 +1336,11 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
    memset(&(ufds[ufds_index]), 0, sizeof(struct pollfd));
 
    if (service_connection != nullptr && do_read_select != 0) {
-      cl_com_tcp_private_t *private_com = nullptr;
+      ocs::comm::TcpConnection *private_com = nullptr;
       int tmp_retval = CL_RETVAL_OK;
 
       /* this is to come out of select when for new connections */
-      if (cl_com_tcp_get_private(service_connection) == nullptr) {
+      if (service_connection->tcp == nullptr) {
          DPRINTF_LAYER(COMMT_LAYER, "service framework is not initalized");
          return CL_RETVAL_NO_FRAMEWORK_INIT;
       }
@@ -1669,7 +1349,7 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
          return CL_RETVAL_NOT_SERVICE_HANDLER;
       }
       service_connection->is_read_selected = false;
-      private_com = cl_com_tcp_get_private(service_connection);
+      private_com = service_connection->tcp.get();
       /* check if service is already in listen mode. This might happen
          when only_prepare_service was set to true at 
          cl_com_tcp_connection_request_handler_setup() */
@@ -1700,7 +1380,7 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
    for (cl_com_connection_t *const listed : connection_list.connections(connection_list_lock)) {
       connection = listed;
 
-      if ((con_private = cl_com_tcp_get_private(connection)) == nullptr) {
+      if ((con_private = connection->tcp.get()) == nullptr) {
          connection_list_lock.unlock();
          DPRINTF_LAYER(COMMT_LAYER, "no private data pointer");
          return CL_RETVAL_NO_FRAMEWORK_INIT;
@@ -2008,7 +1688,7 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                connection_list_lock.lock();
                for (cl_com_connection_t *const listed : connection_list.connections(connection_list_lock)) {
                   connection = listed;
-                  con_private = cl_com_tcp_get_private(connection);
+                  con_private = connection->tcp.get();
                   socket_error = 0;
 #if defined(SOLARIS) && !defined(SOLARIS64)
                   get_sock_opt_error = getsockopt(con_private->sockfd,SOL_SOCKET, SO_ERROR, (void*)&socket_error, &socklen);
@@ -2096,7 +1776,7 @@ int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle, cl_co
                                       (int) ufds[fd_index].fd);
                      }
                      /* check the connection */
-                     con_private = cl_com_tcp_get_private(connection);
+                     con_private = connection->tcp.get();
                      socket_error = 0;
 #if defined(SOLARIS) && !defined(SOLARIS64)
                      get_sock_opt_error = getsockopt(con_private->sockfd,SOL_SOCKET, SO_ERROR, (void*)&socket_error, &socklen);

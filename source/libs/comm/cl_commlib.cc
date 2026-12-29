@@ -77,6 +77,7 @@
 #include "comm/ocs_AckMessage.h"
 #include "comm/ocs_CloseMessage.h"
 #include "comm/ocs_StatusMessage.h"
+#include "comm/ocs_TcpConnection.h"
 #include "comm/cl_communication.h"
 #include "comm/cl_tcp_framework.h"
 #include "comm/lists/ocs_ParameterList.h"
@@ -2404,14 +2405,15 @@ int cl_com_setup_connection(cl_com_handle_t *handle, cl_com_connection_t **conne
       switch (handle->framework) {
          case CL_CT_TCP:
          case CL_CT_SSL_TLS: {
-            ret_val = cl_com_tcp_setup_connection(handle,
-                                                  connection,
-                                                  handle->service_port,
-                                                  handle->connect_port,
-                                                  handle->data_flow_type,
-                                                  handle->auto_close_mode,
-                                                  handle->framework,
-                                                  CL_CM_DF_BIN, handle->tcp_connect_mode);
+            ret_val = ocs::comm::TcpConnection::setup(handle,
+                                                      connection,
+                                                      handle->service_port,
+                                                      handle->connect_port,
+                                                      handle->data_flow_type,
+                                                      handle->auto_close_mode,
+                                                      handle->framework,
+                                                      CL_CM_DF_BIN,
+                                                      handle->tcp_connect_mode);
             break;
          }
          case CL_CT_UNDEFINED: {

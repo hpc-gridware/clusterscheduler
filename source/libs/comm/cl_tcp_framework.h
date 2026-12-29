@@ -46,30 +46,7 @@
 #include "comm/lists/cl_lists.h"
 #include "comm/cl_data_types.h"
 
-int cl_com_tcp_get_fd(cl_com_connection_t *connection, int *fd);
-
-int cl_com_tcp_get_service_port(cl_com_connection_t *connection, int *port);
-
-int cl_com_tcp_get_connect_port(cl_com_connection_t *connection, int *port);
-
-int cl_com_tcp_set_connect_port(cl_com_connection_t *connection, int port);
-
-int cl_com_tcp_get_client_socket_in_port(cl_com_connection_t *connection, int *port);
-
-
-int cl_com_tcp_setup_connection(cl_com_handle_t *handle,
-                                cl_com_connection_t **connection,
-                                int server_port,
-                                int connect_port,
-                                cl_xml_connection_type_t data_flow_type,
-                                cl_xml_connection_autoclose_t auto_close_mode,
-                                cl_framework_t framework_type,
-                                cl_xml_data_format_t data_format_type, cl_tcp_connect_t tcp_connect_mode,
-                                bool we_are_server = false);
-
 int cl_com_tcp_open_connection(cl_com_connection_t *connection, int timeout);
-
-int cl_com_tcp_close_connection(cl_com_connection_t **connection);
 
 int cl_com_tcp_open_connection_request_handler(cl_com_poll_t *poll_handle,
                                                cl_com_handle_t *handle,

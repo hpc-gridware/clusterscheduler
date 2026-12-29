@@ -97,6 +97,7 @@ namespace ocs::comm {
    class ReceivedMessageQueue;   ///< The received queue of a handle, see `ocs_AppMessageQueue.h`
    class MessageList;            ///< The messages of one direction of a connection, see `ocs_MessageList.h`
    class ConnectionList;         ///< The connections of a handle, see `ocs_ConnectionList.h`
+   class TcpConnection;          ///< The TCP transport of a connection, see `ocs_TcpConnection.h`
 
    /** @brief Deleter of the owning pointers to the classes above
     *
@@ -133,6 +134,12 @@ namespace ocs::comm {
        * @return nothing
        */
       void operator()(ConnectionList *list) const;
+      /**
+       * @brief Delete the TCP transport of a connection
+       * @param connection the transport
+       * @return nothing
+       */
+      void operator()(TcpConnection *connection) const;
    };
 
    using FdListPtr = std::unique_ptr<FdList, ForwardDeleter>;                             ///< Owns a list
@@ -140,6 +147,7 @@ namespace ocs::comm {
    using ReceivedMessageQueuePtr = std::unique_ptr<ReceivedMessageQueue, ForwardDeleter>; ///< Owns a queue
    using MessageListPtr = std::unique_ptr<MessageList, ForwardDeleter>;                   ///< Owns a list
    using ConnectionListPtr = std::unique_ptr<ConnectionList, ForwardDeleter>;             ///< Owns a list
+   using TcpConnectionPtr = std::unique_ptr<TcpConnection, ForwardDeleter>;               ///< Owns a transport
 
    /** @brief The connections of a handle the service refused with "service not ready" (CS-3522)
     *
@@ -890,5 +898,6 @@ struct cl_com_connection_t {
    bool is_read_selected;    ///< A read thread is working on it. @warning While set the connection must not be deleted
    bool is_write_selected;   ///< A write thread is working on it. @warning While set the connection must not be deleted
 
-   void *com_private;   ///< The framework's own per connection data - the socket for TCP, the `SSL *` for SSL
+   /// The transport: socket, ports and TLS layer, for #CL_CT_TCP and #CL_CT_SSL_TLS alike (CS-3748)
+   ocs::comm::TcpConnectionPtr tcp;
 };

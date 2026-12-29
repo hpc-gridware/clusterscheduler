@@ -357,7 +357,7 @@ namespace {
             cl_com_create_connection(&connection) == CL_RETVAL_OK && connection != nullptr &&
             connection->connection_state == CL_DISCONNECTED && connection->framework_type == CL_CT_UNDEFINED &&
             connection->data_buffer_size == CL_DEFINE_DATA_BUFFER_SIZE && connection->last_send_message_id == 0 &&
-            connection->com_private == nullptr);
+            connection->tcp == nullptr);
       cl_com_connection_t *kept = connection;
       CHECK(42, "creating into a set pointer is refused and leaves it",
             cl_com_create_connection(&connection) == CL_RETVAL_PARAMS && connection == kept);

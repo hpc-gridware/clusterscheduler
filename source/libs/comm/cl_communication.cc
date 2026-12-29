@@ -78,6 +78,7 @@
 #include "comm/cl_tcp_framework.h"
 #include "comm/ocs_HostList.h"
 #include "comm/ocs_AppMessageQueue.h"
+#include "comm/ocs_TcpConnection.h"
 #include "comm/cl_communication.h"
 #include "comm/ocs_MessageList.h"
 #include "comm/ocs_ConnectMessage.h"
@@ -675,7 +676,6 @@ int cl_com_create_connection(cl_com_connection_t **connection) {
    (*connection)->crm_state = CL_CRM_CS_UNDEFINED;
    (*connection)->error_func = nullptr;
    (*connection)->tag_name_func = nullptr;
-   (*connection)->com_private = nullptr;
    (*connection)->data_buffer_size = CL_DEFINE_DATA_BUFFER_SIZE;
    (*connection)->auto_close_type = CL_CM_AC_UNDEFINED;
    (*connection)->read_buffer_timeout_time = 0;
@@ -1106,8 +1106,7 @@ bool cl_com_get_ignore_timeouts_flag() {
  *
  * This function is called to setup a connection to a service handler. The
  * connection object (cl_com_connection_t) must be initalized with a call
- * to cl_com_setup_xxx_connection (e.g. cl_com_setup_tcp_connection() for
- * a CL_CT_TCP connection which is using tcp/ip for transport)
+ * to ocs::comm::TcpConnection::setup(), for #CL_CT_TCP and #CL_CT_SSL_TLS alike
  *
  * @param connection pointer to a connection object
  * @param timeout timeout for connection establishment
@@ -1117,7 +1116,7 @@ bool cl_com_get_ignore_timeouts_flag() {
  *
  * @return CL_COMM_XXXX error value or CL_RETVAL_OK for no errors
  *
- * @see #cl_com_close_connection, `cl_com_setup_tcp_connection()`
+ * @see #cl_com_close_connection, ocs::comm::TcpConnection::setup()
  */
 int cl_com_open_connection(cl_com_connection_t *connection, int timeout, cl_com_endpoint_t *remote_endpoint,
                            cl_com_endpoint_t *local_endpoint) {
@@ -1259,9 +1258,8 @@ int cl_com_open_connection(cl_com_connection_t *connection, int timeout, cl_com_
 /**
  * @brief Cleanup a connection
  *
- * This wrapper function will call the correct cl_com_xxx_close_connection()
- * function for the selected framework. The called function must free
- * the memory for the connection->com_private pointer.
+ * For #CL_CT_TCP and #CL_CT_SSL_TLS the transport of the connection is released with
+ * ocs::comm::TcpConnection::close(), which frees the TLS layer before it closes the socket (CS-1858).
  *
  * The received and the send message list of the connection are emptied, each under its own list lock (held by a
  * scoped guard and released before the list is freed). Both are ocs::comm::MessageList objects, whose lock
@@ -1271,7 +1269,7 @@ int cl_com_open_connection(cl_com_connection_t *connection, int timeout, cl_com_
  *
  * @return CL_RETVAL_XXXX error or CL_RETVAL_OK on success
  *
- * @see `cl_com_setup_tcp_connection()`
+ * @see ocs::comm::TcpConnection::setup()
  */
 /* connection_list must be locked */
 int cl_com_close_connection(cl_com_connection_t **connection) {
@@ -1339,7 +1337,7 @@ int cl_com_close_connection(cl_com_connection_t **connection) {
       switch ((*connection)->framework_type) {
          case CL_CT_TCP:
          case CL_CT_SSL_TLS: {
-            retval = cl_com_tcp_close_connection(connection);
+            retval = ocs::comm::TcpConnection::close(**connection);
             break;
          }
          case CL_CT_UNDEFINED: {
@@ -1348,7 +1346,7 @@ int cl_com_close_connection(cl_com_connection_t **connection) {
          }
       }
       (*connection)->handler = nullptr;
-      /* com_private is set to nullptr by cl_com_tcp_close_connection() */
+      // the transport is gone already for a TCP connection; any other is released with the connection
       ocs::uti::destroy(*connection);
       return retval;
    } else {
@@ -1750,7 +1748,14 @@ int cl_com_connection_get_service_port(cl_com_connection_t *connection, int *por
    switch (connection->framework_type) {
       case CL_CT_TCP:
       case CL_CT_SSL_TLS: {
-         return cl_com_tcp_get_service_port(connection, port);
+         if (port == nullptr) {
+            return CL_RETVAL_PARAMS;
+         }
+         if (connection->tcp == nullptr) {
+            return CL_RETVAL_UNKNOWN;
+         }
+         *port = connection->tcp->service_port();
+         return CL_RETVAL_OK;
       }
       case CL_CT_UNDEFINED: {
          break;
@@ -1775,7 +1780,14 @@ int cl_com_connection_get_client_socket_in_port(cl_com_connection_t *connection,
    switch (connection->framework_type) {
       case CL_CT_TCP:
       case CL_CT_SSL_TLS: {
-         return cl_com_tcp_get_client_socket_in_port(connection, port);
+         if (port == nullptr) {
+            return CL_RETVAL_PARAMS;
+         }
+         if (connection->tcp == nullptr) {
+            return CL_RETVAL_UNKNOWN;
+         }
+         *port = connection->tcp->client_in_port();
+         return CL_RETVAL_OK;
       }
       case CL_CT_UNDEFINED: {
          break;
@@ -1797,7 +1809,13 @@ int cl_com_connection_get_fd(cl_com_connection_t *connection, int *fd) {
    switch (connection->framework_type) {
       case CL_CT_TCP:
       case CL_CT_SSL_TLS: {
-         ret_val = cl_com_tcp_get_fd(connection, fd);
+         if (connection->tcp != nullptr) {
+            *fd = connection->tcp->fd();
+            ret_val = CL_RETVAL_OK;
+         } else {
+            DPRINTF_LAYER(COMMT_LAYER, "cannot get private connection data object!");
+            ret_val = CL_RETVAL_UNKNOWN;
+         }
          break;
       }
       case CL_CT_UNDEFINED: {
@@ -1856,7 +1874,14 @@ int cl_com_connection_get_connect_port(cl_com_connection_t *connection, int *por
    switch (connection->framework_type) {
       case CL_CT_TCP:
       case CL_CT_SSL_TLS: {
-         return cl_com_tcp_get_connect_port(connection, port);
+         if (port == nullptr) {
+            return CL_RETVAL_PARAMS;
+         }
+         if (connection->tcp == nullptr) {
+            return CL_RETVAL_UNKNOWN;
+         }
+         *port = connection->tcp->connect_port;
+         return CL_RETVAL_OK;
       }
       case CL_CT_UNDEFINED: {
          break;
@@ -1877,7 +1902,11 @@ int cl_com_connection_set_connect_port(cl_com_connection_t *connection, int port
    switch (connection->framework_type) {
       case CL_CT_TCP:
       case CL_CT_SSL_TLS: {
-         return cl_com_tcp_set_connect_port(connection, port);
+         if (connection->tcp == nullptr) {
+            return CL_RETVAL_UNKNOWN;
+         }
+         connection->tcp->connect_port = port;
+         return CL_RETVAL_OK;
       }
       case CL_CT_UNDEFINED: {
          break;

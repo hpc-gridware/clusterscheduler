@@ -39,7 +39,8 @@ set(LIBRARY_SOURCES
         ocs_HostList.cc
         ocs_AppMessageQueue.cc
         ocs_MessageList.cc
-        ocs_ConnectionList.cc)
+        ocs_ConnectionList.cc
+        ocs_TcpConnection.cc)
 set(LIBRARY_INCLUDES "./")
 
 add_compile_options(-Wno-deprecated-declarations)
