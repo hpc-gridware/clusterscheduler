@@ -4966,6 +4966,9 @@ parallel_tag_hosts_queues(sge_assignment_t *a, const ocs::tom::Element<ocs::tom:
          }
 
          if (skip_queue_list && skip_queue_list.find_first<CTI_name>(qname)) {
+            // a previous job of the category rejected the queue instance, but the first queue
+            // filtering step in parallel_tag_queues_suitable4job() tagged it as usable: untag it
+            qep.set<QU_tag>(0);
             DPRINTF("skipped due to queue instance %s\n", qname);
             continue;
          }
