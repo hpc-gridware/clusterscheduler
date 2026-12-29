@@ -69,7 +69,9 @@ namespace {
       DENTER(TOP_LAYER);
 
       auto taken_entries = std::move(entries);
-      auto elem = ocs::tom::ElementPtr<ocs::tom::US>::create();
+      // a full element would carry the defaults of all other fields, and the modifier would take them over (CS-3749)
+      const auto layout = ocs::tom::layout<US_name, US_entries>();
+      auto elem = ocs::tom::ElementPtr<ocs::tom::US>::create(layout);
       elem->set<US_name>(name);
       elem->set<US_entries>(std::move(taken_entries));
 
