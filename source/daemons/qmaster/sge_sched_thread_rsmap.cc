@@ -156,6 +156,7 @@ rsmap_select_granted_ids(sge_assignment_t *a, const char *name, const char *host
    // the selection for this map on this host, created on the first request scope which
    // reaches it and added to by the ones which follow
    ocs::tom::Element<ocs::tom::GRU> gru;
+   bool gru_created = false;
    if (ret) {
       gru = ocs::tom::Element<ocs::tom::GRU>(gru_list_search(*a->granted_rsmaps, name, host_name));
       if (gru == nullptr) {
@@ -166,6 +167,7 @@ rsmap_select_granted_ids(sge_assignment_t *a, const char *name, const char *host
          if (gru == nullptr) {
             ret = false;
          } else {
+            gru_created = true;
             gru.set<GRU_host>(ocs::tom::Host(host_name));
             gru.set<GRU_type>(static_cast<uint32_t>(ocs::GrantedResources::Type::GRU_RESOURCE_MAP_TYPE));
          }
@@ -226,6 +228,12 @@ rsmap_select_granted_ids(sge_assignment_t *a, const char *name, const char *host
             }
          }
       }
+   }
+
+   // An entry created here and left without ids would tell the booking pass that this map was
+   // selected, and the task would be started without any id of it.
+   if (!ret && gru_created && gru.get<GRU_resource_map_list>().empty()) {
+      a->granted_rsmaps->erase(gru);
    }
 
    DRETURN(ret);
@@ -402,6 +410,30 @@ gru_list_apply_selected_rsmap_ids(const sge_assignment_t *a, const ocs::tom::Con
       const ocs::tom::ConstList<ocs::tom::RESL> ids = selected.get<GRU_resource_map_list>();
       if (ids != nullptr) {
          gru.set<GRU_resource_map_list>(ids.clone("granted_rsmap_ids"));
+      }
+   }
+
+   // Every resource map has to hold as many ids as were requested of it. A map with fewer ids
+   // would start the task without the devices it requested.
+   const auto rsmap_type =
+      static_cast<uint32_t>(ocs::GrantedResources::Type::GRU_RESOURCE_MAP_TYPE);
+   for (const auto gru : granted_resources_list) {
+      if (gru.get<GRU_type>() != rsmap_type) {
+         continue;
+      }
+
+      const auto requested = static_cast<uint32_t>(gru.get<GRU_amount>() + 0.5);
+      uint32_t granted = 0;
+      for (const auto resl : gru.get<GRU_resource_map_list>()) {
+         granted += resl.get<RESL_amount>();
+      }
+      if (granted != requested) {
+         const char *name = gru.get<GRU_name>();
+         const char *host_name = gru.get<GRU_host>();
+         DPRINTF("gru_list_apply_selected_rsmap_ids: %s on %s holds " sge_u32 " of " sge_u32
+                 " ids\n", name, host_name, granted, requested);
+         gru_report_booking_failure(a, a->job, ja_task, name, host_name);
+         ret = false;
       }
    }
 
