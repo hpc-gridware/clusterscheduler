@@ -39,6 +39,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -55,6 +56,7 @@
 
 #include "uti/ocs_ScopedLock.h"
 #include "uti/ocs_Tokenizer.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_hostname.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
@@ -84,7 +86,6 @@
 #include "comm/ocs_CommLimits.h"
 #include "comm/ocs_Message.h"
 #include "comm/lists/ocs_ParameterList.h"
-#include "comm/lists/cl_util.h"
 
 #include "comm/msg_commlib.h"
 #include "comm/lists/ocs_ThreadList.h"
@@ -918,7 +919,7 @@ int cl_com_setup_commlib(cl_thread_mode_t t_mode) {
 
    // transition from the commlib's own log levels (CS-3534): any level above off switches the messages on
    if (const char *env_commlib_debug = getenv("SGE_COMMLIB_DEBUG");
-       env_commlib_debug != nullptr && cl_util_get_ulong_value(env_commlib_debug) > 0) {
+       env_commlib_debug != nullptr && ocs::uti::parse_ulong_prefix(env_commlib_debug) > 0) {
       ocs_comm_enable_debug_messages();
    }
    cl_com_setup_done = true;
@@ -3063,7 +3064,7 @@ int cl_com_set_alias_file(const char *alias_file) {
  */
 static unsigned long ocs_host_list_pick_time(const char *env_name, const unsigned long requested,
                                             const unsigned long current) {
-   if (cl_util_get_ulong_value(getenv(env_name)) > 0) {
+   if (ocs::uti::parse_ulong_prefix(getenv(env_name)) > 0) {
       return current;
    }
    if (requested > 0) {
@@ -5218,11 +5219,12 @@ int cl_com_application_debug(cl_com_handle_t *handle, const char *message) {
    gettimeofday(&now, nullptr);
    time_now = now.tv_sec + (now.tv_usec / 1000000.0);
 
-   dm_buffer_len += cl_util_get_ulong_number_length((unsigned long) debug_message_tag);
-   dm_buffer_len += cl_util_get_double_number_length(time_now);
-   dm_buffer_len += strlen(message);
-   dm_buffer_len += strlen(CL_DEBUG_DMT_APP_MESSAGE_FORMAT_STRING);
-   dm_buffer_len += 1;
+   // measured without a buffer: snprintf() returns the length of the text it would print
+   const int text_len = snprintf(nullptr, 0, CL_DEBUG_DMT_APP_MESSAGE_FORMAT_STRING,
+                                 (unsigned long) debug_message_tag,
+                                 time_now,
+                                 message);
+   dm_buffer_len = (text_len > 0 ? static_cast<unsigned long>(text_len) : 0) + 1;
 
    // zero filled, so the scan below finds no newline behind the terminating NUL
    std::vector<char> dm_buffer(dm_buffer_len);

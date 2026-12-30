@@ -64,7 +64,6 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_unistd.h"
 
-#include "comm/lists/cl_util.h"
 #include "comm/cl_commlib.h"
 #include "comm/cl_data_types.h"
 #include "comm/ocs_CommLimits.h"

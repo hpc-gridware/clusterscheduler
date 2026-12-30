@@ -45,7 +45,7 @@
 #include <string>
 
 #include "comm/lists/cl_errors.h"
-#include "comm/lists/cl_util.h"
+#include "uti/ocs_parse_number.h"
 #include "comm/ocs_XmlText.h"
 #include "comm/ocs_XmlTypes.h"
 
@@ -437,7 +437,7 @@ namespace ocs::comm {
           !quoted_value(buffer, i, end, id)) {
          return false;
       }
-      parsed.comp_id = cl_util_get_ulong_value(id.c_str());
+      parsed.comp_id = ocs::uti::parse_ulong_prefix(id.c_str());
       return true;
    }
 

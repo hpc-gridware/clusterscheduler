@@ -50,6 +50,7 @@
 #include <string_view>
 #include <vector>
 
+#include "uti/ocs_hex.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_Bootstrap.h"
 #include "uti/ocs_Tokenizer.h"
@@ -70,7 +71,6 @@
 #include "gdi/ocs_gdi_Packet.h"
 
 #include "comm/cl_commlib.h"
-#include "comm/lists/cl_util.h"
 
 #include <cinttypes>
 #include "msg_utilbin.h"
@@ -508,7 +508,7 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
                   while(x<=i) {
                      hi = message_debug_data[x++];
                      lo = message_debug_data[x++];
-                     value = (cl_util_get_hex_value(hi) << 4) + cl_util_get_hex_value(lo);
+                     value = (ocs::uti::hex_value(hi) << 4) + ocs::uti::hex_value(lo);
                      if (isalnum(value)) {
                         printf("%c",value);
                      } else {
@@ -541,7 +541,7 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
                   while(x<=i) {
                      hi = message_debug_data[x++];
                      lo = message_debug_data[x++];
-                     value = (cl_util_get_hex_value(hi) << 4) + cl_util_get_hex_value(lo);
+                     value = (ocs::uti::hex_value(hi) << 4) + ocs::uti::hex_value(lo);
                      if (isalnum(value)) {
                         printf("%c",value);
                      } else {
@@ -560,7 +560,7 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
             /* try to unpack gdi data */
             if (strstr( cl_values[6] , "TAG_GDI_REQUEST") != nullptr) {
                // hex text that holds no byte is skipped, as before
-               if (cl_util_get_binary_buffer(message_debug_data, &binary_buffer) == CL_RETVAL_OK &&
+               if (message_debug_data != nullptr && ocs::uti::from_hex(message_debug_data, binary_buffer) &&
                    !binary_buffer.empty()) {
                   const unsigned long buffer_length = binary_buffer.size();
                   sge_pack_buffer buf;
@@ -636,7 +636,7 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
             }
             if (strstr(cl_values[6], "TAG_REPORT_REQUEST") != nullptr) {
                // hex text that holds no byte is skipped, as before
-               if (cl_util_get_binary_buffer(message_debug_data, &binary_buffer) == CL_RETVAL_OK &&
+               if (message_debug_data != nullptr && ocs::uti::from_hex(message_debug_data, binary_buffer) &&
                    !binary_buffer.empty()) {
                   const unsigned long buffer_length = binary_buffer.size();
                   sge_pack_buffer buf;
@@ -665,7 +665,7 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
    
             if (strstr( cl_values[6] , "TAG_EVENT_CLIENT_EXIT") != nullptr) {
                // hex text that holds no byte is skipped, as before
-               if (cl_util_get_binary_buffer(message_debug_data, &binary_buffer) == CL_RETVAL_OK &&
+               if (message_debug_data != nullptr && ocs::uti::from_hex(message_debug_data, binary_buffer) &&
                    !binary_buffer.empty()) {
                   const unsigned long buffer_length = binary_buffer.size();
                   sge_pack_buffer buf;
@@ -684,7 +684,7 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
    
             if (strstr( cl_values[6] , "TAG_ACK_REQUEST") != nullptr ) {
                // hex text that holds no byte is skipped, as before
-               if (cl_util_get_binary_buffer(message_debug_data, &binary_buffer) == CL_RETVAL_OK &&
+               if (message_debug_data != nullptr && ocs::uti::from_hex(message_debug_data, binary_buffer) &&
                    !binary_buffer.empty()) {
                   const unsigned long buffer_length = binary_buffer.size();
                   sge_pack_buffer buf;
@@ -713,7 +713,7 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
             if (strstr(cl_values[6] , "TAG_JOB_EXECUTION") != nullptr ||
                 strstr(cl_values[6] , "TAG_SLAVE_ALLOW") != nullptr) {
                // hex text that holds no byte is skipped, as before
-               if (cl_util_get_binary_buffer(message_debug_data, &binary_buffer) == CL_RETVAL_OK &&
+               if (message_debug_data != nullptr && ocs::uti::from_hex(message_debug_data, binary_buffer) &&
                    !binary_buffer.empty()) {
                   const unsigned long buffer_length = binary_buffer.size();
                   sge_pack_buffer buf;
@@ -752,7 +752,7 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
    
             if (strstr(cl_values[6] , "TAG_SIGJOB") != nullptr) {
                // hex text that holds no byte is skipped, as before
-               if (cl_util_get_binary_buffer(message_debug_data, &binary_buffer) == CL_RETVAL_OK &&
+               if (message_debug_data != nullptr && ocs::uti::from_hex(message_debug_data, binary_buffer) &&
                    !binary_buffer.empty()) {
                   const unsigned long buffer_length = binary_buffer.size();
                   sge_pack_buffer buf;
@@ -794,7 +794,7 @@ static void qping_print_line(const char* buffer, int nonewline, int dump_tag, co
    
             if (strstr(cl_values[6], "TAG_SIGQUEUE") != nullptr) {
                // hex text that holds no byte is skipped, as before
-               if (cl_util_get_binary_buffer(message_debug_data, &binary_buffer) == CL_RETVAL_OK &&
+               if (message_debug_data != nullptr && ocs::uti::from_hex(message_debug_data, binary_buffer) &&
                    !binary_buffer.empty()) {
                   const unsigned long buffer_length = binary_buffer.size();
                   sge_pack_buffer buf;

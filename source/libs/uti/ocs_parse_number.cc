@@ -19,6 +19,7 @@
 /*___INFO__MARK_END_NEW__*/
 
 #include <cctype>
+#include <cstddef>
 #include <string_view>
 
 #include "uti/ocs_parse_number.h"
@@ -35,6 +36,25 @@ namespace ocs::uti {
          text.remove_suffix(1);
       }
       return text;
+   }
+
+   unsigned long
+   parse_ulong_prefix(const char *text) noexcept {
+      if (text == nullptr) {
+         return 0;
+      }
+      while (std::isspace(static_cast<unsigned char>(*text)) != 0) {
+         text++;
+      }
+      std::size_t length = 0;
+      while (std::isdigit(static_cast<unsigned char>(text[length])) != 0) {
+         length++;
+      }
+      unsigned long value = 0;
+      if (length == 0 || !parse_number(std::string_view{text, length}, value)) {
+         return 0;
+      }
+      return value;
    }
 
 }

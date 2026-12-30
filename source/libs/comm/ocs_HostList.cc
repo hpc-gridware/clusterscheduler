@@ -26,10 +26,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <unordered_map>
+#include <vector>
 
-#include "comm/lists/cl_util.h"
 #include "comm/cl_commlib.h"
 #include "comm/ocs_HostList.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_or_null.h"
@@ -53,7 +54,7 @@ namespace {
                      const unsigned long default_value, const unsigned long max_value) {
       unsigned long value = requested;
       if (value == 0) {
-         value = cl_util_get_ulong_value(getenv(env_name));
+         value = ocs::uti::parse_ulong_prefix(getenv(env_name));
          if (value > 0) {
             DPRINTF_LAYER(COMMD_LAYER, "environment variable is set: %s", ocs::uti::or_null(env_name));
          } else {

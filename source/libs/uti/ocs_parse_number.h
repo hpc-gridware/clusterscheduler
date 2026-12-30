@@ -62,6 +62,20 @@ namespace ocs::uti {
     */
    [[nodiscard]] std::string_view trim_whitespace(std::string_view text) noexcept;
 
+   /** @brief Parse an unsigned number at the start of a string
+    *
+    * Reads the leading number and ignores what follows (prefix, CS-3423): the XML parser of the commlib hands in
+    * fields that still carry a part of the closing tag, e.g. "123</d" for `<dl>123</dl>`. Leading whitespace is
+    * skipped as `%lu` did. Different from sscanf(), a sign or a value out of range give 0 (`%lu` wrapped "-1"
+    * around and overflowed silently).
+    *
+    * @param text the text to parse, a field of a commlib message or an environment variable; may be nullptr
+    * @return the value, 0 when the text is nullptr or does not start with a number
+    *
+    * @note MT-NOTE: parse_ulong_prefix() is MT safe
+    */
+   [[nodiscard]] unsigned long parse_ulong_prefix(const char *text) noexcept;
+
    /** @brief Parse a text that consists of exactly one number
     *
     * Integers are parsed in base 10 with std::from_chars(), floating point numbers with strtold() (which

@@ -44,11 +44,11 @@
 #include <utility>
 
 #include "comm/lists/cl_errors.h"
-#include "comm/lists/cl_util.h"
 #include "comm/ocs_ConnectMessage.h"
 #include "comm/ocs_MessageHeader.h"
 #include "comm/ocs_XmlText.h"
 #include "comm/ocs_XmlTypes.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_or_null.h"
 
@@ -276,7 +276,7 @@ namespace ocs::comm {
       if (port_begin > 0 && port_end >= port_begin) {
          char *charptr = (char *) &(buffer[port_begin]);
          buffer[port_end] = '\0';
-         port = cl_util_get_ulong_value(charptr);
+         port = ocs::uti::parse_ulong_prefix(charptr);
       } else {
          DPRINTF_LAYER(COMMD_LAYER, "port information undefined");
          return CL_RETVAL_UNKNOWN;

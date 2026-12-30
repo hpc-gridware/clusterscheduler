@@ -28,9 +28,9 @@
 #include <utility>
 
 #include "comm/lists/cl_errors.h"
-#include "comm/lists/cl_util.h"
 #include "comm/ocs_StatusMessage.h"
 #include "comm/ocs_XmlText.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_or_null.h"
 
@@ -269,31 +269,33 @@ namespace ocs::comm {
       /* get mid */
       if (mid_begin > 0 && mid_end >= mid_begin) {
          buffer[mid_end] = '\0';
-         mid = cl_util_get_ulong_value((char *) &(buffer[mid_begin]));
+         mid = ocs::uti::parse_ulong_prefix((char *) &(buffer[mid_begin]));
       }
 
       /* get starttime */
       if (starttime_begin > 0 && starttime_end >= starttime_begin) {
          buffer[starttime_end] = '\0';
-         starttime = cl_util_get_ulong_value((char *) &(buffer[starttime_begin]));
+         starttime = ocs::uti::parse_ulong_prefix((char *) &(buffer[starttime_begin]));
       }
 
       /* get runtime */
       if (runtime_begin > 0 && runtime_end >= runtime_begin) {
          buffer[runtime_end] = '\0';
-         runtime = cl_util_get_ulong_value((char *) &(buffer[runtime_begin]));
+         runtime = ocs::uti::parse_ulong_prefix((char *) &(buffer[runtime_begin]));
       }
 
       /* get application_messages_brm */
       if (application_messages_brm_begin > 0 && application_messages_brm_end >= application_messages_brm_begin) {
          buffer[application_messages_brm_end] = '\0';
-         application_messages_brm = cl_util_get_ulong_value((char *) &(buffer[application_messages_brm_begin]));
+         application_messages_brm =
+            ocs::uti::parse_ulong_prefix((char *) &(buffer[application_messages_brm_begin]));
       }
 
       /* get application_messages_bwm */
       if (application_messages_bwm_begin > 0 && application_messages_bwm_end >= application_messages_bwm_begin) {
          buffer[application_messages_bwm_end] = '\0';
-         application_messages_bwm = cl_util_get_ulong_value((char *) &(buffer[application_messages_bwm_begin]));
+         application_messages_bwm =
+            ocs::uti::parse_ulong_prefix((char *) &(buffer[application_messages_bwm_begin]));
       }
 
       /* get application_connections_noc */
@@ -301,13 +303,13 @@ namespace ocs::comm {
           application_connections_noc_end >= application_connections_noc_begin) {
          buffer[application_connections_noc_end] = '\0';
          application_connections_noc =
-            cl_util_get_ulong_value((char *) &(buffer[application_connections_noc_begin]));
+            ocs::uti::parse_ulong_prefix((char *) &(buffer[application_connections_noc_begin]));
       }
 
       /* get application_status */
       if (application_status_begin > 0 && application_status_end >= application_status_begin) {
          buffer[application_status_end] = '\0';
-         application_status = cl_util_get_ulong_value((char *) &(buffer[application_status_begin]));
+         application_status = ocs::uti::parse_ulong_prefix((char *) &(buffer[application_status_begin]));
       }
 
 #if CL_DO_XML_DEBUG

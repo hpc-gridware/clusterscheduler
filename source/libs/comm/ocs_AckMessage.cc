@@ -27,9 +27,9 @@
 #include <string>
 
 #include "comm/lists/cl_errors.h"
-#include "comm/lists/cl_util.h"
 #include "comm/ocs_AckMessage.h"
 #include "comm/ocs_XmlText.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_or_null.h"
 
@@ -131,7 +131,7 @@ namespace ocs::comm {
       /* get mid */
       if (mid_begin > 0 && mid_end >= mid_begin) {
          buffer[mid_end] = '\0';
-         mid = cl_util_get_ulong_value((char *) &(buffer[mid_begin]));
+         mid = ocs::uti::parse_ulong_prefix((char *) &(buffer[mid_begin]));
       }
 
 #if CL_DO_XML_DEBUG

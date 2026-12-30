@@ -28,10 +28,10 @@
 #include <string>
 
 #include "comm/lists/cl_errors.h"
-#include "comm/lists/cl_util.h"
 #include "comm/ocs_MessageHeader.h"
 #include "comm/ocs_XmlText.h"
 #include "comm/ocs_XmlTypes.h"
+#include "uti/ocs_parse_number.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_or_null.h"
 
@@ -135,7 +135,7 @@ namespace ocs::comm {
       if (dl_begin > 0 && dl_end >= dl_begin) {
          char *charptr = (char *) &(buffer[dl_begin]);
          buffer[dl_end] = '\0';
-         dl = cl_util_get_ulong_value(charptr);
+         dl = ocs::uti::parse_ulong_prefix(charptr);
       }
       return CL_RETVAL_OK;
    }
@@ -274,28 +274,28 @@ namespace ocs::comm {
       if (mid_begin > 0 && mid_end >= mid_begin) {
          char *charptr = (char *) &(buffer[mid_begin]);
          buffer[mid_end] = '\0';
-         mid = cl_util_get_ulong_value(charptr);
+         mid = ocs::uti::parse_ulong_prefix(charptr);
       }
 
       /* get tag */
       if (mtag_begin > 0 && mtag_end >= mtag_begin) {
          char *charptr = (char *) &(buffer[mtag_begin]);
          buffer[mtag_end] = '\0';
-         tag = cl_util_get_ulong_value(charptr);
+         tag = ocs::uti::parse_ulong_prefix(charptr);
       }
 
       /* get rid */
       if (rid_begin > 0 && rid_end >= rid_begin) {
          char *charptr = (char *) &(buffer[rid_begin]);
          buffer[rid_end] = '\0';
-         rid = cl_util_get_ulong_value(charptr);
+         rid = ocs::uti::parse_ulong_prefix(charptr);
       }
 
       /* get dl */
       if (dl_begin > 0 && dl_end >= dl_begin) {
          char *charptr = (char *) &(buffer[dl_begin]);
          buffer[dl_end] = '\0';
-         dl = cl_util_get_ulong_value(charptr);
+         dl = ocs::uti::parse_ulong_prefix(charptr);
       }
 
       /* get df */

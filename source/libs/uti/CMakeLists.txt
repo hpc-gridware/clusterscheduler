@@ -29,6 +29,7 @@ set(LIBRARY_SOURCES
         ocs_Encoder.cc
         ocs_Exception.cc
         ocs_FaultPoint.cc
+        ocs_hex.cc
         ocs_Munge.cc
         ocs_OpenSSL.cc
         ocs_OutputBuffer.cc

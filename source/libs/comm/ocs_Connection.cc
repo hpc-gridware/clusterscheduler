@@ -56,7 +56,7 @@
 #include "uti/ocs_string_format.h"
 
 #include "comm/lists/cl_errors.h"
-#include "comm/lists/cl_util.h"
+#include "uti/ocs_hex.h"
 #include "comm/cl_commlib.h"
 #include "comm/ocs_CommLimits.h"
 #include "comm/ocs_Message.h"
@@ -1272,8 +1272,10 @@ ocs::comm::Connection::add_debug_message(const char *message, cl_com_message_t *
             break;
 
          case CL_MIH_DF_BIN: {
-            if (cl_util_get_ascii_hex_buffer(reinterpret_cast<unsigned char *>(ms->payload.data()),
-                                             ms->payload.size(), &xml_msg_buffer, nullptr) == CL_RETVAL_OK) {
+            // a payload without a buffer keeps "n.a."
+            const auto *bytes = reinterpret_cast<const unsigned char *>(ms->payload.data());
+            if (bytes != nullptr) {
+               xml_msg_buffer = ocs::uti::to_hex(bytes, ms->payload.size());
                xml_data = xml_msg_buffer.c_str();
             }
          }
