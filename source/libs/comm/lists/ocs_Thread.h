@@ -69,8 +69,7 @@ namespace ocs::comm {
 
    /** @brief The state of a thread, the value of Thread::state()
     *
-    * The numeric values are the ones of the former `CL_THREAD_*` macros. Thread::state_letter() gives the letter
-    * shown for each.
+    * Thread::state_letter() gives the letter shown for each.
     */
    enum class ThreadState : int {
       STARTING = 1,   ///< Created, has not reached Thread::announce_startup() yet, shown as `s`
@@ -84,29 +83,22 @@ namespace ocs::comm {
     *
     * The commlib does not act on most of these; they exist so that a thread can be identified in a listing, and
     * so that the qmaster's threads can be told apart. Only #ThreadType::COMMLIB has behaviour attached, and it
-    * must not be given to a thread created outside the commlib. The numeric values are the ones of the former
-    * `CL_TT_*` enumerators.
+    * must not be given to a thread created outside the commlib. The numeric values carry no meaning; nothing
+    * stores or prints them.
     */
    enum class ThreadType : int {
       UNDEFINED = 0,  ///< Unset
-      CREATOR,        ///< The `main()` thread, which created the others
       COMMLIB,        ///< A commlib thread - never set this on a thread created elsewhere
       LISTENER,       ///< qmaster: accepts GDI requests
       WORKER,         ///< qmaster: carries them out
       READER,         ///< qmaster: serves read-only requests
       EVENT_MASTER,   ///< qmaster: distributes events
-      EVENT_MIRROR,   ///< qmaster: keeps a mirrored copy of the master lists
       SCHEDULER,      ///< qmaster: the scheduler
       SIGNALER,       ///< qmaster: turns signals into events
-      UNUSED,         ///< qmaster: unused
       TIMER,          ///< qmaster: recurring tasks
       IJS,            ///< Interactive job support
       IJS_REGISTER,   ///< Interactive job support, registration
-      USER1,          ///< Free for an application
-      USER2,          ///< Free for an application
-      USER3,          ///< Free for an application
-      USER4,          ///< Free for an application
-      USER5           ///< Free for an application
+      USER1           ///< Free for an application, used by the module tests
    };
 
    /** @brief Called when a thread ends, however it ends

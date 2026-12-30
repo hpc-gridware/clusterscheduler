@@ -2294,7 +2294,7 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
     * This will wake up all threads waiting for a message
     */
 #ifdef EXTENSIVE_TRACING
-   shepherd_trace("parent: calling cl_thread_trigger_thread_condition()");
+   shepherd_trace("parent: calling ThreadCondition::trigger()");
 #endif
    {
       // CS-3404: commlib_to_pty may still be swapping the handle after a reconnect
@@ -2305,7 +2305,7 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
       }
    }
 #ifdef EXTENSIVE_TRACING
-   shepherd_trace("parent: after cl_thread_trigger_thread_condition()");
+   shepherd_trace("parent: after ThreadCondition::trigger()");
 #endif
 
    /*

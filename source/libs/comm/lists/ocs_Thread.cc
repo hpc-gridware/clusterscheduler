@@ -121,7 +121,7 @@ ocs::comm::Thread::announce_startup() {
 
    /* set thread config data */
    if (set_current(this) != CL_RETVAL_OK) {
-      printf("cl_thread_set_thread_config() error\n");
+      printf("ocs::comm::Thread::set_current() error\n");
    }
    event_count_ = 0;
 
@@ -131,7 +131,7 @@ ocs::comm::Thread::announce_startup() {
       // releases the creator polling in start()
       state_.store(ThreadState::RUNNING, std::memory_order_release);
    }
-   DPRINTF_LAYER(COMMT_LAYER, "cl_thread_func_startup() done");
+   DPRINTF_LAYER(COMMT_LAYER, "Thread::announce_startup() done");
    return ret_val;
 }
 
@@ -185,7 +185,7 @@ ocs::comm::Thread::test_cancel() {
 int
 ocs::comm::Thread::announce_exit() {
    state_.store(ThreadState::EXIT, std::memory_order_release);
-   DPRINTF_LAYER(COMMT_LAYER, "cl_thread_func_cleanup() called");
+   DPRINTF_LAYER(COMMT_LAYER, "Thread::announce_exit() called");
    unset_current();
    return CL_RETVAL_OK;
 }
@@ -207,7 +207,7 @@ ocs::comm::Thread::wait_for_event(const long sec, const long micro_sec) {
    event_count_ = event_count_ + 1;
    state_.store(ThreadState::WAITING, std::memory_order_release);
 #if CL_DO_THREAD_DEBUG
-   DPRINTF_LAYER(COMMT_LAYER, "cl_thread_wait_for_event() start waiting ...");
+   DPRINTF_LAYER(COMMT_LAYER, "Thread::wait_for_event() start waiting ...");
 #endif
 
    if (event_condition_ != nullptr) {
@@ -220,7 +220,7 @@ ocs::comm::Thread::wait_for_event(const long sec, const long micro_sec) {
 
    state_.store(ThreadState::RUNNING, std::memory_order_release);
 #if CL_DO_THREAD_DEBUG
-   DPRINTF_LAYER(COMMT_LAYER, "cl_thread_wait_for_event() wake up");
+   DPRINTF_LAYER(COMMT_LAYER, "Thread::wait_for_event() wake up");
 #endif
 
    return ret;
@@ -241,7 +241,7 @@ ocs::comm::Thread::trigger_event() {
    }
    ret_val = event_condition_->trigger(false);
 #if CL_DO_THREAD_DEBUG
-   DPRINTF_LAYER(COMMT_LAYER, "cl_thread_trigger_event() called");
+   DPRINTF_LAYER(COMMT_LAYER, "Thread::trigger_event() called");
 #endif
    return ret_val;
 }
@@ -269,7 +269,7 @@ void
 ocs::comm::Thread::on_cancel(void *thread) {
    if (auto *thread_config = static_cast<Thread *>(thread); thread_config != nullptr) {
       thread_config->state_.store(ThreadState::CANCELED, std::memory_order_release);
-      DPRINTF_LAYER(COMMT_LAYER, "cl_thread_default_cleanup_function() called");
+      DPRINTF_LAYER(COMMT_LAYER, "Thread::on_cancel() called");
       /*  There is no need to unset thread config */
    }
 }
@@ -461,7 +461,7 @@ ocs::comm::Thread::setup(const char *name, const int id, void *(*start_routine)(
       /* this is creator thread setting */
       state_.store(ThreadState::CREATOR, std::memory_order_relaxed);
       if (set_current(this) != CL_RETVAL_OK) {
-         DPRINTF_LAYER(COMMT_LAYER, "cl_thread_set_thre_config() error for thread -> %s", name_.c_str());
+         DPRINTF_LAYER(COMMT_LAYER, "Thread::set_current() error for thread -> %s", name_.c_str());
       }
    }
 
@@ -525,13 +525,13 @@ ocs::comm::Thread::join() {
 
    trigger_event();
 
-   DPRINTF_LAYER(COMMT_LAYER, "cl_thread_join() waiting for thread ...");
+   DPRINTF_LAYER(COMMT_LAYER, "Thread::join() waiting for thread ...");
 
    /* wait for thread's end of life */
    if (pthread_join(pthread_, nullptr) != 0) {
       return CL_RETVAL_THREAD_JOIN_ERROR;
    }
-   DPRINTF_LAYER(COMMT_LAYER, "cl_thread_join() done");
+   DPRINTF_LAYER(COMMT_LAYER, "Thread::join() done");
    return CL_RETVAL_OK;
 }
 

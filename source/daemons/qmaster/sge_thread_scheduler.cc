@@ -470,7 +470,7 @@ sge_scheduler_initialize(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
 /**
  * @brief Cleanup the scheduler thread
  *
- * Releases what the scheduler thread allocated: deletes its cl_thread without waiting for termination, trashes
+ * Releases what the scheduler thread allocated: deletes its ocs::comm::Thread without waiting for termination, trashes
  * the thread pool and flags the scheduler as not running, so that a new scheduler can start.
  * This function has to be executed only by the scheduler thread.
  * Ideally it should be the last function executed when the
@@ -496,7 +496,7 @@ sge_scheduler_cleanup_thread(void *arg) {
        * The scheduler thread itself executes this function (sge_scheduler_cleanup_thread())
        * at the cancellation point as part of the cleanup.
        * Therefore, it has to unset the thread config before the
-       * cl_thread is deleted. Otherwise, we might run into a race condition when logging
+       * Thread is deleted. Otherwise, we might run into a race condition when logging
        * is used after the call of ocs::comm::ThreadList::delete_thread_without_join()
        */
       ocs::comm::Thread::unset_current();
@@ -557,7 +557,7 @@ sge_scheduler_terminate(ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
       pthread_cond_signal(&Scheduler_Control.cond_var);
 
       /*
-       * cl_thread deletion and cl_thread_pool deletion will be done at
+       * Thread deletion and thread pool deletion will be done at
        * schedulers cancellation point in sge_scheduler_cleanup_thread() ...
        * ... therefore we have nothing more to do.
        */

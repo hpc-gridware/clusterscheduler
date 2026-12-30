@@ -454,7 +454,7 @@ namespace {
    /**
     * @brief TLIST-07: a thread that never announces its startup
     *
-    * Costs about 6 s: cl_thread_setup() polls the startup 60 times for 100 ms before it gives up, and nothing
+    * Costs about 6 s: Thread::start() polls the startup 60 times for 100 ms before it gives up, and nothing
     * shortens that without reaching into the settings.
     *
     * @return nothing
@@ -622,7 +622,7 @@ main(int argc, char *argv[]) {
        "two deletes, every thread cleaned up, the list freed and the pointer nullptr",
        {}, {41, 42, 43}, test_delete_all},
       {"TLIST-07", "thread that never starts (CS-3760)",
-       "cl_thread_setup() gives up on a thread that never calls Thread::announce_startup() after about 6 s; "
+       "Thread::start() gives up on a thread that never calls Thread::announce_startup() after about 6 s; "
        "ocs::comm::ThreadList::create_thread() then cancels and joins it, which works because cancellation is still "
        "enabled before the startup",
        {"create a thread that sleeps at a cancellation point and never announces its startup"},

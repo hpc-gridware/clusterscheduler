@@ -203,7 +203,7 @@ static ocs::comm::EndpointList *cl_com_endpoint_list = nullptr;
 /* cl_com_thread_list
  * ================
  *
- * Each entry is a thread from cl_thread.c module
+ * Each entry is an ocs::comm::Thread
  */
 static pthread_mutex_t cl_com_thread_list_mutex = PTHREAD_MUTEX_INITIALIZER;
 static ocs::comm::ThreadList *cl_com_thread_list = nullptr;

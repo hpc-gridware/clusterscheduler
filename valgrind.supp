@@ -261,7 +261,8 @@
    fun:_dl_allocate_tls
    fun:allocate_stack
    fun:pthread_create@@GLIBC_2.34
-   fun:*cl_thread_setup*
+   fun:_ZN3ocs4comm6Thread5setup*
+   fun:_ZN3ocs4comm6Thread5start*
    fun:_ZN3ocs4comm10ThreadList13create_thread*
    fun:*cl_com_setup_commlib*
    fun:_ZN3ocs3gdi10ClientBase14prepare_enrollEPP6_lList
