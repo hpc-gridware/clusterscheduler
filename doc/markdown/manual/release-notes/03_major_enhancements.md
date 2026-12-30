@@ -450,8 +450,8 @@ can be exported by name (for example `qconf -Sprj myproject`).
   neither exists nor is part of the same request (a host group, user set, project, parent role, complex attribute,
   subordinate queue, ...), or would create a cycle of host groups or roles. Without `-strict`, only the objects
   failing these checks are refused and the rest is applied.
-- `-f` is required to overwrite an existing export file and to skip the confirmation prompt of a directory-wide
-  delete.
+- `-y` is required to overwrite an existing export file and to skip the confirmation prompt of a directory-wide
+  delete. Without it `qconf` exits non-zero when a file is not overwritten or the delete is not confirmed.
 - Object names that are not valid file names, or that would collide on a case-insensitive file system, are
   rejected during export rather than silently altered.
 

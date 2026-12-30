@@ -108,11 +108,11 @@ ocs::tom::ListPtr<ocs::tom::SPP> ocs::QConfParameter::get_bundle() {
    }
    add_parameter_bundle(*bundle, OPERATION_ARGS, std::move(args_list));
 
-   // -cb, -dry, -f, -strict and the client's SGE_SINGLE_LINE and MORE_INFO
+   // -cb, -dry, -y, -strict and the client's SGE_SINGLE_LINE and MORE_INFO
    uint32_t flags = 0;
    flags = ocs::uti::set_bits(flags, binding_ ? FLAG_BINDING : 0);
    flags = ocs::uti::set_bits(flags, dry_run_ ? FLAG_DRY_RUN : 0);
-   flags = ocs::uti::set_bits(flags, force_ ? FLAG_FORCE : 0);
+   flags = ocs::uti::set_bits(flags, assume_yes_ ? FLAG_ASSUME_YES : 0);
    flags = ocs::uti::set_bits(flags, strict_ ? FLAG_STRICT : 0);
    flags = ocs::uti::set_bits(flags, single_line_ ? FLAG_SINGLE_LINE : 0);
    flags = ocs::uti::set_bits(flags, more_info_ ? FLAG_MORE_INFO : 0);
@@ -176,7 +176,7 @@ ocs::QConfParameter::set_bundle(const ocs::tom::List<ocs::tom::SPP> bundle) {
          const uint32_t flags = value.get<ULNG_value>();
          binding_ = ocs::uti::has_all(flags, FLAG_BINDING);
          dry_run_ = ocs::uti::has_all(flags, FLAG_DRY_RUN);
-         force_ = ocs::uti::has_all(flags, FLAG_FORCE);
+         assume_yes_ = ocs::uti::has_all(flags, FLAG_ASSUME_YES);
          strict_ = ocs::uti::has_all(flags, FLAG_STRICT);
          single_line_ = ocs::uti::has_all(flags, FLAG_SINGLE_LINE);
          more_info_ = ocs::uti::has_all(flags, FLAG_MORE_INFO);

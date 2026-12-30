@@ -43,7 +43,7 @@
 static const qconf_opt_spec qconf_opt_table[] = {
    {"-cb",         0, 0,                  0, true},
    {"-dry",        0, 0,                  0, true},
-   {"-f",          0, 0,                  0, true},
+   {"-y",          0, 0,                  0, true},
    {"-strict",     0, 0,                  0, true},
    {"-fmt",        1, 1,                  0, true},
    {"-fmtval",     1, 1,                  0, true},
@@ -294,8 +294,8 @@ ocs::QConfParameterClient::parse_flags(char **argv, std::string &bad_token) {
          binding_ = true;
       } else if (strcmp("-dry", token) == 0) {
          dry_run_ = true;
-      } else if (strcmp("-f", token) == 0) {
-         force_ = true;
+      } else if (strcmp("-y", token) == 0) {
+         assume_yes_ = true;
       } else if (strcmp("-strict", token) == 0) {
          strict_ = true;
       } else if (strcmp("-fmt", token) == 0) {

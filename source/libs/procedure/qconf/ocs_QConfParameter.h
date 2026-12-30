@@ -120,7 +120,7 @@ namespace ocs {
        */
       static constexpr auto OPERATION = "operation";           ///< the switch that was typed
       static constexpr auto OPERATION_ARGS = "operation_args"; ///< its arguments, in order
-      static constexpr auto INVOCATION_FLAGS = "invocation_flags";  ///< -cb, -dry, -f, -strict as a bitmask
+      static constexpr auto INVOCATION_FLAGS = "invocation_flags";  ///< -cb, -dry, -y, -strict as a bitmask
       static constexpr auto VALUE_FORMAT = "value_format";     ///< -fmtval
       /** @} */
 
@@ -169,7 +169,7 @@ namespace ocs {
        */
       static constexpr uint32_t FLAG_BINDING = 0x1u;   ///< `-cb`
       static constexpr uint32_t FLAG_DRY_RUN = 0x2u;   ///< `-dry`
-      static constexpr uint32_t FLAG_FORCE = 0x4u;     ///< `-f`
+      static constexpr uint32_t FLAG_ASSUME_YES = 0x4u;  ///< `-y`
       static constexpr uint32_t FLAG_STRICT = 0x8u;    ///< `-strict`
       static constexpr uint32_t FLAG_SINGLE_LINE = 0x10u;   ///< `SGE_SINGLE_LINE` in the client's environment
       static constexpr uint32_t FLAG_FOR_EDIT = 0x20u;      ///< the read feeds an editor, see get_for_edit()
@@ -183,7 +183,7 @@ namespace ocs {
    protected:
       bool binding_ = false;    ///< `-cb`: also show the socket and core columns
       bool dry_run_ = false;    ///< `-dry`: validate and report, send nothing
-      bool force_ = false;      ///< `-f`: overwrite, and skip the bulk-delete prompt
+      bool assume_yes_ = false; ///< `-y`: overwrite, and skip the bulk-delete prompt
       bool strict_ = false;     ///< `-strict`: apply nothing unless every file is valid
       bool single_line_ = false;   ///< `SGE_SINGLE_LINE`: do not break long lines
       bool more_info_ = false;     ///< `MORE_INFO`: also render the attributes meant for diagnosis
@@ -203,10 +203,10 @@ namespace ocs {
        */
       [[nodiscard]] bool get_dry_run() const { return dry_run_; }
 
-      /** @brief Whether `-f` was given
+      /** @brief Whether `-y` was given
        * @return true when existing files may be overwritten and prompts skipped
        */
-      [[nodiscard]] bool get_force() const { return force_; }
+      [[nodiscard]] bool get_assume_yes() const { return assume_yes_; }
 
       /** @brief Whether `-strict` was given
        * @return true when nothing may be applied unless every file is valid

@@ -258,7 +258,8 @@ removed with it - that host list is exported with the queue, in the queue's own 
 explicitly still exports it, for example `qconf -Shgrp @exec_hosts`: a name is a request for that one object and
 not a sweep.
 
-By default an existing destination file is left untouched and skipped with a warning; use `-f` to overwrite. Under
+By default an existing destination file is left untouched and skipped with a warning, the other objects are still
+exported, and `qconf` exits non-zero; use `-y` to overwrite. Under
 `-fmt json` each file is written as JSON with a `.json` suffix. An object whose name is not a valid file name (for
 example, one containing `/` or beginning with `-`), or two objects in a directory export whose names differ only in
 case, are reported as an error and not written. The singletons `-Sstree` and `-Ssconf` take a file name only — a
@@ -357,7 +358,7 @@ share tree and scheduler configuration are singletons with no `-D` form (use
 `-dstree`).
 
 If the argument is a directory, every (non-hidden) regular file in it is processed as
-one bulk delete, in the byte order of the file names: it is confirmed interactively unless `-f` is given, and `-dry`
+one bulk delete, in the byte order of the file names: it is confirmed interactively unless `-y` is given, and `-dry`
 previews it without deleting anything. Deletion is idempotent — an object named in a
 file that no longer exists is reported and skipped rather than treated as an error.
 Like a bulk add or modify (see `-M<obj>`), a delete of more than 1000 objects - from a
@@ -457,10 +458,6 @@ root/manager privileges.
 
 The user *root* and the admin user cannot be removed from the reserved *manager* and *operator* access
 lists (see xxqs_name_sxx_access_list(5)), the same restriction that applies to `-dm` and `-do`.
-
-## -f
-Modifier for the delete operations. Suppresses the interactive confirmation prompt that a directory based delete
-(`-Dcal *dir*` and the equivalents for other objects) otherwise shows before removing multiple objects.
 
 ## -fmt *plain*|*json*
 Selects the serialization format for the show (`-s*`) and file based add/modify (`-A*`/`-M*`) operations.
@@ -965,6 +962,13 @@ being selected in that run. Requires root/manager privileges.
 displayed using the format as described for the `qstat` *-F* option (see description of
 **Full Format** in section **OUTPUT FORMATS** of the qstat(1) manual page.
 
+## -y
+Modifier for the bulk operations; answers their questions with yes. It suppresses the interactive confirmation
+prompt that a directory based delete (`-Dcal *dir*` and the equivalents for other objects) otherwise shows before
+removing multiple objects, and it lets an export (`-S<obj>`) overwrite existing files. Without `-y` a directory
+based delete that is not confirmed or gets no answer, for example in a script without input, deletes nothing and
+`qconf` exits non-zero. This modifier may appear anywhere on the command line.
+
 # ATTRIBUTE SWITCHES
 
 The switches `-aattr`, `-mattr`, `-dattr` and `-rattr` change one attribute of one or more objects without
@@ -1077,6 +1081,8 @@ All three go to the standard error stream, as every other message of `qconf` doe
 delete operations the exit status reflects the number of failed objects: when a directory contains files that fail
 to be applied (or, with `-strict`, when any file in the batch is invalid), `qconf` reports the failures and exits
 non-zero while still having applied the objects that succeeded (unless `-strict` prevented the whole batch).
+A directory based delete that is not confirmed and an export that skips an existing file exit non-zero as well, see
+`-y`.
 
 Several options on one command line are carried out in the order given, and the first one that fails stops the
 command line: `qconf` exits non-zero, and the options after it are not carried out. The options before it stay

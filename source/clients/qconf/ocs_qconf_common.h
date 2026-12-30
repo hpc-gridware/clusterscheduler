@@ -48,8 +48,8 @@
 /** @brief H3 (-dry):    validate/report, do not send */
 extern bool qconf_opt_dry_run;
 
-/** @brief H6 (-f):      skip the bulk-delete prompt */
-extern bool qconf_opt_force;
+/** @brief H6 (-y):      skip the bulk-delete prompt, overwrite export files */
+extern bool qconf_opt_assume_yes;
 
 /** @brief H2 (-strict): apply nothing unless all files valid */
 extern bool qconf_opt_strict;

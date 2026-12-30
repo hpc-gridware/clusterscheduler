@@ -203,8 +203,8 @@ qconf_name_is_fs_safe(const char *name) {
 /**
  * @brief Write one exported object's text to its file (KTD4).
  *
- * Honors -f: an existing destination is skipped with a warning (non-fatal) unless
- * force is set. The text goes to a temporary file beside the destination and is
+ * Honors -y: without it an existing destination is left alone, which is reported and
+ * counts as a failure (CS-3779). The text goes to a temporary file beside the destination and is
  * then relocated with rename(), so a reader never sees half a file and a failed
  * write leaves the previous one in place. Beside it rather than in the system
  * temporary directory, which is what makes the rename atomic: both names are on
@@ -217,7 +217,7 @@ qconf_name_is_fs_safe(const char *name) {
  *             so it is an empty file and not a missing one
  * @param dest the file to write
  * @param alpp the answer list of the operation
- * @return 0 on success or a (non-fatal) skip, 1 on a write/relocate failure.
+ * @return 0 on success, 1 when the file exists and may not be overwritten or on a write/relocate failure.
  */
 static int
 qconf_export_write_one(std::ostream &os, const char *text, const char *dest, ocs::tom::ListPtr<ocs::tom::AN> *alpp) {
@@ -225,9 +225,9 @@ qconf_export_write_one(std::ostream &os, const char *text, const char *dest, ocs
       text = "";
    }
    if (sge_is_file(dest)) {
-      if (!qconf_opt_force) {
+      if (!qconf_opt_assume_yes) {
          qconf_answer(alpp, ANSWER_QUALITY_WARNING, MSG_QCONF_EXPORTSKIPPEDEXISTS_S, dest);
-         return 0;   /* -f overwrites (R4/KTD6); without it this is a non-fatal skip */
+         return 1;   /* -y overwrites (R4/KTD6); without it the object was not exported */
       }
    }
 

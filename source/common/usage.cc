@@ -600,7 +600,7 @@ void sge_usage(ProgName prog_number, FILE *fp) {
    /* CS-2299: cross-cutting modifiers for the qconf add/modify/delete operations */
    if (prog_number == QCONF) {
       PRINTITD(MSG_GDI_USAGE_DRYRUN_OPT, MSG_GDI_UTEXT_DRYRUN_OPT);
-      PRINTITD(MSG_GDI_USAGE_FORCE_OPT, MSG_GDI_UTEXT_FORCE_OPT);
+      PRINTITD(MSG_GDI_USAGE_YES_OPT, MSG_GDI_UTEXT_YES_OPT);
       PRINTITD(MSG_GDI_USAGE_STRICT_OPT, MSG_GDI_UTEXT_STRICT_OPT);
    }
 

@@ -69,7 +69,7 @@
  * option loop processes switches left-to-right (a flag must take effect
  * regardless of where on the command line it appears). */
 bool qconf_opt_dry_run = false;   /* H3 (-dry):    validate/report, do not send */
-bool qconf_opt_force = false;     /* H6 (-f):      skip the bulk-delete prompt */
+bool qconf_opt_assume_yes = false; /* H6 (-y):     skip the bulk-delete prompt, overwrite export files */
 bool qconf_opt_strict = false;    /* H2 (-strict): apply nothing unless all files valid */
 spool_flatfile_format qconf_opt_format = SP_FORM_ASCII;  ///< see the declaration in `ocs_qconf_parse.h`
 

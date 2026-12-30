@@ -206,7 +206,7 @@ int sge_parse_qconf(char *argv[]) {
     * MISSING_ARGUMENT and UNKNOWN_OPTION are not acted on here but after the
     * execution phase, so that a partially valid command line still produces the
     * output of its valid operations before the complaint - the order the single
-    * parse-and-execute pass produced. */
+    * parse-and-execute pass produced. "-f" is the exception, see below. */
    ocs::QConfParameterClient param(to_cstr(QCONF));
    std::string bad_token;
    const QConfParseStatus parse_status = param.parse_parameters(argv, bad_token);
@@ -254,13 +254,25 @@ int sge_parse_qconf(char *argv[]) {
     * qmaster, which is what the rule is about; a client is one process per
     * invocation. They go when that code moves. */
    qconf_opt_dry_run = param.get_dry_run();
-   qconf_opt_force = param.get_force();
+   qconf_opt_assume_yes = param.get_assume_yes();
    qconf_opt_strict = param.get_strict();
    qconf_opt_format = (param.get_output_format() == ocs::ProcedureParameter::OutputFormat::JSON)
                       ? SP_FORM_JSON : SP_FORM_ASCII;
    ocs_json_value_format_opt =
       (param.get_value_format() == ocs::QConfParameter::ValueFormat::NUMERIC)
       ? OCS_JSON_VALUES_NUMERIC : OCS_JSON_VALUES_COMPACT;
+
+   /* CS-3779: "-f" was the name of "-y" while the bulk operations were developed.
+    * Who types it means to modify the whole command line, so it is refused before
+    * anything runs, wherever it stands - "-Dcal <file> -f" must not delete first
+    * and complain afterwards. */
+   if (parse_status == QConfParseStatus::UNKNOWN_OPTION && bad_token == "-f") {
+      ocs::tom::ListPtr<ocs::tom::AN> force_alp;
+      qconf_answer(&force_alp, ANSWER_QUALITY_ERROR, MSG_ANSWER_INVALIDOPTIONARGX_S, bad_token.c_str());
+      qconf_answer(&force_alp, ANSWER_QUALITY_INFO, MSG_SRC_X_HELP_USAGE_S, "qconf");
+      qconf_answer_print(&force_alp);
+      DRETURN(1);
+   }
 
    /* CS-2984: "-dry" promises that nothing changes. Only the file and directory
     * adds, modifies and deletes and "-clearusage" (CS-3612) have a dry mode; every other switch would carry

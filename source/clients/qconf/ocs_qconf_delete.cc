@@ -170,7 +170,7 @@ qconf_delete_names_of(const ocs::tom::ConstList<typename ocs::tom::FieldTraits<F
 
 /** @brief Delete the objects whose names a batch read from files collected
  *
- * A directory expands to a bulk delete: it is confirmed interactively unless -f
+ * A directory expands to a bulk delete: it is confirmed interactively unless -y
  * is given (CS-2299 H6), and -dry previews it (CS-2299 H3), which asks nothing.
  *
  * @param os      the stream the output is written to (CS-1841)
@@ -180,7 +180,7 @@ qconf_delete_names_of(const ocs::tom::ConstList<typename ocs::tom::FieldTraits<F
  * @param sources for each name the file it was read from
  * @param n_fail  the files that could not be read
  * @param alpp    the answer list of the operation
- * @return the number of files that could not be read, plus one when a delete failed
+ * @return the number of files that could not be read, plus one when a delete failed or was not confirmed
  */
 static int
 qconf_delete_collected(std::ostream &os, const QConfObj o, const char *path, const std::vector<std::string> &names,
@@ -196,12 +196,12 @@ qconf_delete_collected(std::ostream &os, const QConfObj o, const char *path, con
    if (n_names == 0) {
       return n_fail;
    }
-   if (is_dir && !qconf_opt_dry_run && !qconf_opt_force) {
+   if (is_dir && !qconf_opt_dry_run && !qconf_opt_assume_yes) {
       /* CS-2299 H6: a directory expands to a bulk delete - confirm first. */
       const bool ok = qconf_confirm(qconf_format(MSG_QCONF_CONFIRMDELETE_I, n_names).c_str(), alpp);
       if (!ok) {
          qconf_answer(alpp, ANSWER_QUALITY_WARNING, MSG_QCONF_DELETEABORTED_I, n_names);
-         return n_fail;
+         return n_fail + 1;   // CS-3779: a script without -y must not take this for a success
       }
    }
    return n_fail + qconf_delete_send(o, names, sources, alpp);

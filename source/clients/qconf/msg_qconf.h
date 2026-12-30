@@ -86,7 +86,7 @@
 #define MSG_QCONF_UNKNOWNFMT_S                        _MESSAGE(5020, _("unknown -fmt value " SFQ " (expected plain|json)"))
 
 /* CS-23xx: qconf -S<obj> bulk export (save objects to a file or directory of files) */
-#define MSG_QCONF_EXPORTSKIPPEDEXISTS_S               _MESSAGE(5021, _(PFQMAX " exists - skipped (use -f to overwrite)"))
+#define MSG_QCONF_EXPORTSKIPPEDEXISTS_S               _MESSAGE(5021, _(PFQMAX " exists - skipped (use -y to overwrite)"))
 #define MSG_QCONF_EXPORTWRITEFAILED_S                 _MESSAGE(5022, _("failed to write " PFQMAX))
 #define MSG_QCONF_EXPORTWROTE_S                       _MESSAGE(5023, _("wrote " PFNMAX))
 #define MSG_QCONF_EXPORTUNSAFENAME_S                  _MESSAGE(5024, _("object name " SFQ " is not a valid file name - not exported"))

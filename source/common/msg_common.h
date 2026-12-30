@@ -939,8 +939,8 @@
 /* CS-2299: cross-cutting modifiers for the qconf add/modify/delete operations */
 #define MSG_GDI_USAGE_DRYRUN_OPT                         "[-dry]"
 #define MSG_GDI_UTEXT_DRYRUN_OPT                         _MESSAGE(23521, _("show what would happen, change nothing"))
-#define MSG_GDI_USAGE_FORCE_OPT                          "[-f]"
-#define MSG_GDI_UTEXT_FORCE_OPT                          _MESSAGE(23522, _("skip the bulk-delete confirmation prompt"))
+#define MSG_GDI_USAGE_YES_OPT                            "[-y]"
+#define MSG_GDI_UTEXT_YES_OPT                            _MESSAGE(23522, _("skip the bulk-delete confirmation prompt, overwrite existing export files"))
 #define MSG_GDI_USAGE_STRICT_OPT                         "[-strict]"
 #define MSG_GDI_UTEXT_STRICT_OPT                         _MESSAGE(23523, _("apply a directory only if all files are valid"))
 
