@@ -3407,9 +3407,8 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
          if (connection->data_read_flag == CL_COM_DATA_READY ||
              (connection->fd_ready_for_write == CL_COM_DATA_READY &&
               connection->data_write_flag == CL_COM_DATA_READY)) {
-            return_value = cl_com_connection_complete_request(*handle->connection_list,
-                                                              connection_list_lock, connection,
-                                                              handle->open_connection_timeout, CL_RW_SELECT);
+            return_value = connection->complete_request(*handle->connection_list, connection_list_lock,
+                                                        handle->open_connection_timeout, CL_RW_SELECT);
             if (return_value != CL_RETVAL_OK) {
                if (ignore_timeouts ||
                    (return_value != CL_RETVAL_UNCOMPLETE_READ &&
@@ -7704,9 +7703,8 @@ static void *cl_com_handle_read_thread(void *t_conf) {
 
             case CL_CONNECTING: {
                if (connection->data_read_flag == CL_COM_DATA_READY) {
-                  return_value = cl_com_connection_complete_request(*handle->connection_list,
-                                                                    connection_list_lock, connection,
-                                                                    handle->open_connection_timeout, CL_R_SELECT);
+                  return_value = connection->complete_request(*handle->connection_list, connection_list_lock,
+                                                              handle->open_connection_timeout, CL_R_SELECT);
 
                   if (return_value != CL_RETVAL_OK) {
                      if (return_value != CL_RETVAL_UNCOMPLETE_READ &&
@@ -8089,9 +8087,8 @@ static void *cl_com_handle_write_thread(void *t_conf) {
                   case CL_CONNECTING: {
                      if (connection->fd_ready_for_write == CL_COM_DATA_READY &&
                          connection->data_write_flag == CL_COM_DATA_READY) {
-                        return_value = cl_com_connection_complete_request(*handle->connection_list,
-                                                                          connection_list_lock, connection,
-                                                                          handle->open_connection_timeout, CL_W_SELECT);
+                        return_value = connection->complete_request(*handle->connection_list, connection_list_lock,
+                                                                    handle->open_connection_timeout, CL_W_SELECT);
                         if (return_value != CL_RETVAL_OK) {
                            if (return_value != CL_RETVAL_UNCOMPLETE_READ &&
                                return_value != CL_RETVAL_UNCOMPLETE_WRITE &&

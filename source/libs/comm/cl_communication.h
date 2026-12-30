@@ -174,6 +174,3 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle);
 
 void ocs_comm_discard_parked_connections(cl_com_handle_t *handle);
 
-int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_list,
-                                       const ocs::comm::ConnectionList::Lock &connection_list_lock,
-                                       ocs::comm::Connection *connection, long timeout, cl_select_method_t select_mode);

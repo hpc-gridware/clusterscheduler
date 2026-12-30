@@ -22,7 +22,7 @@
  * @brief Module test: a client refuses a connect response (CRM) without `<rdata>` (CS-3461)
  *
  * The CRM names the service in its `<rdata>` element. The parser accepts a CRM without it, and
- * cl_com_connection_complete_request() read the host name and the component id of the missing element: a service,
+ * ocs::comm::Connection::complete_request() read the host name and the component id of the missing element: a service,
  * or anything listening on the port a client connects to, could make the client crash with one message.
  *
  * The test plays the service with a plain socket in a thread of its own: it reads the GMSH and the CM of the
@@ -373,7 +373,7 @@ int main(int argc, char *argv[]) {
 
    int ret = ocs::module_test::run(argc, argv, {
       {"CRMRDATA-01", "a connect response without rdata is refused (CS-3461)",
-       "cl_com_connection_complete_request() refuses a CRM without <rdata> instead of reading the service's name "
+       "ocs::comm::Connection::complete_request() refuses a CRM without <rdata> instead of reading the service's name "
        "and id from the missing element",
        {"listen on a free port of the loopback interface", "send a message from a client handle to it",
         "answer the client's CM with a CRM that admits it but carries no <rdata>"},

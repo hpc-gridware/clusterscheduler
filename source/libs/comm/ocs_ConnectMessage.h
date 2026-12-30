@@ -170,8 +170,8 @@ namespace ocs::comm {
        * @brief Parse a service's connect answer out of a buffer into this message
        *
        * The status text, the host and component name of `rdata` and the parameters are unescaped (CS-3743); the
-       * parameters are left as one `name=value:name=value` string for cl_com_connection_complete_request() to
-       * split. An unknown condition leaves `cs_condition` at #CL_CRM_CS_UNDEFINED.
+       * parameters are left as one `name=value:name=value` string for ocs::comm::Connection::complete_request()
+       * to split. An unknown condition leaves `cs_condition` at #CL_CRM_CS_UNDEFINED.
        *
        * @param buffer the received bytes, changed by the parser
        * @param buffer_length how many

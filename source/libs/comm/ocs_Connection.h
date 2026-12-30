@@ -30,6 +30,7 @@
 #include <sys/time.h>
 
 #include "comm/cl_data_types.h"
+#include "comm/ocs_ConnectionList.h"
 #include "comm/ocs_Endpoint.h"
 #include "comm/ocs_MessageHeader.h"
 
@@ -185,6 +186,12 @@ namespace ocs::comm {
       int stop_listen();
       /** @} */
 
+      /** @name The CM/CRM connect handshake, defined in cl_communication.cc
+       * @{ */
+      int complete_request(ConnectionList &connection_list, const ConnectionList::Lock &connection_list_lock,
+                           long timeout, cl_select_method_t select_mode);
+      /** @} */
+
       /** @name Protocol messages queued on the send message list, defined in cl_commlib.cc
        *
        * They go through the send message list helpers of cl_commlib.cc, which the dtrace probes in
@@ -201,6 +208,19 @@ namespace ocs::comm {
 
    private:
       int send_protocol_message(ocs::ByteBuffer &&payload, cl_xml_mih_data_format_t df, unsigned long *mid);
+
+      /** @name Service side sub-states of complete_request()
+       *
+       * Each handles one sub-state of an accepted connection. #CL_RETVAL_OK means the sub-state is done and
+       * complete_request() goes on with the next one in the same call; any other code is returned by
+       * complete_request() at once, with the state left as the method left it.
+       * @{ */
+      int service_read_init(long timeout);
+      int service_read_gmsh();
+      int service_decide_crm(ConnectionList &connection_list, const ConnectionList::Lock &connection_list_lock,
+                             long timeout);
+      int service_send_crm();
+      /** @} */
    };
 
 } // namespace ocs::comm
