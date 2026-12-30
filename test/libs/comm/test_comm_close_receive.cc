@@ -54,6 +54,7 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
+#include "comm/ocs_Connection.h"
 #include "comm/ocs_ConnectionList.h"
 #include "uti/ocs_ByteBuffer.h"
 
@@ -323,7 +324,7 @@ namespace {
       bool in_gap = false;                                ///< the receiving thread waits in the window
       bool open = false;                                  ///< lets the receiving thread go on
       bool pending = false;                               ///< the next `checked` belongs to the stopped receive
-      const cl_com_connection_t *gap_connection = nullptr;   ///< the connection of the stopped receive
+      const ocs::comm::Connection *gap_connection = nullptr;   ///< the connection of the stopped receive
       int gap_result = -1;                                ///< `checked` for gap_connection: -1 not yet, 0/1 valid
       int last_result = -1;                               ///< `checked` of the latest receive: -1 not yet, 0/1
    };
@@ -337,7 +338,7 @@ namespace {
     * @return nothing
     */
    void
-   ocs_test_receive_hook(const ocs_commlib_receive_hook_point point, const cl_com_connection_t *connection,
+   ocs_test_receive_hook(const ocs_commlib_receive_hook_point point, const ocs::comm::Connection *connection,
                          const bool valid) {
       std::unique_lock lock(gap.mutex);
       if (point == ocs_commlib_receive_hook_point::released) {
@@ -494,7 +495,7 @@ test_close_in_acknowledge_window() {
       }
       std::thread receiver([] { ocs_test_receive_one(); });
       bool round_ok = false;
-      const cl_com_connection_t *old_connection = nullptr;
+      const ocs::comm::Connection *old_connection = nullptr;
       {
          std::unique_lock lock(gap.mutex);
          if (ocs_test_gap_wait(lock, [] { return gap.in_gap; })) {

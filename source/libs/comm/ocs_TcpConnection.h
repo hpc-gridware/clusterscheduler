@@ -23,7 +23,7 @@
 /** @file
  * @brief The per connection state of the TCP transport, for #CL_CT_TCP and #CL_CT_SSL_TLS alike (CS-3748)
  *
- * Owned by #cl_com_connection_t::tcp. Connecting, listening, accepting, reading and writing are members of this
+ * Owned by #ocs::comm::Connection::tcp. Connecting, listening, accepting, reading and writing are members of this
  * class; the poll loop in ocs::comm::ConnectionPoll still works on its data members directly.
  */
 
@@ -102,7 +102,7 @@ namespace ocs::comm {
        *         layer cannot be created; on an error after the connection was created it is closed again
        */
       [[nodiscard]] static int setup(cl_com_handle_t *handle,
-                                     cl_com_connection_t **connection,
+                                     Connection **connection,
                                      int server_port,
                                      int connect_port,
                                      cl_xml_connection_type_t data_flow_type,
@@ -117,7 +117,7 @@ namespace ocs::comm {
        * @param connection the connection; its transport is nullptr afterwards
        * @return #CL_RETVAL_OK, or #CL_RETVAL_NO_FRAMEWORK_INIT if the connection has no transport
        */
-      static int close(cl_com_connection_t &connection);
+      static int close(Connection &connection);
 
       /**
        * @brief The socket of the transport: the listening or connected one, else the one bound but not listening
@@ -196,7 +196,7 @@ namespace ocs::comm {
        *         #CL_RETVAL_MAX_READ_SIZE for more than ocs::comm::MAX_MESSAGE_LENGTH bytes;
        *         #CL_RETVAL_PIPE_ERROR for EPIPE; #CL_RETVAL_SEND_ERROR for another write or TLS error
        */
-      [[nodiscard]] int write(cl_com_connection_t &connection, cl_byte_t *message, ssize_t size,
+      [[nodiscard]] int write(Connection &connection, cl_byte_t *message, ssize_t size,
                               unsigned long *only_one_write);
 
       /**
@@ -216,7 +216,7 @@ namespace ocs::comm {
        *         #CL_RETVAL_PIPE_ERROR for EPIPE; #CL_RETVAL_READ_ERROR for another read or TLS error or a peer
        *         that disconnected
        */
-      [[nodiscard]] int read(cl_com_connection_t &connection, cl_byte_t *message, ssize_t size,
+      [[nodiscard]] int read(Connection &connection, cl_byte_t *message, ssize_t size,
                              unsigned long *only_one_read);
 
       /**
@@ -234,7 +234,7 @@ namespace ocs::comm {
        *         #CL_RETVAL_GMSH_ERROR for no end tag or a data length of zero;
        *         #CL_RETVAL_MAX_MESSAGE_LENGTH_ERROR for a data length above ocs::comm::MAX_MESSAGE_LENGTH
        */
-      [[nodiscard]] static int read_gmsh(cl_com_connection_t &connection, unsigned long *only_one_read);
+      [[nodiscard]] static int read_gmsh(Connection &connection, unsigned long *only_one_read);
 
       /**
        * @brief Open a tcp/ip connection
@@ -260,7 +260,7 @@ namespace ocs::comm {
        *
        * @see `cl_com_open_connection()`
        */
-      [[nodiscard]] int open(cl_com_connection_t &connection, int timeout);
+      [[nodiscard]] int open(Connection &connection, int timeout);
 
       /**
        * @brief Bind a tcp/ip socket for a service and make it listen
@@ -279,7 +279,7 @@ namespace ocs::comm {
        *
        * @see accept(), stop_listen()
        */
-      [[nodiscard]] int listen(cl_com_connection_t &connection, bool only_prepare_service);
+      [[nodiscard]] int listen(Connection &connection, bool only_prepare_service);
 
       /**
        * @brief Make the prepared socket of a service handler listen and take it as the server socket
@@ -290,7 +290,7 @@ namespace ocs::comm {
        * @return #CL_RETVAL_OK; #CL_RETVAL_PARAMS for no bound socket; #CL_RETVAL_LISTEN_ERROR when listen()
        *         fails, the socket is closed and pre_sockfd given up then
        */
-      [[nodiscard]] int finish_listen(cl_com_connection_t &connection);
+      [[nodiscard]] int finish_listen(Connection &connection);
 
       /**
        * @brief Shut a service down
@@ -304,7 +304,7 @@ namespace ocs::comm {
        *
        * @see accept(), listen()
        */
-      static int stop_listen(cl_com_connection_t &connection);
+      static int stop_listen(Connection &connection);
 
       /**
        * @brief Accept a connection request on a service connection
@@ -326,7 +326,7 @@ namespace ocs::comm {
        *
        * @see listen(), stop_listen()
        */
-      [[nodiscard]] static int accept(cl_com_connection_t &service, cl_com_connection_t **new_connection);
+      [[nodiscard]] static int accept(Connection &service, Connection **new_connection);
 
       /**
        * @brief Continue the TLS handshake of an accepted connection
@@ -347,7 +347,7 @@ namespace ocs::comm {
        *         once the socket is ready; #CL_RETVAL_SSL_ACCEPT_HANDSHAKE_TIMEOUT or #CL_RETVAL_SSL_ACCEPT_ERROR
        *         on error
        */
-      [[nodiscard]] int complete_accept(cl_com_connection_t &connection);
+      [[nodiscard]] int complete_accept(Connection &connection);
 
    private:
 #if defined(OCS_WITH_OPENSSL)

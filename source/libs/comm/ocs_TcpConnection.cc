@@ -38,6 +38,7 @@
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
 #include "comm/msg_commlib.h"
+#include "comm/ocs_Connection.h"
 #include "comm/ocs_MessageHeader.h"
 #include "comm/ocs_TcpConnection.h"
 
@@ -70,7 +71,7 @@ namespace ocs::comm {
 
    int
    TcpConnection::setup([[maybe_unused]] cl_com_handle_t *handle,
-                        cl_com_connection_t **connection,
+                        Connection **connection,
                         int server_port,
                         int connect_port,
                         cl_xml_connection_type_t data_flow_type,
@@ -147,7 +148,7 @@ namespace ocs::comm {
    }
 
    int
-   TcpConnection::close(cl_com_connection_t &connection) {
+   TcpConnection::close(Connection &connection) {
       if (connection.tcp == nullptr) {
          return CL_RETVAL_NO_FRAMEWORK_INIT;
       }
@@ -191,7 +192,7 @@ namespace ocs::comm {
 #endif
 
    int
-   TcpConnection::write(cl_com_connection_t &connection, cl_byte_t *message, ssize_t size,
+   TcpConnection::write(Connection &connection, cl_byte_t *message, ssize_t size,
                         unsigned long *only_one_write) {
       ssize_t data_written = 0;
       int my_errno;
@@ -268,7 +269,7 @@ namespace ocs::comm {
    }
 
    int
-   TcpConnection::read(cl_com_connection_t &connection, cl_byte_t *message, ssize_t size,
+   TcpConnection::read(Connection &connection, cl_byte_t *message, ssize_t size,
                        unsigned long *only_one_read) {
       ssize_t data_read = 0;
       int my_errno;
@@ -351,7 +352,7 @@ namespace ocs::comm {
    }
 
    int
-   TcpConnection::read_gmsh(cl_com_connection_t &connection, unsigned long *only_one_read) {
+   TcpConnection::read_gmsh(Connection &connection, unsigned long *only_one_read) {
       int retval = CL_RETVAL_OK;
       unsigned long data_read = 0;
       unsigned long processed_data = 0;
@@ -454,7 +455,7 @@ namespace ocs::comm {
 #endif
 
    int
-   TcpConnection::open(cl_com_connection_t &connection, int timeout) {
+   TcpConnection::open(Connection &connection, int timeout) {
       int tmp_error = CL_RETVAL_OK;
 
       if (connection.remote == nullptr || connection.local == nullptr) {
@@ -760,7 +761,7 @@ namespace ocs::comm {
    }
 
    int
-   TcpConnection::finish_listen(cl_com_connection_t &connection) {
+   TcpConnection::finish_listen(Connection &connection) {
       int service_fd = pre_sockfd;
 
       if (service_fd < 0) {
@@ -808,7 +809,7 @@ namespace ocs::comm {
    }
 
    int
-   TcpConnection::listen(cl_com_connection_t &connection, bool only_prepare_service) {
+   TcpConnection::listen(Connection &connection, bool only_prepare_service) {
       int service_fd = 0;
       struct sockaddr_in serv_addr;
       int on = 1;
@@ -896,7 +897,7 @@ namespace ocs::comm {
    }
 
    int
-   TcpConnection::stop_listen(cl_com_connection_t &connection) {
+   TcpConnection::stop_listen(Connection &connection) {
       DPRINTF_LAYER(COMMT_LAYER, "cleanup of request handler ...");
 
       TcpConnection *tcp = connection.tcp.get();
@@ -913,8 +914,8 @@ namespace ocs::comm {
    }
 
    int
-   TcpConnection::accept(cl_com_connection_t &service, cl_com_connection_t **new_connection) {
-      cl_com_connection_t *tmp_connection = nullptr;
+   TcpConnection::accept(Connection &service, Connection **new_connection) {
+      Connection *tmp_connection = nullptr;
       struct sockaddr_in cli_addr;
       int new_sfd = 0;
       int sso;
@@ -1061,7 +1062,7 @@ namespace ocs::comm {
    }
 
    int
-   TcpConnection::complete_accept([[maybe_unused]] cl_com_connection_t &connection) {
+   TcpConnection::complete_accept([[maybe_unused]] Connection &connection) {
 #if defined(OCS_WITH_OPENSSL)
       if (ssl_connection != nullptr) {
          connection.connection_sub_state = CL_COM_ACCEPT;

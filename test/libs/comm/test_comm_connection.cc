@@ -97,6 +97,7 @@
 #include "comm/ocs_AckMessage.h"
 #include "comm/ocs_CloseMessage.h"
 #include "comm/ocs_ConnectMessage.h"
+#include "comm/ocs_Connection.h"
 #include "comm/ocs_ConnectionList.h"
 #include "comm/ocs_MessageHeader.h"
 #include "comm/ocs_StatusMessage.h"
@@ -407,7 +408,7 @@ namespace {
 
    /**
     * @brief Look at the first connection of a handle a predicate selects, under the lock of the connection list
-    * @tparam Predicate a callable taking a cl_com_connection_t pointer and returning bool
+    * @tparam Predicate a callable taking a ocs::comm::Connection pointer and returning bool
     * @param handle the handle, may be nullptr
     * @param predicate selects the connection
     * @return the view, found false if there is none
@@ -420,7 +421,7 @@ namespace {
          return view;
       }
       const ocs::comm::ConnectionList::Lock lock = handle->connection_list->lock();
-      for (cl_com_connection_t *const connection : handle->connection_list->connections(lock)) {
+      for (ocs::comm::Connection *const connection : handle->connection_list->connections(lock)) {
          if (predicate(connection)) {
             view.found = true;
             view.state = cl_com_get_connection_state(connection);
@@ -442,7 +443,7 @@ namespace {
     */
    ConnView
    ocs_test_view_by_port(cl_com_handle_t *handle, const int port) {
-      return ocs_test_view_if(handle, [port](cl_com_connection_t *connection) {
+      return ocs_test_view_if(handle, [port](ocs::comm::Connection *connection) {
          int in_port = 0;
          return cl_com_connection_get_client_socket_in_port(connection, &in_port) == CL_RETVAL_OK && in_port == port;
       });
@@ -457,7 +458,7 @@ namespace {
     */
    ConnView
    ocs_test_view_by_name(cl_com_handle_t *handle, const char *name, const unsigned long id) {
-      return ocs_test_view_if(handle, [name, id](cl_com_connection_t *connection) {
+      return ocs_test_view_if(handle, [name, id](ocs::comm::Connection *connection) {
          // direct field access: the remote endpoint has no getter (renamed with the connection class)
          return connection->remote != nullptr && connection->remote->comp_name == name &&
                 connection->remote->comp_id == id;
@@ -471,7 +472,7 @@ namespace {
     */
    ConnView
    ocs_test_first_view(cl_com_handle_t *handle) {
-      return ocs_test_view_if(handle, []([[maybe_unused]] cl_com_connection_t *connection) { return true; });
+      return ocs_test_view_if(handle, []([[maybe_unused]] ocs::comm::Connection *connection) { return true; });
    }
 
    /**
@@ -525,7 +526,7 @@ namespace {
     * @return nothing
     */
    void
-   ocs_test_set_enums(cl_com_connection_t &connection, const cl_framework_t framework, const cl_connection_t type,
+   ocs_test_set_enums(ocs::comm::Connection &connection, const cl_framework_t framework, const cl_connection_t type,
                       const cl_service_handler_t service, const cl_data_ready_flag_t write_flag,
                       const cl_data_ready_flag_t read_flag, const cl_connection_state_t state,
                       const cl_connection_sub_state_type sub_state, const cl_xml_connection_type_t flow) {
@@ -1728,7 +1729,7 @@ struct SubStateName {
  */
 static void
 test_name_tables() {
-   cl_com_connection_t connection{};
+   ocs::comm::Connection connection{};
    const auto set = [&connection](const cl_framework_t framework, const cl_connection_t type,
                                   const cl_service_handler_t service, const cl_data_ready_flag_t flag,
                                   const cl_connection_state_t state, const cl_connection_sub_state_type sub_state,

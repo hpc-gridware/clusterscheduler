@@ -29,6 +29,7 @@
 
 #include "comm/lists/cl_errors.h"
 #include "comm/cl_communication.h"
+#include "comm/ocs_Connection.h"
 #include "comm/ocs_ConnectionList.h"
 #include "uti/ocs_FaultPoint.h"
 #include "uti/sge_log.h"
@@ -51,7 +52,7 @@ namespace ocs::comm {
    }
 
    std::string_view
-   ConnectionList::endpoint_key(const cl_com_connection_t *connection) {
+   ConnectionList::endpoint_key(const Connection *connection) {
       if (connection->remote == nullptr) {
          return {};
       }
@@ -69,7 +70,7 @@ namespace ocs::comm {
    }
 
    ConnectionList::Connections::iterator
-   ConnectionList::take_out(std::unordered_map<const cl_com_connection_t *, Entry>::iterator found) {
+   ConnectionList::take_out(std::unordered_map<const Connection *, Entry>::iterator found) {
       unindex(found->second);
       const Connections::iterator next = connections_.erase(found->second.position);
       entries_.erase(found);
@@ -88,7 +89,7 @@ namespace ocs::comm {
    }
 
    int
-   ConnectionList::append(const Lock &lock, cl_com_connection_t *connection) {
+   ConnectionList::append(const Lock &lock, Connection *connection) {
       check_held(lock);
       if (connection == nullptr || entries_.contains(connection)) {
          return CL_RETVAL_PARAMS;
@@ -133,7 +134,7 @@ namespace ocs::comm {
    }
 
    bool
-   ConnectionList::remove(const Lock &lock, const cl_com_connection_t *connection) {
+   ConnectionList::remove(const Lock &lock, const Connection *connection) {
       check_held(lock);
       const auto found = entries_.find(connection);
       if (found == entries_.end()) {
@@ -155,7 +156,7 @@ namespace ocs::comm {
    }
 
    bool
-   ConnectionList::index(const Lock &lock, cl_com_connection_t *connection) {
+   ConnectionList::index(const Lock &lock, Connection *connection) {
       check_held(lock);
       const auto found = entries_.find(connection);
       if (found == entries_.end()) {
@@ -186,7 +187,7 @@ namespace ocs::comm {
       return true;
    }
 
-   cl_com_connection_t *
+   Connection *
    ConnectionList::find(const Lock &lock, const EndpointKey &endpoint) const {
       check_held(lock);
       // the same test as endpoint_key(): an empty key is no key
@@ -194,7 +195,7 @@ namespace ocs::comm {
          const auto found = index_.find(LookupKey(endpoint.hash_id));
          return found == index_.end() ? nullptr : found->second;
       }
-      for (cl_com_connection_t *connection : connections_) {
+      for (Connection *connection : connections_) {
          if (connection->remote != nullptr && cl_com_compare_endpoints(*connection->remote, endpoint) == 1) {
             return connection;
          }
@@ -203,13 +204,13 @@ namespace ocs::comm {
    }
 
    bool
-   ConnectionList::contains(const Lock &lock, const cl_com_connection_t *connection) const {
+   ConnectionList::contains(const Lock &lock, const Connection *connection) const {
       check_held(lock);
       return entries_.contains(connection);
    }
 
    bool
-   ConnectionList::contains(const Lock &lock, const cl_com_connection_t *connection, const Mark mark) const {
+   ConnectionList::contains(const Lock &lock, const Connection *connection, const Mark mark) const {
       check_held(lock);
       const auto found = entries_.find(connection);
       return found != entries_.end() && found->second.serial <= mark;

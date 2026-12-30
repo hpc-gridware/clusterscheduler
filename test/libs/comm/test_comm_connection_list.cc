@@ -45,6 +45,7 @@
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
 #include "comm/ocs_Endpoint.h"
+#include "comm/ocs_Connection.h"
 #include "comm/ocs_ConnectionList.h"
 
 #include "ocs_module_test.h"
@@ -52,7 +53,7 @@
 namespace {
    /** @brief A connection object with a remote endpoint, enough for the list; it is never opened */
    class TestConnection {
-      cl_com_connection_t connection_{};   ///< the connection, all zero but its remote endpoint
+      ocs::comm::Connection connection_{};   ///< the connection, all zero but its remote endpoint
 
    public:
       /**
@@ -70,7 +71,7 @@ namespace {
        * @brief The connection
        * @return the connection object
        */
-      cl_com_connection_t *get() {
+      ocs::comm::Connection *get() {
          return &connection_;
       }
 
@@ -116,7 +117,7 @@ namespace {
    void
    ocs_test_empty(ocs::comm::ConnectionList &list) {
       const ocs::comm::ConnectionList::Lock lock = list.lock();
-      [[maybe_unused]] auto taken = list.take_if(lock, [](cl_com_connection_t *) noexcept { return true; });
+      [[maybe_unused]] auto taken = list.take_if(lock, [](ocs::comm::Connection *) noexcept { return true; });
    }
 } // namespace
 
@@ -138,7 +139,7 @@ test_basics() {
       }
       bool in_order = list.size(lock) == 3;
       int i = 0;
-      for (cl_com_connection_t *connection : list.connections(lock)) {
+      for (ocs::comm::Connection *connection : list.connections(lock)) {
          in_order = in_order && connection == connections[i++]->get();
       }
       CHECK(2, "appending keeps the order", all_ok && in_order);
@@ -254,7 +255,7 @@ test_walk() {
    }
    bool rest_in_order = list.size(lock) == 4;
    int expected = 1;
-   for (cl_com_connection_t *connection : list.connections(lock)) {
+   for (ocs::comm::Connection *connection : list.connections(lock)) {
       rest_in_order = rest_in_order && connection == connections[expected]->get() &&
                       list.find(lock, *connection->remote) == connection;
       expected += 2;
@@ -275,7 +276,7 @@ test_walk() {
    connections[7]->get()->connection_state = CL_CLOSING;
    connections[7]->get()->is_read_selected = true;   // a polled connection must stay
    int calls = 0;
-   const auto closing = [&calls](cl_com_connection_t *connection) noexcept {
+   const auto closing = [&calls](ocs::comm::Connection *connection) noexcept {
       ++calls;
       if (connection->connection_state != CL_CLOSING) {
          return false;
@@ -283,7 +284,7 @@ test_walk() {
       connection->connection_sub_state = CL_COM_SHUTDOWN_DONE;
       return !connection->is_read_selected && !connection->is_write_selected;
    };
-   const std::vector<cl_com_connection_t *> taken = list.take_if(lock, closing);
+   const std::vector<ocs::comm::Connection *> taken = list.take_if(lock, closing);
    CHECK(24, "the sweep calls the predicate once per connection and takes the accepted ones out of list and index",
          calls == 4 && taken.size() == 1 && taken[0] == connections[5]->get() && list.size(lock) == 3 &&
          list.find(lock, *connections[5]->get()->remote) == nullptr &&
@@ -377,7 +378,7 @@ test_threads() {
          unsigned int seed = 17 + t;
          for (int round = 0; round < ROUNDS; ++round) {
             const int i = static_cast<int>(rand_r(&seed) % PER_MUTATOR);
-            cl_com_connection_t *connection = owned[t][i]->get();
+            ocs::comm::Connection *connection = owned[t][i]->get();
             const ocs::comm::ConnectionList::Lock lock = list.lock();
             if (list.find(lock, *connection->remote) != (in_list[i] ? connection : nullptr) ||
                 list.contains(lock, connection) != in_list[i]) {
@@ -426,7 +427,7 @@ test_threads() {
             std::this_thread::sleep_for(std::chrono::microseconds(200));
             const ocs::comm::ConnectionList::Lock lock = list.lock();
             std::size_t count = 0;
-            for (cl_com_connection_t *connection : list.connections(lock)) {
+            for (ocs::comm::Connection *connection : list.connections(lock)) {
                ++count;
                if (list.find(lock, *connection->remote) != connection) {
                   ++walker_errors;
@@ -448,10 +449,10 @@ test_threads() {
                ++sweeper_errors;
             }
          }
-         const auto own = [](cl_com_connection_t *connection) noexcept {
+         const auto own = [](ocs::comm::Connection *connection) noexcept {
             return connection->remote->comp_name == "swept";
          };
-         const std::vector<cl_com_connection_t *> taken = list.take_if(lock, own);
+         const std::vector<ocs::comm::Connection *> taken = list.take_if(lock, own);
          if (taken.size() != swept.size()) {
             ++sweeper_errors;
          }

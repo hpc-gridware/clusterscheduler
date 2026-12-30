@@ -38,6 +38,7 @@
 
 #include "comm/cl_communication.h"
 #include "comm/cl_commlib.h"
+#include "comm/ocs_Connection.h"
 #include "comm/ocs_ConnectionList.h"
 #include "comm/ocs_ConnectionPoll.h"
 #include "comm/ocs_FdList.h"
@@ -57,7 +58,7 @@ namespace ocs::comm {
 
    int ConnectionPoll::wait(cl_com_handle_t *handle, int timeout_val_sec, int timeout_val_usec,
                             cl_select_method_t select_mode) {
-      cl_com_connection_t *service_connection = nullptr;
+      Connection *service_connection = nullptr;
       int usec_rest = timeout_val_usec;
       int sec_param = timeout_val_sec;
 
@@ -113,7 +114,7 @@ namespace ocs::comm {
 
    int ConnectionPoll::wait_on(cl_com_handle_t *handle,
                                ConnectionList &connection_list,
-                               cl_com_connection_t *service_connection,
+                               Connection *service_connection,
                                int timeout_val_sec,
                                int timeout_val_usec,
                                cl_select_method_t select_mode) {
@@ -244,7 +245,7 @@ namespace ocs::comm {
 
       // not initialised, as before; out of memory terminates the process (CS-3105)
       poll_array_ = std::make_unique_for_overwrite<struct pollfd[]>(nr_of_malloced_connections);
-      poll_con_ = std::make_unique_for_overwrite<cl_com_connection_t *[]>(nr_of_malloced_connections);
+      poll_con_ = std::make_unique_for_overwrite<Connection *[]>(nr_of_malloced_connections);
 
       poll_fd_count_ = nr_of_malloced_connections;
       DPRINTF_LAYER(COMMD_LAYER, "nr of file descriptors fitting into the poll_array: %d", (int) poll_fd_count_);
@@ -270,7 +271,7 @@ namespace ocs::comm {
       memset(&(poll_array_[index]), 0, sizeof(struct pollfd));
    }
 
-   int ConnectionPoll::select_service(Round &round, cl_com_connection_t *service_connection) {
+   int ConnectionPoll::select_service(Round &round, Connection *service_connection) {
       TcpConnection *private_com = nullptr;
       int tmp_retval = CL_RETVAL_OK;
       int server_fd = -1;
@@ -312,7 +313,7 @@ namespace ocs::comm {
       return CL_RETVAL_OK;
    }
 
-   void ConnectionPoll::select_for_read(Round &round, cl_com_connection_t *connection, int sockfd) {
+   void ConnectionPoll::select_for_read(Round &round, Connection *connection, int sockfd) {
       poll_array_[round.ufds_index].fd = sockfd;
       poll_array_[round.ufds_index].events = POLLIN | POLLPRI;
       poll_con_[round.ufds_index] = connection;
@@ -322,7 +323,7 @@ namespace ocs::comm {
       connection->data_read_flag = CL_COM_DATA_NOT_READY;
    }
 
-   void ConnectionPoll::select_for_write(Round &round, cl_com_connection_t *connection, int sockfd) {
+   void ConnectionPoll::select_for_write(Round &round, Connection *connection, int sockfd) {
       poll_array_[round.ufds_index].fd = sockfd;
       poll_array_[round.ufds_index].events |= POLLOUT;
       poll_con_[round.ufds_index] = connection;
@@ -340,7 +341,7 @@ namespace ocs::comm {
 
    int ConnectionPoll::collect_connections(Round &round, ConnectionList &connection_list,
                                            ConnectionList::Lock &connection_list_lock) {
-      for (cl_com_connection_t *const connection : connection_list.connections(connection_list_lock)) {
+      for (Connection *const connection : connection_list.connections(connection_list_lock)) {
          TcpConnection *con_private = connection->tcp.get();
 
          if (con_private == nullptr) {
@@ -548,7 +549,7 @@ namespace ocs::comm {
          }
          /* now check all file descriptors and close those which errors */
          connection_list_lock.lock();
-         for (cl_com_connection_t *const connection : connection_list.connections(connection_list_lock)) {
+         for (Connection *const connection : connection_list.connections(connection_list_lock)) {
             TcpConnection *con_private = connection->tcp.get();
             socket_error = 0;
 #if defined(SOLARIS) && !defined(SOLARIS64)
@@ -601,7 +602,7 @@ namespace ocs::comm {
 
    void ConnectionPoll::set_ready_flags(const Round &round, cl_com_handle_t *handle,
                                         ConnectionList::Lock &connection_list_lock,
-                                        const cl_com_connection_t *service_connection) {
+                                        const Connection *service_connection) {
       int socket_error = 0;
       int get_sock_opt_error = 0;
       socklen_t socklen = sizeof(socket_error);
@@ -609,7 +610,7 @@ namespace ocs::comm {
       connection_list_lock.lock();
       /* now set the read flags for connections where data is available */
       for (unsigned long fd_index = 0; fd_index < round.ufds_index; fd_index++) {
-         cl_com_connection_t *const connection = poll_con_[fd_index];
+         Connection *const connection = poll_con_[fd_index];
          if (connection != nullptr) {
             if (round.do_read_select) {
                if (poll_array_[fd_index].revents & (POLLIN | POLLPRI)) {
@@ -685,7 +686,7 @@ namespace ocs::comm {
    void ConnectionPoll::reset_selected(const Round &round, ConnectionList::Lock &connection_list_lock) {
       connection_list_lock.lock();
       for (unsigned long fd_index = 0; fd_index < round.ufds_index; fd_index++) {
-         cl_com_connection_t *const connection = poll_con_[fd_index];
+         Connection *const connection = poll_con_[fd_index];
          if (connection != nullptr) {
             if (round.do_read_select) {
                connection->is_read_selected = false;

@@ -86,6 +86,7 @@
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
 #include "comm/ocs_ConnectMessage.h"
+#include "comm/ocs_Connection.h"
 #include "comm/ocs_ConnectionList.h"
 #include "comm/ocs_ConnectionPoll.h"
 #include "comm/ocs_MessageHeader.h"
@@ -422,7 +423,7 @@ namespace {
    [[maybe_unused]] int
    ocs_test_connection_fd(cl_com_handle_t *handle) {
       const ocs::comm::ConnectionList::Lock lock = handle->connection_list->lock();
-      for (cl_com_connection_t *const connection : handle->connection_list->connections(lock)) {
+      for (ocs::comm::Connection *const connection : handle->connection_list->connections(lock)) {
          int fd = -1;
          if (cl_com_connection_get_fd(connection, &fd) == CL_RETVAL_OK && fd >= 0) {
             return fd;
@@ -437,7 +438,7 @@ namespace {
     * @return the socket, -1 if it has none
     */
    [[maybe_unused]] int
-   ocs_test_socket_of(cl_com_connection_t *connection) {
+   ocs_test_socket_of(ocs::comm::Connection *connection) {
       int fd = -1;
       if (cl_com_connection_get_fd(connection, &fd) != CL_RETVAL_OK) {
          return -1;
@@ -455,7 +456,7 @@ namespace {
     * @return what cl_com_open_connection() returns
     */
    [[maybe_unused]] int
-   ocs_test_open_step(cl_com_connection_t *connection, const int timeout) {
+   ocs_test_open_step(ocs::comm::Connection *connection, const int timeout) {
       if (connection->connection_state != CL_DISCONNECTED) {
          return cl_com_open_connection(connection, timeout, nullptr, nullptr);
       }
@@ -1055,7 +1056,7 @@ test_connect_timeout() {
    int error = CL_RETVAL_OK;
    client = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, false, UNCONNECTED_PORT, CL_TCP_DEFAULT,
                                  "client", 1, 0, 10000);
-   cl_com_connection_t *connection = nullptr;
+   ocs::comm::Connection *connection = nullptr;
    const bool prepared = client != nullptr && cl_com_setup_connection(client, &connection) == CL_RETVAL_OK;
    CHECK(30, "a client handle and a connection are prepared", prepared);
 
@@ -1093,7 +1094,7 @@ test_connect_timeout() {
 
    // current behaviour: SO_ERROR is 0 also while a connect is still in progress, and 0 counts as connected; in the
    // poll loop the step runs only once poll() reports the socket, so the timeout branch above is not reached there
-   cl_com_connection_t *pending = nullptr;
+   ocs::comm::Connection *pending = nullptr;
    int pending_first = CL_RETVAL_UNKNOWN;
    int pending_second = CL_RETVAL_UNKNOWN;
    if (client != nullptr && cl_com_setup_connection(client, &pending) == CL_RETVAL_OK) {
@@ -1241,7 +1242,7 @@ test_setup_failure_closes_socket() {
    int error = CL_RETVAL_OK;
    client = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, false, UNCONNECTED_PORT, CL_TCP_DEFAULT,
                                  "client", 1, 0, 10000);
-   cl_com_connection_t *connection = nullptr;
+   ocs::comm::Connection *connection = nullptr;
    const bool prepared = client != nullptr && cl_com_setup_connection(client, &connection) == CL_RETVAL_OK;
    int open_ret = CL_RETVAL_UNKNOWN;
    int client_before = -1;

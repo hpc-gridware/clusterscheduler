@@ -42,6 +42,7 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
+#include "comm/ocs_Connection.h"
 #include "comm/ocs_ConnectionList.h"
 #include "comm/ocs_MessageList.h"
 #include "uti/ocs_ByteBuffer.h"
@@ -68,7 +69,7 @@ namespace {
    bool
    ocs_test_holds_acknowledged(cl_com_handle_t *handle) {
       const ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
-      for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
+      for (ocs::comm::Connection *connection : handle->connection_list->connections(connection_list_lock)) {
          const ocs::comm::MessageList::Lock send_list_lock = connection->send_message_list->lock();
          for (const cl_com_message_t *message : connection->send_message_list->messages(send_list_lock)) {
             if (message->message_state == CL_MS_PROTOCOL && message->message_ack_flag == 1) {

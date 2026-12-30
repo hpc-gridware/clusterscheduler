@@ -48,6 +48,7 @@
 #include <utility>
 
 #include "comm/cl_commlib.h"
+#include "comm/ocs_Connection.h"
 #include "comm/ocs_ConnectionList.h"
 #include "uti/ocs_ScopedLock.h"
 #include "uti/sge_profiling.h"
@@ -178,7 +179,7 @@ extern int main(int argc, char **argv) {
          {
             ocs::uti::ScopedMutex mutex_guard("connection_list_mutex", &handle->connection_list_mutex);
             const ocs::comm::ConnectionList::Lock lock = handle->connection_list->lock();
-            for (const cl_com_connection_t *connection : handle->connection_list->connections(lock)) {
+            for (const ocs::comm::Connection *connection : handle->connection_list->connections(lock)) {
                if (connection->remote != nullptr) {
                   if (connection->remote->comp_name == "client") {
                      test_client_connected = 1;

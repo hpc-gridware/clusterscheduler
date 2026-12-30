@@ -154,7 +154,7 @@ int cl_commlib_check_refresh_server_context(cl_com_handle_t *handle, bool &was_r
 int cl_com_set_synchron_receive_timeout(cl_com_handle_t *handle, int timeout);
 int cl_com_set_wait_for_ccrm_ignored_timeouts(cl_com_handle_t *handle, bool wait);
 bool cl_com_close_handshake_pending(const cl_com_handle_t *handle,
-                                    const cl_com_connection_t *connection);
+                                    const ocs::comm::Connection *connection);
 
 int cl_com_set_handle_fds(cl_com_handle_t *handle, std::vector<int> *fds);
 
@@ -243,7 +243,7 @@ int cl_com_set_error_func(cl_error_func_t error_func);
 
 int cl_com_set_tag_name_func(cl_tag_name_func_t tag_name_func);
 
-int cl_com_setup_callback_functions(cl_com_connection_t *connection);
+int cl_com_setup_callback_functions(ocs::comm::Connection *connection);
 
 /* allow application to send messages to connected debug clients */
 int cl_com_application_debug(cl_com_handle_t *handle, const char *message);
@@ -260,7 +260,7 @@ bool cl_com_is_valid_fd(int fd);
 cl_thread_mode_t cl_commlib_get_thread_state();
 
 int cl_com_setup_connection(cl_com_handle_t *handle,
-                            cl_com_connection_t **connection);
+                            ocs::comm::Connection **connection);
 
 /** @name The calls an application actually makes
  *
@@ -311,7 +311,7 @@ enum class ocs_commlib_receive_hook_point {
  *              and the close processing ran; false at `released`
  */
 using ocs_commlib_receive_hook_t = void (*)(ocs_commlib_receive_hook_point point,
-                                            const cl_com_connection_t *connection, bool valid);
+                                            const ocs::comm::Connection *connection, bool valid);
 
 void ocs_commlib_set_receive_hook(ocs_commlib_receive_hook_t hook);
 #endif

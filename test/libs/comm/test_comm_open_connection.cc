@@ -67,6 +67,7 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
+#include "comm/ocs_Connection.h"
 #include "comm/ocs_ConnectionList.h"
 #include "uti/ocs_FaultPoint.h"
 #include "uti/ocs_Alloc.h"
@@ -81,7 +82,7 @@ static constexpr const char *APPEND_FAULT = "comm_connection_list_append";
 static cl_com_handle_t *inject_handle = nullptr;
 
 /** @brief The connection in state CL_CLOSING the hook adds, nullptr when there is none */
-static cl_com_connection_t *inject_connection = nullptr;
+static ocs::comm::Connection *inject_connection = nullptr;
 
 /** @brief Whether the hook added the closing connection */
 static bool injected = false;
@@ -204,7 +205,7 @@ test_open_while_closing() {
    }
 
    // the connection that is going down: same endpoint as the one the client opens below
-   cl_com_connection_t *closing = nullptr;
+   ocs::comm::Connection *closing = nullptr;
    bool prepared = cl_com_setup_connection(client, &closing) == CL_RETVAL_OK;
    if (prepared) {
       closing->remote.reset(
@@ -408,9 +409,9 @@ test_accept_append_fails() {
  * @param s_addr address of the remote endpoint in network byte order
  * @return the connection, released with ocs_test_free_bare_connection(), or nullptr
  */
-static cl_com_connection_t *
+static ocs::comm::Connection *
 ocs_test_create_bare_connection(const char *name, unsigned long id, in_addr_t s_addr) {
-   auto *connection = ocs::uti::create<cl_com_connection_t>();
+   auto *connection = ocs::uti::create<ocs::comm::Connection>();
    struct in_addr in_addr{};
    in_addr.s_addr = s_addr;
    connection->remote.reset(cl_com_create_endpoint("localhost", name, id, &in_addr));
@@ -426,7 +427,7 @@ ocs_test_create_bare_connection(const char *name, unsigned long id, in_addr_t s_
  * @return nothing
  */
 static void
-ocs_test_free_bare_connection(cl_com_connection_t **connection) {
+ocs_test_free_bare_connection(ocs::comm::Connection **connection) {
    if (*connection != nullptr) {
       // the remote endpoint goes with the connection, which owns it
       ocs::uti::destroy(*connection);
@@ -443,10 +444,10 @@ test_hash_key_unique() {
 
    // without a separator both pairs gave the same key: "<addr>execd12" and "123x4"
    const in_addr_t loopback = htonl(INADDR_LOOPBACK);
-   cl_com_connection_t *first = ocs_test_create_bare_connection("execd1", 2, loopback);
-   cl_com_connection_t *second = ocs_test_create_bare_connection("execd", 12, loopback);
-   cl_com_connection_t *third = ocs_test_create_bare_connection("3x", 4, 12);
-   cl_com_connection_t *fourth = ocs_test_create_bare_connection("23x", 4, 1);
+   ocs::comm::Connection *first = ocs_test_create_bare_connection("execd1", 2, loopback);
+   ocs::comm::Connection *second = ocs_test_create_bare_connection("execd", 12, loopback);
+   ocs::comm::Connection *third = ocs_test_create_bare_connection("3x", 4, 12);
+   ocs::comm::Connection *fourth = ocs_test_create_bare_connection("23x", 4, 1);
    const bool prepared = first != nullptr && second != nullptr && third != nullptr && fourth != nullptr;
    CHECK(51, "OPENCON: four connections are prepared", prepared);
 
@@ -462,8 +463,8 @@ test_hash_key_unique() {
       const ocs::comm::ConnectionList::Lock lock = list.lock();
       const int ret_first = list.append(lock, first);
       const int ret_second = list.append(lock, second);
-      const cl_com_connection_t *found_first = list.find(lock, *first->remote);
-      const cl_com_connection_t *found_second = list.find(lock, *second->remote);
+      const ocs::comm::Connection *found_first = list.find(lock, *first->remote);
+      const ocs::comm::Connection *found_second = list.find(lock, *second->remote);
       printf("   adds returned %s and %s\n", cl_get_error_text(ret_first), cl_get_error_text(ret_second));
 
       CHECK(54, "OPENCON: both connections are added", ret_first == CL_RETVAL_OK && ret_second == CL_RETVAL_OK);
@@ -486,8 +487,8 @@ test_hash_store_duplicate() {
    printf("\n--- OPENCON: a second connection to an endpoint that is indexed already ---\n");
 
    const in_addr_t loopback = htonl(INADDR_LOOPBACK);
-   cl_com_connection_t *first = ocs_test_create_bare_connection("server", 1, loopback);
-   cl_com_connection_t *second = ocs_test_create_bare_connection("server", 1, loopback);
+   ocs::comm::Connection *first = ocs_test_create_bare_connection("server", 1, loopback);
+   ocs::comm::Connection *second = ocs_test_create_bare_connection("server", 1, loopback);
    ocs::comm::ConnectionList list;
    const ocs::comm::ConnectionList::Lock lock = list.lock();
    const bool prepared = first != nullptr && second != nullptr && list.append(lock, first) == CL_RETVAL_OK;
@@ -516,8 +517,8 @@ test_remove_unhashed() {
    printf("\n--- OPENCON: remove a connection whose endpoint the index holds for another connection ---\n");
 
    const in_addr_t loopback = htonl(INADDR_LOOPBACK);
-   cl_com_connection_t *hashed_con = ocs_test_create_bare_connection("server", 1, loopback);
-   cl_com_connection_t *unhashed_con = ocs_test_create_bare_connection("server", 1, loopback);
+   ocs::comm::Connection *hashed_con = ocs_test_create_bare_connection("server", 1, loopback);
+   ocs::comm::Connection *unhashed_con = ocs_test_create_bare_connection("server", 1, loopback);
    ocs::comm::ConnectionList list;
    const ocs::comm::ConnectionList::Lock lock = list.lock();
    bool prepared = hashed_con != nullptr && unhashed_con != nullptr && list.append(lock, hashed_con) == CL_RETVAL_OK;
@@ -565,8 +566,8 @@ test_destroy_unhashed() {
 
    struct in_addr in_addr{};
    in_addr.s_addr = htonl(INADDR_LOOPBACK);
-   cl_com_connection_t *alive = nullptr;
-   cl_com_connection_t *closed = nullptr;
+   ocs::comm::Connection *alive = nullptr;
+   ocs::comm::Connection *closed = nullptr;
    bool prepared = cl_com_setup_connection(handle, &alive) == CL_RETVAL_OK &&
                    cl_com_setup_connection(handle, &closed) == CL_RETVAL_OK;
    if (prepared) {
@@ -599,7 +600,7 @@ test_destroy_unhashed() {
 
       bool alive_in_list = false;
       std::size_t in_list = 0;
-      const cl_com_connection_t *found = nullptr;
+      const ocs::comm::Connection *found = nullptr;
       {
          const ocs::comm::ConnectionList::Lock lock = handle->connection_list->lock();
          in_list = handle->connection_list->size(lock);

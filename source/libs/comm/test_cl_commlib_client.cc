@@ -49,6 +49,7 @@
 #include <sys/time.h>
 
 #include "comm/cl_commlib.h"
+#include "comm/ocs_Connection.h"
 #include "comm/ocs_ConnectionList.h"
 
 #include "uti/sge_profiling.h"
@@ -391,7 +392,7 @@ extern int main(int argc, char **argv) {
             const ocs::comm::ConnectionList::Lock lock = handle->connection_list->lock();
             const ocs::comm::ConnectionList::Connections &connections = handle->connection_list->connections(lock);
             if (!connections.empty()) {
-               const cl_com_connection_t *con = connections.front();
+               const ocs::comm::Connection *con = connections.front();
                if (con->local) {
                   printf("[for comp host, comp name, comp id: \"%s\", \"%s\", \"%ld\"]    \n",
                          con->local->comp_host.c_str(),

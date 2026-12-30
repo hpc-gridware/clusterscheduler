@@ -36,13 +36,14 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/ocs_AppMessageQueue.h"
+#include "comm/ocs_Connection.h"
 
 #include "ocs_module_test.h"
 
 namespace {
 
    /** @brief Connections that are only stored, never used */
-   cl_com_connection_t connections[3];
+   ocs::comm::Connection connections[3];
 
    /**
     * @brief A destination endpoint
@@ -119,9 +120,9 @@ namespace {
             queue.entries(lock)[1] == &connections[1] && queue.entries(lock)[2] == &connections[0] &&
             queue.entries(lock)[3] == &connections[2]);
 
-      const std::vector<cl_com_connection_t *> snapshot = queue.snapshot(lock);
+      const std::vector<ocs::comm::Connection *> snapshot = queue.snapshot(lock);
       int removed = 0;
-      for (const cl_com_connection_t *connection : snapshot) {
+      for (const ocs::comm::Connection *connection : snapshot) {
          if (connection == &connections[0] && queue.remove_first(lock, connection)) {
             removed++;
          }

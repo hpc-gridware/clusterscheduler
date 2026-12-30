@@ -93,7 +93,7 @@ namespace ocs::comm {
       };
 
       std::unique_ptr<struct pollfd[]> poll_array_;          ///< The descriptors handed to `poll()`
-      std::unique_ptr<cl_com_connection_t *[]> poll_con_;    ///< The connection each entry belongs to
+      std::unique_ptr<Connection *[]> poll_con_;    ///< The connection each entry belongs to
       unsigned long poll_fd_count_{0};                       ///< How many entries are allocated in both arrays
 
       /**
@@ -120,7 +120,7 @@ namespace ocs::comm {
        */
       [[nodiscard]] int wait_on(cl_com_handle_t *handle,
                                 ConnectionList &connection_list,
-                                cl_com_connection_t *service_connection,
+                                Connection *service_connection,
                                 int timeout_val_sec,
                                 int timeout_val_usec,
                                 cl_select_method_t select_mode);
@@ -175,7 +175,7 @@ namespace ocs::comm {
        *         #CL_RETVAL_NOT_SERVICE_HANDLER for a connection that is no service handler; what finish_listen()
        *         returns when it fails
        */
-      [[nodiscard]] int select_service(Round &round, cl_com_connection_t *service_connection);
+      [[nodiscard]] int select_service(Round &round, Connection *service_connection);
 
       /**
        * @brief Fill the current entry with a connection socket, for reading
@@ -187,7 +187,7 @@ namespace ocs::comm {
        * @param sockfd its socket
        * @return nothing
        */
-      void select_for_read(Round &round, cl_com_connection_t *connection, int sockfd);
+      void select_for_read(Round &round, Connection *connection, int sockfd);
 
       /**
        * @brief Add watching for writing to the current entry of a connection socket
@@ -199,7 +199,7 @@ namespace ocs::comm {
        * @param sockfd its socket
        * @return nothing
        */
-      void select_for_write(Round &round, cl_com_connection_t *connection, int sockfd);
+      void select_for_write(Round &round, Connection *connection, int sockfd);
 
       /**
        * @brief Move on to the next entry when the current one watches anything, and clear the next one
@@ -279,7 +279,7 @@ namespace ocs::comm {
        * @return nothing
        */
       void set_ready_flags(const Round &round, cl_com_handle_t *handle, ConnectionList::Lock &connection_list_lock,
-                           const cl_com_connection_t *service_connection);
+                           const Connection *service_connection);
 
       /**
        * @brief End the `is_read_selected`/`is_write_selected` marks of the polled connections

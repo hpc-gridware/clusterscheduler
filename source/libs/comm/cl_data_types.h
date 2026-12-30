@@ -98,6 +98,7 @@ namespace ocs::comm {
    class MessageList;            ///< The messages of one direction of a connection, see `ocs_MessageList.h`
    class ConnectionList;         ///< The connections of a handle, see `ocs_ConnectionList.h`
    class TcpConnection;          ///< The TCP transport of a connection, see `ocs_TcpConnection.h`
+   struct Connection;            ///< One connection of a handle, see `ocs_Connection.h`
 
    /** @brief Deleter of the owning pointers to the classes above
     *
@@ -151,7 +152,7 @@ namespace ocs::comm {
 
    /** @brief The connections of a handle the service refused with "service not ready" (CS-3522)
     *
-    * Each connection carries a serial number unique within the process, see cl_com_connection_t::serial. When the
+    * Each connection carries a serial number unique within the process, see ocs::comm::Connection::serial. When the
     * connect response of a connection says "service not ready", its serial is recorded here, before the connection
     * is removed together with the messages queued on it. A sender that learnt the serial of the connection its
     * message was queued on can therefore still ask afterwards whether exactly that connection was refused.
@@ -295,7 +296,7 @@ typedef enum cl_thread_mode_def {
 
 typedef unsigned char cl_byte_t;   ///< One byte of message payload
 
-/** @brief Which directions a connection carries, see #cl_com_connection_t::connection_type */
+/** @brief Which directions a connection carries, see #ocs::comm::Connection::connection_type */
 typedef enum cl_connection_type {
    CL_COM_RECEIVE = 1,    ///< Incoming messages only
    CL_COM_SEND,           ///< Outgoing messages only
@@ -303,7 +304,7 @@ typedef enum cl_connection_type {
    CL_COM_UNDEFINED       ///< Unset
 } cl_connection_t;
 
-/** @brief Whether there is data to move, see #cl_com_connection_t::data_read_flag */
+/** @brief Whether there is data to move, see #ocs::comm::Connection::data_read_flag */
 typedef enum cl_data_ready_flag_type {
    CL_COM_DATA_READY = 1,   ///< There is data waiting
    CL_COM_DATA_NOT_READY    ///< There is not
@@ -513,8 +514,6 @@ struct cl_com_handle_statistic_t {
    std::string application_info;           ///< The text that came with it, empty for none
 };
 
-struct cl_com_connection_t;   ///< One connection, defined below
-
 /** @brief One participant in the cluster's communication
  *
  * A handle is what an application creates to take part: the qmaster has one
@@ -575,13 +574,13 @@ struct cl_com_handle_t {
    ocs::comm::ReceivedMessageQueuePtr received_message_queue;
    /** @brief Carriers of the messages that connections had ready for the application when they were closed (CS-3627)
     *
-    * A carrier is a #cl_com_connection_t without socket: the peer, the message ids and the received message list
+    * A carrier is a #ocs::comm::Connection without socket: the peer, the message ids and the received message list
     * of the closed connection, which holds only ready messages; the entries of #received_message_queue name the
     * carrier instead of the closed connection, at their old places. Guarded by #messages_ready_mutex.
     * cl_connection_list_destroy_connections_to_close() frees a carrier once the application took its messages or
     * the message timeout discarded them, ocs_comm_discard_parked_connections() frees all of them at handle shutdown.
     */
-   std::vector<cl_com_connection_t *> parked_connections;
+   std::vector<ocs::comm::Connection *> parked_connections;
    /** @brief The size of #parked_connections, written under #messages_ready_mutex, read without it as a hint */
    std::atomic<std::size_t> parked_connection_count{0};
 
@@ -625,12 +624,12 @@ struct cl_com_handle_t {
     * connection when it picks the oldest one to close. Only compared, never dereferenced: once the connection is
     * freed the value is stale, and a new connection at the same address is spared once in its place, which affects
     * the choice of the connection to close only, not memory safety. */
-   cl_com_connection_t *last_receive_message_connection;
+   ocs::comm::Connection *last_receive_message_connection;
    long shutdown_timeout;                      ///< How long the shutdown may take
    /** When timeouts are ignored, still wait for the CCRM of the connections opened by this handle,
     * see cl_com_set_wait_for_ccrm_ignored_timeouts() */
    bool wait_for_ccrm_ignored_timeouts;
-   cl_com_connection_t *service_handler;       ///< The listening connection, when #service_provider is set
+   ocs::comm::Connection *service_handler;       ///< The listening connection, when #service_provider is set
    struct timeval start_time;                  ///< When the handle was created
    struct timeval last_statistic_update_time;  ///< Service thread: when the statistics were last recalculated
    struct timeval last_message_queue_cleanup_time;   ///< Service thread: when the received queue was last swept
@@ -759,105 +758,4 @@ struct cl_com_con_statistic_t {
    unsigned long bytes_received;      ///< Payload bytes received since then
    unsigned long real_bytes_sent;     ///< Bytes on the wire, headers included
    unsigned long real_bytes_received; ///< Bytes off the wire, headers included
-};
-
-
-/** @brief One connection of a #cl_com_handle_t
- *
- * Three endpoints rather than two: #local and #remote are the connection as
- * it exists, while #client_dst is who the client *asked* for in its CM. They
- * differ when a client reached us under a name we do not call ourselves,
- * which is what makes the mismatch diagnosable instead of just a refusal.
- */
-struct cl_com_connection_t {
-
-   /** @brief Number of this connection, unique within the process and never reused, 0 for none (CS-3522)
-    *
-    * Set once when the connection is created. A sender learns the serial of the connection its message is queued
-    * on and can ask afterwards whether exactly that connection was refused, see ocs::comm::RefusedConnections. */
-   uint64_t serial;
-
-   bool check_endpoint_flag;   ///< A SIM is out asking whether the peer is still there; set means one is already in flight, so a second is not sent
-   unsigned long check_endpoint_mid;   ///< Message id of that SIM
-
-   cl_error_func_t error_func;         ///< Application hook called on errors, may be nullptr
-   cl_tag_name_func_t tag_name_func;   ///< Application hook turning a numeric tag into a name for debug clients, may be nullptr
-
-   std::unique_ptr<cl_com_endpoint_t> remote;      ///< The peer
-   std::unique_ptr<cl_com_endpoint_t> local;       ///< Us
-   std::unique_ptr<cl_com_endpoint_t> client_dst;  ///< Who the client addressed in its CM, which need not be #local
-
-   unsigned long last_send_message_id;       ///< Id given to the last message sent
-   unsigned long last_received_message_id;   ///< Id of the last message received
-
-   ocs::comm::MessageListPtr received_message_list;   ///< Messages read off this connection
-   ocs::comm::MessageListPtr send_message_list;       ///< Messages queued for this connection
-
-   cl_com_handle_t *handler;   ///< The handle this connection belongs to
-
-
-   cl_framework_t framework_type;               ///< Transport, which decides whose read/write functions are used
-   cl_tcp_connect_t tcp_connect_mode;           ///< Whether the socket was created on a reserved port
-   cl_connection_t connection_type;             ///< Which directions this connection carries
-   cl_service_handler_t service_handler_flag;   ///< Whether this is the listening socket or a peer
-   cl_data_ready_flag_t data_write_flag;        ///< There is something to write
-   /// ...and `poll()` says the socket will take it. Set by ocs::comm::ConnectionPoll::wait()
-   cl_data_ready_flag_t fd_ready_for_write;
-   cl_data_ready_flag_t data_read_flag;         ///< There is something to read
-
-   cl_connection_state_t connection_state;              ///< Where the connection is
-   cl_connection_sub_state_type connection_sub_state;   ///< Where inside that state; only meaningful together with it
-
-   bool was_accepted;    ///< Came in through `accept()`
-   bool was_opened;      ///< Went out through `connect()`
-   /** @brief The application closed the connection discarding its unread messages: they are deleted with the
-    *         connection, not kept for the application (CS-3627); set under the connection list lock */
-   bool discard_unread_on_close;
-   /** @brief This is the carrier of the messages a closed connection had ready for the application, not a
-    *         connection (CS-3627): no socket, not in the connection list, see ocs_comm_park_ready_messages() */
-   bool is_carrier;
-   std::string client_host_name;           ///< The peer's resolved host name, empty if its address did not resolve
-   cl_xml_connection_status_t crm_state;   ///< What we answered, or were answered, in the CRM
-   std::string crm_state_error;            ///< Why, when #crm_state is a denial - the text a rejected client is told
-
-   /** @name Data flow
-    * @{ */
-   cl_xml_connection_type_t data_flow_type;   ///< Stream or message oriented
-   cl_xml_data_format_t data_format_type;     ///< Binary or XML payload
-   /** @} */
-
-   /** @name The read and write buffers
-    *
-    * Both buffers carry three positions rather than one, because filling and
-    * consuming are separate steps: bytes arrive into `_pos`, and `_processed`
-    * follows behind as they are parsed out.
-    * @{ */
-   unsigned long data_buffer_size;      ///< Size of both buffers
-   std::unique_ptr<cl_byte_t[]> data_read_buffer;    ///< Buffer bytes are read into
-   std::unique_ptr<cl_byte_t[]> data_write_buffer;   ///< Buffer bytes are written from
-   /// The length prefix of the message currently being read
-   std::unique_ptr<ocs::comm::GeneralHeader> read_gmsh_header;
-
-   long read_buffer_timeout_time;       ///< When the read in progress gives up
-   long write_buffer_timeout_time;      ///< When the write in progress gives up
-
-   unsigned long data_write_buffer_pos;         ///< How far the buffer is filled
-   unsigned long data_write_buffer_processed;   ///< How much of that has gone out
-   unsigned long data_write_buffer_to_send;     ///< Position of the last byte that has to go
-   unsigned long data_read_buffer_pos;          ///< How far the buffer is filled
-   unsigned long data_read_buffer_processed;    ///< How much of that has been parsed out
-   /** @} */
-
-   struct timeval last_transfer_time;        ///< Last time anything moved, base of #cl_com_handle_t::connection_timeout
-   struct timeval connection_close_time;     ///< When the CCRM arrived
-   struct timeval connection_connect_time;   ///< When the CM/CRM handshake completed
-   long shutdown_timeout;                    ///< How long this connection's shutdown may take
-
-   std::unique_ptr<cl_com_con_statistic_t> statistic;   ///< Byte counters for this connection
-   cl_xml_connection_autoclose_t auto_close_type;   ///< Whether the service may close this connection to make room
-   bool is_read_selected;    ///< A read thread is working on it. @warning While set the connection must not be deleted
-   bool is_write_selected;   ///< A write thread is working on it. @warning While set the connection must not be deleted
-
-   /// The transport: socket, ports and TLS layer, for #CL_CT_TCP and #CL_CT_SSL_TLS alike (CS-3748)
-   ocs::comm::TcpConnectionPtr tcp;
 };

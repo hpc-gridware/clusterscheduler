@@ -27,6 +27,7 @@
 #include <utility>
 
 #include "comm/ocs_AppMessageQueue.h"
+#include "comm/ocs_Connection.h"
 #include "comm/ocs_Endpoint.h"
 #include "comm/ocs_XmlTypes.h"
 #include "uti/ocs_ByteBuffer.h"
@@ -99,13 +100,13 @@ namespace ocs::comm {
    }
 
    void
-   ReceivedMessageQueue::push(const Lock &lock, cl_com_connection_t *connection) {
+   ReceivedMessageQueue::push(const Lock &lock, Connection *connection) {
       check_held(lock);
       entries_.push_back(connection);
    }
 
    bool
-   ReceivedMessageQueue::remove_first(const Lock &lock, const cl_com_connection_t *connection) {
+   ReceivedMessageQueue::remove_first(const Lock &lock, const Connection *connection) {
       check_held(lock);
       const auto found = std::find(entries_.begin(), entries_.end(), connection);
       if (found == entries_.end()) {
@@ -116,10 +117,10 @@ namespace ocs::comm {
    }
 
    std::size_t
-   ReceivedMessageQueue::replace(const Lock &lock, const cl_com_connection_t *from, cl_com_connection_t *to) {
+   ReceivedMessageQueue::replace(const Lock &lock, const Connection *from, Connection *to) {
       check_held(lock);
       std::size_t changed = 0;
-      for (cl_com_connection_t *&entry : entries_) {
+      for (Connection *&entry : entries_) {
          if (entry == from) {
             entry = to;
             changed++;
@@ -128,13 +129,13 @@ namespace ocs::comm {
       return changed;
    }
 
-   const std::deque<cl_com_connection_t *> &
+   const std::deque<Connection *> &
    ReceivedMessageQueue::entries(const Lock &lock) const {
       check_held(lock);
       return entries_;
    }
 
-   std::vector<cl_com_connection_t *>
+   std::vector<Connection *>
    ReceivedMessageQueue::snapshot(const Lock &lock) const {
       check_held(lock);
       return {entries_.begin(), entries_.end()};

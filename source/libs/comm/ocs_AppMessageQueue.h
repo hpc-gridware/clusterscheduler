@@ -22,7 +22,7 @@
 /** @file
  * @brief The queues between the application and the connections of a handle, on a std::deque (CS-3262)
  *
- * Lives beside the commlib rather than in lists/, because it works on #cl_com_connection_t and
+ * Lives beside the commlib rather than in lists/, because it works on #ocs::comm::Connection and
  * #cl_com_endpoint_t.
  */
 
@@ -148,7 +148,7 @@ namespace ocs::comm {
 
    private:
       mutable std::mutex mutex_;                    ///< guards entries_
-      std::deque<cl_com_connection_t *> entries_;   ///< the connections of the ready messages, oldest first
+      std::deque<Connection *> entries_;   ///< the connections of the ready messages, oldest first
 
       /**
        * @brief Abort if a token does not hold the mutex of this queue
@@ -175,7 +175,7 @@ namespace ocs::comm {
        * @return nothing
        * @throw std::bad_alloc if the queue cannot grow
        */
-      void push(const Lock &lock, cl_com_connection_t *connection);
+      void push(const Lock &lock, Connection *connection);
 
       /**
        * @brief Remove the oldest entry of a connection
@@ -183,7 +183,7 @@ namespace ocs::comm {
        * @param connection the connection
        * @return true if the connection had an entry
        */
-      bool remove_first(const Lock &lock, const cl_com_connection_t *connection);
+      bool remove_first(const Lock &lock, const Connection *connection);
 
       /**
        * @brief Let every entry of a connection name another connection instead, at its place (CS-3627)
@@ -192,7 +192,7 @@ namespace ocs::comm {
        * @param to the connection they name afterwards
        * @return the number of entries changed
        */
-      std::size_t replace(const Lock &lock, const cl_com_connection_t *from, cl_com_connection_t *to);
+      std::size_t replace(const Lock &lock, const Connection *from, Connection *to);
 
       /**
        * @brief The entries
@@ -200,7 +200,7 @@ namespace ocs::comm {
        *        is not changed
        * @return the connections of the ready messages, oldest first, one per message
        */
-      [[nodiscard]] const std::deque<cl_com_connection_t *> &entries(const Lock &lock) const;
+      [[nodiscard]] const std::deque<Connection *> &entries(const Lock &lock) const;
 
       /**
        * @brief A copy of the entries, for a walk that removes entries on its way
@@ -208,7 +208,7 @@ namespace ocs::comm {
        * @return the connections of the ready messages, oldest first, one per message
        * @throw std::bad_alloc if memory runs out
        */
-      [[nodiscard]] std::vector<cl_com_connection_t *> snapshot(const Lock &lock) const;
+      [[nodiscard]] std::vector<Connection *> snapshot(const Lock &lock) const;
 
       /**
        * @brief Number of entries

@@ -42,7 +42,7 @@
  * which this header includes.
  *
  * Nothing here is framework specific - a `cl_com_*` call in this file
- * dispatches on #cl_com_connection_t::framework_type into
+ * dispatches on #ocs::comm::Connection::framework_type into
  * ocs::comm::TcpConnection.
  *
  * @see @ref cl_commlib.h for the interface an application uses
@@ -56,6 +56,7 @@
 
 #include "comm/lists/cl_list_types.h"
 #include "comm/cl_data_types.h"
+#include "comm/ocs_Connection.h"
 #include "comm/ocs_ConnectionList.h"
 #include "comm/ocs_Endpoint.h"
 #include "comm/ocs_HostResolve.h"
@@ -129,7 +130,7 @@ int cl_com_compare_endpoints(const ocs::comm::EndpointKey &endpoint1, const ocs:
 void cl_com_dump_endpoint(cl_com_endpoint_t *endpoint, const char *text);
 
 /* debug client functions */
-int cl_com_add_debug_message(cl_com_connection_t *connection, const char *message, cl_com_message_t *ms);
+int cl_com_add_debug_message(ocs::comm::Connection *connection, const char *message, cl_com_message_t *ms);
 
 int cl_com_create_debug_client_setup(cl_debug_client_setup_t **new_setup,
                                      cl_debug_client_t dc_mode,
@@ -140,19 +141,19 @@ int cl_com_free_debug_client_setup(cl_debug_client_setup_t **new_setup);
 
 /** @name Turning a connection's enum fields into names
  *
- * One per enum in #cl_com_connection_t. Their only caller is the
+ * One per enum in #ocs::comm::Connection. Their only caller is the
  * diagnostic output - `qping -info` and the debug client - which is why they
  * all return a static string rather than filling a buffer.
  * @{
  */
-const char *cl_com_get_framework_type(cl_com_connection_t *connection);        ///< Name of the transport
-const char *cl_com_get_connection_type(cl_com_connection_t *connection);       ///< Name of the direction
-const char *cl_com_get_service_handler_flag(cl_com_connection_t *connection);  ///< Whether it is the listening socket
-const char *cl_com_get_data_write_flag(cl_com_connection_t *connection);       ///< Whether there is data to write
-const char *cl_com_get_data_read_flag(cl_com_connection_t *connection);        ///< Whether there is data to read
-const char *cl_com_get_connection_state(cl_com_connection_t *connection);      ///< Name of the state
-const char *cl_com_get_connection_sub_state(cl_com_connection_t *connection);  ///< Name of the sub state
-const char *cl_com_get_data_flow_type(cl_com_connection_t *connection);        ///< Stream or message oriented
+const char *cl_com_get_framework_type(ocs::comm::Connection *connection);        ///< Name of the transport
+const char *cl_com_get_connection_type(ocs::comm::Connection *connection);       ///< Name of the direction
+const char *cl_com_get_service_handler_flag(ocs::comm::Connection *connection);  ///< Whether it is the listening socket
+const char *cl_com_get_data_write_flag(ocs::comm::Connection *connection);       ///< Whether there is data to write
+const char *cl_com_get_data_read_flag(ocs::comm::Connection *connection);        ///< Whether there is data to read
+const char *cl_com_get_connection_state(ocs::comm::Connection *connection);      ///< Name of the state
+const char *cl_com_get_connection_sub_state(ocs::comm::Connection *connection);  ///< Name of the sub state
+const char *cl_com_get_data_flow_type(ocs::comm::Connection *connection);        ///< Stream or message oriented
 /** @} */
 
 
@@ -162,14 +163,14 @@ const char *cl_com_get_data_flow_type(cl_com_connection_t *connection);        /
 ocs_cl_com_resize_peer_sized(ocs::ByteBuffer &buffer, std::size_t size);
 
 int
-cl_com_setup_message(cl_com_message_t **message, cl_com_connection_t *connection, ocs::ByteBuffer &&payload,
+cl_com_setup_message(cl_com_message_t **message, ocs::comm::Connection *connection, ocs::ByteBuffer &&payload,
                      cl_xml_ack_type_t ack_type, unsigned long response_id,
                      unsigned long tag);   /* *message must be zero */
 int cl_com_create_message(cl_com_message_t **message);
 
 int cl_com_free_message(cl_com_message_t **message);
 
-int cl_com_create_connection(cl_com_connection_t **connection);
+int cl_com_create_connection(ocs::comm::Connection **connection);
 
 /** @cond doxygen_note
  * There is no `cl_com_free_connection()`; #cl_com_close_connection releases
@@ -178,29 +179,30 @@ int cl_com_create_connection(cl_com_connection_t **connection);
  */
 
 
-int cl_com_connection_complete_accept(cl_com_connection_t *connection,
+int cl_com_connection_complete_accept(ocs::comm::Connection *connection,
                                       long timeout);
 
-int cl_com_connection_complete_shutdown(cl_com_connection_t *connection);
+int cl_com_connection_complete_shutdown(ocs::comm::Connection *connection);
 
 
-int cl_com_open_connection(cl_com_connection_t *connection,
+int cl_com_open_connection(ocs::comm::Connection *connection,
                            int timeout,
                            cl_com_endpoint_t *remote_endpoint,
                            cl_com_endpoint_t *local_endpoint);    /* CR check */
 
-int cl_com_close_connection(cl_com_connection_t **connection);  /* CR check */
+int cl_com_close_connection(ocs::comm::Connection **connection);  /* CR check */
 
 int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle);
 
 void ocs_comm_discard_parked_connections(cl_com_handle_t *handle);
 
-int cl_com_read_GMSH(cl_com_connection_t *connection, unsigned long *only_one_read);
+int cl_com_read_GMSH(ocs::comm::Connection *connection, unsigned long *only_one_read);
 
-int cl_com_read(cl_com_connection_t *connection, cl_byte_t *message, unsigned long size, unsigned long *only_one_read);
+int cl_com_read(ocs::comm::Connection *connection, cl_byte_t *message, unsigned long size,
+                unsigned long *only_one_read);
 
 int
-cl_com_write(cl_com_connection_t *connection, cl_byte_t *message, unsigned long size, unsigned long *only_one_write);
+cl_com_write(ocs::comm::Connection *connection, cl_byte_t *message, unsigned long size, unsigned long *only_one_write);
 
 
 
@@ -212,30 +214,30 @@ cl_com_write(cl_com_connection_t *connection, cl_byte_t *message, unsigned long 
  * @{
  */
 
-int cl_com_connection_get_connect_port(cl_com_connection_t *connection, int *port);
+int cl_com_connection_get_connect_port(ocs::comm::Connection *connection, int *port);
 
-int cl_com_connection_set_connect_port(cl_com_connection_t *connection, int port);
+int cl_com_connection_set_connect_port(ocs::comm::Connection *connection, int port);
 
-int cl_com_connection_get_service_port(cl_com_connection_t *connection, int *port);
+int cl_com_connection_get_service_port(ocs::comm::Connection *connection, int *port);
 
-int cl_com_connection_get_fd(cl_com_connection_t *connection, int *fd);
-std::string cl_com_connection_get_ip(cl_com_connection_t *connection);
+int cl_com_connection_get_fd(ocs::comm::Connection *connection, int *fd);
+std::string cl_com_connection_get_ip(ocs::comm::Connection *connection);
 
-int cl_com_connection_get_client_socket_in_port(cl_com_connection_t *connection, int *port);
+int cl_com_connection_get_client_socket_in_port(ocs::comm::Connection *connection, int *port);
 
 
 /* setup service */
-int cl_com_connection_request_handler_setup(cl_com_connection_t *connection,
+int cl_com_connection_request_handler_setup(ocs::comm::Connection *connection,
                                             cl_com_endpoint_t *local_endpoint);
 
 /* check for new service connection clients */
-int cl_com_connection_request_handler(cl_com_connection_t *connection,
-                                      cl_com_connection_t **new_connection);
+int cl_com_connection_request_handler(ocs::comm::Connection *connection,
+                                      ocs::comm::Connection **new_connection);
 
 /* cleanup service */
-int cl_com_connection_request_handler_cleanup(cl_com_connection_t *connection);
+int cl_com_connection_request_handler_cleanup(ocs::comm::Connection *connection);
 
 int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_list,
                                        const ocs::comm::ConnectionList::Lock &connection_list_lock,
-                                       cl_com_connection_t *connection, long timeout, cl_select_method_t select_mode);
+                                       ocs::comm::Connection *connection, long timeout, cl_select_method_t select_mode);
 /** @} */

@@ -66,6 +66,7 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/ocs_HandleList.h"
+#include "comm/ocs_Connection.h"
 #include "comm/ocs_ConnectionList.h"
 #include "comm/ocs_ConnectionPoll.h"
 #include "comm/ocs_AppMessageQueue.h"
@@ -118,24 +119,24 @@ static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, bool force_up
 
 static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle);
 
-static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
+static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
                                              const ocs::comm::ConnectionList::Lock &connection_list_lock);
 
-static int cl_commlib_handle_connection_write(cl_com_connection_t *connection);
+static int cl_commlib_handle_connection_write(ocs::comm::Connection *connection);
 
-static int cl_commlib_finish_request_completeness(cl_com_connection_t *connection);
+static int cl_commlib_finish_request_completeness(ocs::comm::Connection *connection);
 
-static int cl_commlib_handle_connection_ack_timeouts(cl_com_connection_t *connection);
+static int cl_commlib_handle_connection_ack_timeouts(ocs::comm::Connection *connection);
 
-static int cl_commlib_send_ack_message(cl_com_connection_t *connection, cl_com_message_t *message);
+static int cl_commlib_send_ack_message(ocs::comm::Connection *connection, cl_com_message_t *message);
 
-static int cl_commlib_send_ccm_message(cl_com_connection_t *connection);
+static int cl_commlib_send_ccm_message(ocs::comm::Connection *connection);
 
-static int cl_commlib_send_ccrm_message(cl_com_connection_t *connection);
+static int cl_commlib_send_ccrm_message(ocs::comm::Connection *connection);
 
-static int cl_commlib_send_sim_message(cl_com_connection_t *connection, unsigned long *mid);
+static int cl_commlib_send_sim_message(ocs::comm::Connection *connection, unsigned long *mid);
 
-static int cl_commlib_send_sirm_message(cl_com_connection_t *connection,
+static int cl_commlib_send_sirm_message(ocs::comm::Connection *connection,
                                         cl_com_message_t *message,     /* message id of SIM */
                                         unsigned long starttime,
                                         unsigned long runtime,
@@ -156,7 +157,7 @@ static void *cl_com_handle_write_thread(void *t_conf);
 
 static void *cl_com_handle_read_thread(void *t_conf);
 
-static int cl_com_handle_ccm_process(cl_com_connection_t *connection);
+static int cl_com_handle_ccm_process(ocs::comm::Connection *connection);
 
 static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
                                                    const char *comp_host,
@@ -307,21 +308,21 @@ struct cl_com_thread_data_t {
 static pthread_mutex_t cl_com_global_settings_mutex = PTHREAD_MUTEX_INITIALIZER;
 static cl_com_global_settings_t cl_com_global_settings = {false, false, {}};
 
-static void cl_message_list_append_send(cl_com_connection_t *connection,
+static void cl_message_list_append_send(ocs::comm::Connection *connection,
                                         const ocs::comm::MessageList::Lock &send_list_lock,
                                         cl_com_message_t *message);
 
-static int cl_message_list_remove_send(cl_com_connection_t *connection,
+static int cl_message_list_remove_send(ocs::comm::Connection *connection,
                                        const ocs::comm::MessageList::Lock &send_list_lock,
                                        cl_com_message_t *message);
 
-static void cl_message_list_append_send_locking(cl_com_connection_t *connection, cl_com_message_t *message);
+static void cl_message_list_append_send_locking(ocs::comm::Connection *connection, cl_com_message_t *message);
 
-static void cl_message_list_append_receive(cl_com_connection_t *connection,
+static void cl_message_list_append_receive(ocs::comm::Connection *connection,
                                            const ocs::comm::MessageList::Lock &received_list_lock,
                                            cl_com_message_t *message);
 
-static int cl_message_list_remove_receive(cl_com_connection_t *connection,
+static int cl_message_list_remove_receive(ocs::comm::Connection *connection,
                                           const ocs::comm::MessageList::Lock &received_list_lock,
                                           cl_com_message_t *message);
 
@@ -343,7 +344,7 @@ static int cl_message_list_remove_receive(cl_com_connection_t *connection,
  * @return nothing
  * @throw std::bad_alloc if no list node can be had
  */
-static void cl_message_list_append_receive(cl_com_connection_t *connection,
+static void cl_message_list_append_receive(ocs::comm::Connection *connection,
                                            const ocs::comm::MessageList::Lock &received_list_lock,
                                            cl_com_message_t *message) {
    connection->received_message_list->append(received_list_lock, message);
@@ -358,7 +359,7 @@ static void cl_message_list_append_receive(cl_com_connection_t *connection,
  * @param message the message
  * @return #CL_RETVAL_OK, or #CL_RETVAL_CONNECTION_NOT_FOUND if the message is not in the list
  */
-static int cl_message_list_remove_receive(cl_com_connection_t *connection,
+static int cl_message_list_remove_receive(ocs::comm::Connection *connection,
                                           const ocs::comm::MessageList::Lock &received_list_lock,
                                           cl_com_message_t *message) {
    return connection->received_message_list->remove(received_list_lock, message) ? CL_RETVAL_OK
@@ -375,7 +376,7 @@ static int cl_message_list_remove_receive(cl_com_connection_t *connection,
  * @return nothing
  * @throw std::bad_alloc if no list node can be had
  */
-static void cl_message_list_append_send(cl_com_connection_t *connection,
+static void cl_message_list_append_send(ocs::comm::Connection *connection,
                                         const ocs::comm::MessageList::Lock &send_list_lock,
                                         cl_com_message_t *message) {
    connection->send_message_list->append(send_list_lock, message);
@@ -387,7 +388,7 @@ static void cl_message_list_append_send(cl_com_connection_t *connection,
  * @return nothing
  * @throw std::bad_alloc if no list node can be had
  */
-static void cl_message_list_append_send_locking(cl_com_connection_t *connection, cl_com_message_t *message) {
+static void cl_message_list_append_send_locking(ocs::comm::Connection *connection, cl_com_message_t *message) {
    const ocs::comm::MessageList::Lock send_list_lock = connection->send_message_list->lock();
    cl_message_list_append_send(connection, send_list_lock, message);
 }
@@ -401,7 +402,7 @@ static void cl_message_list_append_send_locking(cl_com_connection_t *connection,
  * @param message the message
  * @return #CL_RETVAL_OK, or #CL_RETVAL_CONNECTION_NOT_FOUND if the message is not in the list
  */
-static int cl_message_list_remove_send(cl_com_connection_t *connection,
+static int cl_message_list_remove_send(ocs::comm::Connection *connection,
                                        const ocs::comm::MessageList::Lock &send_list_lock,
                                        cl_com_message_t *message) {
    return connection->send_message_list->remove(send_list_lock, message) ? CL_RETVAL_OK
@@ -414,7 +415,7 @@ static int cl_message_list_remove_send(cl_com_connection_t *connection,
  * @param mid the id of the sent message
  * @return the message waiting for its answer (state #CL_MS_PROTOCOL) with that id, or nullptr
  */
-static cl_com_message_t *ocs_commlib_find_sent_message(cl_com_connection_t *connection,
+static cl_com_message_t *ocs_commlib_find_sent_message(ocs::comm::Connection *connection,
                                                        const ocs::comm::MessageList::Lock &send_list_lock,
                                                        unsigned long mid) {
    for (cl_com_message_t *sent : connection->send_message_list->messages(send_list_lock)) {
@@ -694,7 +695,7 @@ int cl_com_set_tag_name_func(cl_tag_name_func_t tag_name_func) {
  * @param connection the connection
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_setup_callback_functions(cl_com_connection_t *connection) {
+int cl_com_setup_callback_functions(ocs::comm::Connection *connection) {
    if (connection == nullptr) {
       return CL_RETVAL_PARAMS;
    }
@@ -1719,7 +1720,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
 
    if (new_handle->service_provider) {
       /* create service */
-      cl_com_connection_t *new_con = nullptr;
+      ocs::comm::Connection *new_con = nullptr;
 
       DPRINTF_LAYER(COMMD_LAYER, "creating service ...");
       return_value = cl_com_setup_connection(new_handle, &new_con);
@@ -1877,7 +1878,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          // the read thread may have accepted connections meanwhile: close them as cl_commlib_shutdown_handle() does
          {
             const ocs::comm::ConnectionList::Lock connection_list_lock = new_handle->connection_list->lock();
-            for (cl_com_connection_t *connection : new_handle->connection_list->connections(connection_list_lock)) {
+            for (ocs::comm::Connection *connection : new_handle->connection_list->connections(connection_list_lock)) {
                connection->connection_state = CL_CLOSING;
                connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
             }
@@ -2076,7 +2077,7 @@ static constexpr int64_t CL_SHUTDOWN_CCM_WRITE_WAIT_MS =
  */
 static bool cl_commlib_close_handshake_pending(cl_com_handle_t *handle) {
    const ocs::comm::ConnectionList::Lock lock = handle->connection_list->lock();
-   for (const cl_com_connection_t *connection : handle->connection_list->connections(lock)) {
+   for (const ocs::comm::Connection *connection : handle->connection_list->connections(lock)) {
       if (connection->data_flow_type == CL_CM_CT_MESSAGE &&
           connection->connection_state == CL_CONNECTED &&
           cl_com_close_handshake_pending(handle, connection)) {
@@ -2149,7 +2150,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
       trigger_write = false;
 
       ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
-      for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
+      for (ocs::comm::Connection *connection : handle->connection_list->connections(connection_list_lock)) {
          connection_list_empty = false;
          if (connection->data_flow_type == CL_CM_CT_MESSAGE) {
             have_message_connections = true;
@@ -2261,7 +2262,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
 
          /* shutdown stream connections when there are no more message connections */
          connection_list_lock.lock();
-         for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
+         for (ocs::comm::Connection *connection : handle->connection_list->connections(connection_list_lock)) {
             connection_list_empty = false;
             if (connection->data_flow_type == CL_CM_CT_STREAM) {
                if (!have_message_connections) {
@@ -2389,7 +2390,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
       connection_list_lock.lock();
 
       /* mark each connection to close */
-      for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
+      for (ocs::comm::Connection *connection : handle->connection_list->connections(connection_list_lock)) {
          connection->connection_state = CL_CLOSING;
          connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
       }
@@ -2435,7 +2436,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
  * @param connection receives the new connection
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_setup_connection(cl_com_handle_t *handle, cl_com_connection_t **connection) {
+int cl_com_setup_connection(cl_com_handle_t *handle, ocs::comm::Connection **connection) {
    int ret_val = CL_RETVAL_HANDLE_NOT_FOUND;
    if (handle != nullptr) {
       switch (handle->framework) {
@@ -3082,7 +3083,7 @@ int cl_com_set_handle_fds(cl_com_handle_t *handle, std::vector<int> *fds) {
       fds->push_back(handle_fd);
    }
 
-   for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
+   for (ocs::comm::Connection *connection : handle->connection_list->connections(connection_list_lock)) {
       if (cl_com_connection_get_fd(connection, &fd) == CL_RETVAL_OK) {
          DPRINTF_LAYER(COMMD_LAYER, "adding fd for connection: %d", fd);
          fds->push_back(fd);
@@ -3175,7 +3176,7 @@ int cl_com_set_wait_for_ccrm_ignored_timeouts(cl_com_handle_t *handle, bool wait
  * @return true if the close handshake of the connection still has to be waited for
  */
 bool cl_com_close_handshake_pending(const cl_com_handle_t *handle,
-                                    const cl_com_connection_t *connection) {
+                                    const ocs::comm::Connection *connection) {
    if (connection->connection_sub_state == CL_COM_SENDING_CCM) {
       return true;
    }
@@ -3331,7 +3332,7 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
    /* read / write messages */
    ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
 
-   for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
+   for (ocs::comm::Connection *connection : handle->connection_list->connections(connection_list_lock)) {
 
       if (connection->connection_state == CL_DISCONNECTED) {
          /* open connection if there are messages to send */
@@ -3565,7 +3566,7 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
        handle->service_handler->data_read_flag == CL_COM_DATA_READY) {
 
       /* new connection requests */
-      cl_com_connection_t *new_con = nullptr;
+      ocs::comm::Connection *new_con = nullptr;
       cl_com_connection_request_handler(handle->service_handler, &new_con);
 
       if (new_con != nullptr) {
@@ -3604,7 +3605,7 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
  *         payload is empty or its memory cannot be had (the caller closes the connection), else a `CL_RETVAL_*`
  *         code
  */
-static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
+static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
                                              const ocs::comm::ConnectionList::Lock &connection_list_lock) {
    cl_com_message_t *message = nullptr;
    unsigned long size = 0;
@@ -4315,7 +4316,7 @@ static int cl_commlib_handle_connection_read(cl_com_connection_t *connection,
  * @param connection the connection
  * @return CL_RETVAL_OK, CL_RETVAL_PARAMS without a connection
  */
-static int cl_commlib_handle_connection_ack_timeouts(cl_com_connection_t *connection) {
+static int cl_commlib_handle_connection_ack_timeouts(ocs::comm::Connection *connection) {
    cl_com_message_t *message = nullptr;
 
    int return_value = CL_RETVAL_OK;
@@ -4448,11 +4449,11 @@ static int cl_commlib_check_connection_count(cl_com_handle_t *handle) {
 
          /* still haven't found a connection to close */
          if (!handle->max_connection_count_found_connection_to_close) {
-            cl_com_connection_t *oldest_connection = nullptr;
+            ocs::comm::Connection *oldest_connection = nullptr;
 
             if (handle->max_con_close_mode == CL_ON_MAX_COUNT_CLOSE_AUTOCLOSE_CLIENTS) {
                /* try to find the oldest connected connection of type CL_CM_CT_MESSAGE */
-               for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
+               for (ocs::comm::Connection *connection : handle->connection_list->connections(connection_list_lock)) {
                   if (connection->data_flow_type == CL_CM_CT_MESSAGE &&
                       connection->connection_state == CL_CONNECTED &&
                       connection->connection_sub_state == CL_COM_WORK &&
@@ -4499,7 +4500,7 @@ static int cl_commlib_check_connection_count(cl_com_handle_t *handle) {
          /* we have found a connection to close, check if closing is still in progress */
          if (handle->max_connection_count_found_connection_to_close) {
             int is_still_in_list = 0;
-            for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
+            for (ocs::comm::Connection *connection : handle->connection_list->connections(connection_list_lock)) {
                if (connection->data_flow_type == CL_CM_CT_MESSAGE &&
                    connection->connection_state == CL_CONNECTED &&
                    connection->connection_sub_state != CL_COM_WORK) {
@@ -4563,7 +4564,7 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle) {
    for (std::vector<std::string> batch = debug_list->take_all(); !batch.empty(); batch = debug_list->take_all()) {
       had_data_to_flush = true;
       for (const std::string &line : batch) {
-         for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
+         for (ocs::comm::Connection *connection : handle->connection_list->connections(connection_list_lock)) {
             if (connection->data_flow_type == CL_CM_CT_STREAM && connection->connection_state == CL_CONNECTED) {
                if (connection->remote->comp_name == CL_COM_DEBUG_CLIENT_NAME) {
                   cl_com_message_t *message = nullptr;
@@ -4696,7 +4697,7 @@ int cl_com_external_fd_register(cl_com_handle_t *handle,
    }
 
    ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
-   for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
+   for (ocs::comm::Connection *connection : handle->connection_list->connections(connection_list_lock)) {
       cl_com_connection_get_fd(connection, &con_fd);
       if (fd == con_fd) {
          DRETURN(CL_RETVAL_DUP_SOCKET_FD_ERROR);
@@ -4969,7 +4970,7 @@ static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, const bool fo
    handle->statistic->unsend_message_count = 0;
    handle->statistic->unread_message_count = 0;
    handle->statistic->nr_of_connections = handle->connection_list->size(connection_list_lock);
-   for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
+   for (ocs::comm::Connection *connection : handle->connection_list->connections(connection_list_lock)) {
       con_stat = connection->statistic.get();
       if (con_stat) {
          handle->statistic->bytes_sent = handle->statistic->bytes_sent + con_stat->bytes_sent;
@@ -5053,7 +5054,7 @@ static int cl_commlib_calculate_statistic(cl_com_handle_t *handle, const bool fo
  * @param connection the connection
  * @return #CL_RETVAL_OK, #CL_RETVAL_PARAMS for a nullptr connection
  */
-static int cl_commlib_finish_request_completeness(cl_com_connection_t *connection) {
+static int cl_commlib_finish_request_completeness(ocs::comm::Connection *connection) {
    if (connection == nullptr) {
       return CL_RETVAL_PARAMS;
    }
@@ -5098,7 +5099,7 @@ static int cl_commlib_finish_request_completeness(cl_com_connection_t *connectio
  * @return CL_RETVAL_OK, CL_RETVAL_SEND_ERROR if the message could not be sent completely, else the error of the
  *         write or another `CL_RETVAL_*` code
  */
-static int cl_commlib_handle_connection_write(cl_com_connection_t *connection) {
+static int cl_commlib_handle_connection_write(ocs::comm::Connection *connection) {
    cl_com_message_t *message = nullptr;
    int return_value = CL_RETVAL_OK;
    struct timeval now;
@@ -5471,7 +5472,7 @@ static bool cl_commlib_peer_sends_no_more_messages(cl_com_handle_t *handle,
 
    bool ret = false;
    ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
-   const cl_com_connection_t *connection =
+   const ocs::comm::Connection *connection =
       handle->connection_list->find(connection_list_lock, receiver);
    if (connection != nullptr) {
       if (connection->connection_state == CL_CLOSING) {
@@ -5504,7 +5505,7 @@ ocs_commlib_set_receive_hook(const ocs_commlib_receive_hook_t hook) {
  * @param valid the result of the validity check, false at `released`
  */
 static void
-ocs_commlib_call_receive_hook(const ocs_commlib_receive_hook_point point, const cl_com_connection_t *connection,
+ocs_commlib_call_receive_hook(const ocs_commlib_receive_hook_point point, const ocs::comm::Connection *connection,
                               const bool valid) {
    if (const ocs_commlib_receive_hook_t hook = receive_hook.load(std::memory_order_acquire); hook != nullptr) {
       hook(point, connection, valid);
@@ -5531,7 +5532,7 @@ ocs_commlib_call_receive_hook(const ocs_commlib_receive_hook_point point, const 
  * @return true if a protocol message was queued, so the write side has to be triggered
  */
 static bool
-ocs_commlib_acknowledge_received(cl_com_handle_t *handle, cl_com_connection_t *connection,
+ocs_commlib_acknowledge_received(cl_com_handle_t *handle, ocs::comm::Connection *connection,
                                  const ocs::comm::ConnectionList::Mark mark,
                                  [[maybe_unused]] cl_com_message_t *message) {
 #if defined(ENABLE_DEBUG_CHECKS)
@@ -5596,7 +5597,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                                cl_com_message_t **message,
                                cl_com_endpoint_t **sender) {
    DENTER(COMMD_LAYER);
-   cl_com_connection_t *connection = nullptr;
+   ocs::comm::Connection *connection = nullptr;
 
 
    long my_timeout = 0;
@@ -5649,7 +5650,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
 
          ocs::comm::ReceivedMessageQueue::Lock received_queue_lock = handle->received_message_queue->lock();
          // the walk ends with the first removal of an entry (it returns), so the queue is not changed under it
-         for (cl_com_connection_t *queued : handle->received_message_queue->entries(received_queue_lock)) {
+         for (ocs::comm::Connection *queued : handle->received_message_queue->entries(received_queue_lock)) {
             connection = queued;
 
             // a carrier of a closed connection holds no responses, and its message ids are not those of the
@@ -5872,7 +5873,7 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
    ocs::comm::EndpointList found;
 
    ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
-   for (const cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
+   for (const ocs::comm::Connection *connection : handle->connection_list->connections(connection_list_lock)) {
       const cl_com_endpoint_t *remote = connection->remote.get();
       if (remote != nullptr) {
          const bool matching = (component_id > 0 && remote->comp_id == component_id) ||
@@ -5920,7 +5921,7 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
  * @return #CL_RETVAL_OK on success, #CL_RETVAL_UNKNOWN for an empty payload, else a `CL_RETVAL_*` code; nothing is
  *         queued then
  */
-static int cl_commlib_send_protocol_message(cl_com_connection_t *connection, ocs::ByteBuffer &&payload,
+static int cl_commlib_send_protocol_message(ocs::comm::Connection *connection, ocs::ByteBuffer &&payload,
                                             const cl_xml_mih_data_format_t df, unsigned long *mid) {
    if (payload.empty()) {
       return CL_RETVAL_UNKNOWN;
@@ -5947,7 +5948,7 @@ static int cl_commlib_send_protocol_message(cl_com_connection_t *connection, ocs
  * @param message the message to acknowledge
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-static int cl_commlib_send_ack_message(cl_com_connection_t *connection, cl_com_message_t *message) {
+static int cl_commlib_send_ack_message(ocs::comm::Connection *connection, cl_com_message_t *message) {
    if (connection == nullptr || message == nullptr) {
       return CL_RETVAL_PARAMS;
    }
@@ -5967,7 +5968,7 @@ static int cl_commlib_send_ack_message(cl_com_connection_t *connection, cl_com_m
  * @param connection the connection
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-static int cl_commlib_send_ccm_message(cl_com_connection_t *connection) {
+static int cl_commlib_send_ccm_message(ocs::comm::Connection *connection) {
    if (connection == nullptr) {
       return CL_RETVAL_PARAMS;
    }
@@ -5986,7 +5987,7 @@ static int cl_commlib_send_ccm_message(cl_com_connection_t *connection) {
  * @param mid receives the id of the message, to match the answer; may be nullptr
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-static int cl_commlib_send_sim_message(cl_com_connection_t *connection, unsigned long *mid) {
+static int cl_commlib_send_sim_message(ocs::comm::Connection *connection, unsigned long *mid) {
    if (connection == nullptr) {
       return CL_RETVAL_PARAMS;
    }
@@ -6012,7 +6013,7 @@ static int cl_commlib_send_sim_message(cl_com_connection_t *connection, unsigned
  * @param infotext text the application reports
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-static int cl_commlib_send_sirm_message(cl_com_connection_t *connection,
+static int cl_commlib_send_sirm_message(ocs::comm::Connection *connection,
                                         cl_com_message_t *message,
                                         const unsigned long starttime,
                                         const unsigned long runtime,
@@ -6053,7 +6054,7 @@ static int cl_commlib_send_sirm_message(cl_com_connection_t *connection,
  * @param connection the connection
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-static int cl_commlib_send_ccrm_message(cl_com_connection_t *connection) {
+static int cl_commlib_send_ccrm_message(ocs::comm::Connection *connection) {
    if (connection == nullptr) {
       return CL_RETVAL_PARAMS;
    }
@@ -6090,8 +6091,8 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, const char *un_resolved_ho
                              unsigned long component_id, unsigned long mid, bool do_block) {
    int found_message = 0;
    int message_added = 0;
-   cl_com_connection_t *found = nullptr;
-   cl_com_connection_t *connection = nullptr;
+   ocs::comm::Connection *found = nullptr;
+   ocs::comm::Connection *connection = nullptr;
    cl_com_message_t *message = nullptr;
    int return_value = CL_RETVAL_OK;
    std::string unique_hostname;
@@ -6226,9 +6227,9 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
    int ret_val = CL_RETVAL_UNKNOWN;
    std::string unique_hostname;
    struct in_addr in_addr;
-   cl_com_connection_t *found = nullptr;
-   cl_com_connection_t *connection = nullptr;
-   cl_com_connection_t *new_con = nullptr;
+   ocs::comm::Connection *found = nullptr;
+   ocs::comm::Connection *connection = nullptr;
+   ocs::comm::Connection *new_con = nullptr;
    cl_com_endpoint_t *remote_endpoint = nullptr;
    cl_com_endpoint_t *local_endpoint = nullptr;
 
@@ -6482,8 +6483,8 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, const char *un_resolved
    bool trigger_write = false;
    std::string unique_hostname;
    struct in_addr in_addr;
-   cl_com_connection_t *found = nullptr;
-   cl_com_connection_t *connection = nullptr;
+   ocs::comm::Connection *found = nullptr;
+   ocs::comm::Connection *connection = nullptr;
 
    cl_commlib_check_callback_functions();
 
@@ -6651,8 +6652,8 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
                                    const char *component_name, unsigned long component_id,
                                    std::unique_ptr<ocs::comm::StatusInfo> &status, uint64_t *connection_serial) {
    DENTER(COMMD_LAYER);
-   cl_com_connection_t *connection = nullptr;
-   cl_com_connection_t *found = nullptr;
+   ocs::comm::Connection *connection = nullptr;
+   ocs::comm::Connection *found = nullptr;
    int new_message_added = 0;
    unsigned long my_mid = 0;
    int return_value = CL_RETVAL_OK;
@@ -6857,8 +6858,8 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
                                                    const bool ack_awaited,
                                                    uint64_t *connection_serial) {
 
-   cl_com_connection_t *connection = nullptr;
-   cl_com_connection_t *found = nullptr;
+   ocs::comm::Connection *connection = nullptr;
+   ocs::comm::Connection *found = nullptr;
    cl_com_message_t *message = nullptr;
    int return_value = CL_RETVAL_OK;
    int message_type = 0; /* 0 = standard message , 1 = SIM message */
@@ -7346,8 +7347,8 @@ int cl_commlib_get_connect_time(cl_com_handle_t *handle,
    std::string unique_hostname;
    struct in_addr in_addr;
    int return_value = CL_RETVAL_UNKNOWN;
-   cl_com_connection_t *connection = nullptr;
-   cl_com_connection_t *found = nullptr;
+   ocs::comm::Connection *connection = nullptr;
+   ocs::comm::Connection *found = nullptr;
 
    if (handle == nullptr || un_resolved_hostname == nullptr || component_name == nullptr || connect_time == nullptr) {
       DRETURN(CL_RETVAL_PARAMS);
@@ -7652,7 +7653,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
       ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
       /* read messages */
       gettimeofday(&now, nullptr);
-      for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
+      for (ocs::comm::Connection *connection : handle->connection_list->connections(connection_list_lock)) {
          switch (connection->connection_state) {
 
             case CL_DISCONNECTED: {
@@ -7862,7 +7863,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
           handle->service_handler->data_read_flag == CL_COM_DATA_READY) {
 
          /* we have a new connection request */
-         cl_com_connection_t *new_con = nullptr;
+         ocs::comm::Connection *new_con = nullptr;
          cl_com_connection_request_handler(handle->service_handler, &new_con);
          if (new_con != nullptr) {
             /* got new connection request */
@@ -7942,7 +7943,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
  * @return the result of sending the CCRM, #CL_RETVAL_LIST_NOT_EMPTY while messages are pending,
  *         #CL_RETVAL_PARAMS for a nullptr connection, #CL_RETVAL_UNKNOWN when no CCM was received
  */
-static int cl_com_handle_ccm_process(cl_com_connection_t *connection) {
+static int cl_com_handle_ccm_process(ocs::comm::Connection *connection) {
    /*
     * ATTENTION:
     * connection list must be locked from calling function
@@ -8041,7 +8042,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
             connection_list_lock.lock();
             /* read messages */
             gettimeofday(&now, nullptr);
-            for (cl_com_connection_t *connection : handle->connection_list->connections(connection_list_lock)) {
+            for (ocs::comm::Connection *connection : handle->connection_list->connections(connection_list_lock)) {
                switch (connection->connection_state) {
                   case CL_OPENING: {
                      /* trigger connect */
@@ -8345,7 +8346,7 @@ static void cl_commlib_app_message_queue_cleanup(cl_com_handle_t *handle) {
       if (handle->messages_ready_for_read != 0) {
          struct timeval now;
          long timeout_time = 0;
-         cl_com_connection_t *connection = nullptr;
+         ocs::comm::Connection *connection = nullptr;
 
          /* compute timeout */
          gettimeofday(&now, nullptr);
@@ -8353,7 +8354,7 @@ static void cl_commlib_app_message_queue_cleanup(cl_com_handle_t *handle) {
          const ocs::comm::ReceivedMessageQueue::Lock received_queue_lock = handle->received_message_queue->lock();
          // a copy: entries are removed on the way, also ones of a connection that comes again later; a connection
          // seen twice has no timed out message left the second time
-         for (cl_com_connection_t *queued : handle->received_message_queue->snapshot(received_queue_lock)) {
+         for (ocs::comm::Connection *queued : handle->received_message_queue->snapshot(received_queue_lock)) {
             connection = queued;
 
             const ocs::comm::MessageList::Lock received_list_lock = connection->received_message_list->lock();

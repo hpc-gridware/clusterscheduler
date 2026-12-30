@@ -60,6 +60,7 @@
 
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
+#include "comm/ocs_Connection.h"
 #include "comm/lists/cl_thread.h"
 #include "uti/ocs_ByteBuffer.h"
 #include "basis_types.h"
@@ -349,7 +350,7 @@ namespace {
     */
    void
    test_create_free_codes() {
-      cl_com_connection_t *connection = nullptr;
+      ocs::comm::Connection *connection = nullptr;
       CHECK(40, "creating a connection without a target is refused",
             cl_com_create_connection(nullptr) == CL_RETVAL_PARAMS);
       CHECK(41, "a connection is created, disconnected, without a framework and with the default buffer size",
@@ -357,7 +358,7 @@ namespace {
             connection->connection_state == CL_DISCONNECTED && connection->framework_type == CL_CT_UNDEFINED &&
             connection->data_buffer_size == CL_DEFINE_DATA_BUFFER_SIZE && connection->last_send_message_id == 0 &&
             connection->tcp == nullptr);
-      cl_com_connection_t *kept = connection;
+      ocs::comm::Connection *kept = connection;
       CHECK(42, "creating into a set pointer is refused and leaves it",
             cl_com_create_connection(&connection) == CL_RETVAL_PARAMS && connection == kept);
       CHECK(43, "closing a connection without a framework reports CL_RETVAL_UNDEFINED_FRAMEWORK and frees it",

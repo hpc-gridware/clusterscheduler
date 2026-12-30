@@ -75,6 +75,7 @@
 #include "comm/lists/cl_util.h"
 #include "comm/cl_commlib.h"
 #include "comm/cl_data_types.h"
+#include "comm/ocs_Connection.h"
 #include "comm/ocs_HostList.h"
 #include "comm/ocs_AppMessageQueue.h"
 #include "comm/ocs_TcpConnection.h"
@@ -93,7 +94,7 @@
 #define CL_DO_COMMUNICATION_DEBUG 0
 
 #if CL_DO_COMMUNICATION_DEBUG
-static void cl_dump_connection(cl_com_connection_t *connection);
+static void cl_dump_connection(ocs::comm::Connection *connection);
 #endif
 
 
@@ -171,7 +172,7 @@ int cl_com_free_message(cl_com_message_t **message) {   /* CR check */
  * @param ms the message being reported, may be nullptr
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_add_debug_message(cl_com_connection_t *connection, const char *message, cl_com_message_t *ms) {
+int cl_com_add_debug_message(ocs::comm::Connection *connection, const char *message, cl_com_message_t *ms) {
 #define CL_DEBUG_MESSAGE_FORMAT_STRING "%lu\t%.6f\t%s\t%s\t%s\t%s\t%s\t%s\t%lu\t%lu\t%lu\t%s\t%s\t%s\t%s\t%lu\n"
 
    cl_com_handle_t *handle = nullptr;
@@ -424,7 +425,7 @@ ocs_cl_com_resize_peer_sized(ocs::ByteBuffer &buffer, const std::size_t size) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int
-cl_com_setup_message(cl_com_message_t **message, cl_com_connection_t *connection, ocs::ByteBuffer &&payload,
+cl_com_setup_message(cl_com_message_t **message, ocs::comm::Connection *connection, ocs::ByteBuffer &&payload,
                      const cl_xml_ack_type_t ack_type, const unsigned long response_id, const unsigned long tag) {
 
    int return_value = CL_RETVAL_OK;
@@ -472,7 +473,7 @@ cl_com_setup_message(cl_com_message_t **message, cl_com_connection_t *connection
 /** @brief Print into a std::string
  *
  * For texts whose length the caller does not know, such as the refusal a connection keeps in
- * cl_com_connection_t::crm_state_error; the string is as long as the text.
+ * ocs::comm::Connection::crm_state_error; the string is as long as the text.
  *
  * @param format a printf() format
  * @param ... its arguments
@@ -515,20 +516,20 @@ int cl_com_create_message(cl_com_message_t **message) {
    return CL_RETVAL_OK;
 }
 
-/** @brief The serial the next connection gets, see cl_com_connection_t::serial; starts at 1, 0 means none */
+/** @brief The serial the next connection gets, see ocs::comm::Connection::serial; starts at 1, 0 means none */
 static std::atomic<uint64_t> cl_com_next_connection_serial{1};
 
 /** @brief Allocate an empty connection, with a serial number of its own (CS-3522)
  * @param connection receives it
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_create_connection(cl_com_connection_t **connection) {
+int cl_com_create_connection(ocs::comm::Connection **connection) {
    if (connection == nullptr || *connection != nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
    // value-initialised: every field zero, the strings empty; out of memory terminates (CS-3105), here and below
-   *connection = ocs::uti::create<cl_com_connection_t>();
+   *connection = ocs::uti::create<ocs::comm::Connection>();
 
    /* init connection struct */
    (*connection)->serial = cl_com_next_connection_serial.fetch_add(1, std::memory_order_relaxed);
@@ -592,7 +593,7 @@ int cl_com_create_connection(cl_com_connection_t **connection) {
  *
  * @param connection the connection, may be nullptr
  */
-static void cl_dump_connection(cl_com_connection_t *connection) {
+static void cl_dump_connection(ocs::comm::Connection *connection) {
    if (connection == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "connection is nullptr");
    } else {
@@ -634,7 +635,7 @@ static void cl_dump_connection(cl_com_connection_t *connection) {
  *        receives how many bytes came in
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_read_GMSH(cl_com_connection_t *connection, unsigned long *only_one_read) {
+int cl_com_read_GMSH(ocs::comm::Connection *connection, unsigned long *only_one_read) {
 
    if (connection == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
@@ -657,7 +658,7 @@ int cl_com_read_GMSH(cl_com_connection_t *connection, unsigned long *only_one_re
  * @param connection the connection
  * @return a static string
  */
-const char *cl_com_get_framework_type(cl_com_connection_t *connection) {  /* CR check */
+const char *cl_com_get_framework_type(ocs::comm::Connection *connection) {  /* CR check */
    if (connection == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
       return "nullptr";
@@ -677,7 +678,7 @@ const char *cl_com_get_framework_type(cl_com_connection_t *connection) {  /* CR 
  * @param connection the connection
  * @return a static string
  */
-const char *cl_com_get_connection_type(cl_com_connection_t *connection) { /* CR check */
+const char *cl_com_get_connection_type(ocs::comm::Connection *connection) { /* CR check */
    if (connection == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
       return "nullptr";
@@ -704,7 +705,7 @@ const char *cl_com_get_connection_type(cl_com_connection_t *connection) { /* CR 
  * @param connection the connection
  * @return a static string
  */
-const char *cl_com_get_service_handler_flag(cl_com_connection_t *connection) { /* CR check */
+const char *cl_com_get_service_handler_flag(ocs::comm::Connection *connection) { /* CR check */
    if (connection == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
       return "nullptr";
@@ -730,7 +731,7 @@ const char *cl_com_get_service_handler_flag(cl_com_connection_t *connection) { /
  * @param connection the connection
  * @return a static string
  */
-const char *cl_com_get_data_write_flag(cl_com_connection_t *connection) {  /* CR check */
+const char *cl_com_get_data_write_flag(ocs::comm::Connection *connection) {  /* CR check */
    if (connection == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
       return "nullptr";
@@ -753,7 +754,7 @@ const char *cl_com_get_data_write_flag(cl_com_connection_t *connection) {  /* CR
  * @param connection the connection
  * @return a static string
  */
-const char *cl_com_get_data_read_flag(cl_com_connection_t *connection) {  /* CR check */
+const char *cl_com_get_data_read_flag(ocs::comm::Connection *connection) {  /* CR check */
    if (connection == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
       return "nullptr";
@@ -776,7 +777,7 @@ const char *cl_com_get_data_read_flag(cl_com_connection_t *connection) {  /* CR 
  * @param connection the connection
  * @return a static string
  */
-const char *cl_com_get_connection_state(cl_com_connection_t *connection) {   /* CR check */
+const char *cl_com_get_connection_state(ocs::comm::Connection *connection) {   /* CR check */
    if (connection == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
       return "nullptr";
@@ -810,7 +811,7 @@ const char *cl_com_get_connection_state(cl_com_connection_t *connection) {   /* 
  * @param connection the connection
  * @return a static string
  */
-const char *cl_com_get_connection_sub_state(cl_com_connection_t *connection) {
+const char *cl_com_get_connection_sub_state(ocs::comm::Connection *connection) {
    if (connection == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
       return "nullptr";
@@ -915,7 +916,7 @@ const char *cl_com_get_connection_sub_state(cl_com_connection_t *connection) {
  * @param connection the connection
  * @return a static string
  */
-const char *cl_com_get_data_flow_type(cl_com_connection_t *connection) {  /* CR check */
+const char *cl_com_get_data_flow_type(ocs::comm::Connection *connection) {  /* CR check */
    if (connection == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
       return "nullptr";
@@ -939,7 +940,7 @@ const char *cl_com_get_data_flow_type(cl_com_connection_t *connection) {  /* CR 
  * @brief Open a connection to a service handler
  *
  * This function is called to setup a connection to a service handler. The
- * connection object (cl_com_connection_t) must be initalized with a call
+ * connection object (ocs::comm::Connection) must be initalized with a call
  * to ocs::comm::TcpConnection::setup(), for #CL_CT_TCP and #CL_CT_SSL_TLS alike
  *
  * @param connection pointer to a connection object
@@ -952,7 +953,7 @@ const char *cl_com_get_data_flow_type(cl_com_connection_t *connection) {  /* CR 
  *
  * @see #cl_com_close_connection, ocs::comm::TcpConnection::setup()
  */
-int cl_com_open_connection(cl_com_connection_t *connection, int timeout, cl_com_endpoint_t *remote_endpoint,
+int cl_com_open_connection(ocs::comm::Connection *connection, int timeout, cl_com_endpoint_t *remote_endpoint,
                            cl_com_endpoint_t *local_endpoint) {
    int retval = CL_RETVAL_UNKNOWN;
 
@@ -1109,14 +1110,14 @@ int cl_com_open_connection(cl_com_connection_t *connection, int timeout, cl_com_
  * scoped guard and released before the list is freed). Both are ocs::comm::MessageList objects, whose lock
  * cannot fail.
  *
- * @param connection pointer to a cl_com_connection_t structure
+ * @param connection pointer to a ocs::comm::Connection structure
  *
  * @return CL_RETVAL_XXXX error or CL_RETVAL_OK on success
  *
  * @see ocs::comm::TcpConnection::setup()
  */
 /* connection_list must be locked */
-int cl_com_close_connection(cl_com_connection_t **connection) {
+int cl_com_close_connection(ocs::comm::Connection **connection) {
    int retval = CL_RETVAL_OK;
    if (connection == nullptr) {
       return CL_RETVAL_PARAMS;
@@ -1212,7 +1213,7 @@ int cl_com_close_connection(cl_com_connection_t **connection) {
 static void
 ocs_comm_free_drained_carriers(cl_com_handle_t *handle,
                                const ocs::comm::ReceivedMessageQueue::Lock &received_queue_lock) {
-   std::erase_if(handle->parked_connections, [handle, &received_queue_lock](cl_com_connection_t *carrier) {
+   std::erase_if(handle->parked_connections, [handle, &received_queue_lock](ocs::comm::Connection *carrier) {
       if (carrier->received_message_list->size() != 0) {
          return false;
       }
@@ -1258,7 +1259,7 @@ ocs_comm_free_drained_carriers(cl_com_handle_t *handle,
  * @return nothing
  */
 static void
-ocs_comm_park_ready_messages(cl_com_handle_t *handle, cl_com_connection_t *connection,
+ocs_comm_park_ready_messages(cl_com_handle_t *handle, ocs::comm::Connection *connection,
                              const ocs::comm::ReceivedMessageQueue::Lock &received_queue_lock) {
    if (connection->received_message_list == nullptr) {
       return;
@@ -1301,7 +1302,7 @@ ocs_comm_park_ready_messages(cl_com_handle_t *handle, cl_com_connection_t *conne
    }
 
    // the carrier is value-initialised like a new connection: no socket, no buffers, serial 0 (none)
-   cl_com_connection_t *carrier = ocs::uti::create<cl_com_connection_t>();
+   ocs::comm::Connection *carrier = ocs::uti::create<ocs::comm::Connection>();
    carrier->is_carrier = true;
    carrier->handler = handle;
    carrier->framework_type = CL_CT_UNDEFINED;
@@ -1353,7 +1354,7 @@ ocs_comm_discard_parked_connections(cl_com_handle_t *handle) {
    // lock order: messages ready mutex, received message queue, received message list (@ref commlib_lock_order)
    ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", &handle->messages_ready_mutex);
    const ocs::comm::ReceivedMessageQueue::Lock received_queue_lock = handle->received_message_queue->lock();
-   for (cl_com_connection_t *carrier : handle->parked_connections) {
+   for (ocs::comm::Connection *carrier : handle->parked_connections) {
       {
          const ocs::comm::MessageList::Lock received_list_lock = carrier->received_message_list->lock();
          cl_com_message_t *message = nullptr;
@@ -1399,7 +1400,7 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
 
    ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
    gettimeofday(&now, nullptr);
-   const auto close_state = [handle, timeout_flag, &now, &ret_val](cl_com_connection_t *connection) noexcept {
+   const auto close_state = [handle, timeout_flag, &now, &ret_val](ocs::comm::Connection *connection) noexcept {
       if (connection->data_flow_type == CL_CM_CT_MESSAGE) {
          if (connection->connection_state == CL_CONNECTED &&
              connection->connection_sub_state != CL_COM_WORK) {
@@ -1546,7 +1547,7 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
       return false;
    };
    // the connections are out of the list and its index once take_if() returns
-   const std::vector<cl_com_connection_t *> to_close = handle->connection_list->take_if(connection_list_lock,
+   const std::vector<ocs::comm::Connection *> to_close = handle->connection_list->take_if(connection_list_lock,
                                                                                          close_state);
    connection_list_lock.unlock();
 
@@ -1556,7 +1557,7 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
       ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", &handle->messages_ready_mutex);
       ocs::comm::ReceivedMessageQueue::Lock received_queue_lock = handle->received_message_queue->lock();
       ocs_comm_free_drained_carriers(handle, received_queue_lock);
-      for (cl_com_connection_t *connection : to_close) {
+      for (ocs::comm::Connection *connection : to_close) {
          cl_com_message_t *message = nullptr;
 
          // the ready messages stay for the application, the others are deleted (CS-3627)
@@ -1585,7 +1586,7 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
  * @param port receives it
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_connection_get_service_port(cl_com_connection_t *connection, int *port) {
+int cl_com_connection_get_service_port(ocs::comm::Connection *connection, int *port) {
    if (connection == nullptr) {
       return CL_RETVAL_PARAMS;
    }
@@ -1617,7 +1618,7 @@ int cl_com_connection_get_service_port(cl_com_connection_t *connection, int *por
  * @param port receives it
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_connection_get_client_socket_in_port(cl_com_connection_t *connection, int *port) {
+int cl_com_connection_get_client_socket_in_port(ocs::comm::Connection *connection, int *port) {
    if (connection == nullptr) {
       return CL_RETVAL_PARAMS;
    }
@@ -1645,7 +1646,7 @@ int cl_com_connection_get_client_socket_in_port(cl_com_connection_t *connection,
  * @param fd receives it
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_connection_get_fd(cl_com_connection_t *connection, int *fd) {
+int cl_com_connection_get_fd(ocs::comm::Connection *connection, int *fd) {
    int ret_val = CL_RETVAL_PARAMS;
    if (fd == nullptr || connection == nullptr) {
       return ret_val;
@@ -1691,7 +1692,7 @@ int cl_com_connection_get_fd(cl_com_connection_t *connection, int *fd) {
  * @param connection the commlib connection object
  * @return the formatted IP address, e.g. "192.168.1.42", or "not connected"
  */
-std::string cl_com_connection_get_ip(cl_com_connection_t *connection) {
+std::string cl_com_connection_get_ip(ocs::comm::Connection *connection) {
    int fd = -1;
    if (cl_com_connection_get_fd(connection, &fd) == CL_RETVAL_OK) {
       struct sockaddr_in peer_addr;
@@ -1711,7 +1712,7 @@ std::string cl_com_connection_get_ip(cl_com_connection_t *connection) {
  * @param port receives it
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_connection_get_connect_port(cl_com_connection_t *connection, int *port) {
+int cl_com_connection_get_connect_port(ocs::comm::Connection *connection, int *port) {
    if (connection == nullptr) {
       return CL_RETVAL_PARAMS;
    }
@@ -1739,7 +1740,7 @@ int cl_com_connection_get_connect_port(cl_com_connection_t *connection, int *por
  * @param port the port
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_connection_set_connect_port(cl_com_connection_t *connection, int port) {
+int cl_com_connection_set_connect_port(ocs::comm::Connection *connection, int port) {
    if (connection == nullptr) {
       return CL_RETVAL_PARAMS;
    }
@@ -1777,7 +1778,7 @@ int cl_com_connection_set_connect_port(cl_com_connection_t *connection, int port
  *
  * @see #cl_com_connection_request_handler_cleanup, #cl_com_connection_request_handler
  */
-int cl_com_connection_request_handler_setup(cl_com_connection_t *connection, cl_com_endpoint_t *local_endpoint) {
+int cl_com_connection_request_handler_setup(ocs::comm::Connection *connection, cl_com_endpoint_t *local_endpoint) {
    int retval = CL_RETVAL_OK;
    bool only_prepare_service = false;
    if (connection != nullptr) {
@@ -1840,13 +1841,13 @@ int cl_com_connection_request_handler_setup(cl_com_connection_t *connection, cl_
  * function.
  *
  * @param connection pointer to service connection struct. (Created with a call to cl_com_connection_request_handler_setup())
- * @param new_connection pointer to an address of a cl_com_connection_t struct. (will be set to a new connection)
+ * @param new_connection pointer to an address of a ocs::comm::Connection struct. (will be set to a new connection)
  *
  * @return CL_RETVAL_XXXX error or CL_RETVAL_OK on success
  *
  * @see #cl_com_connection_request_handler_cleanup, #cl_com_connection_request_handler_setup, #cl_com_connection_request_handler
  */
-int cl_com_connection_request_handler(cl_com_connection_t *connection, cl_com_connection_t **new_connection) {
+int cl_com_connection_request_handler(ocs::comm::Connection *connection, ocs::comm::Connection **new_connection) {
    int retval = CL_RETVAL_OK;
 
    if (connection != nullptr) {
@@ -1867,7 +1868,7 @@ int cl_com_connection_request_handler(cl_com_connection_t *connection, cl_com_co
       }
       connection->data_read_flag = CL_COM_DATA_NOT_READY;
       if (*new_connection != nullptr && retval == CL_RETVAL_OK) {
-         /* setup new cl_com_connection_t */
+         /* setup new ocs::comm::Connection */
          switch (connection->framework_type) {
             case CL_CT_TCP:
             case CL_CT_SSL_TLS: {
@@ -1915,7 +1916,7 @@ int cl_com_connection_request_handler(cl_com_connection_t *connection, cl_com_co
  *
  * @see #cl_com_connection_request_handler, #cl_com_connection_request_handler_setup
  */
-int cl_com_connection_request_handler_cleanup(cl_com_connection_t *connection) { /* CR check */
+int cl_com_connection_request_handler_cleanup(ocs::comm::Connection *connection) { /* CR check */
    if (connection != nullptr) {
 
       if (connection->service_handler_flag != CL_COM_SERVICE_HANDLER) {
@@ -1964,7 +1965,8 @@ int cl_com_connection_request_handler_cleanup(cl_com_connection_t *connection) {
  */
 int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_list,
                                        const ocs::comm::ConnectionList::Lock &connection_list_lock,
-                                       cl_com_connection_t *connection, long timeout, cl_select_method_t select_mode) {
+                                       ocs::comm::Connection *connection, long timeout,
+                                       cl_select_method_t select_mode) {
    struct timeval now;
    int retval = CL_RETVAL_OK;
    std::string unique_host;
@@ -2430,7 +2432,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                * check duplicate endpoint entries  *
                ************************************/
                /* connection list is locked by calling function , so we do not need to lock the connection list */
-               if (cl_com_connection_t *tmp_con = connection_list.find(connection_list_lock, *connection->remote);
+               if (ocs::comm::Connection *tmp_con = connection_list.find(connection_list_lock, *connection->remote);
                    tmp_con != nullptr) {
                   /* endpoint is not unique, check already connected endpoint */
                   tmp_con->check_endpoint_flag = true;
@@ -2961,7 +2963,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
  * @param timeout when to give up
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_connection_complete_accept(cl_com_connection_t *connection, long timeout) {
+int cl_com_connection_complete_accept(ocs::comm::Connection *connection, long timeout) {
    if (connection == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
       return CL_RETVAL_PARAMS;
@@ -2996,7 +2998,8 @@ int cl_com_connection_complete_accept(cl_com_connection_t *connection, long time
  *        receives how many bytes came in
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_read(cl_com_connection_t *connection, cl_byte_t *message, unsigned long size, unsigned long *only_one_read) {
+int cl_com_read(ocs::comm::Connection *connection, cl_byte_t *message, unsigned long size,
+                unsigned long *only_one_read) {
 
    if (connection == nullptr) {
       return CL_RETVAL_PARAMS;
@@ -3031,7 +3034,7 @@ int cl_com_read(cl_com_connection_t *connection, cl_byte_t *message, unsigned lo
  * @param connection the connection
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_connection_complete_shutdown(cl_com_connection_t *connection) {
+int cl_com_connection_complete_shutdown(ocs::comm::Connection *connection) {
    if (connection == nullptr) {
       return CL_RETVAL_PARAMS;
    }
@@ -3064,7 +3067,7 @@ int cl_com_connection_complete_shutdown(cl_com_connection_t *connection) {
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
 int
-cl_com_write(cl_com_connection_t *connection, cl_byte_t *message, unsigned long size, unsigned long *only_one_write) {
+cl_com_write(ocs::comm::Connection *connection, cl_byte_t *message, unsigned long size, unsigned long *only_one_write) {
 
 
    if (connection == nullptr) {

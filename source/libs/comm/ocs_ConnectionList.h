@@ -22,7 +22,7 @@
 /** @file
  * @brief The connections of a commlib handle, on a std::list with an endpoint index (CS-3262)
  *
- * Lives beside the commlib rather than in lists/, because it works on #cl_com_connection_t and
+ * Lives beside the commlib rather than in lists/, because it works on #ocs::comm::Connection and
  * #cl_com_endpoint_t.
  */
 
@@ -185,7 +185,7 @@ namespace ocs::comm {
          }
       };
       /** @brief The connections, in their order */
-      using Connections = std::list<cl_com_connection_t *>;
+      using Connections = std::list<Connection *>;
       /** @brief A value of the serial counter, see mark() */
       using Mark = std::uint64_t;
 
@@ -227,8 +227,8 @@ namespace ocs::comm {
 
       mutable std::mutex mutex_;                                        ///< guards everything but last_serial_
       Connections connections_;                                         ///< the connections, in their order
-      std::unordered_map<const cl_com_connection_t *, Entry> entries_;  ///< every connection of connections_
-      std::unordered_map<std::string, cl_com_connection_t *, KeyHash, std::equal_to<>> index_;   ///< key to connection
+      std::unordered_map<const Connection *, Entry> entries_;  ///< every connection of connections_
+      std::unordered_map<std::string, Connection *, KeyHash, std::equal_to<>> index_;   ///< key to connection
       PollState poll_state_;                                            ///< the poll bookkeeping
       std::atomic<Mark> last_serial_{0};                                ///< the serial drawn last
       std::atomic<std::size_t> count_{0};                               ///< connections_.size(), readable unlocked
@@ -245,7 +245,7 @@ namespace ocs::comm {
        * @param connection the connection
        * @return the key, empty if the connection has no remote endpoint or the endpoint no key
        */
-      static std::string_view endpoint_key(const cl_com_connection_t *connection);
+      static std::string_view endpoint_key(const Connection *connection);
 
       /**
        * @brief Log that a function of the list got no memory
@@ -266,7 +266,7 @@ namespace ocs::comm {
        * @param found the connection's entry in entries_
        * @return the iterator to the connection after it in connections_
        */
-      Connections::iterator take_out(std::unordered_map<const cl_com_connection_t *, Entry>::iterator found);
+      Connections::iterator take_out(std::unordered_map<const Connection *, Entry>::iterator found);
 
    public:
       /** @brief Create an empty list */
@@ -312,7 +312,7 @@ namespace ocs::comm {
        *         list already; #CL_RETVAL_ENDPOINT_NOT_UNIQUE if another connection holds the endpoint key;
        *         #CL_RETVAL_MALLOC if no memory could be had
        */
-      int append(const Lock &lock, cl_com_connection_t *connection);
+      int append(const Lock &lock, Connection *connection);
 
       /**
        * @brief Take a connection out of list and index
@@ -323,7 +323,7 @@ namespace ocs::comm {
        * @param connection the connection
        * @return true if it was in the list
        */
-      bool remove(const Lock &lock, const cl_com_connection_t *connection);
+      bool remove(const Lock &lock, const Connection *connection);
 
       /**
        * @brief Take the connection at an iterator out of list and index, during a walk over connections()
@@ -342,14 +342,14 @@ namespace ocs::comm {
        * predicate is not called; the caller tries again in its next round, as the old sweep skipped a
        * connection it could not set aside.
        *
-       * @tparam Predicate callable as `bool(cl_com_connection_t *) noexcept`
+       * @tparam Predicate callable as `bool(Connection *) noexcept`
        * @param lock the token of lock()
        * @param accept the predicate; true takes the connection out
        * @return the connections taken out, in list order, empty if none was or no memory could be had; they
        *         belong to the caller
        */
       template <typename Predicate>
-      [[nodiscard]] std::vector<cl_com_connection_t *> take_if(const Lock &lock, Predicate accept);
+      [[nodiscard]] std::vector<Connection *> take_if(const Lock &lock, Predicate accept);
 
       /**
        * @brief Index a connection of the list under its remote endpoint's key, once the key is known
@@ -363,7 +363,7 @@ namespace ocs::comm {
        *         has no key; false if the connection is not in the list, another connection holds the key or no
        *         memory could be had
        */
-      bool index(const Lock &lock, cl_com_connection_t *connection);
+      bool index(const Lock &lock, Connection *connection);
 
       /**
        * @brief Find the connection to a peer
@@ -375,7 +375,7 @@ namespace ocs::comm {
        * @param endpoint the peer; a cl_com_endpoint_t converts to a key that views its names
        * @return the connection, or nullptr
        */
-      [[nodiscard]] cl_com_connection_t *find(const Lock &lock, const EndpointKey &endpoint) const;
+      [[nodiscard]] Connection *find(const Lock &lock, const EndpointKey &endpoint) const;
 
       /**
        * @brief Whether a connection is in the list
@@ -383,7 +383,7 @@ namespace ocs::comm {
        * @param connection the connection; only compared, never dereferenced
        * @return true if it is
        */
-      [[nodiscard]] bool contains(const Lock &lock, const cl_com_connection_t *connection) const;
+      [[nodiscard]] bool contains(const Lock &lock, const Connection *connection) const;
 
       /**
        * @brief Whether a connection is in the list and was appended no later than a mark was read
@@ -396,7 +396,7 @@ namespace ocs::comm {
        * @param mark a value of mark(), read while the connection was known to be alive
        * @return true if it is the same connection and still in the list
        */
-      [[nodiscard]] bool contains(const Lock &lock, const cl_com_connection_t *connection, Mark mark) const;
+      [[nodiscard]] bool contains(const Lock &lock, const Connection *connection, Mark mark) const;
 
       /**
        * @brief The serial counter, readable without any lock
@@ -454,12 +454,12 @@ namespace ocs::comm {
    };
 
    template <typename Predicate>
-   std::vector<cl_com_connection_t *>
+   std::vector<Connection *>
    ConnectionList::take_if(const Lock &lock, Predicate accept) {
-      static_assert(std::is_nothrow_invocable_r_v<bool, Predicate &, cl_com_connection_t *>,
+      static_assert(std::is_nothrow_invocable_r_v<bool, Predicate &, Connection *>,
                     "the predicate of take_if() must be noexcept");
       check_held(lock);
-      std::vector<cl_com_connection_t *> taken;
+      std::vector<Connection *> taken;
       try {
          taken.reserve(connections_.size());   // the only allocation; once it is done nothing below throws
       } catch (const std::bad_alloc &) {
@@ -467,7 +467,7 @@ namespace ocs::comm {
          return taken;
       }
       for (auto it = connections_.begin(); it != connections_.end();) {
-         cl_com_connection_t *connection = *it;
+         Connection *connection = *it;
          if (accept(connection)) {
             taken.push_back(connection);
             it = take_out(entries_.find(connection));
