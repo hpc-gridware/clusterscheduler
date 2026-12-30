@@ -453,17 +453,17 @@ namespace {
     *
     * @param connection the connection, made with cl_com_setup_connection()
     * @param timeout the connect timeout in seconds
-    * @return what cl_com_open_connection() returns
+    * @return what ocs::comm::Connection::open() returns
     */
    [[maybe_unused]] int
    ocs_test_open_step(ocs::comm::Connection *connection, const int timeout) {
       if (connection->connection_state != CL_DISCONNECTED) {
-         return cl_com_open_connection(connection, timeout, nullptr, nullptr);
+         return connection->open(timeout, nullptr, nullptr);
       }
       cl_com_endpoint_t *remote = cl_com_create_endpoint(client->local->comp_host.c_str(), "server", SERVER_ID,
                                                          &client->local->addr);
       cl_com_endpoint_t *local = cl_com_dup_endpoint(client->local.get());
-      const int ret = cl_com_open_connection(connection, timeout, remote, local);
+      const int ret = connection->open(timeout, remote, local);
       cl_com_free_endpoint(&remote);
       cl_com_free_endpoint(&local);
       return ret;

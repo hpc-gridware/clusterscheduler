@@ -19,7 +19,7 @@
 /*___INFO__MARK_END_NEW__*/
 
 /** @file
- * @brief Lifecycle, transport dispatch and port accessors of ocs::comm::Connection
+ * @brief Lifecycle, open, listen/accept, transport dispatch and port accessors of ocs::comm::Connection
  *
  * Moved out of cl_communication.cc (CS-3762).
  */
@@ -569,4 +569,310 @@ ocs::comm::Connection::set_connect_port(int port) {
       }
    }
    return CL_RETVAL_UNKNOWN;
+}
+
+/**
+ * @brief Open the connection to a service handler, one step at a time
+ *
+ * The connection must have been set up with ocs::comm::TcpConnection::setup(), for #CL_CT_TCP and #CL_CT_SSL_TLS
+ * alike. The first call, in #CL_DISCONNECTED, takes copies of the endpoints and moves the connection to
+ * #CL_OPENING; that and every following call try the connect, until the connection reaches #CL_CONNECTING.
+ *
+ * @param timeout timeout for connection establishment
+ * @param remote_endpoint the service to connect to - host, component name and id; only read in #CL_DISCONNECTED
+ * @param local_endpoint who we announce ourselves as; only read in #CL_DISCONNECTED
+ * @return #CL_RETVAL_OK when connected, #CL_RETVAL_UNCOMPLETE_WRITE while the connect is in progress or the
+ *         connection count of the handle is reached, else a `CL_RETVAL_*` code
+ *
+ * @see ocs::comm::Connection::destroy(), ocs::comm::TcpConnection::setup()
+ */
+int
+ocs::comm::Connection::open(int timeout, cl_com_endpoint_t *remote_endpoint, cl_com_endpoint_t *local_endpoint) {
+   int retval = CL_RETVAL_UNKNOWN;
+
+   if (connection_state != CL_DISCONNECTED &&
+       connection_state != CL_OPENING) {
+      DPRINTF_LAYER(COMMD_LAYER, "unexpected connection state");
+      return CL_RETVAL_CONNECTION_STATE_ERROR;
+   }
+
+#if CL_DO_COMMUNICATION_DEBUG
+   DPRINTF_LAYER(COMMD_LAYER, "connection state: %s", cl_com_get_connection_state(this));
+   DPRINTF_LAYER(COMMD_LAYER, "connection sub state: %s", cl_com_get_connection_sub_state(this));
+#endif
+
+   /* starting this function the first time */
+   if (connection_state == CL_DISCONNECTED) {
+      if (remote_endpoint == nullptr ||
+          local_endpoint == nullptr) {
+         DPRINTF_LAYER(COMMD_LAYER, "endpoint pointer parameter not initialized");
+         return CL_RETVAL_PARAMS;
+      }
+
+      /* check endpoint structure pointer to be free */
+      if (local != nullptr ||
+          remote != nullptr) {
+         DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
+         return CL_RETVAL_PARAMS;
+      }
+
+      /* copy the endpoint structures */
+      remote.reset(cl_com_dup_endpoint(remote_endpoint));
+      local.reset(cl_com_dup_endpoint(local_endpoint));
+
+      /* check comp ids */
+      if (remote->comp_id == 0) {
+         remote.reset();
+         local.reset();
+         DPRINTF_LAYER(COMMD_LAYER, "remote endpoint id can not be 0");
+         return CL_RETVAL_PARAMS;
+      }
+
+      /* init connection */
+      data_write_flag = CL_COM_DATA_NOT_READY;
+      data_read_flag = CL_COM_DATA_NOT_READY;
+      service_handler_flag = CL_COM_CONNECTION;
+
+      connection_state = CL_OPENING;
+      connection_sub_state = CL_COM_OPEN_INIT;
+      was_opened = true;
+   }
+
+   /* try to connect (open connection) */
+   if (connection_state == CL_OPENING) {
+      int connect_port = 0;
+      int tcp_port = 0;
+      cl_xml_connection_autoclose_t autoclose = CL_CM_AC_UNDEFINED;
+
+      /* set connection autoclose mode
+         set connection connect port   */
+      if ((retval = get_connect_port(&connect_port)) != CL_RETVAL_OK) {
+         return retval;
+      }
+
+      if (connect_port <= 0) {
+         /* The connection has no port set, try to find out correct port */
+         if (cl_com_get_known_endpoint_port(remote.get(), &tcp_port) == CL_RETVAL_OK) {
+            if ((retval = set_connect_port(tcp_port)) != CL_RETVAL_OK) {
+               DPRINTF_LAYER(COMMD_LAYER, "could not set connect port");
+               return retval;
+            }
+            DPRINTF_LAYER(COMMD_LAYER, "using port: %d", (int) tcp_port);
+         } else {
+            DPRINTF_LAYER(COMMD_LAYER, "endpoint port not found");
+         }
+
+
+         if (cl_com_get_known_endpoint_autoclose_mode(remote.get(), &autoclose) == CL_RETVAL_OK) {
+            if (autoclose == CL_CM_AC_ENABLED) {
+               auto_close_type = autoclose;
+            }
+            switch (auto_close_type) {
+               case CL_CM_AC_ENABLED:
+                  DPRINTF_LAYER(COMMD_LAYER, "autoclose is enabled");
+                  break;
+               case CL_CM_AC_DISABLED:
+                  DPRINTF_LAYER(COMMD_LAYER, "autoclose is disabled");
+                  break;
+               default:
+                  DPRINTF_LAYER(COMMD_LAYER, "unexpected autoclose value");
+            }
+         } else {
+            DPRINTF_LAYER(COMMD_LAYER, "endpoint autoclose mode not found");
+         }
+      }
+
+      /* check if connection count is reached */
+      if (handler != nullptr) {
+         if (handler->max_connection_count_reached) {
+            DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_MAX_CON_COUNT_REACHED));
+            return CL_RETVAL_UNCOMPLETE_WRITE;  /* wait till connection count is ok */
+         }
+      }
+
+      switch (framework_type) {
+         case CL_CT_TCP:
+         case CL_CT_SSL_TLS: {
+            connection_type = CL_COM_SEND_RECEIVE;
+
+            if (tcp == nullptr) {
+               // no transport to connect with: missing endpoints are reported first, as before open() became a
+               // member of the transport
+               if (remote == nullptr || local == nullptr) {
+                  retval = CL_RETVAL_PARAMS;
+               } else {
+                  retval = CL_RETVAL_NO_FRAMEWORK_INIT;
+               }
+            } else {
+               retval = tcp->open(*this, timeout);
+            }
+            if (retval == CL_RETVAL_OK) {
+               /* OK set follow state */
+               connection_state = CL_CONNECTING;
+               connection_sub_state = CL_COM_SEND_INIT;
+               data_write_flag = CL_COM_DATA_READY;
+            } else if (retval != CL_RETVAL_UNCOMPLETE_WRITE) {
+               DPRINTF_LAYER(COMMD_LAYER, "connect error");
+               connection_type = CL_COM_UNDEFINED;
+            }
+            return retval;
+         }
+         case CL_CT_UNDEFINED: {
+            DPRINTF_LAYER(COMMD_LAYER, "undefined framework type");
+            retval = CL_RETVAL_UNDEFINED_FRAMEWORK;
+            break;
+         }
+      }
+   }
+   return retval;
+}
+
+/**
+ * @brief Make this connection the service handler: listen as @p local_endpoint
+ *
+ * All service specific setup is done here; a wrapper for ocs::comm::TcpConnection::listen() of the selected
+ * framework. Afterwards accept() takes the connection requests, stop_listen() shuts the service down. With
+ * #CL_COMMLIB_DELAYED_LISTEN the socket is only prepared.
+ *
+ * @param local_endpoint the endpoint to listen as
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS if the connection already has an endpoint, else a
+ *         `CL_RETVAL_*` code; on an error the connection is left as it was
+ *
+ * @see stop_listen(), accept()
+ */
+int
+ocs::comm::Connection::listen(cl_com_endpoint_t *local_endpoint) {
+   if (local != nullptr ||
+       remote != nullptr) {
+      DPRINTF_LAYER(COMMD_LAYER, "no free connection");
+      return CL_RETVAL_PARAMS;
+   }
+   /* create local endpoint */
+   local.reset(cl_com_dup_endpoint(local_endpoint));
+   if (local == nullptr) {
+      return CL_RETVAL_MALLOC;
+   }
+   /* set service handler flag */
+   service_handler_flag = CL_COM_SERVICE_HANDLER;
+
+   int retval = CL_RETVAL_UNKNOWN;
+   const bool only_prepare_service = cl_commlib_get_global_param(CL_COMMLIB_DELAYED_LISTEN);
+   switch (framework_type) {
+      case CL_CT_TCP:
+      case CL_CT_SSL_TLS: {
+         if (tcp == nullptr) {
+            // no transport to listen with, reported as before listen() became a member of the transport
+            DPRINTF_LAYER(COMMT_LAYER, "setting up TCP request handler ...");
+            DPRINTF_LAYER(COMMT_LAYER, "framework not initalized");
+            retval = CL_RETVAL_NO_FRAMEWORK_INIT;
+         } else {
+            retval = tcp->listen(*this, only_prepare_service);
+         }
+         break;
+      }
+      case CL_CT_UNDEFINED: {
+         retval = CL_RETVAL_UNDEFINED_FRAMEWORK;
+         break;
+      }
+   }
+   if (retval != CL_RETVAL_OK) {
+      /* free endpoint */
+      local.reset();
+      /* reset service handler flag */
+      service_handler_flag = CL_COM_SERVICE_UNDEFINED;
+   }
+   return retval;
+}
+
+/**
+ * @brief Take a new incoming connection from the service handler
+ *
+ * A wrapper for ocs::comm::TcpConnection::accept() of the selected framework. When connection requests are
+ * queueing, a new connection is created and @p new_connection set to it; its state is #CL_ACCEPTING for TLS
+ * (the TLS handshake comes first) or #CL_CONNECTING, and it gets a copy of the local endpoint of the service.
+ * The new connection must be handled (and destroyed) by the caller.
+ *
+ * @param new_connection must point to nullptr; receives the new connection, stays nullptr when none is queueing
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_NOT_SERVICE_HANDLER if this is not the service handler, else a
+ *         `CL_RETVAL_*` code
+ *
+ * @see stop_listen(), listen()
+ */
+int
+ocs::comm::Connection::accept(Connection **new_connection) {
+   int retval = CL_RETVAL_OK;
+
+   if (service_handler_flag != CL_COM_SERVICE_HANDLER) {
+      DPRINTF_LAYER(COMMD_LAYER, "connection service handler flag not set");
+      return CL_RETVAL_NOT_SERVICE_HANDLER;
+   }
+   switch (framework_type) {
+      case CL_CT_TCP:
+      case CL_CT_SSL_TLS: {
+         retval = ocs::comm::TcpConnection::accept(*this, new_connection);
+         break;
+      }
+      case CL_CT_UNDEFINED: {
+         retval = CL_RETVAL_UNDEFINED_FRAMEWORK;
+         break;
+      }
+   }
+   data_read_flag = CL_COM_DATA_NOT_READY;
+   if (*new_connection != nullptr && retval == CL_RETVAL_OK) {
+      /* setup new ocs::comm::Connection */
+      switch (framework_type) {
+         case CL_CT_TCP:
+         case CL_CT_SSL_TLS: {
+            if ((*new_connection)->tcp != nullptr && (*new_connection)->tcp->uses_tls()) {
+               // the TLS handshake comes first, see ocs::comm::TcpConnection::complete_accept()
+               (*new_connection)->connection_state = CL_ACCEPTING;
+               (*new_connection)->connection_sub_state = CL_COM_ACCEPT_INIT;
+            } else {
+               (*new_connection)->connection_state = CL_CONNECTING;
+               (*new_connection)->connection_sub_state = CL_COM_READ_INIT;
+            }
+            break;
+         }
+         case CL_CT_UNDEFINED: {
+            break;
+         }
+      }
+      (*new_connection)->service_handler_flag = CL_COM_CONNECTION;
+      (*new_connection)->was_accepted = true;
+      (*new_connection)->local.reset(cl_com_dup_endpoint(local.get()));
+
+      if ((*new_connection)->local == nullptr) {
+         ocs::comm::Connection::destroy(new_connection);
+         retval = CL_RETVAL_MALLOC;
+      }
+   }
+
+   return retval;
+}
+
+/**
+ * @brief Shut the service down
+ *
+ * A wrapper for ocs::comm::TcpConnection::stop_listen().
+ *
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_NOT_SERVICE_HANDLER if this is not the service handler, else a
+ *         `CL_RETVAL_*` code
+ *
+ * @see accept(), listen()
+ */
+int
+ocs::comm::Connection::stop_listen() {
+   if (service_handler_flag != CL_COM_SERVICE_HANDLER) {
+      return CL_RETVAL_NOT_SERVICE_HANDLER;
+   }
+   switch (framework_type) {
+      case CL_CT_TCP:
+      case CL_CT_SSL_TLS: {
+         return ocs::comm::TcpConnection::stop_listen(*this);
+      }
+      case CL_CT_UNDEFINED: {
+         break;
+      }
+   }
+   return CL_RETVAL_UNDEFINED_FRAMEWORK;
 }

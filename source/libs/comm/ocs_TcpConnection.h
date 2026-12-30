@@ -258,7 +258,7 @@ namespace ocs::comm {
        *         fails; #CL_RETVAL_UNKNOWN for an unexpected sub state. An error after the socket was created
        *         closes it
        *
-       * @see `cl_com_open_connection()`
+       * @see ocs::comm::Connection::open()
        */
       [[nodiscard]] int open(Connection &connection, int timeout);
 

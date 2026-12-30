@@ -170,35 +170,10 @@ int cl_com_create_message(cl_com_message_t **message);
 
 int cl_com_free_message(cl_com_message_t **message);
 
-int cl_com_open_connection(ocs::comm::Connection *connection,
-                           int timeout,
-                           cl_com_endpoint_t *remote_endpoint,
-                           cl_com_endpoint_t *local_endpoint);    /* CR check */
-
 int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle);
 
 void ocs_comm_discard_parked_connections(cl_com_handle_t *handle);
 
-/** @name Only valid on a service connection
- *
- * These need a connection that went through
- * #cl_com_connection_request_handler_setup - the listening socket, not a
- * connection to a peer.
- * @{
- */
-
-/* setup service */
-int cl_com_connection_request_handler_setup(ocs::comm::Connection *connection,
-                                            cl_com_endpoint_t *local_endpoint);
-
-/* check for new service connection clients */
-int cl_com_connection_request_handler(ocs::comm::Connection *connection,
-                                      ocs::comm::Connection **new_connection);
-
-/* cleanup service */
-int cl_com_connection_request_handler_cleanup(ocs::comm::Connection *connection);
-
 int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_list,
                                        const ocs::comm::ConnectionList::Lock &connection_list_lock,
                                        ocs::comm::Connection *connection, long timeout, cl_select_method_t select_mode);
-/** @} */

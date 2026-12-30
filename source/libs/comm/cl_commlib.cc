@@ -128,24 +128,6 @@ static int cl_commlib_finish_request_completeness(ocs::comm::Connection *connect
 
 static int cl_commlib_handle_connection_ack_timeouts(ocs::comm::Connection *connection);
 
-static int cl_commlib_send_ack_message(ocs::comm::Connection *connection, cl_com_message_t *message);
-
-static int cl_commlib_send_ccm_message(ocs::comm::Connection *connection);
-
-static int cl_commlib_send_ccrm_message(ocs::comm::Connection *connection);
-
-static int cl_commlib_send_sim_message(ocs::comm::Connection *connection, unsigned long *mid);
-
-static int cl_commlib_send_sirm_message(ocs::comm::Connection *connection,
-                                        cl_com_message_t *message,     /* message id of SIM */
-                                        unsigned long starttime,
-                                        unsigned long runtime,
-                                        unsigned long buffered_read_messages,
-                                        unsigned long buffered_write_messages,
-                                        unsigned long connection_count,
-                                        unsigned long application_status,
-                                        const char *infotext);
-
 static int cl_com_trigger(cl_com_handle_t *handle, int synchron);
 
 /* threads functions */
@@ -1743,9 +1725,9 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       new_con->auto_close_type = CL_CM_AC_UNDEFINED;
       new_con->handler = new_handle;
 
-      return_value = cl_com_connection_request_handler_setup(new_con, new_handle->local.get());
+      return_value = new_con->listen(new_handle->local.get());
       if (return_value != CL_RETVAL_OK) {
-         cl_com_connection_request_handler_cleanup(new_con);
+         new_con->stop_listen();
          ocs::comm::Connection::destroy(&new_con);
          pthread_mutex_destroy(&new_handle->connection_list_mutex);
          pthread_mutex_destroy(&new_handle->messages_ready_mutex);
@@ -1887,7 +1869,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          ocs_comm_discard_parked_connections(new_handle);
       }
       if (new_handle->service_handler != nullptr) {
-         cl_com_connection_request_handler_cleanup(new_handle->service_handler);
+         new_handle->service_handler->stop_listen();
          ocs::comm::Connection::destroy(&(new_handle->service_handler));
       }
       pthread_mutex_destroy(&new_handle->connection_list_mutex);
@@ -2159,7 +2141,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
              */
             if (connection->connection_state == CL_CONNECTED &&
                 connection->connection_sub_state == CL_COM_WORK) {
-               cl_commlib_send_ccm_message(connection);
+               connection->send_ccm_message();
                trigger_write = true;
                connection->connection_sub_state = CL_COM_SENDING_CCM;
             }
@@ -2402,7 +2384,9 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
 
       /* shutdown of service */
       if (handle->service_provider) {
-         cl_com_connection_request_handler_cleanup(handle->service_handler);
+         if (handle->service_handler != nullptr) {
+            handle->service_handler->stop_listen();
+         }
          ocs::comm::Connection::destroy(&(handle->service_handler));
       }
 
@@ -3350,7 +3334,7 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
              (connection->fd_ready_for_write == CL_COM_DATA_READY &&
               connection->data_write_flag == CL_COM_DATA_READY)) {
 
-            return_value = cl_com_open_connection(connection, handle->open_connection_timeout, nullptr, nullptr);
+            return_value = connection->open(handle->open_connection_timeout, nullptr, nullptr);
 
             if (return_value != CL_RETVAL_OK) {
                if (ignore_timeouts || return_value != CL_RETVAL_UNCOMPLETE_WRITE) {
@@ -3567,7 +3551,7 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
 
       /* new connection requests */
       ocs::comm::Connection *new_con = nullptr;
-      cl_com_connection_request_handler(handle->service_handler, &new_con);
+      handle->service_handler->accept(&new_con);
 
       if (new_con != nullptr) {
          handle->statistic->new_connections = handle->statistic->new_connections + 1;
@@ -4027,7 +4011,7 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
       if (message->message_state == CL_MS_READY) {
          /* send acknowledge for CL_MIH_MAT_ACK type (application removed message from buffer) */
          if (message->message_mat == CL_MIH_MAT_ACK) {
-            cl_commlib_send_ack_message(connection, message);
+            connection->send_ack_message(message);
          }
       }
 #endif /* CL_DO_SEND_ACK_AT_COMMLIB_LAYER */
@@ -4081,17 +4065,16 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
                   run_time = (unsigned long) now.tv_sec - handle->start_time.tv_sec;
 
 
-                  cl_commlib_send_sirm_message(connection,
-                                               message,
-                                               (unsigned long) handle->start_time.tv_sec,
-                                               run_time,
-                                               handle->statistic->unread_message_count,
-                                               handle->statistic->unsend_message_count,
-                                               handle->statistic->nr_of_connections,
-                                               handle->statistic->application_status,
-                                               application_info);
+                  connection->send_sirm_message(message,
+                                                (unsigned long) handle->start_time.tv_sec,
+                                                run_time,
+                                                handle->statistic->unread_message_count,
+                                                handle->statistic->unsend_message_count,
+                                                handle->statistic->nr_of_connections,
+                                                handle->statistic->application_status,
+                                                application_info);
                } else {
-                  cl_commlib_send_sirm_message(connection, message, 0, 0, 0, 0, 0, 0, "get status info error");
+                  connection->send_sirm_message(message, 0, 0, 0, 0, 0, 0, "get status info error");
                }
                cl_com_free_message(&message);
                return CL_RETVAL_OK;
@@ -4340,7 +4323,7 @@ static int cl_commlib_handle_connection_ack_timeouts(ocs::comm::Connection *conn
       if (connection->check_endpoint_flag && connection->check_endpoint_mid == 0) {
          if (connection->connection_state == CL_CONNECTED &&
              connection->connection_sub_state != CL_COM_DONE) {
-            cl_commlib_send_sim_message(connection, &(connection->check_endpoint_mid));
+            connection->send_sim_message(&(connection->check_endpoint_mid));
             DPRINTF_LAYER(COMMD_LAYER, "check connection availability by sending sim to connection: \"%s/%s/%d\"",
                           connection->remote->comp_host.c_str(), connection->remote->comp_name.c_str(),
                           (int) connection->remote->comp_id);
@@ -4482,7 +4465,7 @@ static int cl_commlib_check_connection_count(cl_com_handle_t *handle) {
 
             /* close connection ( if found ) */
             if (oldest_connection != nullptr) {
-               cl_commlib_send_ccm_message(oldest_connection);
+               oldest_connection->send_ccm_message();
                oldest_connection->connection_sub_state = CL_COM_SENDING_CCM;
                handle->max_connection_count_found_connection_to_close = true;
                DPRINTF_LAYER(COMMD_LAYER, "closing connection to host: %s",
@@ -5542,7 +5525,7 @@ ocs_commlib_acknowledge_received(cl_com_handle_t *handle, ocs::comm::Connection 
 #ifndef CL_DO_SEND_ACK_AT_COMMLIB_LAYER
       /* send acknowledge for CL_MIH_MAT_ACK type (application removed message from buffer) */
       if (message->message_mat == CL_MIH_MAT_ACK) {
-         cl_commlib_send_ack_message(connection, message);
+         connection->send_ack_message(message);
          message_sent = true;
       }
 #endif /* CL_DO_SEND_ACK_AT_COMMLIB_LAYER */
@@ -5907,24 +5890,24 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
 }
 
 /**
- * @brief Queue a protocol message (AM, CCM, SIM, SIRM, CCRM) on a connection
+ * @brief Queue a protocol message (AM, CCM, SIM, SIRM, CCRM) on this connection
  *
  * The send message list of the connection is locked here.
  *
- * @param connection the connection
  * @param payload the text of the message; taken over; empty if its writer could not format it
  * @param df the data format of the message, e.g. #CL_MIH_DF_AM
  * @param mid receives the id of the message, may be nullptr
  * @return #CL_RETVAL_OK on success, #CL_RETVAL_UNKNOWN for an empty payload, else a `CL_RETVAL_*` code; nothing is
  *         queued then
  */
-static int cl_commlib_send_protocol_message(ocs::comm::Connection *connection, ocs::ByteBuffer &&payload,
-                                            const cl_xml_mih_data_format_t df, unsigned long *mid) {
+int
+ocs::comm::Connection::send_protocol_message(ocs::ByteBuffer &&payload, const cl_xml_mih_data_format_t df,
+                                             unsigned long *mid) {
    if (payload.empty()) {
       return CL_RETVAL_UNKNOWN;
    }
    cl_com_message_t *protocol_message = nullptr;
-   int ret_val = cl_com_setup_message(&protocol_message, connection, std::move(payload), CL_MIH_MAT_NAK, 0, 0);
+   int ret_val = cl_com_setup_message(&protocol_message, this, std::move(payload), CL_MIH_MAT_NAK, 0, 0);
    if (ret_val != CL_RETVAL_OK) {
       return ret_val;
    }
@@ -5932,7 +5915,7 @@ static int cl_commlib_send_protocol_message(ocs::comm::Connection *connection, o
    if (mid != nullptr) {
       *mid = protocol_message->message_id;
    }
-   cl_message_list_append_send_locking(connection, protocol_message);
+   cl_message_list_append_send_locking(this, protocol_message);
    return CL_RETVAL_OK;
 }
 
@@ -5941,12 +5924,12 @@ static int cl_commlib_send_protocol_message(ocs::comm::Connection *connection, o
  *
  * The connection list is locked by the caller.
  *
- * @param connection the connection the message came in on
  * @param message the message to acknowledge
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-static int cl_commlib_send_ack_message(ocs::comm::Connection *connection, cl_com_message_t *message) {
-   if (connection == nullptr || message == nullptr) {
+int
+ocs::comm::Connection::send_ack_message(const cl_com_message_t *message) {
+   if (message == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
@@ -5954,7 +5937,7 @@ static int cl_commlib_send_ack_message(ocs::comm::Connection *connection, cl_com
    ack.mid = message->message_id;
    auto payload = ack.format();
    DPRINTF_LAYER(COMMD_LAYER, "sending ack for message= %d", (int) message->message_id);
-   return cl_commlib_send_protocol_message(connection, std::move(payload), CL_MIH_DF_AM, nullptr);
+   return send_protocol_message(std::move(payload), CL_MIH_DF_AM, nullptr);
 }
 
 /**
@@ -5962,17 +5945,13 @@ static int cl_commlib_send_ack_message(ocs::comm::Connection *connection, cl_com
  *
  * The connection list is locked by the caller.
  *
- * @param connection the connection
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-static int cl_commlib_send_ccm_message(ocs::comm::Connection *connection) {
-   if (connection == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
+int
+ocs::comm::Connection::send_ccm_message() {
    auto payload = ocs::comm::CloseRequest{}.format();
    DPRINTF_LAYER(COMMD_LAYER, "sending connection close message");
-   return cl_commlib_send_protocol_message(connection, std::move(payload), CL_MIH_DF_CCM, nullptr);
+   return send_protocol_message(std::move(payload), CL_MIH_DF_CCM, nullptr);
 }
 
 /**
@@ -5980,18 +5959,14 @@ static int cl_commlib_send_ccm_message(ocs::comm::Connection *connection) {
  *
  * The connection list is locked by the caller.
  *
- * @param connection the connection
  * @param mid receives the id of the message, to match the answer; may be nullptr
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-static int cl_commlib_send_sim_message(ocs::comm::Connection *connection, unsigned long *mid) {
-   if (connection == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
+int
+ocs::comm::Connection::send_sim_message(unsigned long *mid) {
    auto payload = ocs::comm::StatusInfoRequest{}.format();
    DPRINTF_LAYER(COMMD_LAYER, "sending information message (SIM)");
-   return cl_commlib_send_protocol_message(connection, std::move(payload), CL_MIH_DF_SIM, mid);
+   return send_protocol_message(std::move(payload), CL_MIH_DF_SIM, mid);
 }
 
 /**
@@ -5999,7 +5974,6 @@ static int cl_commlib_send_sim_message(ocs::comm::Connection *connection, unsign
  *
  * The connection list is locked by the caller.
  *
- * @param connection the connection the SIM came in on
  * @param message the SIM
  * @param starttime when this component started
  * @param runtime how long it has been running
@@ -6010,16 +5984,13 @@ static int cl_commlib_send_sim_message(ocs::comm::Connection *connection, unsign
  * @param infotext text the application reports
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-static int cl_commlib_send_sirm_message(ocs::comm::Connection *connection,
-                                        cl_com_message_t *message,
-                                        const unsigned long starttime,
-                                        const unsigned long runtime,
-                                        const unsigned long buffered_read_messages,
-                                        const unsigned long buffered_write_messages,
-                                        const unsigned long connection_count,
-                                        const unsigned long application_status,
-                                        const char *infotext) {
-   if (connection == nullptr || message == nullptr || infotext == nullptr) {
+int
+ocs::comm::Connection::send_sirm_message(const cl_com_message_t *message, const unsigned long starttime,
+                                         const unsigned long runtime, const unsigned long buffered_read_messages,
+                                         const unsigned long buffered_write_messages,
+                                         const unsigned long connection_count, const unsigned long application_status,
+                                         const char *infotext) {
+   if (message == nullptr || infotext == nullptr) {
       return CL_RETVAL_PARAMS;
    }
 
@@ -6040,7 +6011,7 @@ static int cl_commlib_send_sirm_message(ocs::comm::Connection *connection,
    }
 
    DPRINTF_LAYER(COMMD_LAYER, "sending SIRM for message= %d", (int) message->message_id);
-   return cl_commlib_send_protocol_message(connection, std::move(payload), CL_MIH_DF_SIRM, nullptr);
+   return send_protocol_message(std::move(payload), CL_MIH_DF_SIRM, nullptr);
 }
 
 /**
@@ -6048,17 +6019,13 @@ static int cl_commlib_send_sirm_message(ocs::comm::Connection *connection,
  *
  * The connection list is locked by the caller.
  *
- * @param connection the connection
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-static int cl_commlib_send_ccrm_message(ocs::comm::Connection *connection) {
-   if (connection == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
+int
+ocs::comm::Connection::send_ccrm_message() {
    auto payload = ocs::comm::CloseResponse{}.format();
    DPRINTF_LAYER(COMMD_LAYER, "sending connection close response message (CCRM)");
-   return cl_commlib_send_protocol_message(connection, std::move(payload), CL_MIH_DF_CCRM, nullptr);
+   return send_protocol_message(std::move(payload), CL_MIH_DF_CCRM, nullptr);
 }
 
 
@@ -6278,9 +6245,9 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
       connection = found;
 
       /*
-       * Normally once a connection was openend with cl_com_open_connection() the connection
+       * Normally once a connection was opened with ocs::comm::Connection::open() the connection
        * is not opened again with cl_commlib_open_connection(). This is not typical and might
-       * be caused by a programming error. Therfore we log an error here ...
+       * be caused by a programming error. Therefore we log an error here ...
        */
       DPRINTF_LAYER(COMMD_LAYER, "connection state: %s", cl_com_get_connection_state(connection));
       DPRINTF_LAYER(COMMD_LAYER, "connection sub state: %s", cl_com_get_connection_sub_state(connection));
@@ -6388,10 +6355,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
    local_endpoint = cl_com_dup_endpoint(handle->local.get());
    remote_endpoint = cl_com_create_endpoint(unique_hostname.c_str(), component_name, component_id, &in_addr);
 
-   ret_val = cl_com_open_connection(new_con,
-                                    handle->open_connection_timeout,
-                                    remote_endpoint,
-                                    local_endpoint);
+   ret_val = new_con->open(handle->open_connection_timeout, remote_endpoint, local_endpoint);
 
    cl_com_free_endpoint(&remote_endpoint);
    cl_com_free_endpoint(&local_endpoint);
@@ -6525,7 +6489,7 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, const char *un_resolved
       if (connection->data_flow_type == CL_CM_CT_MESSAGE) {
          if (connection->connection_state == CL_CONNECTED &&
              connection->connection_sub_state == CL_COM_WORK) {
-            cl_commlib_send_ccm_message(connection);
+            connection->send_ccm_message();
             trigger_write = true;
             connection->connection_sub_state = CL_COM_SENDING_CCM;
             DPRINTF_LAYER(COMMD_LAYER, "closing connection to host: %s", connection->remote->comp_host.c_str());
@@ -7064,7 +7028,7 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
                     connection->remote->comp_name.c_str(), (int) connection->remote->comp_id);
 
       /* create sim message, add it to send message list, set mid */
-      return_value = cl_commlib_send_sim_message(connection, mid);
+      return_value = connection->send_sim_message(mid);
       if (return_value != CL_RETVAL_OK) {
          return return_value;
       }
@@ -7665,7 +7629,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
             case CL_OPENING: {
                /* trigger connect */
                if (connection->data_read_flag == CL_COM_DATA_READY) {
-                  return_value = cl_com_open_connection(connection, handle->open_connection_timeout, nullptr, nullptr);
+                  return_value = connection->open(handle->open_connection_timeout, nullptr, nullptr);
                   if (return_value != CL_RETVAL_OK && return_value != CL_RETVAL_UNCOMPLETE_WRITE) {
                      DPRINTF_LAYER(COMMD_LAYER, "could not open connection: %s", cl_get_error_text(return_value));
                      connection->connection_state = CL_CLOSING;
@@ -7861,7 +7825,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
 
          /* we have a new connection request */
          ocs::comm::Connection *new_con = nullptr;
-         cl_com_connection_request_handler(handle->service_handler, &new_con);
+         handle->service_handler->accept(&new_con);
          if (new_con != nullptr) {
             /* got new connection request */
             new_con->handler = handle->service_handler->handler;
@@ -7954,7 +7918,7 @@ static int cl_com_handle_ccm_process(ocs::comm::Connection *connection) {
           connection->received_message_list->size() == 0) {
          DPRINTF_LAYER(COMMD_LAYER, "no message holds up the close - sending ccrm ...");
          connection->connection_sub_state = CL_COM_SENDING_CCRM;
-         return cl_commlib_send_ccrm_message(connection);
+         return connection->send_ccrm_message();
       } else {
          DPRINTF_LAYER(COMMD_LAYER, "waiting for empty message buffers before sending CCRM message ...");
          DPRINTF_LAYER(COMMD_LAYER, "receive buffer: %d", (int) connection->received_message_list->size());
@@ -8045,8 +8009,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
                      /* trigger connect */
                      if (connection->fd_ready_for_write == CL_COM_DATA_READY &&
                          connection->data_write_flag == CL_COM_DATA_READY) {
-                        return_value = cl_com_open_connection(connection, handle->open_connection_timeout, nullptr,
-                                                              nullptr);
+                        return_value = connection->open(handle->open_connection_timeout, nullptr, nullptr);
                         if (return_value != CL_RETVAL_OK) {
                            if (return_value != CL_RETVAL_UNCOMPLETE_WRITE) {
                               DPRINTF_LAYER(COMMD_LAYER, "could not open connection: %s",

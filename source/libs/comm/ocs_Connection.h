@@ -169,6 +169,38 @@ namespace ocs::comm {
       int get_connect_port(int *port) const;
       int set_connect_port(int port);
       /** @} */
+
+      /** @name Client side: opening the connection to a service
+       * @{ */
+      int open(int timeout, cl_com_endpoint_t *remote_endpoint, cl_com_endpoint_t *local_endpoint);
+      /** @} */
+
+      /** @name Service side, only valid on the listening connection
+       *
+       * listen() makes this connection the service handler, accept() takes the connection requests queueing on
+       * it, stop_listen() shuts the service down.
+       * @{ */
+      int listen(cl_com_endpoint_t *local_endpoint);
+      int accept(Connection **new_connection);
+      int stop_listen();
+      /** @} */
+
+      /** @name Protocol messages queued on the send message list, defined in cl_commlib.cc
+       *
+       * They go through the send message list helpers of cl_commlib.cc, which the dtrace probes in
+       * `source/scripts/dtrace/monitor.d` hook by name.
+       * @{ */
+      int send_ack_message(const cl_com_message_t *message);
+      int send_ccm_message();
+      int send_ccrm_message();
+      int send_sim_message(unsigned long *mid);
+      int send_sirm_message(const cl_com_message_t *message, unsigned long starttime, unsigned long runtime,
+                            unsigned long buffered_read_messages, unsigned long buffered_write_messages,
+                            unsigned long connection_count, unsigned long application_status, const char *infotext);
+      /** @} */
+
+   private:
+      int send_protocol_message(ocs::ByteBuffer &&payload, cl_xml_mih_data_format_t df, unsigned long *mid);
    };
 
 } // namespace ocs::comm
