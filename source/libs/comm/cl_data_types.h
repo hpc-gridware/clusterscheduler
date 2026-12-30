@@ -486,7 +486,9 @@ typedef enum cl_debug_client_def {
  * cl_com_handle_t::debug_client_setup; a stand-alone one is released with `cl_com_free_debug_client_setup()`.
  */
 struct cl_debug_client_setup_t {
-   cl_debug_client_t dc_mode{CL_DEBUG_CLIENT_OFF};   ///< How much to send
+   /// How much to send; written by the commlib threads when a debug client comes or goes, read by application
+   /// threads without a lock (CS-3791)
+   std::atomic<cl_debug_client_t> dc_mode{CL_DEBUG_CLIENT_OFF};
    bool dc_dump_flag{false};       ///< Include the message payload, not just the headers
    int dc_app_log_level{0};        ///< Application log level to forward
    ocs::comm::StringList dc_debug_list;   ///< Queue of lines waiting to go to the debug client

@@ -47,14 +47,15 @@
  */
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdio>
 #include <csignal>
 #include <cstring>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <thread>
-#include <iterator>
 #include <utility>
 #include <vector>
 
@@ -692,6 +693,65 @@ test_concurrent_senders() {
 }
 
 /**
+ * @brief The debug client mode changes in a commlib thread while an application thread reads it (CS-3791)
+ *
+ * The test switches the server's debug client mode to CL_DEBUG_CLIENT_ALL. An application thread keeps calling
+ * cl_com_application_debug(), which reads the mode without a lock and queues a line while it is on. The service
+ * thread of the server finds the queued lines but no debug client and switches the mode back off - a write from a
+ * commlib thread while the application thread reads. Before CS-3791 the mode was a plain enum and ThreadSanitizer
+ * reported the race; the checks here make sure the scenario really ran (the commlib thread did switch the mode
+ * off each round, the reader saw it on and off).
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_debug_mode_race() {
+   constexpr int ROUNDS = 3;
+   constexpr int WAIT_SECONDS = 10;
+   std::atomic<bool> stop{false};
+   std::atomic<unsigned> queued{0};
+   std::atomic<unsigned> refused{0};
+   /** @brief Reader: call cl_com_application_debug() until told to stop, count queued and refused lines */
+   std::thread reader([&stop, &queued, &refused]() {
+      while (!stop.load()) {
+         if (cl_com_application_debug(server, "LOOPBACK-08") == CL_RETVAL_OK) {
+            ++queued;
+         } else {
+            ++refused;
+         }
+      }
+   });
+
+   int switched_off = 0;
+   for (int round = 0; round < ROUNDS; ++round) {
+      server->debug_client_setup->dc_mode = CL_DEBUG_CLIENT_ALL;
+      struct timeval start{};
+      gettimeofday(&start, nullptr);
+      while (server->debug_client_setup->dc_mode != CL_DEBUG_CLIENT_OFF) {
+         struct timeval now{};
+         gettimeofday(&now, nullptr);
+         if (now.tv_sec - start.tv_sec > WAIT_SECONDS) {
+            break;
+         }
+         std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
+      if (server->debug_client_setup->dc_mode == CL_DEBUG_CLIENT_OFF) {
+         ++switched_off;
+      } else {
+         printf("   round %d: the service thread did not switch the debug mode off\n", round);
+      }
+   }
+   stop = true;
+   reader.join();
+   server->debug_client_setup->dc_mode = CL_DEBUG_CLIENT_OFF;
+
+   CHECK(70, "each time the mode is switched on, the service thread switches it off again (no debug client)",
+         switched_off == ROUNDS);
+   CHECK(71, "the reader queued lines while the mode was on and was refused while it was off",
+         queued > 0 && refused > 0);
+}
+
+/**
  * @brief Shut the handles of the test down and clean the commlib up, if it is set up
  *
  * Without threads a handle only moves when it is triggered, and closing a connection blocks until the peer answers
@@ -833,6 +893,15 @@ ocs_test_scenarios(const cl_thread_mode_t mode) {
            "receive at the server while they send", "join the threads"},
           "every send is acknowledged, all 200 messages arrive exactly, and each sender's messages arrive in order",
           {}, {60, 61, 62}, test_concurrent_senders});
+      scenarios.push_back(
+         {"LOOPBACK-08", "debug client mode changed by a commlib thread while read (CS-3791)",
+          "the service thread switches the debug client mode off while an application thread reads it in "
+          "cl_com_application_debug(); run under ThreadSanitizer this shows the mode is accessed atomically",
+          {"start a thread that calls cl_com_application_debug() in a loop",
+           "switch the server's debug client mode on three times and wait until the service thread, finding no "
+           "debug client, switches it off", "stop and join the thread"},
+          "the mode is switched off each round, the reader saw it on and off; no ThreadSanitizer report",
+          {}, {70, 71}, test_debug_mode_race});
    }
    for (ocs::module_test::Scenario &scenario : scenarios) {
       scenario.id += suffix;
