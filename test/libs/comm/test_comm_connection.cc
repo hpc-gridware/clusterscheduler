@@ -424,8 +424,8 @@ namespace {
       for (ocs::comm::Connection *const connection : handle->connection_list->connections(lock)) {
          if (predicate(connection)) {
             view.found = true;
-            view.state = cl_com_get_connection_state(connection);
-            view.sub_state = cl_com_get_connection_sub_state(connection);
+            view.state = connection->state_name();
+            view.sub_state = connection->sub_state_name();
             if (connection->get_fd(&view.fd) != CL_RETVAL_OK) {
                view.fd = -1;
             }
@@ -530,7 +530,7 @@ namespace {
                       const cl_service_handler_t service, const cl_data_ready_flag_t write_flag,
                       const cl_data_ready_flag_t read_flag, const cl_connection_state_t state,
                       const cl_connection_sub_state_type sub_state, const cl_xml_connection_type_t flow) {
-      // direct field access: the getters take the connection, the fields have no setters
+      // direct field access: the fields have no setters
       connection.framework_type = framework;
       connection.connection_type = type;
       connection.service_handler_flag = service;
@@ -1750,9 +1750,9 @@ test_name_tables() {
       {static_cast<cl_framework_t>(3), "unexpected framework type"}};
    for (const auto &[value, name] : frameworks) {
       set(value, CL_COM_SEND, CL_COM_CONNECTION, CL_COM_DATA_READY, CL_CONNECTED, CL_COM_WORK, CL_CM_CT_MESSAGE);
-      framework_ok = expect("cl_com_get_framework_type", cl_com_get_framework_type(&connection), name) && framework_ok;
+      framework_ok = expect("framework_type_name", connection.framework_type_name(), name) && framework_ok;
    }
-   CHECK(401, "CONN-04a: cl_com_get_framework_type() names every framework type", framework_ok);
+   CHECK(401, "CONN-04a: framework_type_name() names every framework type", framework_ok);
 
    bool type_ok = true;
    const std::pair<cl_connection_t, const char *> types[] = {
@@ -1760,9 +1760,9 @@ test_name_tables() {
       {CL_COM_UNDEFINED, "CL_COM_UNDEFINED"}, {static_cast<cl_connection_t>(0), "unknown"}};
    for (const auto &[value, name] : types) {
       set(CL_CT_TCP, value, CL_COM_CONNECTION, CL_COM_DATA_READY, CL_CONNECTED, CL_COM_WORK, CL_CM_CT_MESSAGE);
-      type_ok = expect("cl_com_get_connection_type", cl_com_get_connection_type(&connection), name) && type_ok;
+      type_ok = expect("connection_type_name", connection.connection_type_name(), name) && type_ok;
    }
-   CHECK(402, "CONN-04b: cl_com_get_connection_type() names every connection type", type_ok);
+   CHECK(402, "CONN-04b: connection_type_name() names every connection type", type_ok);
 
    bool service_ok = true;
    const std::pair<cl_service_handler_t, const char *> services[] = {
@@ -1770,10 +1770,10 @@ test_name_tables() {
       {CL_COM_SERVICE_UNDEFINED, "CL_COM_SERVICE_UNDEFINED"}, {static_cast<cl_service_handler_t>(0), "unknown"}};
    for (const auto &[value, name] : services) {
       set(CL_CT_TCP, CL_COM_SEND, value, CL_COM_DATA_READY, CL_CONNECTED, CL_COM_WORK, CL_CM_CT_MESSAGE);
-      service_ok = expect("cl_com_get_service_handler_flag", cl_com_get_service_handler_flag(&connection), name) &&
+      service_ok = expect("service_handler_flag_name", connection.service_handler_flag_name(), name) &&
                    service_ok;
    }
-   CHECK(403, "CONN-04c: cl_com_get_service_handler_flag() names every service handler flag", service_ok);
+   CHECK(403, "CONN-04c: service_handler_flag_name() names every service handler flag", service_ok);
 
    bool flags_ok = true;
    const std::pair<cl_data_ready_flag_t, const char *> flags[] = {
@@ -1781,10 +1781,10 @@ test_name_tables() {
       {static_cast<cl_data_ready_flag_t>(0), "unknown"}};
    for (const auto &[value, name] : flags) {
       set(CL_CT_TCP, CL_COM_SEND, CL_COM_CONNECTION, value, CL_CONNECTED, CL_COM_WORK, CL_CM_CT_MESSAGE);
-      flags_ok = expect("cl_com_get_data_write_flag", cl_com_get_data_write_flag(&connection), name) && flags_ok;
-      flags_ok = expect("cl_com_get_data_read_flag", cl_com_get_data_read_flag(&connection), name) && flags_ok;
+      flags_ok = expect("data_write_flag_name", connection.data_write_flag_name(), name) && flags_ok;
+      flags_ok = expect("data_read_flag_name", connection.data_read_flag_name(), name) && flags_ok;
    }
-   CHECK(404, "CONN-04d: cl_com_get_data_write_flag() and cl_com_get_data_read_flag() name every data flag", flags_ok);
+   CHECK(404, "CONN-04d: data_write_flag_name() and data_read_flag_name() name every data flag", flags_ok);
 
    const std::pair<cl_connection_state_t, const char *> states[] = {
       {CL_DISCONNECTED, "CL_DISCONNECTED"}, {CL_OPENING, "CL_OPENING"}, {CL_ACCEPTING, "CL_ACCEPTING"},
@@ -1793,9 +1793,9 @@ test_name_tables() {
    bool state_ok = true;
    for (const auto &[value, name] : states) {
       set(CL_CT_TCP, CL_COM_SEND, CL_COM_CONNECTION, CL_COM_DATA_READY, value, CL_COM_WORK, CL_CM_CT_MESSAGE);
-      state_ok = expect("cl_com_get_connection_state", cl_com_get_connection_state(&connection), name) && state_ok;
+      state_ok = expect("state_name", connection.state_name(), name) && state_ok;
    }
-   CHECK(405, "CONN-04e: cl_com_get_connection_state() names every state", state_ok);
+   CHECK(405, "CONN-04e: state_name() names every state", state_ok);
 
    const SubStateName sub_states[] = {
       {CL_COM_SUB_STATE_UNDEFINED, "CL_COM_SUB_STATE_UNDEFINED", CL_DISCONNECTED},
@@ -1829,13 +1829,13 @@ test_name_tables() {
       for (const SubStateName &entry : sub_states) {
          set(CL_CT_TCP, CL_COM_SEND, CL_COM_CONNECTION, CL_COM_DATA_READY, state, entry.sub_state, CL_CM_CT_MESSAGE);
          const char *expected = entry.state == state ? entry.name : "UNEXPECTED CONNECTION SUB STATE";
-         if (!expect("cl_com_get_connection_sub_state", cl_com_get_connection_sub_state(&connection), expected)) {
+         if (!expect("sub_state_name", connection.sub_state_name(), expected)) {
             printf("   in state %s\n", state_name);
             sub_state_ok = false;
          }
       }
    }
-   CHECK(406, "CONN-04f: cl_com_get_connection_sub_state() names a sub state only within its state",
+   CHECK(406, "CONN-04f: sub_state_name() names a sub state only within its state",
          sub_state_ok);
 
    bool flow_ok = true;
@@ -1843,21 +1843,11 @@ test_name_tables() {
       {CL_CM_CT_STREAM, "CL_COM_STREAM"}, {CL_CM_CT_MESSAGE, "CL_COM_MESSAGE"}, {CL_CM_CT_UNDEFINED, "unknown"}};
    for (const auto &[value, name] : flows) {
       set(CL_CT_TCP, CL_COM_SEND, CL_COM_CONNECTION, CL_COM_DATA_READY, CL_CONNECTED, CL_COM_WORK, value);
-      flow_ok = expect("cl_com_get_data_flow_type", cl_com_get_data_flow_type(&connection), name) && flow_ok;
+      flow_ok = expect("data_flow_type_name", connection.data_flow_type_name(), name) && flow_ok;
    }
-   CHECK(407, "CONN-04g: current behaviour: cl_com_get_data_flow_type() names the flow types CL_COM_STREAM and "
+   CHECK(407, "CONN-04g: current behaviour: data_flow_type_name() names the flow types CL_COM_STREAM and "
               "CL_COM_MESSAGE, not by their enum names",
          flow_ok);
-
-   const bool null_ok = expect("framework", cl_com_get_framework_type(nullptr), "nullptr") &&
-                        expect("type", cl_com_get_connection_type(nullptr), "nullptr") &&
-                        expect("service", cl_com_get_service_handler_flag(nullptr), "nullptr") &&
-                        expect("write flag", cl_com_get_data_write_flag(nullptr), "nullptr") &&
-                        expect("read flag", cl_com_get_data_read_flag(nullptr), "nullptr") &&
-                        expect("state", cl_com_get_connection_state(nullptr), "nullptr") &&
-                        expect("sub state", cl_com_get_connection_sub_state(nullptr), "nullptr") &&
-                        expect("flow", cl_com_get_data_flow_type(nullptr), "nullptr");
-   CHECK(408, "CONN-04h: every getter names a missing connection \"nullptr\"", null_ok);
 }
 
 /**
@@ -2592,9 +2582,9 @@ main(int argc, char *argv[]) {
        {}, {301, 302, 303}, test_client_cm},
       {"CONN-04", "name tables",
        "the names the eight getters of a connection give each value of their enums",
-       {"set the enum fields of a connection to each value", "call the getters, also with nullptr"},
+       {"set the enum fields of a connection to each value", "call the getters"},
        "every name is the expected one, a sub state outside its state is UNEXPECTED CONNECTION SUB STATE",
-       {}, {401, 402, 403, 404, 405, 406, 407, 408}, test_name_tables},
+       {}, {401, 402, 403, 404, 405, 406, 407}, test_name_tables},
       {"CONN-05", "frames of a client",
        "the GMSH of a message announces exactly the MIH bytes sent; MIH and AM are literal",
        {"connect a client handle to a plain socket that admits it", "send messages with each ack type, the largest "

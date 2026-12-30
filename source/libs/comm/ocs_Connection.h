@@ -171,6 +171,26 @@ namespace ocs::comm {
       int set_connect_port(int port);
       /** @} */
 
+      /** @name Turning the enum fields into names
+       *
+       * One per enum field. Their only callers are the diagnostic output - log lines, `qping -info` and the debug
+       * client - which is why they all return a static string rather than filling a buffer.
+       * @{ */
+      [[nodiscard]] const char *framework_type_name() const;         ///< Name of the transport
+      [[nodiscard]] const char *connection_type_name() const;        ///< Name of the direction
+      [[nodiscard]] const char *service_handler_flag_name() const;   ///< Whether it is the listening socket
+      [[nodiscard]] const char *data_write_flag_name() const;        ///< Whether there is data to write
+      [[nodiscard]] const char *data_read_flag_name() const;         ///< Whether there is data to read
+      [[nodiscard]] const char *state_name() const;                  ///< Name of the state
+      [[nodiscard]] const char *sub_state_name() const;              ///< Name of the sub state within the state
+      [[nodiscard]] const char *data_flow_type_name() const;         ///< Stream or message oriented
+      /** @} */
+
+      /** @name Debug clients
+       * @{ */
+      int add_debug_message(const char *message, cl_com_message_t *ms) const;
+      /** @} */
+
       /** @name Client side: opening the connection to a service
        * @{ */
       int open(int timeout, cl_com_endpoint_t *remote_endpoint, cl_com_endpoint_t *local_endpoint);

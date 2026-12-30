@@ -130,31 +130,12 @@ int cl_com_compare_endpoints(const ocs::comm::EndpointKey &endpoint1, const ocs:
 void cl_com_dump_endpoint(cl_com_endpoint_t *endpoint, const char *text);
 
 /* debug client functions */
-int cl_com_add_debug_message(ocs::comm::Connection *connection, const char *message, cl_com_message_t *ms);
-
 int cl_com_create_debug_client_setup(cl_debug_client_setup_t **new_setup,
                                      cl_debug_client_t dc_mode,
                                      bool dc_dump_flag,
                                      int dc_app_log_level);
 
 int cl_com_free_debug_client_setup(cl_debug_client_setup_t **new_setup);
-
-/** @name Turning a connection's enum fields into names
- *
- * One per enum in #ocs::comm::Connection. Their only caller is the
- * diagnostic output - `qping -info` and the debug client - which is why they
- * all return a static string rather than filling a buffer.
- * @{
- */
-const char *cl_com_get_framework_type(ocs::comm::Connection *connection);        ///< Name of the transport
-const char *cl_com_get_connection_type(ocs::comm::Connection *connection);       ///< Name of the direction
-const char *cl_com_get_service_handler_flag(ocs::comm::Connection *connection);  ///< Whether it is the listening socket
-const char *cl_com_get_data_write_flag(ocs::comm::Connection *connection);       ///< Whether there is data to write
-const char *cl_com_get_data_read_flag(ocs::comm::Connection *connection);        ///< Whether there is data to read
-const char *cl_com_get_connection_state(ocs::comm::Connection *connection);      ///< Name of the state
-const char *cl_com_get_connection_sub_state(ocs::comm::Connection *connection);  ///< Name of the sub state
-const char *cl_com_get_data_flow_type(ocs::comm::Connection *connection);        ///< Stream or message oriented
-/** @} */
 
 
 /* message functions */

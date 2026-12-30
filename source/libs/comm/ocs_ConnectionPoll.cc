@@ -401,7 +401,7 @@ namespace ocs::comm {
                         break;
                      case CL_OPENING:
                         DPRINTF_LAYER(COMMT_LAYER, "connection_sub_state: %s",
-                                      cl_com_get_connection_sub_state(connection));
+                                      connection->sub_state_name());
                         switch (connection->connection_sub_state) {
                            case CL_COM_OPEN_INIT:
                            case CL_COM_OPEN_CONNECT: {
@@ -446,7 +446,7 @@ namespace ocs::comm {
                }
                case CL_CT_UNDEFINED: {
                   DPRINTF_LAYER(COMMT_LAYER, "ignoring unexpected connection type: %s",
-                                cl_com_get_framework_type(connection));
+                                connection->framework_type_name());
                }
             }
          }

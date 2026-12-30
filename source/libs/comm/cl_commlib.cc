@@ -2147,9 +2147,9 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
             }
 
             DPRINTF_LAYER(COMMD_LAYER, "wait for connection removal, current state is %s",
-                          cl_com_get_connection_state(connection));
+                          connection->state_name());
             DPRINTF_LAYER(COMMD_LAYER, "wait for connection removal, current sub state is %s",
-                          cl_com_get_connection_sub_state(connection));
+                          connection->sub_state_name());
          }
       }
       connection_list_lock.unlock();
@@ -3985,7 +3985,7 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
                DPRINTF_LAYER(COMMD_LAYER, "received binary message");
                message->message_state = CL_MS_READY;
 
-               cl_com_add_debug_message(connection, nullptr, message);
+               connection->add_debug_message(nullptr, message);
                /* we have a new message for the read queue */
                new_message_for_queue = true;
                break;
@@ -3993,7 +3993,7 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
                DPRINTF_LAYER(COMMD_LAYER, "received XML message");
                message->message_state = CL_MS_READY;
 
-               cl_com_add_debug_message(connection, nullptr, message);
+               connection->add_debug_message(nullptr, message);
                /* we have a new message for the read queue */
                new_message_for_queue = true;
                break;
@@ -4031,7 +4031,7 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
                if (return_value != CL_RETVAL_OK) {
                   return return_value;
                }
-               cl_com_add_debug_message(connection, nullptr, message);
+               connection->add_debug_message(nullptr, message);
 
                // the SIM carries nothing but its version, it is parsed to check its form
                ocs::comm::StatusInfoRequest sim_message;
@@ -4088,7 +4088,7 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
                if (return_value != CL_RETVAL_OK) {
                   return return_value;
                }
-               cl_com_add_debug_message(connection, nullptr, message);
+               connection->add_debug_message(nullptr, message);
 
                // allocated once and parsed into, it is handed on to the SIM message it answers
                auto sirm_message = std::make_unique<ocs::comm::StatusInfo>();
@@ -4127,7 +4127,7 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
                if (return_value != CL_RETVAL_OK) {
                   return return_value;
                }
-               cl_com_add_debug_message(connection, nullptr, message);
+               connection->add_debug_message(nullptr, message);
 
                ocs::comm::AckMessage ack_message;
                return_value = ack_message.parse(reinterpret_cast<unsigned char *>(message->payload.data()),
@@ -4164,7 +4164,7 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
                if (return_value != CL_RETVAL_OK) {
                   return return_value;
                }
-               cl_com_add_debug_message(connection, nullptr, message);
+               connection->add_debug_message(nullptr, message);
 
                // the CCM carries nothing but its version, it is parsed to check its form
                ocs::comm::CloseRequest ccm_message;
@@ -4202,12 +4202,12 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
                   } else {
                      DPRINTF_LAYER(COMMD_LAYER,
                                    "Protocol Error: Received connection close message (CCM), but connection is not in "
-                                   "expected sub state: %s", cl_com_get_connection_sub_state(connection));
+                                   "expected sub state: %s", connection->sub_state_name());
                   }
                } else {
                   DPRINTF_LAYER(COMMD_LAYER,
                                 "Protocol Error: Received connection close message (CCM), but connection is not in "
-                                "expected state: %s", cl_com_get_connection_state(connection));
+                                "expected state: %s", connection->state_name());
                }
                cl_com_free_message(&message);
                return CL_RETVAL_OK;
@@ -4223,7 +4223,7 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
                if (return_value != CL_RETVAL_OK) {
                   return return_value;
                }
-               cl_com_add_debug_message(connection, nullptr, message);
+               connection->add_debug_message(nullptr, message);
 
                // the CCRM carries nothing but its version, it is parsed to check its form
                ocs::comm::CloseResponse ccrm_message;
@@ -4240,12 +4240,12 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
                   } else {
                      DPRINTF_LAYER(COMMD_LAYER,
                                    "Protocol Error: Received unexpected connection close response message (CCRM). "
-                                   "Connection sub state: %s", cl_com_get_connection_sub_state(connection));
+                                   "Connection sub state: %s", connection->sub_state_name());
                   }
                } else {
                   DPRINTF_LAYER(COMMD_LAYER,
                                 "Protocol Error: Received unexpected connection close response message (CCRM) in "
-                                "connection state: %s", cl_com_get_connection_state(connection));
+                                "connection state: %s", connection->state_name());
                }
 
                cl_com_free_message(&message);
@@ -4257,7 +4257,7 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
                if (return_value == CL_RETVAL_OK) {
                   cl_com_free_message(&message);
                }
-               cl_com_add_debug_message(connection, nullptr, message);
+               connection->add_debug_message(nullptr, message);
 
                break;
             }
@@ -5317,12 +5317,12 @@ static int cl_commlib_handle_connection_write(ocs::comm::Connection *connection)
                                    "to disconnect ...");
                   } else {
                      DPRINTF_LAYER(COMMD_LAYER, "Protocol Error: Unexpected substate for CL_CONNECTED connection: %s",
-                                   cl_com_get_connection_sub_state(connection));
+                                   connection->sub_state_name());
                   }
                } else {
                   DPRINTF_LAYER(COMMD_LAYER,
                                 "Protocol Error: Sent CCM message not in CL_CONNECTED state. Connection state is: %s",
-                                cl_com_get_connection_state(connection));
+                                connection->state_name());
                }
                break;
 
@@ -5338,12 +5338,12 @@ static int cl_commlib_handle_connection_write(ocs::comm::Connection *connection)
                } else {
                   DPRINTF_LAYER(COMMD_LAYER,
                                 "Protocol Error: Sent connection close response message (CCRM) with connection sub "
-                                "state: %s", cl_com_get_connection_sub_state(connection));
+                                "state: %s", connection->sub_state_name());
                }
                if (connection->connection_state != CL_CONNECTED) {
                   DPRINTF_LAYER(COMMD_LAYER,
                                 "Protocol Error: Sent CCRM message not in CL_CONNECTED state. Connection state is: %s",
-                                cl_com_get_connection_state(connection));
+                                connection->state_name());
                }
                break;
 
@@ -5379,7 +5379,7 @@ static int cl_commlib_handle_connection_write(ocs::comm::Connection *connection)
          }
          connection->write_buffer_timeout_time = 0;
          gettimeofday(&message->message_send_time, nullptr);
-         cl_com_add_debug_message(connection, nullptr, message);
+         connection->add_debug_message(nullptr, message);
 
          /* set last transfer time of connection */
          memcpy(&connection->last_transfer_time, &message->message_send_time, sizeof(struct timeval));
@@ -6248,8 +6248,8 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
        * is not opened again with cl_commlib_open_connection(). This is not typical and might
        * be caused by a programming error. Therefore we log an error here ...
        */
-      DPRINTF_LAYER(COMMD_LAYER, "connection state: %s", cl_com_get_connection_state(connection));
-      DPRINTF_LAYER(COMMD_LAYER, "connection sub state: %s", cl_com_get_connection_sub_state(connection));
+      DPRINTF_LAYER(COMMD_LAYER, "connection state: %s", connection->state_name());
+      DPRINTF_LAYER(COMMD_LAYER, "connection sub state: %s", connection->sub_state_name());
 
 
       /*

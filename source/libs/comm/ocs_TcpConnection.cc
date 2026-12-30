@@ -100,7 +100,7 @@ namespace ocs::comm {
          case CL_CT_SSL_TLS:
             break;
          case CL_CT_UNDEFINED: {
-            DPRINTF_LAYER(COMMT_LAYER, "unexpected framework: %s", cl_com_get_framework_type(*connection));
+            DPRINTF_LAYER(COMMT_LAYER, "unexpected framework: %s", (*connection)->framework_type_name());
             ocs::comm::Connection::destroy(connection);
             return CL_RETVAL_WRONG_FRAMEWORK;
          }

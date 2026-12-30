@@ -19,7 +19,8 @@
 /*___INFO__MARK_END_NEW__*/
 
 /** @file
- * @brief Lifecycle, open, listen/accept, transport dispatch and port accessors of ocs::comm::Connection
+ * @brief Lifecycle, open, listen/accept, transport dispatch, port accessors, name getters and debug client line of
+ *        ocs::comm::Connection
  *
  * Moved out of cl_communication.cc (CS-3762).
  */
@@ -37,15 +38,17 @@
 #include <arpa/inet.h>
 
 #include "uti/ocs_Alloc.h"
-#include "uti/ocs_or_null.h"
 #include "uti/sge_rmon_macros.h"
+#include "uti/ocs_string_format.h"
 
 #include "comm/lists/cl_errors.h"
+#include "comm/lists/cl_util.h"
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
 #include "comm/ocs_Connection.h"
 #include "comm/ocs_MessageList.h"
 #include "comm/ocs_TcpConnection.h"
+#include "comm/ocs_XmlTypes.h"
 
 #include "comm/ocs_CommDebug.h"
 
@@ -128,8 +131,6 @@ ocs::comm::Connection::create(Connection **connection) {
  */
 void
 ocs::comm::Connection::dump() const {
-   // the name getters take a non-const connection
-   auto *connection = const_cast<ocs::comm::Connection *>(this);
    if (service_handler_flag != CL_COM_SERVICE_HANDLER ) {
       cl_com_dump_endpoint(local.get(),    "local:    ");
       cl_com_dump_endpoint(remote.get(),   "remote:   ");
@@ -145,14 +146,13 @@ ocs::comm::Connection::dump() const {
       DPRINTF_LAYER(COMMD_LAYER, "handler pointer is set");
    }
 
-   DPRINTF_LAYER(COMMD_LAYER, "framework_type: %s", cl_com_get_framework_type(connection));
-   DPRINTF_LAYER(COMMD_LAYER, "connection_type: %s", ocs::uti::or_null(cl_com_get_connection_type(connection)));
-   DPRINTF_LAYER(COMMD_LAYER, "service_handler_flag: %s",
-                 ocs::uti::or_null(cl_com_get_service_handler_flag(connection)));
-   DPRINTF_LAYER(COMMD_LAYER, "data_write_flag: %s", ocs::uti::or_null(cl_com_get_data_write_flag(connection)));
-   DPRINTF_LAYER(COMMD_LAYER, "data_read_flag: %s", ocs::uti::or_null(cl_com_get_data_read_flag(connection)));
-   DPRINTF_LAYER(COMMD_LAYER, "connection_state: %s", cl_com_get_connection_state(connection));
-   DPRINTF_LAYER(COMMD_LAYER, "data_flow_type: %s", ocs::uti::or_null(cl_com_get_data_flow_type(connection)));
+   DPRINTF_LAYER(COMMD_LAYER, "framework_type: %s", framework_type_name());
+   DPRINTF_LAYER(COMMD_LAYER, "connection_type: %s", connection_type_name());
+   DPRINTF_LAYER(COMMD_LAYER, "service_handler_flag: %s", service_handler_flag_name());
+   DPRINTF_LAYER(COMMD_LAYER, "data_write_flag: %s", data_write_flag_name());
+   DPRINTF_LAYER(COMMD_LAYER, "data_read_flag: %s", data_read_flag_name());
+   DPRINTF_LAYER(COMMD_LAYER, "connection_state: %s", state_name());
+   DPRINTF_LAYER(COMMD_LAYER, "data_flow_type: %s", data_flow_type_name());
 }
 #endif
 
@@ -597,8 +597,8 @@ ocs::comm::Connection::open(int timeout, cl_com_endpoint_t *remote_endpoint, cl_
    }
 
 #if CL_DO_COMMUNICATION_DEBUG
-   DPRINTF_LAYER(COMMD_LAYER, "connection state: %s", cl_com_get_connection_state(this));
-   DPRINTF_LAYER(COMMD_LAYER, "connection sub state: %s", cl_com_get_connection_sub_state(this));
+   DPRINTF_LAYER(COMMD_LAYER, "connection state: %s", state_name());
+   DPRINTF_LAYER(COMMD_LAYER, "connection sub state: %s", sub_state_name());
 #endif
 
    /* starting this function the first time */
@@ -875,4 +875,429 @@ ocs::comm::Connection::stop_listen() {
       }
    }
    return CL_RETVAL_UNDEFINED_FRAMEWORK;
+}
+
+/** @brief Name of this connection's transport
+ * @return a static string
+ */
+const char *
+ocs::comm::Connection::framework_type_name() const {
+   switch (framework_type) {
+      case CL_CT_TCP:
+         return "CL_CT_TCP";
+      case CL_CT_SSL_TLS:
+         return "CL_CT_SSL_TLS";
+      case CL_CT_UNDEFINED:
+         return "CL_CT_UNDEFINED";
+   }
+   return "unexpected framework type";
+}
+
+/** @brief Name of this connection's direction
+ * @return a static string
+ */
+const char *
+ocs::comm::Connection::connection_type_name() const {
+   switch (connection_type) {
+      case CL_COM_RECEIVE: {
+         return "CL_COM_RECEIVE";
+      }
+      case CL_COM_SEND: {
+         return "CL_COM_SEND";
+      }
+      case CL_COM_SEND_RECEIVE: {
+         return "CL_COM_SEND_RECEIVE";
+      }
+      case CL_COM_UNDEFINED: {
+         return "CL_COM_UNDEFINED";
+      }
+   }
+   DPRINTF_LAYER(COMMD_LAYER, "undefined connection type");
+   return "unknown";
+}
+
+/** @brief Whether this connection is the listening socket, as a name
+ * @return a static string
+ */
+const char *
+ocs::comm::Connection::service_handler_flag_name() const {
+   switch (service_handler_flag) {
+      case CL_COM_SERVICE_HANDLER: {
+         return "CL_COM_SERVICE_HANDLER";
+      }
+      case CL_COM_CONNECTION: {
+         return "CL_COM_CONNECTION";
+      }
+      case CL_COM_SERVICE_UNDEFINED: {
+         return "CL_COM_SERVICE_UNDEFINED";
+      }
+      default: {
+         DPRINTF_LAYER(COMMD_LAYER, "undefined service handler flag type");
+         return "unknown";
+      }
+   }
+}
+
+/** @brief Whether this connection has data to write, as a name
+ * @return a static string
+ */
+const char *
+ocs::comm::Connection::data_write_flag_name() const {
+   switch (data_write_flag) {
+      case CL_COM_DATA_READY: {
+         return "CL_COM_DATA_READY";
+      }
+      case CL_COM_DATA_NOT_READY: {
+         return "CL_COM_DATA_NOT_READY";
+      }
+      default: {
+         DPRINTF_LAYER(COMMD_LAYER, "undefined data write flag type");
+         return "unknown";
+      }
+   }
+}
+
+/** @brief Whether this connection has data to read, as a name
+ * @return a static string
+ */
+const char *
+ocs::comm::Connection::data_read_flag_name() const {
+   switch (data_read_flag) {
+      case CL_COM_DATA_READY: {
+         return "CL_COM_DATA_READY";
+      }
+      case CL_COM_DATA_NOT_READY: {
+         return "CL_COM_DATA_NOT_READY";
+      }
+      default: {
+         DPRINTF_LAYER(COMMD_LAYER, "undefined data read flag type");
+         return "unknown";
+      }
+   }
+}
+
+/** @brief Name of this connection's state
+ * @return a static string
+ */
+const char *
+ocs::comm::Connection::state_name() const {
+   switch (connection_state) {
+      case CL_DISCONNECTED: {
+         return "CL_DISCONNECTED";
+      }
+      case CL_CLOSING: {
+         return "CL_CLOSING";
+      }
+      case CL_OPENING: {
+         return "CL_OPENING";
+      }
+      case CL_ACCEPTING: {
+         return "CL_ACCEPTING";
+      }
+      case CL_CONNECTED: {
+         return "CL_CONNECTED";
+      }
+      case CL_CONNECTING: {
+         return "CL_CONNECTING";
+      }
+   }
+   DPRINTF_LAYER(COMMD_LAYER, "undefined marked to close flag type");
+   return "unknown";
+}
+
+/** @brief Name of this connection's sub state
+ * @return a static string
+ */
+const char *
+ocs::comm::Connection::sub_state_name() const {
+   switch (connection_state) {
+      case CL_DISCONNECTED: {
+         switch (connection_sub_state) {
+            case CL_COM_SUB_STATE_UNDEFINED:
+               return "CL_COM_SUB_STATE_UNDEFINED";
+            default:
+               return "UNEXPECTED CONNECTION SUB STATE";
+         }
+      }
+      case CL_CLOSING: {
+         switch (connection_sub_state) {
+            case CL_COM_DO_SHUTDOWN:
+               return "CL_COM_DO_SHUTDOWN";
+            case CL_COM_SHUTDOWN_DONE:
+               return "CL_COM_SHUTDOWN_DONE";
+            default:
+               return "UNEXPECTED CONNECTION SUB STATE";
+         }
+      }
+      case CL_OPENING: {
+         switch (connection_sub_state) {
+            case CL_COM_OPEN_INIT:
+               return "CL_COM_OPEN_INIT";
+            case CL_COM_OPEN_CONNECT:
+               return "CL_COM_OPEN_CONNECT";
+            case CL_COM_OPEN_CONNECTED:
+               return "CL_COM_OPEN_CONNECTED";
+            case CL_COM_OPEN_CONNECT_IN_PROGRESS:
+               return "CL_COM_OPEN_CONNECT_IN_PROGRESS";
+            case CL_COM_OPEN_SSL_CONNECT_INIT:
+               return "CL_COM_OPEN_SSL_CONNECT_INIT";
+            case CL_COM_OPEN_SSL_CONNECT:
+               return "CL_COM_OPEN_SSL_CONNECT";
+            default:
+               return "UNEXPECTED CONNECTION SUB STATE";
+         }
+      }
+      case CL_CONNECTED: {
+         switch (connection_sub_state) {
+            case CL_COM_WORK:
+               return "CL_COM_WORK";
+            case CL_COM_RECEIVED_CCM:
+               return "CL_COM_RECEIVED_CCM";
+            case CL_COM_SENDING_CCM:
+               return "CL_COM_SENDING_CCM";
+            case CL_COM_WAIT_FOR_CCRM:
+               return "CL_COM_WAIT_FOR_CCRM";
+            case CL_COM_SENDING_CCRM:
+               return "CL_COM_SENDING_CCRM";
+            case CL_COM_DONE:
+               return "CL_COM_DONE";
+            default:
+               return "UNEXPECTED CONNECTION SUB STATE";
+         }
+
+      }
+      case CL_CONNECTING: {
+         switch (connection_sub_state) {
+            case CL_COM_READ_INIT:
+               return "CL_COM_READ_INIT";
+            case CL_COM_READ_GMSH:
+               return "CL_COM_READ_GMSH";
+            case CL_COM_READ_CM:
+               return "CL_COM_READ_CM";
+            case CL_COM_READ_INIT_CRM:
+               return "CL_COM_READ_INIT_CRM";
+            case CL_COM_READ_SEND_CRM:
+               return "CL_COM_READ_SEND_CRM";
+            case CL_COM_SEND_INIT:
+               return "CL_COM_SEND_INIT";
+            case CL_COM_SEND_CM:
+               return "CL_COM_SEND_CM";
+            case CL_COM_SEND_READ_GMSH:
+               return "CL_COM_SEND_READ_GMSH";
+            case CL_COM_SEND_READ_CRM:
+               return "CL_COM_SEND_READ_CRM";
+            default:
+               return "UNEXPECTED CONNECTION SUB STATE";
+         }
+      }
+      case CL_ACCEPTING: {
+         switch (connection_sub_state) {
+            case CL_COM_ACCEPT_INIT:
+               return "CL_COM_ACCEPT_INIT";
+            case CL_COM_ACCEPT:
+               return "CL_COM_ACCEPT";
+            default:
+               return "UNEXPECTED CONNECTION SUB STATE";
+         }
+      }
+   }
+   DPRINTF_LAYER(COMMD_LAYER, "undefined marked to close flag type");
+   return "UNEXPECTED CONNECTION SUB STATE";
+}
+
+/** @brief Whether this connection is stream or message oriented, as a name
+ * @return a static string
+ */
+const char *
+ocs::comm::Connection::data_flow_type_name() const {
+   switch (data_flow_type) {
+      case CL_CM_CT_STREAM: {
+         return "CL_COM_STREAM";
+      }
+      case CL_CM_CT_MESSAGE: {
+         return "CL_COM_MESSAGE";
+      }
+      default: {
+         DPRINTF_LAYER(COMMD_LAYER, "undefined data flow flag type");
+         return "unknown";
+      }
+   }
+}
+
+/** @def CL_DEBUG_MESSAGE_FORMAT_STRING
+ * @brief Line format of a message in the debug client stream
+ *
+ * Sixteen tab separated fields. `qping -dump` parses this, so the field order
+ * is part of that tool's interface and cannot be rearranged freely.
+ *
+ * @note Defined inside a function body, so the block has to sit at file scope
+ *       - doxygen lists it as a file macro and takes no comment beside it.
+ */
+
+/** @brief Queue one line about this connection for the attached debug clients
+ * @param message the text, may be nullptr when `ms` carries it
+ * @param ms the message being reported, may be nullptr
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS if @p ms is nullptr, else a `CL_RETVAL_*` code
+ * @note The caller holds the connection list lock.
+ */
+int
+ocs::comm::Connection::add_debug_message(const char *message, cl_com_message_t *ms) const {
+#define CL_DEBUG_MESSAGE_FORMAT_STRING "%lu\t%.6f\t%s\t%s\t%s\t%s\t%s\t%s\t%lu\t%lu\t%lu\t%s\t%s\t%s\t%s\t%lu\n"
+
+   cl_com_handle_t *handle = nullptr;
+   int ret_val = CL_RETVAL_OK;
+   struct timeval now;
+   std::string xml_msg_buffer;
+   cl_com_debug_message_tag_t debug_message_tag = CL_DMT_MESSAGE;
+
+   std::string sender;
+   std::string receiver;
+   std::string message_time;
+   std::string commlib_time;
+   std::string message_tag_number;
+
+   const char *message_tag = nullptr;
+   const char *xml_data = "n.a.";
+   const char *snd_host = "?";
+   const char *snd_comp = "?";
+   unsigned long snd_id = 0;
+   const char *rcv_host = "?";
+   const char *rcv_comp = "?";
+   unsigned long rcv_id = 0;
+   bool outgoing = false;
+   const char *direction = "<-";
+   unsigned long nr_of_connections = 0;
+
+   double time_now = 0.0;
+   double msg_time = 0.0;
+   double com_time = 0.0;
+   const char *info = nullptr;
+
+   if (ms == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+   handle = handler;
+   if (handle == nullptr) {
+      return CL_RETVAL_HANDLE_NOT_FOUND;
+   }
+
+   /* don't add default case for this switch! */
+   switch (handle->debug_client_setup->dc_mode) {
+      case CL_DEBUG_CLIENT_OFF:
+      case CL_DEBUG_CLIENT_APP:
+         return CL_RETVAL_DEBUG_CLIENTS_NOT_ENABLED;
+      case CL_DEBUG_CLIENT_MSG:
+      case CL_DEBUG_CLIENT_ALL:
+         break;
+   }
+
+   if (handle->connection_list != nullptr) {
+      nr_of_connections = handle->connection_list->size();
+   }
+
+   if (message == nullptr) {
+      info = "n.a.";
+   } else {
+      info = (char *) message;
+   }
+
+   gettimeofday(&now, nullptr);
+   time_now = now.tv_sec + (now.tv_usec / 1000000.0);
+   if (ms->message_send_time.tv_sec != 0) {
+      outgoing = true;
+      /* set message_time to message creation time */
+      msg_time = ms->message_insert_time.tv_sec + (ms->message_insert_time.tv_usec / 1000000.0);
+      ocs::uti::sprintf_assign(message_time, "%.6f", msg_time);
+
+      /* set commlib_time to commlib linger time */
+      msg_time = ms->message_send_time.tv_sec + (ms->message_send_time.tv_usec / 1000000.0);
+      com_time = msg_time - (ms->message_insert_time.tv_sec + (ms->message_insert_time.tv_usec / 1000000.0));
+      ocs::uti::sprintf_assign(commlib_time, "%.6f", com_time);
+
+   } else {
+      msg_time = ms->message_receive_time.tv_sec + (ms->message_receive_time.tv_usec / 1000000.0);
+      ocs::uti::sprintf_assign(message_time, "%.6f", msg_time);
+
+      if (ms->message_remove_time.tv_sec != 0) {
+         com_time = (ms->message_remove_time.tv_sec + (ms->message_remove_time.tv_usec / 1000000.0)) - msg_time;
+         ocs::uti::sprintf_assign(commlib_time, "%.6f", com_time);
+      } else {
+         commlib_time = "-.-";
+      }
+   }
+   if (outgoing) {
+      direction = "->";
+   }
+   if (local != nullptr) {
+      snd_host = local->comp_host.c_str();
+      snd_comp = local->comp_name.c_str();
+      snd_id = local->comp_id;
+   }
+   if (remote != nullptr) {
+      rcv_host = remote->comp_host.c_str();
+      rcv_comp = remote->comp_name.c_str();
+      rcv_id = remote->comp_id;
+   }
+
+
+   ocs::uti::sprintf_assign(sender, "%s/%s/%lu", snd_host, snd_comp, snd_id);
+   ocs::uti::sprintf_assign(receiver, "%s/%s/%lu", rcv_host, rcv_comp, rcv_id);
+
+
+   if (tag_name_func != nullptr && ms->message_tag != 0) {
+      message_tag = tag_name_func(ms->message_tag);
+   } else {
+      DPRINTF_LAYER(COMMD_LAYER, "no message tag function set");
+   }
+
+   if (handle->debug_client_setup->dc_dump_flag) {
+      switch (ms->message_df) {
+         case CL_MIH_DF_UNDEFINED:
+            break;
+
+         case CL_MIH_DF_BIN: {
+            if (cl_util_get_ascii_hex_buffer(reinterpret_cast<unsigned char *>(ms->payload.data()),
+                                             ms->payload.size(), &xml_msg_buffer, nullptr) == CL_RETVAL_OK) {
+               xml_data = xml_msg_buffer.c_str();
+            }
+         }
+            break;
+         default: {
+            // the text ends at the first NUL byte of the payload, as it is printed with %s
+            if (!ms->payload.empty()) {
+               xml_msg_buffer.assign(ms->payload.data(), ms->payload.size());
+            }
+            xml_data = xml_msg_buffer.c_str();
+         }
+      }
+   }
+
+   if (message_tag == nullptr) {
+      ocs::uti::sprintf_assign(message_tag_number, "%lu", ms->message_tag);
+      message_tag = message_tag_number.c_str();
+   }
+
+   // the line is as long as its fields, nothing is cut
+   std::string dm_line;
+   ocs::uti::sprintf_assign(dm_line, CL_DEBUG_MESSAGE_FORMAT_STRING,
+                            (unsigned long) debug_message_tag,
+                            time_now,
+                            sender.c_str(),
+                            direction,
+                            receiver.c_str(),
+                            ocs::comm::mih_data_format_name(ms->message_df),
+                            ocs::comm::ack_type_name(ms->message_mat),
+                            message_tag,
+                            ms->message_id,
+                            ms->message_response_id,
+                            ms->message_length,
+                            message_time.c_str(),
+                            xml_data,
+                            info,
+                            commlib_time.c_str(),
+                            nr_of_connections);
+
+   handle->debug_client_setup->dc_debug_list.append(dm_line);
+
+   return ret_val;
 }
