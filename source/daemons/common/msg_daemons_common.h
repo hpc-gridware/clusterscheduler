@@ -154,4 +154,10 @@
 #define MSG_TLS_CERT_RENEWAL_FAILED_S           _MESSAGE(27106, _("TLS server certificate renewal failed: " SFN2))
 #define MSG_TLS_CERT_LIFETIME_D                 _MESSAGE(27107, _("TLS certificate lifetime: %ds"))
 
+// 27108 and 27109 are used in later versions
+#define MSG_MAIL_MAILERFORMAT_S                 _MESSAGE(27110, _("cannot send mail: the mailer " SFQ " is not of the form [user@]path"))
+#define MSG_MAIL_MAILERUSER_SS                  _MESSAGE(27111, _("cannot send mail: looking up the user " SFQ " configured for the mailer failed: " SFN))
+#define MSG_MAIL_NOSWITCHUSER_SSS               _MESSAGE(27112, _("cannot send mail: switching to the user " SFQ " for starting the mailer " SFQ " failed: " SFN))
+#define MSG_MAIL_MAILERUSERUNKNOWN_S            _MESSAGE(27113, _("cannot send mail: the user " SFQ " configured for the mailer does not exist"))
+
 // clang-format on

@@ -27,7 +27,7 @@
  * 
  *   All Rights Reserved.
  * 
- *  Portions of this software are Copyright (c) 2023-2024 HPC-Gridware GmbH
+ *  Portions of this software are Copyright (c) 2023-2024,2026 HPC-Gridware GmbH
  *
  ************************************************************************/
 /*___INFO__MARK_END__*/
@@ -38,12 +38,18 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <cstdlib>
+#include <cctype>
+#include <grp.h>
+#include <pwd.h>
+#include <string>
+#include <vector>
 
 #include "uti/sge_log.h"
 #include "uti/sge_os.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_signal.h"
 #include "uti/sge_stdio.h"
+#include "uti/sge_uidgid.h"
 #include "uti/sge_unistd.h"
 
 #include "sgeobj/sge_answer.h"
@@ -75,6 +81,146 @@ void ocs_mail_set_timeout(const int seconds) {
    ocs_mail_timeout = seconds < 1 ? 1 : seconds;
 }
 
+/** @brief Split the configured mailer into the optional user and the path
+ *
+ * The value has the form `[user@]path`. A value which starts with a "/" is a path, also if it
+ * contains an "@". The user ends at the first "@" which is followed by the "/" of the path. A value
+ * without any "@" is taken as a path; whether the path is absolute is not checked here.
+ *
+ * @param value the value of the configuration parameter mailer, may be nullptr
+ * @param user receives the user, empty if the value contains none
+ * @param path receives the path
+ * @return true on success, false if the value is not of this form
+ *
+ * @note MT-NOTE: ocs_mailer_split() is MT safe
+ */
+bool
+ocs_mailer_split(const char *value, std::string &user, std::string &path) {
+   DENTER(TOP_LAYER);
+
+   user.clear();
+   path.clear();
+   if (value == nullptr || *value == '\0') {
+      DRETURN(false);
+   }
+
+   const std::string mailer{value};
+   if (mailer[0] == '/' || mailer.find('@') == std::string::npos) {
+      path = mailer;
+      DRETURN(true);
+   }
+
+   const size_t end = mailer.find("@/");
+   if (end == std::string::npos || end == 0) {
+      DRETURN(false);
+   }
+   for (size_t i = 0; i < end; i++) {
+      if (isspace(static_cast<unsigned char>(mailer[i])) || mailer[i] == '/') {
+         DRETURN(false);
+      }
+   }
+   user = mailer.substr(0, end);
+   path = mailer.substr(end + 1);
+   DRETURN(true);
+}
+
+/** @brief Build the environment of a mailer which is started as another user
+ *
+ * The environment of the daemon, with `HOME`, `SHELL`, `USER` and `LOGNAME` of the user: a mail
+ * program reads its start-up file from the home directory, which must not be the one of root.
+ *
+ * @param pw the user
+ * @return the environment as "NAME=value" strings
+ */
+static std::vector<std::string>
+ocs_mailer_build_env(const struct passwd &pw) {
+   DENTER(TOP_LAYER);
+
+   const std::vector<std::string> replaced{"HOME=", "SHELL=", "USER=", "LOGNAME="};
+   std::vector<std::string> env;
+   for (char **entry = environ; entry != nullptr && *entry != nullptr; entry++) {
+      bool keep = true;
+      for (const auto &name : replaced) {
+         if (strncmp(*entry, name.c_str(), name.size()) == 0) {
+            keep = false;
+            break;
+         }
+      }
+      if (keep) {
+         env.emplace_back(*entry);
+      }
+   }
+   env.push_back(replaced[0] + (pw.pw_dir != nullptr ? pw.pw_dir : "/"));
+   env.push_back(replaced[1] + (pw.pw_shell != nullptr ? pw.pw_shell : ""));
+   env.push_back(replaced[2] + pw.pw_name);
+   env.push_back(replaced[3] + pw.pw_name);
+   DRETURN(env);
+}
+
+/** @brief Prepare starting the configured mailer (CS-3734)
+ *
+ * Splits the value and looks up the user, its groups and its environment. This is done before the
+ * mail children are forked: a lookup in the child of a multi-threaded process could deadlock.
+ *
+ * A daemon which was not started by root cannot switch to another user. It ignores the user and
+ * starts the mailer as the user it runs as, which is not a privileged one.
+ *
+ * @param value the value of the configuration parameter mailer
+ * @param mailer receives what is needed to start the mailer
+ * @return true on success, false after logging the reason: no mail may be sent then, in particular
+ *         not with the ids of the daemon
+ *
+ * @note MT-NOTE: ocs_mailer_prepare() is MT safe
+ */
+bool
+ocs_mailer_prepare(const char *value, ocs_mailer &mailer) {
+   DENTER(TOP_LAYER);
+
+   mailer = ocs_mailer{};
+   std::string user;
+   if (!ocs_mailer_split(value, user, mailer.path)) {
+      ERROR(MSG_MAIL_MAILERFORMAT_S, value != nullptr ? value : "");
+      DRETURN(false);
+   }
+   if (user.empty()) {
+      DRETURN(true);
+   }
+   if (!sge_is_start_user_superuser()) {
+      DPRINTF("not started by root: ignoring the user %s of the mailer\n", user.c_str());
+      DRETURN(true);
+   }
+
+   struct passwd pw_struct{};
+   std::vector<char> buffer(get_pw_buffer_size());
+   int lookup_error = 0;
+   const struct passwd *pw = sge_getpwnam_r(user.c_str(), &pw_struct, buffer.data(), buffer.size(),
+                                            &lookup_error);
+   if (pw == nullptr) {
+      if (lookup_error != 0) {
+         ERROR(MSG_MAIL_MAILERUSER_SS, user.c_str(), strerror(lookup_error));
+      } else {
+         ERROR(MSG_MAIL_MAILERUSERUNKNOWN_S, user.c_str());
+      }
+      DRETURN(false);
+   }
+
+   int ngroups = 32;
+   mailer.groups.resize(ngroups);
+   while (getgrouplist(pw->pw_name, pw->pw_gid, mailer.groups.data(), &ngroups) == -1) {
+      if (ngroups <= static_cast<int>(mailer.groups.size()) || ngroups > 65536) {
+         ERROR(MSG_MAIL_MAILERUSER_SS, user.c_str(), "getgrouplist() failed");
+         DRETURN(false);
+      }
+      mailer.groups.resize(ngroups);
+   }
+   mailer.groups.resize(ngroups);
+   mailer.uid = pw->pw_uid;
+   mailer.gid = pw->pw_gid;
+   mailer.env = ocs_mailer_build_env(*pw);
+   mailer.user = user;
+   DRETURN(true);
+}
+
 /** @brief Send one message to every recipient in a list
  *
  * @param progid which daemon is sending, unused
@@ -86,6 +232,7 @@ void ocs_mail_set_timeout(const int seconds) {
 void cull_mail([[maybe_unused]] u_long32 progid, const lList *user_list, const char *subj, const char *buf,
                const char *mail_type) {
    char *mailer;
+   ocs_mailer prepared_mailer;
    int mailer_has_subj_line;
    const lListElem *ep;
    const char *user, *host;
@@ -99,7 +246,7 @@ void cull_mail([[maybe_unused]] u_long32 progid, const lList *user_list, const c
       buf = subj;
    }
 
-   if (user_list) {
+   if (lGetNumberOfElem(user_list) > 0 && ocs_mailer_prepare(mailer, prepared_mailer)) {
       for_each_ep(ep, user_list) {
          user = lGetString(ep, MR_user);
          host = lGetHost(ep, MR_host);
@@ -123,7 +270,7 @@ void cull_mail([[maybe_unused]] u_long32 progid, const lList *user_list, const c
             continue;
          }
          lFreeList(&verify_answer);
-         sge_send_mail(mailer, mailer_has_subj_line, user, host, subj, buf);
+         sge_send_mail(prepared_mailer, mailer_has_subj_line, user, host, subj, buf);
       }
    } 
 
@@ -148,7 +295,8 @@ enum ocs_mail_child_code : int {
    OCS_MAIL_CHILD_WAIT0 = 7,   ///< waiting for the mailer failed, the mailer was killed
    OCS_MAIL_CHILD_TIMEOUT = 8, ///< the mailer did not finish in time and was killed
    OCS_MAIL_CHILD_STOPPED = 9, ///< no longer used: the mailer is waited for without WUNTRACED
-   OCS_MAIL_CHILD_SIGNALED = 10 ///< the mailer was terminated by a signal
+   OCS_MAIL_CHILD_SIGNALED = 10, ///< the mailer was terminated by a signal
+   OCS_MAIL_CHILD_NOSWITCH = 11 ///< switching to the user of the mailer failed (CS-3734)
 };
 
 /** @brief Record a mail child sends to the parent when starting the mailer failed */
@@ -253,11 +401,11 @@ ocs_mail_kill_mailer(const pid_t pid) {
 /**
  * @brief Log a failed mailer start that a mail child reported
  *
- * @param mailer the configured mailer
+ * @param mailer the mailer
  * @param status the record the child sent
  */
 static void
-ocs_mail_log_child_status(const char *mailer, const ocs_mail_child_status &status) {
+ocs_mail_log_child_status(const ocs_mailer &mailer, const ocs_mail_child_status &status) {
    DENTER(TOP_LAYER);
    switch (status.code) {
       case OCS_MAIL_CHILD_NOPIPE:
@@ -269,11 +417,35 @@ ocs_mail_log_child_status(const char *mailer, const ocs_mail_child_status &statu
       case OCS_MAIL_CHILD_NODUP:
          CRITICAL(MSG_MAIL_NODUP_S, strerror(status.err));
          break;
+      case OCS_MAIL_CHILD_NOSWITCH:
+         ERROR(MSG_MAIL_NOSWITCHUSER_SSS, mailer.user.c_str(), mailer.path.c_str(),
+               strerror(status.err));
+         break;
       default:
-         CRITICAL(MSG_MAIL_NOEXEC_SS, mailer != nullptr ? mailer : "", strerror(status.err));
+         CRITICAL(MSG_MAIL_NOEXEC_SS, mailer.path.c_str(), strerror(status.err));
          break;
    }
    DRETURN_VOID;
+}
+
+/**
+ * @brief Give up root for good and become the user of the mailer (CS-3734)
+ *
+ * Called in the intermediate mail child. A daemon started by root has the real uid root and the
+ * effective uid of the admin user, so root is taken back first; then the supplementary groups, the
+ * primary group and last the uid are set. With the effective uid root, setgid() and setuid() set
+ * the real, the effective and the saved id. Only system calls, no lookup: see ocs_mailer_prepare().
+ *
+ * @param mailer the prepared mailer, with a user
+ * @return true on success, false on error with errno set; the mailer must not be started then
+ */
+static bool
+ocs_mail_switch_user(const ocs_mailer &mailer) {
+   if (geteuid() != SGE_SUPERUSER_UID && seteuid(SGE_SUPERUSER_UID) != 0) {
+      return false;
+   }
+   return setgroups(mailer.groups.size(), mailer.groups.data()) == 0 && setgid(mailer.gid) == 0 &&
+          setuid(mailer.uid) == 0;
 }
 
 /**
@@ -298,9 +470,13 @@ ocs_mail_log_child_status(const char *mailer, const ocs_mail_child_status &statu
  * waiting for the mailer; when it fires, the mailer is killed together with the processes it started:
  * the mailer runs in a process group of its own (CS-3346).
  *
+ * If a user is configured for the mailer, the intermediate child already switches to it, not only
+ * the mailer (CS-3734): with the effective uid of the admin user it would not be allowed to kill a
+ * mailer running as another user, and would wait for a hanging one forever.
+ *
  * Declared in mail.h for the module test test_common_mail; the daemons call cull_mail().
  *
- * @param mailer path of the mailer
+ * @param mailer the mailer, prepared by ocs_mailer_prepare()
  * @param mailer_has_subj_line pass the subject with -s
  * @param user recipient user, nothing is sent if nullptr
  * @param host recipient host, or nullptr
@@ -308,8 +484,8 @@ ocs_mail_log_child_status(const char *mailer, const ocs_mail_child_status &statu
  * @param buf message contents
  */
 void
-sge_send_mail(const char *mailer, const int mailer_has_subj_line, const char *user, const char *host,
-              const char *subj, const char *buf) {
+sge_send_mail(const ocs_mailer &mailer, const int mailer_has_subj_line, const char *user,
+              const char *host, const char *subj, const char *buf) {
    DENTER(TOP_LAYER);
 
    int pid;
@@ -328,6 +504,21 @@ sge_send_mail(const char *mailer, const int mailer_has_subj_line, const char *us
    } else {
       snprintf(user_str, sizeof(user_str), "%s", user);
    }
+   // "--" stops the mailer from reading a recipient that starts with "-" as an option (CS-3731);
+   // the recipient is also validated against a safe character set before it reaches this point
+   std::vector<const char *> mailer_argv{"mail"};
+   if (mailer_has_subj_line) {
+      mailer_argv.push_back("-s");
+      mailer_argv.push_back(subj != nullptr ? subj : "");
+   }
+   mailer_argv.push_back("--");
+   mailer_argv.push_back(user_str);
+   mailer_argv.push_back(nullptr);
+   std::vector<const char *> mailer_env;
+   for (const auto &entry : mailer.env) {
+      mailer_env.push_back(entry.c_str());
+   }
+   mailer_env.push_back(nullptr);
    if (!ocs_pipe_cloexec(status_fds)) {
       ERROR(MSG_MAIL_NOPIPE_S, strerror(errno));
       DRETURN_VOID;
@@ -371,6 +562,10 @@ sge_send_mail(const char *mailer, const int mailer_has_subj_line, const char *us
    int keep_open[1] = {status_fds[1]};
    sge_close_all_fds(keep_open, 1);
 
+   if (!mailer.user.empty() && !ocs_mail_switch_user(mailer)) {
+      ocs_mail_child_fail(status_fds[1], OCS_MAIL_CHILD_NOSWITCH, errno);
+   }
+
    if (pipe(pipefds) < 0) {
       ocs_mail_child_fail(status_fds[1], OCS_MAIL_CHILD_NOPIPE, errno);
    }
@@ -390,13 +585,8 @@ sge_send_mail(const char *mailer, const int mailer_has_subj_line, const char *us
 
       close(pipefds[1]);
 
-      // "--" stops the mailer from reading a recipient that starts with "-" as an option (CS-3731);
-      // the recipient is also validated against a safe character set before it reaches this point
-      if (mailer_has_subj_line) {
-         execl(mailer, "mail", "-s", subj, "--", user_str, nullptr);
-      } else {
-         execl(mailer, "mail", "--", user_str, nullptr);
-      }
+      execve(mailer.path.c_str(), const_cast<char *const *>(mailer_argv.data()),
+             mailer.env.empty() ? environ : const_cast<char *const *>(mailer_env.data()));
       ocs_mail_child_fail(status_fds[1], OCS_MAIL_CHILD_NOEXEC, errno);
    }
 

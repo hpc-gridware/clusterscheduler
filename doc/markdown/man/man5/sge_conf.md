@@ -60,7 +60,18 @@ The global configuration entry for this value may be overwritten by the executio
 *mailer* is the absolute pathname to the electronic mail delivery agent on your system. It must accept the 
 following syntax:
 
-    mailer -s <subject-of-mail-message> <recipient>
+    mailer -s <subject-of-mail-message> -- <recipient>
+
+An optional prefix "user@" specifies the user under which the mailer is started, e.g.
+`mailuser@/bin/mail`. The mailer then runs with the user ID, the groups, and the home directory of
+this user only. The user must exist on every host which sends mail with this setting: the master
+host and the execution hosts. If the user cannot be looked up when a mail is to be sent, an error is
+written to the messages file of the component and the mail is not sent. qconf(1) checks the syntax
+of the value, but not whether the user exists.
+
+Without the prefix, the mailer is started with the real user ID of the component, which is root if
+the component was started by root. A component which was not started by root cannot switch to
+another user: it ignores the prefix and starts the mailer as the user it runs as.
 
 Each xxqs_name_sxx_execd(8) may use a private mail agent. Changing *mailer* will take immediate effect.
 
