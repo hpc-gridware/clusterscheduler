@@ -48,6 +48,7 @@
 #include "sgeobj/sge_conf.h"
 
 #include "comm/cl_commlib.h"
+#include "comm/lists/ocs_ThreadList.h"
 
 #include <cinttypes>
 #include "ocs_ReportingFileWriter.h"

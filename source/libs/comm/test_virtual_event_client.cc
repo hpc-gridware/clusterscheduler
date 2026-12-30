@@ -48,7 +48,8 @@
 #include <csignal>
 #include <unistd.h>
 
-#include "comm/lists/cl_lists.h"
+#include "comm/lists/cl_errors.h"
+#include "comm/ocs_ApplicationTypes.h"
 #include "comm/cl_commlib.h"
 
 #include "basis_types.h"

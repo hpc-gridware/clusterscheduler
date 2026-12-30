@@ -40,7 +40,7 @@
 #include <unistd.h>
 
 #include "comm/cl_commlib.h"
-#include "comm/lists/cl_lists.h"
+#include "comm/lists/cl_errors.h"
 
 #include "ocs_module_test.h"
 #include "uti/ocs_strerror.h"

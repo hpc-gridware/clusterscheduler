@@ -51,6 +51,7 @@
 #include "sgeobj/tom/ocs_tom_REP.h"
 
 #include "comm/cl_commlib.h"
+#include "comm/lists/ocs_ThreadList.h"
 
 #include "gdi/ocs_gdi_Packet.h"
 

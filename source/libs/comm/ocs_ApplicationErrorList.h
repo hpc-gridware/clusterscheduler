@@ -33,7 +33,7 @@
 
 #include <sys/time.h>
 
-#include "comm/lists/cl_list_types.h"
+#include "comm/ocs_ApplicationTypes.h"
 
 namespace ocs::comm {
 

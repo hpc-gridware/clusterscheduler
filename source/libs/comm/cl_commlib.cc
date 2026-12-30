@@ -87,6 +87,8 @@
 #include "comm/lists/cl_util.h"
 
 #include "comm/msg_commlib.h"
+#include "comm/lists/ocs_ThreadList.h"
+#include "comm/lists/ocs_StringList.h"
 
 /* enable more commlib logging by definening CL_DO_COMMLIB_DEBUG at compile time */
 

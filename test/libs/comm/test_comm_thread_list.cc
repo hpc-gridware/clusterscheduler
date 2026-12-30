@@ -66,7 +66,9 @@
 #include <pthread.h>
 #include <unistd.h>
 
-#include "comm/lists/cl_lists.h"
+#include "comm/lists/cl_errors.h"
+#include "comm/lists/ocs_Thread.h"
+#include "comm/lists/ocs_ThreadList.h"
 
 #include "ocs_module_test.h"
 

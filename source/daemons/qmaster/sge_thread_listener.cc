@@ -46,6 +46,7 @@
 #include "uti/sge_thread_ctrl.h"
 
 #include "comm/cl_commlib.h"
+#include "comm/lists/ocs_ThreadList.h"
 
 #include "sgeobj/ocs_Session.h"
 #include "sgeobj/sge_conf.h"

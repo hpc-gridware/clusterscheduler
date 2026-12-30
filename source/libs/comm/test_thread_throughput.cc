@@ -50,7 +50,8 @@
 #include <csignal>
 #include <unistd.h>
 
-#include "comm/lists/cl_lists.h"
+#include "comm/lists/cl_errors.h"
+#include "comm/lists/ocs_Thread.h"
 #include "comm/lists/ocs_ThreadList.h"
 #include "comm/cl_commlib.h"
 #include "test_cl_number.h"

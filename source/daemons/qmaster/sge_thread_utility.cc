@@ -38,6 +38,7 @@
 #include <sge_rmon_monitoring_level.h>
 #include <sge_thread_main.h>
 #include <sge_thread_scheduler.h>
+#include "comm/lists/ocs_ThreadList.h"
 
 /**
  * @brief Add one entry for a thread pool to the list of active threads

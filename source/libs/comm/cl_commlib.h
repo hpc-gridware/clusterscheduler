@@ -86,7 +86,8 @@
 #include <string>
 #include <vector>
 
-#include "comm/lists/cl_lists.h"
+#include "comm/lists/cl_errors.h"
+#include "comm/ocs_ApplicationTypes.h"
 #include "comm/cl_data_types.h"
 #include "comm/ocs_CommLimits.h"
 #include "comm/ocs_Connection.h"

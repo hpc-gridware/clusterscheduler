@@ -51,7 +51,8 @@
 #include <csignal>
 #include <utility>
 
-#include "comm/lists/cl_lists.h"
+#include "comm/lists/cl_errors.h"
+#include "comm/ocs_ApplicationTypes.h"
 #include "comm/cl_commlib.h"
 
 #include "uti/sge_stdlib.h"

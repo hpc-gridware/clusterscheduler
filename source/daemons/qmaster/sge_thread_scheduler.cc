@@ -47,6 +47,7 @@
 #include <fcntl.h>
 
 #include "comm/cl_commlib.h"
+#include "comm/lists/ocs_ThreadList.h"
 
 #include "uti/ocs_parse_number.h"
 #include "uti/ocs_DebugParam.h"

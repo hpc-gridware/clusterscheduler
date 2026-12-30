@@ -34,26 +34,13 @@
 /*___INFO__MARK_END__*/
 
 /** @file
- * @brief Types shared by the commlib lists: the log levels, the application error entry and the application hooks
- *
- * The lists themselves are classes in namespace ocs::comm since CS-3262, each in its own header.
+ * @brief What the commlib and its application exchange: the log levels, the application error entry and the
+ *        application hooks
  */
 
 #include <sys/time.h>
-#include <pthread.h>
 
-#include <cinttypes>
 #include <string>
-#include <vector>
-
-namespace ocs::comm {
-   class Thread;   ///< Forward declaration, see `ocs_Thread.h`
-}
-
-/* THREAD_LIST: ocs::comm::ThreadList since CS-3262 step 8i, see ocs_ThreadList.h */
-
-
-/***********************************************************************/
 
 /** @brief The severity of an error the commlib reports to the application
  *

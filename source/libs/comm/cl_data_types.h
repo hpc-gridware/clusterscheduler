@@ -82,7 +82,10 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include "comm/lists/cl_lists.h"
+#include "comm/lists/cl_errors.h"
+#include "comm/ocs_ApplicationTypes.h"
+#include "comm/lists/ocs_Thread.h"
+#include "comm/lists/ocs_StringList.h"
 #include "comm/ocs_Endpoint.h"
 #include "comm/ocs_MessageHeader.h"
 #include "comm/ocs_StatusMessage.h"
