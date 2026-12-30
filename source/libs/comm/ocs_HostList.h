@@ -60,7 +60,7 @@
 
 namespace ocs::comm {
 
-   /** @brief Frees a cache entry with cl_com_free_hostspec() */
+   /** @brief Frees a cache entry with HostResolve::free_hostspec() */
    struct HostSpecDeleter {
       /**
        * @brief Free the entry and everything it holds

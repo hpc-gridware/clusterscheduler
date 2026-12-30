@@ -471,10 +471,10 @@ int ocs::gdi::ClientBase::prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer
       }
    }
 
-   cl_ret = cl_com_set_resolve_method(resolve_method, (char *) default_domain);
+   cl_ret = ocs::comm::HostResolve::set_method(resolve_method, (char *) default_domain);
    if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                              "cl_com_set_resolve_method failed: %s", cl_get_error_text(cl_ret));
+                              "HostResolve::set_method failed: %s", cl_get_error_text(cl_ret));
       DRETURN(cl_ret);
    }
 

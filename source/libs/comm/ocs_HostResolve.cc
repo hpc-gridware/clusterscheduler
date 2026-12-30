@@ -78,7 +78,7 @@ static bool cl_com_is_ip_address_string(const char *hostname, struct in_addr *ad
  * @param he the resolver result
  * @return the name, the aliases and the addresses of @p he
  */
-cl_com_hostent_t ocs_commlib_hostent_value(const struct hostent &he) {
+cl_com_hostent_t ocs::comm::HostResolve::hostent_value(const struct hostent &he) {
    cl_com_hostent_t value;
    if (he.h_name != nullptr) {
       value.name = he.h_name;
@@ -99,7 +99,7 @@ cl_com_hostent_t ocs_commlib_hostent_value(const struct hostent &he) {
  * @param hostspec the entry, set to nullptr
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_free_hostspec(cl_com_host_spec_t **hostspec) {
+int ocs::comm::HostResolve::free_hostspec(cl_com_host_spec_t **hostspec) {
 
    if (hostspec == nullptr || *hostspec == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
@@ -115,7 +115,7 @@ int cl_com_free_hostspec(cl_com_host_spec_t **hostspec) {
  * @param h_error the `h_errno` value
  * @return its name as a string literal the caller must not free, or nullptr for a code that is not known
  */
-const char *cl_com_get_h_error_string(const int h_error) {
+const char *ocs::comm::HostResolve::h_error_string(const int h_error) {
 
    if (h_error == HOST_NOT_FOUND) {
       return "h_errno = HOST_NOT_FOUND";
@@ -140,8 +140,8 @@ const char *cl_com_get_h_error_string(const int h_error) {
  * @param system_error_value receives `errno`, may be nullptr
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_gethostname(std::string *unique_hostname, struct in_addr *copy_addr, struct hostent **he_copy,
-                       int *system_error_value) {  /* CR check */
+int ocs::comm::HostResolve::gethostname(std::string *unique_hostname, struct in_addr *copy_addr,
+                                        struct hostent **he_copy, int *system_error_value) {  /* CR check */
    DENTER(COMMD_LAYER);
 
    // target of gethostname(), a fixed system buffer
@@ -151,7 +151,7 @@ int cl_com_gethostname(std::string *unique_hostname, struct in_addr *copy_addr, 
       unique_hostname->clear();
    }
    errno = 0;
-   if (gethostname(localhostname, CL_MAXHOSTNAMELEN) != 0) {
+   if (::gethostname(localhostname, CL_MAXHOSTNAMELEN) != 0) {
       if (system_error_value != nullptr) {
          *system_error_value = errno;
       }
@@ -161,7 +161,7 @@ int cl_com_gethostname(std::string *unique_hostname, struct in_addr *copy_addr, 
    // POSIX leaves a cut name unterminated
    localhostname[CL_MAXHOSTNAMELEN] = '\0';
    DPRINTF_LAYER(COMMD_LAYER, "local gethostname() returned: %s", ocs::uti::or_null(localhostname));
-   DRETURN(cl_com_cached_gethostbyname(localhostname, unique_hostname, copy_addr, he_copy, system_error_value));
+   DRETURN(cached_by_name(localhostname, unique_hostname, copy_addr, he_copy, system_error_value));
 }
 
 /** @brief Resolve a host name without the cache
@@ -201,7 +201,7 @@ static int cl_com_gethostbyname(const char *hostname_unresolved, std::optional<c
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_UNKNOWN_HOST_ERROR));
       return CL_RETVAL_UNKNOWN_HOST_ERROR;
    }
-   hostent = ocs_commlib_hostent_value(*he);
+   hostent = ocs::comm::HostResolve::hostent_value(*he);
    sge_free_hostent(&he);
    // no address, or none of the IPv4 family (CS-3501): the callers take the first address
    if (hostent->addresses.empty()) {
@@ -209,7 +209,7 @@ static int cl_com_gethostbyname(const char *hostname_unresolved, std::optional<c
       return CL_RETVAL_IP_NOT_RESOLVED_ERROR;
    }
 #if CL_DO_COMMUNICATION_DEBUG
-   cl_com_print_host_info(&*hostent);
+   ocs::comm::HostResolve::print_host_info(&*hostent);
 #endif
    return CL_RETVAL_OK;
 }
@@ -234,7 +234,7 @@ static int cl_com_gethostbyaddr(const struct in_addr *addr, std::optional<cl_com
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_UNKNOWN_HOST_ERROR));
       return CL_RETVAL_UNKNOWN_HOST_ERROR;
    }
-   hostent = ocs_commlib_hostent_value(*he);
+   hostent = ocs::comm::HostResolve::hostent_value(*he);
    sge_free_hostent(&he);
    // no address, or none of the IPv4 family (CS-3501): the callers take the first address
    if (hostent->addresses.empty()) {
@@ -242,7 +242,7 @@ static int cl_com_gethostbyaddr(const struct in_addr *addr, std::optional<cl_com
       return CL_RETVAL_IP_NOT_RESOLVED_ERROR;
    }
 #if CL_DO_COMMUNICATION_DEBUG
-   cl_com_print_host_info(&*hostent);
+   ocs::comm::HostResolve::print_host_info(&*hostent);
 #endif
    return CL_RETVAL_OK;
 }
@@ -358,7 +358,7 @@ static bool cl_com_host_list_name_matches(const std::string &name, const OcsHost
  * @param removed  if not nullptr, set to the number of removed entries
  * @return CL_RETVAL_OK, CL_RETVAL_PARAMS, or CL_RETVAL_UNKNOWN for an unknown resolve method
  */
-int cl_com_host_list_forget_host(const char *hostname, int *removed) {
+int ocs::comm::HostResolve::forget(const char *hostname, int *removed) {
    DENTER(COMMD_LAYER);
    if (removed != nullptr) {
       *removed = 0;
@@ -429,7 +429,7 @@ int cl_com_host_list_forget_host(const char *hostname, int *removed) {
  * @param local_domain_name the domain to strip for short comparison
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_set_resolve_method(cl_host_resolve_method_t method, char *local_domain_name) {
+int ocs::comm::HostResolve::set_method(cl_host_resolve_method_t method, char *local_domain_name) {
    DENTER(COMMD_LAYER);
    if (local_domain_name == nullptr && method == CL_LONG) {
       DPRINTF_LAYER(COMMD_LAYER, "can't compare short host names without default domain when method is CL_LONG");
@@ -481,7 +481,7 @@ int cl_com_set_resolve_method(cl_host_resolve_method_t method, char *local_domai
  * @param host2 the other
  * @return #CL_RETVAL_OK if they are the same host, #CL_RETVAL_UNKNOWN if not or for an unknown resolve method
  */
-int ocs_compare_hosts(const std::string_view host1, const std::string_view host2) {
+int ocs::comm::HostResolve::compare(const std::string_view host1, const std::string_view host2) {
    const std::shared_ptr<ocs::comm::HostList> host_list = cl_com_get_host_list();
    if (host_list == nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "communication library setup error, just do strcasecmp()");
@@ -513,18 +513,18 @@ int ocs_compare_hosts(const std::string_view host1, const std::string_view host2
 
 /** @brief Are these the same host?
  *
- * See ocs_compare_hosts(), which this calls for two names that are set.
+ * See the std::string_view overload of compare(), which this calls for two names that are set.
  *
  * @param host1 one name
  * @param host2 the other
  * @return #CL_RETVAL_OK if they are the same host, #CL_RETVAL_UNKNOWN if not or for an unknown resolve method,
  *         #CL_RETVAL_PARAMS for a nullptr name
  */
-int cl_com_compare_hosts(const char *host1, const char *host2) {
+int ocs::comm::HostResolve::compare(const char *host1, const char *host2) {
    if (host1 == nullptr || host2 == nullptr) {
       return CL_RETVAL_PARAMS;
    }
-   return ocs_compare_hosts(host1, host2);
+   return compare(std::string_view(host1), std::string_view(host2));
 }
 
 /**
@@ -735,8 +735,9 @@ static bool ocs_debug_host_list_contains(const std::string &host_list, const cha
  * @param system_error_value receives `errno`, may be nullptr
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique_hostname, struct in_addr *copy_addr,
-                                struct hostent **he_copy, int *system_error_value) {
+int ocs::comm::HostResolve::cached_by_name(const char *unresolved_host, std::string *unique_hostname,
+                                           struct in_addr *copy_addr, struct hostent **he_copy,
+                                           int *system_error_value) {
    DENTER(COMMD_LAYER);
    cl_com_host_spec_t *elem_host = nullptr;
    std::shared_ptr<ocs::comm::HostList> hostlist;
@@ -834,7 +835,7 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique
    }
 
    if (cl_commlib_get_thread_state() == CL_NO_THREAD || hostlist->alias_file_changed()) {
-      cl_com_host_list_refresh(hostlist.get());
+      refresh(hostlist.get());
    }
 
 
@@ -941,8 +942,9 @@ int cl_com_cached_gethostbyname(const char *unresolved_host, std::string *unique
  * longer than 4 * LINE_MAX bytes was split and its rest taken for a line with a main name of its own. Empty
  * lines and the indentation of a line are skipped, so different from before an indented `#` line is a comment
  * too instead of a main name that cannot be resolved. A carriage return separates names anywhere in a line;
- * before, everything after the last one of a line was cut off. A main name that cannot be resolved skips its line. The caller holds the lock of the host list;
- * the aliases are changed in the alias table of the list directly, so that no other commlib lock is taken.
+ * before, everything after the last one of a line was cut off. A main name that cannot be resolved skips its
+ * line. The caller holds the lock of the host list; the aliases are changed in the alias table of the list
+ * directly, so that no other commlib lock is taken.
  *
  * @param hostlist the list to fill
  * @param lock the token of the host list lock
@@ -1022,7 +1024,7 @@ static int cl_com_read_alias_file(ocs::comm::HostList *hostlist, const ocs::comm
  * @param list_p the cache
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_host_list_refresh(ocs::comm::HostList *list_p) {
+int ocs::comm::HostResolve::refresh(ocs::comm::HostList *list_p) {
    struct timeval now;
 
    if (list_p == nullptr) {
@@ -1214,7 +1216,7 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, std::string
    }
 
    if (cl_commlib_get_thread_state() == CL_NO_THREAD || hostlist->alias_file_changed()) {
-      cl_com_host_list_refresh(hostlist.get());
+      ocs::comm::HostResolve::refresh(hostlist.get());
    }
 
    ocs::comm::HostList::Lock host_list_lock = hostlist->lock();
@@ -1258,7 +1260,7 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, std::string
          // the entry is not in the list yet, so the name stays valid while the name is resolved
          const char *addr_name = hostspec->hostent->name.c_str();
          /* CHECK for correct resolving */
-         retval = cl_com_cached_gethostbyname(addr_name, &hostname, nullptr, he_copy, nullptr);
+         retval = ocs::comm::HostResolve::cached_by_name(addr_name, &hostname, nullptr, he_copy, nullptr);
          if (retval != CL_RETVAL_OK) {
             DPRINTF_LAYER(COMMD_LAYER, "can't resolve host name %s", ocs::uti::or_null(addr_name));
             sge_free_hostent(he_copy);
@@ -1271,11 +1273,11 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, std::string
          resolve_name_ok = 1;
          if (const auto alias = hostlist->aliases().alias_of(addr_name); alias) {
             DPRINTF_LAYER(COMMD_LAYER, "resolved addr name aliased to %s", alias->c_str());
-            if (cl_com_compare_hosts(hostname.c_str(), alias->c_str()) != CL_RETVAL_OK) {
+            if (ocs::comm::HostResolve::compare(hostname.c_str(), alias->c_str()) != CL_RETVAL_OK) {
                resolve_name_ok = 0;
             }
          } else {
-            if (cl_com_compare_hosts(hostname.c_str(), addr_name) != CL_RETVAL_OK &&
+            if (ocs::comm::HostResolve::compare(hostname.c_str(), addr_name) != CL_RETVAL_OK &&
                 strcasecmp(addr_name, "localhost") != 0) {
                resolve_name_ok = 0;
             }
@@ -1343,8 +1345,8 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, std::string
  * @param system_error_val receives `errno`, may be nullptr
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_cached_gethostbyaddr(struct in_addr *addr, std::string *unique_hostname, struct hostent **he_copy,
-                                int *system_error_val) {
+int ocs::comm::HostResolve::cached_by_addr(struct in_addr *addr, std::string *unique_hostname,
+                                           struct hostent **he_copy, int *system_error_val) {
    DENTER(COMMD_LAYER);
    // the caller's hostent is not ours to free: refuse it before the fallback below could (CS-3468)
    if (he_copy != nullptr && *he_copy != nullptr) {
@@ -1393,7 +1395,7 @@ int cl_com_cached_gethostbyaddr(struct in_addr *addr, std::string *unique_hostna
  * @param hostent_p the result
  * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS for nullptr or a result without address
  */
-int cl_com_print_host_info(const cl_com_hostent_t *hostent_p) {
+int ocs::comm::HostResolve::print_host_info(const cl_com_hostent_t *hostent_p) {
    if (hostent_p == nullptr || hostent_p->addresses.empty()) {
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
       return CL_RETVAL_PARAMS;

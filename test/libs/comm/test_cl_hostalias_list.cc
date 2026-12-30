@@ -156,7 +156,7 @@ namespace {
    std::string
    resolve(const char *host) {
       std::string result;
-      if (cl_com_cached_gethostbyname(host, &result, nullptr, nullptr, nullptr) != CL_RETVAL_OK) {
+      if (ocs::comm::HostResolve::cached_by_name(host, &result, nullptr, nullptr, nullptr) != CL_RETVAL_OK) {
          result.clear();
       }
       return result;
@@ -225,7 +225,7 @@ main(int argc, char *argv[]) {
        "exactly one add succeeds and the table holds one entry in every round",
        {}, {21, 22}, test_concurrent_add},
       {"HALIAS-04", "commlib host aliases (CS-3262)",
-       "cl_com_append_host_alias() and cl_com_remove_host_alias() change what cl_com_cached_gethostbyname() returns",
+       "cl_com_append_host_alias() and cl_com_remove_host_alias() change what HostResolve::cached_by_name() returns",
        {"resolve localhost", "alias its resolved name and resolve again", "look at the alias table of the host list",
         "remove the alias and resolve again"},
        "the alias replaces the name while it exists, the table has it, removing it gives the name back",

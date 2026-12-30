@@ -65,7 +65,7 @@ namespace ocs::comm {
       }
 
       // Virtual host mapping would also need a check here that the alias is not taken yet, see
-      // cl_com_cached_gethostbyname().
+      // HostResolve::cached_by_name().
 
       entries_.push_back({std::string(resolved_name), std::string(alias_name)});
       return true;

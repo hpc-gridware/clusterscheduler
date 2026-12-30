@@ -110,7 +110,7 @@ main(int argc, char **argv) {
       printf("loop\n\n\n");
       while (argv[arg] != nullptr) {
          printf("resolving host \"%s\" ...\n", argv[arg]);
-         retval = cl_com_cached_gethostbyname(argv[arg], &rhost, nullptr, nullptr, nullptr);
+         retval = ocs::comm::HostResolve::cached_by_name(argv[arg], &rhost, nullptr, nullptr, nullptr);
          printf("%s\n", cl_get_error_text(retval));
 
          if (!rhost.empty()) {
@@ -119,7 +119,7 @@ main(int argc, char **argv) {
 
          printf("cl_com_gethostbyaddr ... %s\n", inet_ntoa(addr)); /* inet_ntoa() is not MT save */
 
-         retval = cl_com_cached_gethostbyaddr(&addr, &rhost, nullptr, nullptr);
+         retval = ocs::comm::HostResolve::cached_by_addr(&addr, &rhost, nullptr, nullptr);
          printf("%s\n", cl_get_error_text(retval));
 
          if (retval == CL_RETVAL_OK) {
@@ -129,7 +129,7 @@ main(int argc, char **argv) {
          printf("cl_com_gethostbyaddr ... %s\n", inet_ntoa(addr2)); /* inet_ntoa() is not MT save */
 
 
-         retval = cl_com_cached_gethostbyaddr(&addr2, &rhost, nullptr, nullptr);
+         retval = ocs::comm::HostResolve::cached_by_addr(&addr2, &rhost, nullptr, nullptr);
          printf("%s\n", cl_get_error_text(retval));
 
          if (retval == CL_RETVAL_OK) {

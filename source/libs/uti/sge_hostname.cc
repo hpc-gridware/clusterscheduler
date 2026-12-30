@@ -336,7 +336,7 @@ static pthread_mutex_t hostbyaddr_mutex = PTHREAD_MUTEX_INITIALIZER;
  * The returned host carries an SGE aliased hostname.
  *
  * If possible (libcomm linked) use `getuniquehostname()`,
- * `cl_com_cached_gethostbyname()` or `cl_com_gethostname()` from commlib.
+ * `HostResolve::cached_by_name()` or `HostResolve::gethostname()` from commlib.
  *
  * @param name host name to resolve
  * @return the resolved host, or nullptr. Release it with #sge_free_hostent
@@ -379,7 +379,7 @@ struct hostent *sge_gethostbyname_retry(
  * char* array lists inside of struct hostent)
  *
  * If possible (libcomm linked) use getuniquehostname() or
- * cl_com_cached_gethostbyname() or cl_com_gethostname() from libcomm.
+ * HostResolve::cached_by_name() or HostResolve::gethostname() from libcomm.
  *
  * This will return an sge aliased hostname.
  *
@@ -592,7 +592,7 @@ struct hostent *sge_copy_hostent(struct hostent *orig) {
  * return value must be released by function caller (don't forget the
  * char** array lists inside of struct hostent)
  *
- * If possible (libcomm linked) use  cl_com_cached_gethostbyaddr()
+ * If possible (libcomm linked) use  HostResolve::cached_by_addr()
  * from libcomm. This will return an sge aliased hostname.
  *
  * @param addr the address to resolve

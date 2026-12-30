@@ -261,7 +261,7 @@ ocs_test_crm_with_rdata(const char *const condition, const char *const rdata_hos
                         const char *const text = "text", const char *const value = "17") {
    // the client compares the host in rdata with its own, so it names the host the client resolved for itself
    std::string host = rdata_host != nullptr ? rdata_host : "";
-   if (rdata_host == nullptr && cl_com_gethostname(&host, nullptr, nullptr, nullptr) != CL_RETVAL_OK) {
+   if (rdata_host == nullptr && ocs::comm::HostResolve::gethostname(&host, nullptr, nullptr, nullptr) != CL_RETVAL_OK) {
       printf("   cannot resolve the own host name, rdata names localhost\n");
       host = "localhost";
    }
@@ -312,7 +312,7 @@ test_connected_with_other_host() {
    CHECK(11, "the client closes the connection, keeps component id 0 and does not take over the parameter",
          client_comp_id == 0 && !ocs_test_parameter_set());
    std::string own_host;
-   const bool own_resolved = cl_com_gethostname(&own_host, nullptr, nullptr, nullptr) == CL_RETVAL_OK;
+   const bool own_resolved = ocs::comm::HostResolve::gethostname(&own_host, nullptr, nullptr, nullptr) == CL_RETVAL_OK;
    CHECK(12, "the client reports CL_RETVAL_LOCAL_HOSTNAME_ERROR naming both hosts (CS-3470)",
          client_error == CL_RETVAL_LOCAL_HOSTNAME_ERROR &&
          reported_info.find("crm-rdata.invalid") != std::string::npos && own_resolved &&

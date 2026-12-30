@@ -133,11 +133,11 @@ int main(int argc, char *argv[]) {
   }
 
   std::string resolved_name;
-  retval = cl_com_cached_gethostbyname(unresolved_name, &resolved_name, nullptr, &he, &system_error);
+  retval = ocs::comm::HostResolve::cached_by_name(unresolved_name, &resolved_name, nullptr, &he, &system_error);
 
   if (retval != CL_RETVAL_OK) {
-     // cl_com_get_h_error_string() returns a string literal or nullptr
-     const char *h_err_text = cl_com_get_h_error_string(system_error);
+     // HostResolve::h_error_string() returns a string literal or nullptr
+     const char *h_err_text = ocs::comm::HostResolve::h_error_string(system_error);
      const char *err_text = h_err_text != nullptr ? h_err_text : ocs_strerror(system_error);
      if (unresolved_name == nullptr) {
         unresolved_name = "nullptr";

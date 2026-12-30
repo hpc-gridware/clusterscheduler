@@ -198,8 +198,7 @@ ocs::gdi::ClientServerBase::gdi_send_message(const int synchron, const char *toc
             // the execd names its certificate after its resolved host name, but the caller may
             // have given a short name or an alias, e.g. qrsh -inherit <host> (CS-3288)
             std::string resolved_host;
-            commlib_error = cl_com_cached_gethostbyname(tohost, &resolved_host, nullptr, nullptr,
-                                                        nullptr);
+            commlib_error = ocs::comm::HostResolve::cached_by_name(tohost, &resolved_host, nullptr, nullptr, nullptr);
             if (commlib_error != CL_RETVAL_OK) {
                ERROR(MSG_GDI_CANT_CREATE_HANDLE_TOEXECD_S, tocomproc);
                ERROR(SFNMAX, cl_get_error_text(commlib_error));

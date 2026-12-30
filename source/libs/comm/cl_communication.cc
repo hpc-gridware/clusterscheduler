@@ -104,7 +104,7 @@ static_assert(std::atomic<bool>::is_always_lock_free, "the ignore-timeouts flag 
 
 /** @brief Are these the same endpoint?
  *
- * The host names are compared in place with ocs_compare_hosts(), without a copy.
+ * The host names are compared in place with HostResolve::compare(), without a copy.
  *
  * @param endpoint1 one endpoint
  * @param endpoint2 the other
@@ -114,7 +114,7 @@ int cl_com_compare_endpoints(const ocs::comm::EndpointKey &endpoint1, const ocs:
    if (endpoint1.comp_id != endpoint2.comp_id || endpoint1.comp_name != endpoint2.comp_name) {
       return 0;
    }
-   return ocs_compare_hosts(endpoint1.comp_host, endpoint2.comp_host) == CL_RETVAL_OK ? 1 : 0;
+   return ocs::comm::HostResolve::compare(endpoint1.comp_host, endpoint2.comp_host) == CL_RETVAL_OK ? 1 : 0;
 }
 
 #if CL_DO_COMMUNICATION_DEBUG
@@ -2309,9 +2309,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          /* resolve hostnames */
          connection->crm_state = CL_CRM_CS_UNDEFINED;
 
-         if ((retval = cl_com_cached_gethostbyname(cm_message.dst->comp_host.c_str(), &unique_host, &tmp_addr, nullptr,
-                                                   nullptr)) !=
-             CL_RETVAL_OK) {
+         if ((retval = ocs::comm::HostResolve::cached_by_name(cm_message.dst->comp_host.c_str(), &unique_host,
+                                                              &tmp_addr, nullptr, nullptr)) != CL_RETVAL_OK) {
             ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_CANT_RESOLVE_DESTINATION_HOST_S,
                                      cm_message.dst->comp_host.c_str());
             cl_commlib_push_application_error(CL_LOG_ERROR, retval, error_text.c_str());
@@ -2319,7 +2318,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          }
 
          if (connection->crm_state == CL_CRM_CS_UNDEFINED &&
-             cl_com_compare_hosts(cm_message.dst->comp_host.c_str(), unique_host.c_str()) != CL_RETVAL_OK) {
+             ocs::comm::HostResolve::compare(cm_message.dst->comp_host.c_str(), unique_host.c_str()) !=
+                CL_RETVAL_OK) {
             DPRINTF_LAYER(COMMD_LAYER, "hostname resolve error (destination):");
             DPRINTF_LAYER(COMMD_LAYER, "remote host name from connect message: %s", cm_message.dst->comp_host.c_str());
             DPRINTF_LAYER(COMMD_LAYER, "local resolving of remote host name  : %s", unique_host.c_str());
@@ -2350,9 +2350,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          if (cm_message.rdata) {
             // CS-3763: a failed lookup leaves the address alone, it must not keep the one of the dst host
             tmp_addr = {};
-            if ((retval = cl_com_cached_gethostbyname(cm_message.rdata->comp_host.c_str(), &unique_host, &tmp_addr,
-                                                      nullptr,
-                                                      nullptr)) != CL_RETVAL_OK) {
+            if ((retval = ocs::comm::HostResolve::cached_by_name(cm_message.rdata->comp_host.c_str(), &unique_host,
+                                                                 &tmp_addr, nullptr, nullptr)) != CL_RETVAL_OK) {
                ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_CANT_RESOLVE_RDATA_HOST_S,
                                         cm_message.rdata->comp_host.c_str());
                cl_commlib_push_application_error(CL_LOG_ERROR, retval, error_text.c_str());
@@ -2364,7 +2363,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                                                             &tmp_addr));
 
             if (connection->crm_state == CL_CRM_CS_UNDEFINED &&
-                cl_com_compare_hosts(cm_message.rdata->comp_host.c_str(), unique_host.c_str()) != CL_RETVAL_OK) {
+                ocs::comm::HostResolve::compare(cm_message.rdata->comp_host.c_str(), unique_host.c_str()) !=
+                   CL_RETVAL_OK) {
                DPRINTF_LAYER(COMMD_LAYER, "hostname resolve error (rdata):");
                DPRINTF_LAYER(COMMD_LAYER, "remote host name from connect message: %s",
                              cm_message.rdata->comp_host.c_str());
@@ -2475,7 +2475,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
              !cl_commlib_get_global_param(CL_COMMLIB_TRUST_CLIENT_HOSTNAME) &&
              // an address that did not resolve is refused, as the nullptr name was before
              (connection->client_host_name.empty() ||
-              ocs_compare_hosts(connection->remote->comp_host, connection->client_host_name) != CL_RETVAL_OK)) {
+              ocs::comm::HostResolve::compare(connection->remote->comp_host, connection->client_host_name) !=
+                 CL_RETVAL_OK)) {
             DPRINTF_LAYER(COMMD_LAYER, "hostname address resolving error (IP based)");
             DPRINTF_LAYER(COMMD_LAYER, "hostname from address resolving: %s", connection->client_host_name.c_str());
             DPRINTF_LAYER(COMMD_LAYER, "resolved hostname from client: %s", connection->remote->comp_host.c_str());
@@ -2712,9 +2713,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                   }
 
                   /* check debug client host name */
-                  if (cl_com_compare_hosts(connection->remote->comp_host.c_str(),
-                                           connection->local->comp_host.c_str()) !=
-                      CL_RETVAL_OK) {
+                  if (ocs::comm::HostResolve::compare(connection->remote->comp_host.c_str(),
+                                                      connection->local->comp_host.c_str()) != CL_RETVAL_OK) {
                      DPRINTF_LAYER(COMMD_LAYER, "new debug client connection is not from local host");
                      client_ok = false;
 
@@ -3079,8 +3079,8 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          connection->statistic->real_bytes_received =
                  connection->statistic->real_bytes_received + connection->data_read_buffer_pos;
 
-         if (cl_com_compare_hosts(crm_message.rdata->comp_host.c_str(),
-                                  connection->local->comp_host.c_str()) != CL_RETVAL_OK) {
+         if (ocs::comm::HostResolve::compare(crm_message.rdata->comp_host.c_str(),
+                                             connection->local->comp_host.c_str()) != CL_RETVAL_OK) {
             DPRINTF_LAYER(COMMD_LAYER, "host names are not resolved equal");
             // reported like the other refusals of a CRM; a CRM that denied the connection was reported above (CS-3470)
             if (connection->connection_state == CL_CONNECTED) {

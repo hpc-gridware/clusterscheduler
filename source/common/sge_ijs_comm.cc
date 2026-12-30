@@ -392,10 +392,10 @@ int comm_init_lib(std::string &err_msg) {
             }
          }
 
-         ret = cl_com_set_resolve_method(resolve_method, default_domain);
+         ret = ocs::comm::HostResolve::set_method(resolve_method, default_domain);
          if (ret != CL_RETVAL_OK) {
             err_msg = cl_get_error_text(ret);
-            DPRINTF("comm_init_lib(): cl_com_set_resolve_method() failed: %s (%d)\n", err_msg.c_str(), ret);
+            DPRINTF("comm_init_lib(): HostResolve::set_method() failed: %s (%d)\n", err_msg.c_str(), ret);
             ret_val = COMM_CANT_SETUP_COMMLIB;
          }
       }

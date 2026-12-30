@@ -47,7 +47,7 @@ namespace ocs::comm {
       bool
       same_endpoint(const EndpointEntry &entry, const EndpointKey &endpoint) {
          return entry.comp_id == endpoint.comp_id && entry.comp_name == endpoint.comp_name &&
-                ocs_compare_hosts(entry.comp_host, endpoint.comp_host) == CL_RETVAL_OK;
+                HostResolve::compare(entry.comp_host, endpoint.comp_host) == CL_RETVAL_OK;
       }
 
       /**

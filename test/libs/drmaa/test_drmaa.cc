@@ -2252,7 +2252,7 @@ static int test(int *argc, char **argv[], int parse_args) {
          }
          report_session_key();
 
-         cl_com_gethostname(&local_host_name, nullptr, nullptr, nullptr);
+         ocs::comm::HostResolve::gethostname(&local_host_name, nullptr, nullptr, nullptr);
          if (local_host_name.empty()) {
             fprintf(stderr, "can't get local hostname\n");
             return 1;

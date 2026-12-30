@@ -465,7 +465,7 @@ int sge_del_host(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
    // CS-3272: a new host may take over the address at once, e.g. in a cloud
    if (target == ocs::gdi::Target::EH_LIST) {
       int forgotten = 0;
-      if (cl_com_host_list_forget_host(unique, &forgotten) == CL_RETVAL_OK && forgotten > 0) {
+      if (ocs::comm::HostResolve::forget(unique, &forgotten) == CL_RETVAL_OK && forgotten > 0) {
          INFO(MSG_HOST_FORGOTTENINHOSTCACHE_IS, forgotten, unique);
       }
    }

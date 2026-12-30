@@ -1248,7 +1248,7 @@ int main(int argc, char *argv[]) {
       }
    }
 
-   retval = cl_com_cached_gethostbyname(comp_host, &resolved_comp_host_name, nullptr, nullptr, nullptr);
+   retval = ocs::comm::HostResolve::cached_by_name(comp_host, &resolved_comp_host_name, nullptr, nullptr, nullptr);
    resolved_comp_host = resolved_comp_host_name.data();
    if (retval != CL_RETVAL_OK) {
       fprintf(stderr, "could not resolve hostname %s\n", comp_host);

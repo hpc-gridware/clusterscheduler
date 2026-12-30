@@ -835,7 +835,7 @@ host_in_file(const char *host, const char *file) {
       for (const std::string_view token : ocs::uti::Tokens(buf, " \t\n,")) {
          name.assign(token);
          std::string resolved_host;
-         cl_com_cached_gethostbyname(name.c_str(), &resolved_host, nullptr, nullptr, nullptr);
+         ocs::comm::HostResolve::cached_by_name(name.c_str(), &resolved_host, nullptr, nullptr, nullptr);
          if (!resolved_host.empty() && sge_hostcmp(host, resolved_host.c_str()) == 0) {
             ret = 0;
             break;

@@ -693,7 +693,7 @@ struct cl_com_hostent_t {
  * including the failures, which is what `resolve_error` is for: a host that
  * does not resolve must not be looked up again on every attempt.
  *
- * Made with `new` and released with cl_com_free_hostspec(). The entry holds
+ * Made with `new` and released with HostResolve::free_hostspec(). The entry holds
  * the address and the resolver result by value; an entry copies like a value.
  */
 struct cl_com_host_spec_t {

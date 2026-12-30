@@ -20,14 +20,14 @@
 
 /*
  * Module test of the host name cache of the commlib (CS-3272):
- *   - cl_com_host_list_forget_host() removes the entries a host left in the cache, those of its
+ *   - HostResolve::forget() removes the entries a host left in the cache, those of its
  *     name and those of its address, and nothing else;
  *   - cl_com_set_host_list_times() takes over times which fit together and keeps the current
  *     ones otherwise, and an environment variable of the daemon takes precedence.
  *
  * The entries are put into the cache directly, so that no name service is involved.
  *
- * CS-3347: cl_com_cached_gethostbyname() looks a name up in the cache, unlocks the cache to resolve the name and
+ * CS-3347: HostResolve::cached_by_name() looks a name up in the cache, unlocks the cache to resolve the name and
  * locks it again to add the result. Two threads resolving the same name could both miss it and both add it: the
  * cache held the name twice, and the hash entry of the first one was replaced silently (since CS-3262 the name
  * index of ocs::comm::HostList). HCACHE-04 puts a second resolution of "localhost" into that gap: the debug
@@ -35,12 +35,12 @@
  * (ocs_test_time_hook.h) when the first resolution writes that the name is not in the cache; the first resolution
  * reads the clock after it resolved the name, and the hook resolves the name in a second thread there.
  *
- * CS-3347: cl_com_host_list_refresh() unlocks the cache while it resolves a copy of the expired entries, and
+ * CS-3347: HostResolve::refresh() unlocks the cache while it resolves a copy of the expired entries, and
  * replaced all entries of the cache by those of the copy when it locked it again: an entry another thread added in
  * the meantime was lost. HCACHE-05 adds an entry in that gap, from the debug message hook, when the refresh
  * writes that it resolves an entry of its copy.
  *
- * CS-3347: cl_com_cached_gethostbyaddr() resolves the name an address resolves to back and refuses the address
+ * CS-3347: HostResolve::cached_by_addr() resolves the name an address resolves to back and refuses the address
  * when the two names differ. It returned the error with the copy of the resolver result still set, which the
  * caller does not free on an error. HCACHE-06 puts an entry for the name the host's address resolves to into the
  * cache, which resolves it to another name.
@@ -86,12 +86,12 @@ add_entry(const char *unresolved_name, const char *resolved_name, const char *ad
    spec->resolved_name = resolved_name;
    struct in_addr in{};
    if (inet_pton(AF_INET, address, &in) != 1) {
-      cl_com_free_hostspec(&spec);
+      ocs::comm::HostResolve::free_hostspec(&spec);
       return false;
    }
    spec->address = in;
    if (he != nullptr) {
-      spec->hostent = ocs_commlib_hostent_value(*he);
+      spec->hostent = ocs::comm::HostResolve::hostent_value(*he);
    }
    spec->resolve_error = CL_RETVAL_OK;
    spec->creation_time = time(nullptr);
@@ -157,7 +157,7 @@ clear_entries() {
 static void
 test_forget_host() {
    printf("\n--- HCACHE: forget a host ---\n");
-   cl_com_set_resolve_method(CL_SHORT, nullptr);
+   ocs::comm::HostResolve::set_method(CL_SHORT, nullptr);
    clear_entries();
 
    bool added = add_entry("node1", "node1.example.com", "10.0.0.1") &&
@@ -168,7 +168,7 @@ test_forget_host() {
    CHECK(1, "HCACHE: the cache holds 5 entries", added && count_entries() == 5);
 
    int removed = -1;
-   int ret = cl_com_host_list_forget_host("node1", &removed);
+   int ret = ocs::comm::HostResolve::forget("node1", &removed);
    CHECK(2, "HCACHE: forgetting node1 succeeds and removes 3 entries",
          ret == CL_RETVAL_OK && removed == 3);
    CHECK(3, "HCACHE: no entry of node1 is left", !has_name_entry("node1") &&
@@ -177,11 +177,11 @@ test_forget_host() {
          has_name_entry("node2") && count_resolved("node2.example.com") == 2 &&
          count_entries() == 2);
 
-   ret = cl_com_host_list_forget_host("node2.example.com", &removed);
+   ret = ocs::comm::HostResolve::forget("node2.example.com", &removed);
    CHECK(5, "HCACHE: the long name of node2 removes its entries with short host names",
          ret == CL_RETVAL_OK && removed == 2 && count_entries() == 0);
 
-   ret = cl_com_host_list_forget_host("unknown", &removed);
+   ret = ocs::comm::HostResolve::forget("unknown", &removed);
    CHECK(6, "HCACHE: forgetting a host the cache does not know removes nothing",
          ret == CL_RETVAL_OK && removed == 0);
 }
@@ -193,7 +193,7 @@ test_forget_host() {
 static void
 test_forget_host_long() {
    printf("\n--- HCACHE: forget a host, long host names ---\n");
-   cl_com_set_resolve_method(CL_LONG, const_cast<char *>("example.com"));
+   ocs::comm::HostResolve::set_method(CL_LONG, const_cast<char *>("example.com"));
    clear_entries();
 
    bool added = add_entry("node3", "node3.example.com", "10.0.0.3") &&
@@ -202,26 +202,26 @@ test_forget_host_long() {
    CHECK(11, "HCACHE: the cache holds 3 entries", added && count_entries() == 3);
 
    int removed = -1;
-   int ret = cl_com_host_list_forget_host("node3.example.com", &removed);
+   int ret = ocs::comm::HostResolve::forget("node3.example.com", &removed);
    CHECK(12, "HCACHE: forgetting node3.example.com removes the entries of the default domain",
          ret == CL_RETVAL_OK && removed == 2 && !has_name_entry("node3"));
    CHECK(13, "HCACHE: node3.other.org is kept",
          has_name_entry("node3.other.org") && count_entries() == 1);
 
    clear_entries();
-   cl_com_set_resolve_method(CL_SHORT, nullptr);
+   ocs::comm::HostResolve::set_method(CL_SHORT, nullptr);
 }
 
 /** @brief The name HCACHE-04 resolves twice at once */
 static const char *const RACE_HOST = "localhost";
 
-/** @brief Log message of cl_com_cached_gethostbyname() when a name is not in the cache, before it is resolved */
+/** @brief Log message of HostResolve::cached_by_name() when a name is not in the cache, before it is resolved */
 static const char *const NOT_IN_CACHE_MESSAGE = "NOT found in cache, unresolved name:";
 
 /** @brief Whether HCACHE-04 runs and its second resolution was not started yet; read by the log of both threads */
 static std::atomic<bool> race_armable{false};
 
-/** @brief Log message of cl_com_host_list_refresh() when it resolves an entry of its copy, with the cache unlocked */
+/** @brief Log message of HostResolve::refresh() when it resolves an entry of its copy, with the cache unlocked */
 static const char *const REFRESH_RESOLVE_MESSAGE = "resolving host:";
 
 /** @brief The name HCACHE-05 adds while the refresh resolves its copy */
@@ -261,7 +261,7 @@ static bool race_thread_started = false;
 static void *
 race_resolve([[maybe_unused]] void *arg) {
    std::string name;
-   const int ret = cl_com_cached_gethostbyname(RACE_HOST, &name, nullptr, nullptr, nullptr);
+   const int ret = ocs::comm::HostResolve::cached_by_name(RACE_HOST, &name, nullptr, nullptr, nullptr);
    pthread_mutex_lock(&race_mutex);
    race_result = ret;
    race_done = true;
@@ -346,7 +346,7 @@ test_resolve_race() {
    race_result = CL_RETVAL_UNKNOWN;
    race_armable = true;
    std::string name;
-   const int ret = cl_com_cached_gethostbyname(RACE_HOST, &name, nullptr, nullptr, nullptr);
+   const int ret = ocs::comm::HostResolve::cached_by_name(RACE_HOST, &name, nullptr, nullptr, nullptr);
    race_armable = false;
    ocs::test::disarm_time_hook();
    if (race_thread_started) {
@@ -417,7 +417,7 @@ test_refresh_keeps_added() {
 
    refresh_added = false;
    refresh_armable = true;
-   const int ret = cl_com_host_list_refresh(cl_com_get_host_list().get());
+   const int ret = ocs::comm::HostResolve::refresh(cl_com_get_host_list().get());
    refresh_armable = false;
 
    printf("   refresh: %s, entries: %d\n", cl_get_error_text(ret), count_entries());
@@ -464,8 +464,8 @@ test_addr_mismatch_returns_nothing() {
 
    std::string name;
    struct hostent *he = nullptr;
-   const int ret = cl_com_cached_gethostbyaddr(&addr, &name, &he, nullptr);
-   printf("   cl_com_cached_gethostbyaddr() returned %s\n", cl_get_error_text(ret));
+   const int ret = ocs::comm::HostResolve::cached_by_addr(&addr, &name, &he, nullptr);
+   printf("   HostResolve::cached_by_addr() returned %s\n", cl_get_error_text(ret));
    CHECK(52, "HCACHE: resolving the address fails", ret == CL_RETVAL_GETHOSTADDR_ERROR);
    CHECK(53, "HCACHE: no name and no resolver result is returned with the error", name.empty() && he == nullptr);
 
@@ -540,7 +540,7 @@ static void *
 cleanup_race_resolve([[maybe_unused]] void *arg) {
    while (!cleanup_race_stop.load()) {
       std::string name;
-      if (cl_com_cached_gethostbyname("localhost", &name, nullptr, nullptr, nullptr) != CL_RETVAL_OK) {
+      if (ocs::comm::HostResolve::cached_by_name("localhost", &name, nullptr, nullptr, nullptr) != CL_RETVAL_OK) {
          ++cleanup_race_failures;
       }
       ++cleanup_race_resolutions;
@@ -606,15 +606,16 @@ static constexpr const char *DEBUG_NO_RESOLVE_HOSTS = "hcache-debug-none localho
 static void
 test_debug_host_lists() {
    std::string name;
-   const int resolve_ret = cl_com_cached_gethostbyname("hcache-debug-b", &name, nullptr, nullptr, nullptr);
+   const int resolve_ret = ocs::comm::HostResolve::cached_by_name("hcache-debug-b", &name, nullptr, nullptr, nullptr);
    const bool resolved_as_is = resolve_ret == CL_RETVAL_OK && name == "hcache-debug-b";
    CHECK(71, "a name of SGE_COMMLIB_DEBUG_RESOLVE resolves to itself", resolved_as_is);
 
-   const int refused_ret = cl_com_cached_gethostbyname("hcache-debug-none", &name, nullptr, nullptr, nullptr);
+   const int refused_ret =
+      ocs::comm::HostResolve::cached_by_name("hcache-debug-none", &name, nullptr, nullptr, nullptr);
    CHECK(72, "a name of SGE_COMMLIB_DEBUG_NO_RESOLVE fails to resolve", refused_ret == CL_RETVAL_GETHOSTNAME_ERROR);
 
    // "localhost" is part of "localhost-not": a substring match refused it
-   const int partial_ret = cl_com_cached_gethostbyname("localhost", &name, nullptr, nullptr, nullptr);
+   const int partial_ret = ocs::comm::HostResolve::cached_by_name("localhost", &name, nullptr, nullptr, nullptr);
    CHECK(73, "a name that is only part of a name of SGE_COMMLIB_DEBUG_NO_RESOLVE resolves",
          partial_ret == CL_RETVAL_OK);
 
@@ -637,7 +638,7 @@ test_empty_name() {
    clear_entries();
    // the name is cleared on entry, so after an error it is empty whatever it held before
    std::string name = "stale-name";
-   const int ret = cl_com_cached_gethostbyname("", &name, nullptr, nullptr, nullptr);
+   const int ret = ocs::comm::HostResolve::cached_by_name("", &name, nullptr, nullptr, nullptr);
    const bool no_name = name.empty();
    CHECK(81, "an empty name fails to resolve", ret == CL_RETVAL_GETHOSTNAME_ERROR && no_name);
    CHECK(82, "an empty name leaves no entry and the name index finds none", count_entries() == 0 &&
@@ -703,13 +704,13 @@ test_hostent_round_trip() {
    std::string name;
    struct in_addr addr{};
    struct hostent *copy = nullptr;
-   int ret = cl_com_cached_gethostbyname(host_name, &name, &addr, &copy, nullptr);
+   int ret = ocs::comm::HostResolve::cached_by_name(host_name, &name, &addr, &copy, nullptr);
    CHECK(92, "resolving the name returns the name, the first address and the resolver result",
          ret == CL_RETVAL_OK && name == host_name && addr.s_addr == first.s_addr &&
          hostent_matches(copy, host_name));
    sge_free_hostent(&copy);
 
-   ret = cl_com_cached_gethostbyaddr(&second, &name, &copy, nullptr);
+   ret = ocs::comm::HostResolve::cached_by_addr(&second, &name, &copy, nullptr);
    CHECK(93, "resolving the address returns the name and the resolver result",
          ret == CL_RETVAL_OK && name == host_name && hostent_matches(copy, host_name));
    sge_free_hostent(&copy);
@@ -718,7 +719,7 @@ test_hostent_round_trip() {
 
 /** @brief HCACHE-11: the address fallback leaves a hostent the caller still holds alone (CS-3468)
  *
- * cl_com_cached_gethostbyaddr() refuses a `*he_copy` that is not empty. With a name format set, its fallback freed
+ * HostResolve::cached_by_addr() refuses a `*he_copy` that is not empty. With a name format set, its fallback freed
  * that hostent and returned a new one: a caller still using its pointer read freed memory. The test relies on
  * 192.0.2.99 (TEST-NET-1) having no PTR record.
  *
@@ -732,14 +733,14 @@ test_fallback_keeps_callers_hostent() {
    const bool parsed = inet_pton(AF_INET, "192.0.2.99", &addr) == 1;
    std::string name;
    struct hostent *held = nullptr;
-   int ret = parsed ? cl_com_cached_gethostbyaddr(&addr, &name, &held, nullptr) : CL_RETVAL_PARAMS;
+   int ret = parsed ? ocs::comm::HostResolve::cached_by_addr(&addr, &name, &held, nullptr) : CL_RETVAL_PARAMS;
    CHECK(101, "an address nothing resolves gets the name the format makes of it and a hostent",
          ret == CL_RETVAL_OK && name == "fallback-192-0-2-99" && held != nullptr &&
          std::string(held->h_name) == "fallback-192-0-2-99");
 
    struct hostent *const kept = held;
    name = "stale";
-   ret = held != nullptr ? cl_com_cached_gethostbyaddr(&addr, &name, &held, nullptr) : CL_RETVAL_UNKNOWN;
+   ret = held != nullptr ? ocs::comm::HostResolve::cached_by_addr(&addr, &name, &held, nullptr) : CL_RETVAL_UNKNOWN;
    CHECK(102, "a second call with the hostent still held is refused with CL_RETVAL_PARAMS, the hostent is the "
               "caller's, unchanged and not freed, the name is cleared",
          ret == CL_RETVAL_PARAMS && held == kept && kept != nullptr &&
@@ -770,7 +771,7 @@ int main(int argc, char *argv[]) {
 
    int ret = ocs::module_test::run(argc, argv, {
       {"HCACHE-01", "forget a host in the host name cache (CS-3272)",
-       "cl_com_host_list_forget_host() removes the entries of the host's name and address and "
+       "HostResolve::forget() removes the entries of the host's name and address and "
        "keeps the entries of other hosts",
        {"put entries of node1 (name, address, and the address under an old name) and node2 into "
         "the cache",
@@ -790,21 +791,21 @@ int main(int argc, char *argv[]) {
        "valid times are used, invalid ones change nothing, the environment wins",
        {}, {21, 22, 23, 24, 25, 26, 27}, test_set_times},
       {"HCACHE-04", "two threads resolve the same name at once (CS-3347)",
-       "cl_com_cached_gethostbyname() looks the cache up again when it locks the cache to add a name it resolved, "
+       "HostResolve::cached_by_name() looks the cache up again when it locks the cache to add a name it resolved, "
        "and takes the entry another thread added in the meantime instead of adding the name a second time",
        {"resolve localhost through the empty cache; after the name was resolved and before the cache is locked "
         "again, resolve localhost in a second thread and wait up to 5 seconds for it"},
        "both resolutions return the same result, the cache holds localhost once and its name index finds that entry",
        {}, {31, 32, 33, 34}, test_resolve_race},
       {"HCACHE-05", "an entry is added while the cache is refreshed (CS-3347)",
-       "cl_com_host_list_refresh() puts the resolved copy back by replacing the copied entries, and keeps an entry "
+       "HostResolve::refresh() puts the resolved copy back by replacing the copied entries, and keeps an entry "
        "another thread added while the copy was resolved",
        {"put an entry for localhost into the cache that is due for a new resolution",
         "refresh the cache; when it logs that it resolves localhost in its copy, add another entry"},
        "the refresh succeeds and resolved localhost again; the added entry is in the cache and its name index",
        {}, {41, 42, 43, 44}, test_refresh_keeps_added},
       {"HCACHE-06", "an address whose name resolves to another host (CS-3347)",
-       "cl_com_cached_gethostbyaddr() returns no copy of the resolver result with the error it returns when the "
+       "HostResolve::cached_by_addr() returns no copy of the resolver result with the error it returns when the "
        "name of an address does not resolve back to it",
        {"resolve the name of this host and the name its address resolves to",
         "cache that name as resolving to another host", "resolve the address through the cache"},
@@ -821,28 +822,28 @@ int main(int argc, char *argv[]) {
        {}, {61, 62, 63, 64}, test_list_outlives_cleanup},
       {"HCACHE-08", "the debug host lists match whole names and outlive the cleanup",
        "SGE_COMMLIB_DEBUG_RESOLVE and SGE_COMMLIB_DEBUG_NO_RESOLVE are read by the first cl_com_setup_commlib() "
-       "and kept until the process exits; cl_com_cached_gethostbyname() compares whole names with them",
+       "and kept until the process exits; HostResolve::cached_by_name() compares whole names with them",
        {"resolve a name of each list", "resolve localhost while SGE_COMMLIB_DEBUG_NO_RESOLVE holds localhost-not",
         "clean the commlib up and read both lists"},
        "the listed names resolve to themselves or fail; localhost resolves; the lists are unchanged after the "
        "cleanup",
        {}, {71, 72, 73, 74}, test_debug_host_lists},
       {"HCACHE-09", "an empty name fails to resolve and leaves no entry",
-       "cl_com_cached_gethostbyname() refuses an empty name before the cache: there an empty name marks an entry "
+       "HostResolve::cached_by_name() refuses an empty name before the cache: there an empty name marks an entry "
        "looked up by address",
        {"resolve the empty name"},
        "the resolution fails with CL_RETVAL_GETHOSTNAME_ERROR and the cache holds no entry for it",
        {}, {81, 82}, test_empty_name},
       {"HCACHE-10", "the cache hands out the resolver result it holds unchanged",
        "an entry holds the name, the aliases and the addresses of the resolver result by value; the hostent "
-       "cl_com_cached_gethostbyname() and cl_com_cached_gethostbyaddr() hand out is made from them",
+       "HostResolve::cached_by_name() and HostResolve::cached_by_addr() hand out is made from them",
        {"put an entry by name and one by address into the cache, both holding a result with two aliases and two "
         "addresses", "resolve the name and the second address through the cache"},
        "both return the name and a hostent with the aliases and addresses in their order and byte order; the "
        "name also returns the first address",
        {}, {91, 92, 93}, test_hostent_round_trip},
       {"HCACHE-11", "the address fallback leaves the caller's hostent alone (CS-3468)",
-       "cl_com_cached_gethostbyaddr() refuses a hostent the caller still holds in *he_copy instead of freeing it in "
+       "HostResolve::cached_by_addr() refuses a hostent the caller still holds in *he_copy instead of freeing it in "
        "the fallback that builds a name from the address",
        {"set a name format", "resolve an address nothing knows: the fallback builds the name and a hostent",
         "resolve it again while still holding that hostent"},

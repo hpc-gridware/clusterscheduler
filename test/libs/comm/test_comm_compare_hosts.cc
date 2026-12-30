@@ -20,11 +20,11 @@
 
 /*
  * Module test of the host name compare of the commlib (CS-3287):
- * cl_com_compare_hosts() tells host names apart which differ only in their last character, with
+ * HostResolve::compare() tells host names apart which differ only in their last character, with
  * short host names (ignore_fqdn true) and with long host names (ignore_fqdn false), with and
  * without a default domain, and for names which do not fit into its static buffers.
  *
- * cl_com_compare_hosts() only compares names, no name service is involved.
+ * HostResolve::compare() only compares names, no name service is involved.
  */
 
 #include <cstdio>
@@ -39,11 +39,11 @@
 /** @brief Tell whether the commlib considers two host names the same host
  * @param host1 the first host name
  * @param host2 the second host name
- * @return true if cl_com_compare_hosts() reports them as equal
+ * @return true if HostResolve::compare() reports them as equal
  */
 static bool
 same_host(const char *host1, const char *host2) {
-   return cl_com_compare_hosts(host1, host2) == CL_RETVAL_OK;
+   return ocs::comm::HostResolve::compare(host1, host2) == CL_RETVAL_OK;
 }
 
 /**
@@ -53,7 +53,7 @@ same_host(const char *host1, const char *host2) {
 static void
 test_short() {
    printf("\n--- HCOMP: short host names ---\n");
-   cl_com_set_resolve_method(CL_SHORT, nullptr);
+   ocs::comm::HostResolve::set_method(CL_SHORT, nullptr);
 
    CHECK(1, "HCOMP: node1 and node2 are different hosts", !same_host("node1", "node2"));
    CHECK(2, "HCOMP: node1 and node1.example.com are the same host",
@@ -70,7 +70,7 @@ test_short() {
 static void
 test_long_no_domain() {
    printf("\n--- HCOMP: long host names, no default domain ---\n");
-   cl_com_set_resolve_method(CL_LONG, nullptr);
+   ocs::comm::HostResolve::set_method(CL_LONG, nullptr);
 
    CHECK(11, "HCOMP: node1 and node2 are different hosts", !same_host("node1", "node2"));
    CHECK(12, "HCOMP: a.example.com and a.example.cox are different hosts",
@@ -89,7 +89,7 @@ test_long_no_domain() {
 static void
 test_long_domain() {
    printf("\n--- HCOMP: long host names, default domain example.com ---\n");
-   cl_com_set_resolve_method(CL_LONG, const_cast<char *>("example.com"));
+   ocs::comm::HostResolve::set_method(CL_LONG, const_cast<char *>("example.com"));
 
    CHECK(21, "HCOMP: node1 and node2 are different hosts", !same_host("node1", "node2"));
    CHECK(22, "HCOMP: node1.example.com and node1.example.cox are different hosts",
@@ -108,7 +108,7 @@ test_long_domain() {
    CHECK(28, "HCOMP: node1 and node1Xexample.com are different hosts, the dot belongs to the domain suffix",
          !same_host("node1", "node1Xexample.com"));
 
-   cl_com_set_resolve_method(CL_SHORT, nullptr);
+   ocs::comm::HostResolve::set_method(CL_SHORT, nullptr);
 }
 
 /**
@@ -118,7 +118,7 @@ test_long_domain() {
 static void
 test_long_names() {
    printf("\n--- HCOMP: names longer than the static buffers ---\n");
-   cl_com_set_resolve_method(CL_LONG, nullptr);
+   ocs::comm::HostResolve::set_method(CL_LONG, nullptr);
 
    std::string base(600, 'a');
    std::string name1 = base + ".example.com";
@@ -128,7 +128,7 @@ test_long_names() {
    CHECK(32, "HCOMP: a 612 character name is the same host as itself",
          same_host(name1.c_str(), name1.c_str()));
 
-   cl_com_set_resolve_method(CL_SHORT, nullptr);
+   ocs::comm::HostResolve::set_method(CL_SHORT, nullptr);
 }
 
 /**
@@ -160,7 +160,7 @@ int main(int argc, char *argv[]) {
        "the host in the default domain, also in another case; a name is the default domain's host only with the dot",
        {}, {21, 22, 23, 24, 25, 26, 27, 28}, test_long_domain},
       {"HCOMP-04", "compare host names longer than the static buffers (CS-3287)",
-       "names which do not fit into the static buffers of cl_com_compare_hosts() are compared "
+       "names which do not fit into the static buffers of HostResolve::compare() are compared "
        "completely as well",
        {"set the resolve method CL_LONG without a default domain",
         "compare names of 612 characters"},

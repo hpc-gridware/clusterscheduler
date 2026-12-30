@@ -546,7 +546,7 @@ namespace ocs::comm {
          memset((char *) &(client_addr), 0, sizeof(struct sockaddr_in));
          client_addr.sin_port = htons(connect_to_port);
          client_addr.sin_family = AF_INET;
-         if ((tmp_error = cl_com_cached_gethostbyname(connection.remote->comp_host.c_str(), &unique_host,
+         if ((tmp_error = HostResolve::cached_by_name(connection.remote->comp_host.c_str(), &unique_host,
                                                       &(client_addr.sin_addr), nullptr, nullptr)) != CL_RETVAL_OK) {
             ::shutdown(sockfd, 2);
             ::close(sockfd);
@@ -965,7 +965,7 @@ namespace ocs::comm {
             DPRINTF_LAYER(COMMT_LAYER, "fd value after dup: %d", new_sfd);
          }
 
-         cl_com_cached_gethostbyaddr(&(cli_addr.sin_addr), &resolved_host_name, nullptr, nullptr);
+         HostResolve::cached_by_addr(&(cli_addr.sin_addr), &resolved_host_name, nullptr, nullptr);
          if (!resolved_host_name.empty()) {
             DPRINTF_LAYER(COMMT_LAYER, "new connection from host %s", resolved_host_name.c_str());
          } else {

@@ -158,7 +158,7 @@ extern int main(int argc, char **argv) {
 
    {
       std::string resolved_server_host;
-      cl_com_cached_gethostbyname(server_host, &resolved_server_host, nullptr, nullptr, nullptr);
+      ocs::comm::HostResolve::cached_by_name(server_host, &resolved_server_host, nullptr, nullptr, nullptr);
       printf("server will connect to server on host \"%s\" bound to port \"%d\"\n", resolved_server_host.c_str(),
              server_port);
    }

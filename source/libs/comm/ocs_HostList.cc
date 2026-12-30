@@ -77,7 +77,7 @@ namespace ocs::comm {
    void
    HostSpecDeleter::operator()(cl_com_host_spec_t *spec) const noexcept {
       if (spec != nullptr) {
-         cl_com_free_hostspec(&spec);
+         HostResolve::free_hostspec(&spec);
       }
    }
 

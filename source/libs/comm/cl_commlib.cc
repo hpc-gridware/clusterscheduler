@@ -1439,7 +1439,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       }
    }
 
-   return_value = cl_com_gethostname(&local_hostname, &local_addr, nullptr, nullptr);
+   return_value = ocs::comm::HostResolve::gethostname(&local_hostname, &local_addr, nullptr, nullptr);
    if (return_value != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(return_value));
       cl_commlib_push_application_error(CL_LOG_ERROR, return_value, nullptr);
@@ -2750,7 +2750,7 @@ static ocs::comm::EndpointKey ocs_commlib_endpoint_key(ocs::comm::EndpointKeyBuf
  * @param[out] resolved_host receives the resolved host name, which the key views
  * @param[out] key receives the key
  * @return #CL_RETVAL_OK, #CL_RETVAL_PARAMS for a missing name or a component name longer than
- *         ocs::comm::ENDPOINT_MAX_NAME_LENGTH, or the error of cl_com_cached_gethostbyname()
+ *         ocs::comm::ENDPOINT_MAX_NAME_LENGTH, or the error of HostResolve::cached_by_name()
  */
 static int ocs_commlib_resolve_endpoint_key(ocs::comm::EndpointKeyBuffer &buffer, const char *unresolved_comp_host,
                                             const char *comp_name, const unsigned long comp_id,
@@ -2760,7 +2760,8 @@ static int ocs_commlib_resolve_endpoint_key(ocs::comm::EndpointKeyBuffer &buffer
    }
 
    struct in_addr in_addr{};
-   const int retval = cl_com_cached_gethostbyname(unresolved_comp_host, &resolved_host, &in_addr, nullptr, nullptr);
+   const int retval =
+      ocs::comm::HostResolve::cached_by_name(unresolved_comp_host, &resolved_host, &in_addr, nullptr, nullptr);
    if (retval != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "could not resolve host %s", ocs::uti::or_null(unresolved_comp_host));
       return retval;
@@ -3250,7 +3251,7 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
    }
 
    /* when threads enabled: this is done by cl_com_trigger_thread() - OK */
-   cl_com_host_list_refresh(cl_com_get_host_list().get());
+   ocs::comm::HostResolve::refresh(cl_com_get_host_list().get());
    cl_com_endpoint_list_refresh(cl_com_get_endpoint_list());
 
    /* remove broken connections */
@@ -5405,8 +5406,8 @@ static bool cl_commlib_peer_sends_no_more_messages(cl_com_handle_t *handle,
 
    std::string unique_hostname;
    struct in_addr in_addr;
-   if (cl_com_cached_gethostbyname(un_resolved_hostname, &unique_hostname, &in_addr,
-                                   nullptr, nullptr) != CL_RETVAL_OK) {
+   if (ocs::comm::HostResolve::cached_by_name(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr) !=
+       CL_RETVAL_OK) {
       return false;
    }
 
@@ -5805,8 +5806,8 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
    }
 
    if (un_resolved_hostname != nullptr) {
-      const int retval = cl_com_cached_gethostbyname(un_resolved_hostname, &resolved_hostname, nullptr, nullptr,
-                                                     nullptr);
+      const int retval =
+         ocs::comm::HostResolve::cached_by_name(un_resolved_hostname, &resolved_hostname, nullptr, nullptr, nullptr);
       if (retval != CL_RETVAL_OK) {
          DPRINTF_LAYER(COMMD_LAYER, "could not resolve host %s", ocs::uti::or_null(un_resolved_hostname));
          DRETURN(retval);
@@ -5825,8 +5826,8 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
                                (component_name != nullptr &&
                                 strcasecmp(remote->comp_name.c_str(), component_name) == 0) ||
                                (!resolved_hostname.empty() &&
-                                cl_com_compare_hosts(resolved_hostname.c_str(), remote->comp_host.c_str()) ==
-                                CL_RETVAL_OK);
+                                ocs::comm::HostResolve::compare(resolved_hostname.c_str(),
+                                                                remote->comp_host.c_str()) == CL_RETVAL_OK);
          if (matching) {
             found.define(*remote, 0, connection->auto_close_type, false, now.tv_sec);
          }
@@ -5842,8 +5843,8 @@ int cl_commlib_search_endpoint(cl_com_handle_t *handle,
             const bool matching = (component_id > 0 && known.comp_id == component_id) ||
                                   (component_name != nullptr && known.comp_name == component_name) ||
                                   (!resolved_hostname.empty() &&
-                                   cl_com_compare_hosts(resolved_hostname.c_str(), known.comp_host.c_str()) ==
-                                   CL_RETVAL_OK);
+                                   ocs::comm::HostResolve::compare(resolved_hostname.c_str(),
+                                                                   known.comp_host.c_str()) == CL_RETVAL_OK);
             if (matching) {
                found.define(known, now.tv_sec);
             }
@@ -6056,7 +6057,8 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, const char *un_resolved_ho
    }
 
    /* resolve hostname */
-   return_value = cl_com_cached_gethostbyname(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
+   return_value =
+      ocs::comm::HostResolve::cached_by_name(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
    if (return_value != CL_RETVAL_OK) {
       return return_value;
    }
@@ -6195,8 +6197,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
    }
 
    /* resolve hostname */
-   ret_val = cl_com_cached_gethostbyname(un_resolved_hostname, &unique_hostname,
-                                         &in_addr, nullptr, nullptr);
+   ret_val = ocs::comm::HostResolve::cached_by_name(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
    if (ret_val != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(ret_val));
       DRETURN(ret_val);
@@ -6443,7 +6444,8 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, const char *un_resolved
       DRETURN(CL_RETVAL_UNKNOWN_ENDPOINT);
    }
    /* resolve hostname */
-   return_value = cl_com_cached_gethostbyname(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
+   return_value =
+      ocs::comm::HostResolve::cached_by_name(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
    if (return_value != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(return_value));
       DRETURN(return_value);
@@ -6633,7 +6635,8 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
                  ocs::uti::or_null(component_name), (int) component_id);
 
    /* resolve hostname */
-   return_value = cl_com_cached_gethostbyname(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
+   return_value =
+      ocs::comm::HostResolve::cached_by_name(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
    if (return_value != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(return_value));
       DRETURN(return_value);
@@ -7114,7 +7117,8 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
    }
 
    /* resolve hostname */
-   return_value = cl_com_cached_gethostbyname(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
+   return_value =
+      ocs::comm::HostResolve::cached_by_name(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
    if (return_value != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(return_value));
       DRETURN(return_value);
@@ -7238,7 +7242,8 @@ int cl_commlib_get_last_message_time(cl_com_handle_t *handle,
    }
 
    /* resolve hostname */
-   return_value = cl_com_cached_gethostbyname(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
+   return_value =
+      ocs::comm::HostResolve::cached_by_name(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
    if (return_value != CL_RETVAL_OK) {
       DRETURN(return_value);
    }
@@ -7304,7 +7309,8 @@ int cl_commlib_get_connect_time(cl_com_handle_t *handle,
    }
 
    /* resolve hostname */
-   return_value = cl_com_cached_gethostbyname(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
+   return_value =
+      ocs::comm::HostResolve::cached_by_name(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
    if (return_value != CL_RETVAL_OK) {
       DRETURN(return_value);
    }
@@ -7366,7 +7372,7 @@ static void *cl_com_trigger_thread(void *t_conf) {
       cl_thread_func_testcancel(thread_config);
 
       DPRINTF_LAYER(COMMD_LAYER, "trigger host list refresh ...");
-      cl_com_host_list_refresh(cl_com_get_host_list().get());
+      ocs::comm::HostResolve::refresh(cl_com_get_host_list().get());
       cl_com_endpoint_list_refresh(cl_com_get_endpoint_list());
 
       DPRINTF_LAYER(COMMD_LAYER, "wait for event ...");
@@ -8222,7 +8228,7 @@ int getuniquehostname(const char *hostin, char *hostout, int refresh_aliases) {
       /* TODO: refresh host alias file? But it's never used */
       DPRINTF_LAYER(COMMD_LAYER, "getuniquehostname() refresh of alias file not implemented");
    }
-   ret_val = cl_com_cached_gethostbyname(hostin, &resolved_host, nullptr, nullptr, nullptr);
+   ret_val = ocs::comm::HostResolve::cached_by_name(hostin, &resolved_host, nullptr, nullptr, nullptr);
    if (!resolved_host.empty()) {
       if (resolved_host.size() >= CL_MAXHOSTNAMELEN) {
          std::string error_text;

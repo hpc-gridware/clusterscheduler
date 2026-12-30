@@ -256,7 +256,7 @@ main(int argc, char **argv) {
    }
 
 
-   cl_com_gethostname(&local_host, nullptr, nullptr, nullptr);
+   ocs::comm::HostResolve::gethostname(&local_host, nullptr, nullptr, nullptr);
 
    if (cl_com_get_endpoint_list() != nullptr) {
       printf("setting entry life time to 10 seconds\n");
@@ -360,7 +360,7 @@ main(int argc, char **argv) {
    }
 
 
-   cl_com_gethostname(&local_host, nullptr, nullptr, nullptr);
+   ocs::comm::HostResolve::gethostname(&local_host, nullptr, nullptr, nullptr);
 
    if (cl_com_get_endpoint_list() != nullptr) {
       printf("setting entry life time to 10 seconds\n");

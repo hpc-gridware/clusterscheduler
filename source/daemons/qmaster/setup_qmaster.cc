@@ -683,7 +683,7 @@ communication_setup() {
 
       if (is_qmaster_already_running(qmaster_spool_dir)) {
          std::string host;
-         const int res = cl_com_gethostname(&host, nullptr, nullptr, nullptr);
+         const int res = ocs::comm::HostResolve::gethostname(&host, nullptr, nullptr, nullptr);
 
          CRITICAL(MSG_QMASTER_FOUNDRUNNINGQMASTERONHOSTXNOTSTARTING_S,
                   ((CL_RETVAL_OK == res) ? host.c_str() : "unknown"));

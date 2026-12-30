@@ -672,7 +672,7 @@ namespace {
    std::string
    ocs_test_own_host() {
       std::string host;
-      if (cl_com_gethostname(&host, nullptr, nullptr, nullptr) != CL_RETVAL_OK) {
+      if (ocs::comm::HostResolve::gethostname(&host, nullptr, nullptr, nullptr) != CL_RETVAL_OK) {
          host = "localhost";
       }
       return host;
@@ -1353,7 +1353,7 @@ test_crm_decisions() {
    const std::string ip = address;
    std::string ip_host;
    if (up) {
-      cl_com_cached_gethostbyname(ip.c_str(), &ip_host, nullptr, nullptr, nullptr);
+      ocs::comm::HostResolve::cached_by_name(ip.c_str(), &ip_host, nullptr, nullptr, nullptr);
    }
    printf("   service host %s, address %s resolves to %s\n", host.c_str(), ip.c_str(), ip_host.c_str());
    std::string text;

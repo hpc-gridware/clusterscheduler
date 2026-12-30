@@ -98,7 +98,7 @@ int issue_2728_test() {
    printf("issue 2728 test ...\n");
 
    printf("Comparing host \"%s\" with host \"%s\": ", host1, host2);
-   retval = cl_com_compare_hosts(host1, host2);
+   retval = ocs::comm::HostResolve::compare(host1, host2);
    if (retval != CL_RETVAL_OK) {
       printf("hosts are not equal - this is issue 2728!\n");
       return 1;
@@ -107,7 +107,7 @@ int issue_2728_test() {
 
 
    printf("Comparing host \"%s\" with host \"%s\": ", host1, host3);
-   retval = cl_com_compare_hosts(host1, host3);
+   retval = ocs::comm::HostResolve::compare(host1, host3);
    if (retval == CL_RETVAL_OK) {
       printf("hosts are equal - this is error!\n");
       return 1;

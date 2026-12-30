@@ -170,12 +170,12 @@ int main(int argc, char *argv[]) {
    addr.s_addr = inet_addr(ip_string);
 
    std::string resolved_name;
-   retval = cl_com_cached_gethostbyaddr(&addr, &resolved_name, &he, &system_error);
+   retval = ocs::comm::HostResolve::cached_by_addr(&addr, &resolved_name, &he, &system_error);
    if (retval != CL_RETVAL_OK) {
       cl_com_cleanup_commlib();
       if (error_reported == 0) {
-         // cl_com_get_h_error_string() returns a string literal or nullptr
-         const char *h_err_text = cl_com_get_h_error_string(system_error);
+         // HostResolve::h_error_string() returns a string literal or nullptr
+         const char *h_err_text = ocs::comm::HostResolve::h_error_string(system_error);
          const char *err_text = h_err_text != nullptr ? h_err_text : ocs_strerror(system_error);
          fprintf(stderr, "error resolving ip " SFQ ": %s (%s)\n",
                  ip_string != nullptr ? ip_string : "nullptr",

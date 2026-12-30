@@ -209,7 +209,7 @@ extern int main(int argc, char **argv) {
    cl_com_get_service_port(handle, &test_server_port);
    printf("application running on port %d\n", test_server_port);
 
-   cl_com_gethostname(&test_server_host, nullptr, nullptr, nullptr);
+   ocs::comm::HostResolve::gethostname(&test_server_host, nullptr, nullptr, nullptr);
    printf("application running on host %s\n", test_server_host.c_str());
 
    /* setup thread list */
