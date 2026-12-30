@@ -132,7 +132,7 @@ void sighandler_client(
  *
  * Prints a status line with the message and event counters at most once per second and a final one when the
  * interval has passed or a signal ends the run; the commlib throughput check parses these lines. Before CS-3579
- * the loop spun without waiting (main has no commlib thread config, so cl_thread_wait_for_event() returned at
+ * the loop spun without waiting (main has no commlib thread config, so Thread::wait_for_event() returned at
  * once) and printed a line per pass, over a million in 10 s, which the check could not hold in memory.
  *
  * @param argc argument count
@@ -257,7 +257,7 @@ extern int main(int argc, char **argv) {
       if (last_pass) {
          break;
       }
-      // main is no commlib thread: cl_thread_wait_for_event() returned CL_RETVAL_PARAMS at once and the loop spun
+      // main is no commlib thread: Thread::wait_for_event() returned CL_RETVAL_PARAMS at once and the loop spun
       usleep(100 * 1000);
    }
    printf("shutdown threads ...\n");
@@ -282,13 +282,17 @@ extern int main(int argc, char **argv) {
    return 0;
 }
 
+/** @brief Message thread: registers event clients and returns every other message to its sender
+ * @param t_conf the ocs::comm::Thread of the thread
+ * @return nullptr
+ */
 void *my_message_thread(void *t_conf) {
    int do_exit = 0;
    /* get pointer to ocs::comm::Thread struct */
    ocs::comm::Thread *thread_config = (ocs::comm::Thread *) t_conf;
 
    /* set thread config data */
-   if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
+   if (ocs::comm::Thread::set_current(thread_config) != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "thread setup error");
       do_exit = 1;
    }
@@ -297,7 +301,7 @@ void *my_message_thread(void *t_conf) {
    DPRINTF_LAYER(COMMD_LAYER, "starting initialization ...");
 
    /* thread init done, trigger startup conditon variable*/
-   cl_thread_func_startup(thread_config);
+   thread_config->announce_startup();
    DPRINTF_LAYER(COMMD_LAYER, "starting main loop ...");
 
    printf(" \"%s\" -> running ...\n", thread_config->thread_name.c_str());
@@ -312,7 +316,7 @@ void *my_message_thread(void *t_conf) {
       cl_com_message_t *message = nullptr;
       cl_com_endpoint_t *sender = nullptr;
 
-      cl_thread_func_testcancel(thread_config);
+      thread_config->test_cancel();
 
       cl_commlib_trigger(handle, 1);
       ret_val = cl_commlib_receive_message(handle, nullptr, nullptr, 0,      /* handle, comp_host, comp_name , comp_id, */
@@ -355,17 +359,21 @@ void *my_message_thread(void *t_conf) {
    }
 
    /* at least set exit state */
-   cl_thread_func_cleanup(thread_config);
+   thread_config->announce_exit();
    return (nullptr);
 }
 
+/** @brief Event thread: sends numbered events to the registered event clients, then sleeps up to 1 s
+ * @param t_conf the ocs::comm::Thread of the thread
+ * @return nullptr
+ */
 void *my_event_thread(void *t_conf) {
    int do_exit = 0;
    /* get pointer to ocs::comm::Thread struct */
    ocs::comm::Thread *thread_config = (ocs::comm::Thread *) t_conf;
 
    /* set thread config data */
-   if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
+   if (ocs::comm::Thread::set_current(thread_config) != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "thread setup error");
       do_exit = 1;
    }
@@ -373,7 +381,7 @@ void *my_event_thread(void *t_conf) {
    /* setup thread */
 
    /* thread init done, trigger startup conditon variable*/
-   cl_thread_func_startup(thread_config);
+   thread_config->announce_startup();
    DPRINTF_LAYER(COMMD_LAYER, "starting main loop ...");
    printf(" \"%s\" -> running ...\n", thread_config->thread_name.c_str());
 
@@ -385,7 +393,7 @@ void *my_event_thread(void *t_conf) {
       static int event_nr = 0;
 
 
-      cl_thread_func_testcancel(thread_config);
+      thread_config->test_cancel();
 
       /* this should be 60 events/second per event client*/
       for (nr = 0; nr < 60; nr++) {
@@ -416,7 +424,7 @@ void *my_event_thread(void *t_conf) {
          }
       }
 
-      if ((ret_val = cl_thread_wait_for_event(thread_config, 1, 0)) != CL_RETVAL_OK) {  /* nothing to do sleep 1 sec */
+      if ((ret_val = thread_config->wait_for_event(1, 0)) != CL_RETVAL_OK) {  /* nothing to do sleep 1 sec */
          switch (ret_val) {
             case CL_RETVAL_CONDITION_WAIT_TIMEOUT:
                DPRINTF_LAYER(COMMD_LAYER, "condition wait timeout");
@@ -430,7 +438,7 @@ void *my_event_thread(void *t_conf) {
 
    DPRINTF_LAYER(COMMD_LAYER, "exiting ...");
    /* at least set exit state */
-   cl_thread_func_cleanup(thread_config);
+   thread_config->announce_exit();
    return (nullptr);
 }
 

@@ -666,7 +666,7 @@ ocs::MirrorDataStore::main([[maybe_unused]] void *arg) {
    }
 
    // Don't add cleanup code here. It will never be executed. Instead, register a cleanup function with
-   // pthread_cleanup_push()/pthread_cleanup_pop() before and after the call of cl_thread_func_testcancel()
+   // pthread_cleanup_push()/pthread_cleanup_pop() before and after the call of Thread::test_cancel()
 }
 
 /**

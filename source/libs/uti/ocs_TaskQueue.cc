@@ -50,7 +50,7 @@ namespace {
     * The wait of std::condition_variable is a cancellation point. A thread cancelled in it would be unwound
     * through a noexcept function of libstdc++, which ends in std::terminate() instead of the cleanup handlers.
     * The qmaster threads that wait in a task queue have cancellation disabled anyway outside of
-    * cl_thread_func_testcancel(); this guard makes the queue safe for any caller. A pending cancel request takes
+    * Thread::test_cancel(); this guard makes the queue safe for any caller. A pending cancel request takes
     * effect at the next cancellation point after the old state was restored.
     */
    class CancelDisabler {

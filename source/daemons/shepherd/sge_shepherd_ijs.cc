@@ -1005,7 +1005,7 @@ static void *pty_to_commlib(void *t_conf) {
    fd_set               write_fds;
    struct timeval       timeout;
    // The working buffers (BUFSIZE = 64k) are static: the main thread cancels this thread in
-   // cl_thread_func_testcancel() below, a malloc()ed buffer would never be freed then (std::string locals like
+   // Thread::test_cancel() below, a malloc()ed buffer would never be freed then (std::string locals like
    // err_msg are freed by the forced unwinding of the cancellation). There is only one pty_to_commlib thread per
    // shepherd.
    static char          stdout_buf[BUFSIZE];
@@ -1016,7 +1016,7 @@ static void *pty_to_commlib(void *t_conf) {
    std::string err_msg;
 
    /* Report to thread lib that this thread starts up now */
-   cl_thread_func_startup(static_cast<ocs::comm::Thread *>(t_conf));
+   static_cast<ocs::comm::Thread *>(t_conf)->announce_startup();
 
    /* The main loop of this thread */
    while (do_exit == 0) {
@@ -1108,8 +1108,8 @@ static void *pty_to_commlib(void *t_conf) {
       /* Wait blocking for data from pty or pipe */
       errno = 0;
       ret = select(fd_max+1, &read_fds, &write_fds, nullptr, &timeout);
-      cl_thread_func_testcancel(static_cast<ocs::comm::Thread *>(t_conf));
-/* This is a workaround for Darwin, where cl_thread_func_testcancel() doesn't work.
+      static_cast<ocs::comm::Thread *>(t_conf)->test_cancel();
+/* This is a workaround for Darwin, where Thread::test_cancel() doesn't work.
  * TODO: Find the reason why it doesn't work and remove the workaround
  */
       if (g_raised_event > 0) {
@@ -1394,7 +1394,7 @@ static void *pty_to_commlib(void *t_conf) {
       cleanup_x11_xauth_entry();
    }
 
-   cl_thread_func_cleanup(static_cast<ocs::comm::Thread *>(t_conf));
+   static_cast<ocs::comm::Thread *>(t_conf)->announce_exit();
 
 /* TODO: This could cause race conditions in the main thread, replace with pthread_condition */
 /* HP: How can this cause race conditions? */
@@ -1402,7 +1402,7 @@ static void *pty_to_commlib(void *t_conf) {
    shepherd_trace("pty_to_commlib: raising event for main thread");
 #endif
    g_raised_event = 2;
-   cl_thread_trigger_event(&g_thread_main);
+   g_thread_main.trigger_event();
 
 #ifdef EXTENSIVE_TRACING
    shepherd_trace("pty_to_commlib: leaving pty_to_commlib thread");
@@ -1630,7 +1630,7 @@ static void *commlib_to_pty(void *t_conf) {
    std::string err_msg;
 
    /* report to thread lib that thread starts up now */
-   cl_thread_func_startup(static_cast<ocs::comm::Thread *>(t_conf));
+   static_cast<ocs::comm::Thread *>(t_conf)->announce_startup();
 
    if (g_p_ijs_fds->pty_master != -1) {
       fd_write = g_p_ijs_fds->pty_master;
@@ -1662,7 +1662,7 @@ static void *commlib_to_pty(void *t_conf) {
        * The check is done before a message is received: a thread canceled after
        * comm_recv_message() would leak the received message.
        */
-      cl_thread_func_testcancel(static_cast<ocs::comm::Thread *>(t_conf));
+      static_cast<ocs::comm::Thread *>(t_conf)->test_cancel();
 
 #ifdef EXTENSIVE_TRACING
       shepherd_trace("commlib_to_pty: calling comm_recv_message() synchronously, timeout %d",
@@ -1677,7 +1677,7 @@ static void *commlib_to_pty(void *t_conf) {
 #endif
 
       // The main thread cancels this thread only after an event was raised, so this check ends
-      // the thread as well; it is needed where cl_thread_func_testcancel() doesn't work (Darwin).
+      // the thread as well; it is needed where Thread::test_cancel() doesn't work (Darwin).
       if (g_raised_event > 0) {
          // a message received together with the event is not processed any more, but freed
          comm_free_message(&recv_mess, err_msg);
@@ -2029,13 +2029,13 @@ static void *commlib_to_pty(void *t_conf) {
 #ifdef EXTENSIVE_TRACING
    shepherd_trace("commlib_to_pty: leaving commlib_to_pty function");
 #endif
-   cl_thread_func_cleanup(static_cast<ocs::comm::Thread *>(t_conf));
+   static_cast<ocs::comm::Thread *>(t_conf)->announce_exit();
 /* TODO: pthread_condition, see other thread*/
 #ifdef EXTENSIVE_TRACING
    shepherd_trace("commlib_to_pty: raising event for main thread");
 #endif
    g_raised_event = 3;
-   cl_thread_trigger_event(&g_thread_main);
+   g_thread_main.trigger_event();
 #ifdef EXTENSIVE_TRACING
    shepherd_trace("commlib_to_pty: leaving commlib_to_pty thread");
 #endif
@@ -2170,7 +2170,7 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
    ret = cl_thread_setup(&g_thread_main, "main thread", 0, nullptr, nullptr, nullptr,
                          ocs::comm::ThreadType::IJS_REGISTER);
    if (ret == CL_RETVAL_OK) {
-      ret = cl_thread_func_startup(&g_thread_main);
+      ret = g_thread_main.announce_startup();
    }
    if (ret != CL_RETVAL_OK) {
       shepherd_trace("parent: registering main thread failed: %d", ret);
@@ -2266,7 +2266,7 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
     * to give them time to read, transmit and flush the buffers.
     */
    while (g_raised_event == 0) {
-      ret = cl_thread_wait_for_event(&g_thread_main, 0, 0);
+      ret = g_thread_main.wait_for_event(0, 0);
    }
    shepherd_trace("parent: received event %d, g_raised_event = %d", ret, g_raised_event.load());
 

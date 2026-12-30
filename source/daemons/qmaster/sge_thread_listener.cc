@@ -151,7 +151,7 @@ sge_listener_main(void *arg) {
    DPRINTF(SFN "(%d) started\n", thread_name, thread_id);
 
    // init monitoring
-   cl_thread_func_startup(thread_config);
+   thread_config->announce_startup();
    sge_monitor_init(&monitor, thread_config->thread_name.c_str(), LIS_EXT, MT_WARNING, MT_ERROR,
                     ocs::ReportingFileWriter::create_monitoring_records);
    sge_qmaster_thread_init(QMASTER, LISTENER_THREAD, true);
@@ -179,7 +179,7 @@ sge_listener_main(void *arg) {
       do {
          const int execute = 0;
          pthread_cleanup_push(reinterpret_cast<void (*)(void *)>(sge_listener_cleanup_monitor), &monitor);
-         cl_thread_func_testcancel(thread_config);
+         thread_config->test_cancel();
          pthread_cleanup_pop(execute);
 
          sge_thread_usleep_during_shutdown();
@@ -187,6 +187,6 @@ sge_listener_main(void *arg) {
    }
 
    // Don't add cleanup code here. It will never be executed. Instead, register a cleanup function with
-   // pthread_cleanup_push()/pthread_cleanup_pop() before the call of cl_thread_func_testcancel()
+   // pthread_cleanup_push()/pthread_cleanup_pop() before the call of Thread::test_cancel()
 }
 

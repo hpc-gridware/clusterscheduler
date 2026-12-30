@@ -204,7 +204,7 @@ void *my_multi_thread(void *t_conf) {
    ocs::comm::Thread *thread_config = (ocs::comm::Thread *) t_conf;
 
    /* set thread config data */
-   if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
+   if (ocs::comm::Thread::set_current(thread_config) != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "thread setup error");
       do_exit = 1;
    }
@@ -213,7 +213,7 @@ void *my_multi_thread(void *t_conf) {
    DPRINTF_LAYER(COMMD_LAYER, "starting initialization ...");
 
    /* thread init done, trigger startup conditon variable*/
-   cl_thread_func_startup(thread_config);
+   thread_config->announce_startup();
    DPRINTF_LAYER(COMMD_LAYER, "starting main loop ...");
 
    /* ok, thread main */
@@ -222,7 +222,7 @@ void *my_multi_thread(void *t_conf) {
       unsigned long mid = 0;
       int ret_val = 0;
       DPRINTF_LAYER(COMMD_LAYER, "test cancel ...");
-      cl_thread_func_testcancel(thread_config);
+      thread_config->test_cancel();
 
       DPRINTF_LAYER(COMMD_LAYER, "thread running: %d", thread_config->thread_id);
 
@@ -238,17 +238,21 @@ void *my_multi_thread(void *t_conf) {
 
    DPRINTF_LAYER(COMMD_LAYER, "exiting ...");
    /* at least set exit state */
-   cl_thread_func_cleanup(thread_config);
+   thread_config->announce_exit();
    return (nullptr);
 }
 
+/** @brief Receiver thread: receives the messages of the test server and prints them until the thread is told to exit
+ * @param t_conf the ocs::comm::Thread of the thread
+ * @return nullptr
+ */
 void *my_multi_read_thread(void *t_conf) {
    int do_exit = 0;
    /* get pointer to ocs::comm::Thread struct */
    ocs::comm::Thread *thread_config = (ocs::comm::Thread *) t_conf;
 
    /* set thread config data */
-   if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
+   if (ocs::comm::Thread::set_current(thread_config) != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "thread setup error");
       do_exit = 1;
    }
@@ -257,7 +261,7 @@ void *my_multi_read_thread(void *t_conf) {
    DPRINTF_LAYER(COMMD_LAYER, "starting initialization ...");
 
    /* thread init done, trigger startup conditon variable*/
-   cl_thread_func_startup(thread_config);
+   thread_config->announce_startup();
    DPRINTF_LAYER(COMMD_LAYER, "starting main loop ...");
 
    /* ok, thread main */
@@ -267,7 +271,7 @@ void *my_multi_read_thread(void *t_conf) {
       int retval;
 
       DPRINTF_LAYER(COMMD_LAYER, "test cancel ...");
-      cl_thread_func_testcancel(thread_config);
+      thread_config->test_cancel();
 
       DPRINTF_LAYER(COMMD_LAYER, "thread running: %d", thread_config->thread_id);
 
@@ -302,7 +306,7 @@ void *my_multi_read_thread(void *t_conf) {
 
    DPRINTF_LAYER(COMMD_LAYER, "exiting ...");
    /* at least set exit state */
-   cl_thread_func_cleanup(thread_config);
+   thread_config->announce_exit();
    return (nullptr);
 }
 

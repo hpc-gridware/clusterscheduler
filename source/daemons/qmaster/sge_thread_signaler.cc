@@ -145,7 +145,7 @@ sge_signaler_main(void *arg) {
    DPRINTF(SFN "(%d) started\n", thread_name, thread_id);
 
    // init monitoring
-   cl_thread_func_startup(thread_config);
+   thread_config->announce_startup();
    sge_monitor_init(&monitor, thread_config->thread_name.c_str(), NONE_EXT, ST_WARNING, ST_ERROR,
                     ocs::ReportingFileWriter::create_monitoring_records);
    sge_qmaster_thread_init(QMASTER, SIGNAL_THREAD, true);

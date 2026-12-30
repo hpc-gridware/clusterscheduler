@@ -781,7 +781,7 @@ void *tty_to_commlib(void *t_conf) {
    // the terminal input of one round for suspend_handler(); kept across rounds so its capacity is reused
    std::string dbuf;
 
-   cl_thread_func_startup(static_cast<ocs::comm::Thread *>(t_conf));
+   static_cast<ocs::comm::Thread *>(t_conf)->announce_startup();
 
    /*
     * allocate working buffer
@@ -873,7 +873,7 @@ void *tty_to_commlib(void *t_conf) {
       int ret = select(fd_max + 1, &read_fds, &write_fds, nullptr, &timeout);
       DPRINTF("tty_to_commlib: select returned %d\n", ret);
 
-      cl_thread_func_testcancel(static_cast<ocs::comm::Thread *>(t_conf));
+      static_cast<ocs::comm::Thread *>(t_conf)->test_cancel();
 
       // Check for window changed events and send them to the client - but only if a client is connected.
       if (g_client_connected) {
@@ -1118,7 +1118,7 @@ void *tty_to_commlib(void *t_conf) {
    }
 
    /* clean up */
-   cl_thread_func_cleanup(static_cast<ocs::comm::Thread *>(t_conf));
+   static_cast<ocs::comm::Thread *>(t_conf)->announce_exit();
 
    DPRINTF("tty_to_commlib: exiting tty_to_commlib thread!\n");
    DRETURN(nullptr);
@@ -1147,7 +1147,7 @@ void *commlib_to_tty(void *t_conf) {
    std::string          err_msg;
    int                  ret = 0, do_exit = 0;
 
-   cl_thread_func_startup(static_cast<ocs::comm::Thread *>(t_conf));
+   static_cast<ocs::comm::Thread *>(t_conf)->announce_startup();
 
    while (do_exit == 0) {
       // Wait for a message. The wait is not unbounded: comm_open_connection() sets the synchronous receive
@@ -1171,7 +1171,7 @@ void *commlib_to_tty(void *t_conf) {
       }
       DPRINTF("commlib_to_tty: received a message\n");
 
-      cl_thread_func_testcancel(static_cast<ocs::comm::Thread *>(t_conf));
+      static_cast<ocs::comm::Thread *>(t_conf)->test_cancel();
 
       // exit if tty_to_commlib triggered an escape disconnect
       if (g_escape_disconnect) {
@@ -1471,7 +1471,7 @@ void *commlib_to_tty(void *t_conf) {
       comm_free_message(&recv_mess, err_msg);
    }
 
-   cl_thread_func_cleanup(static_cast<ocs::comm::Thread *>(t_conf));
+   static_cast<ocs::comm::Thread *>(t_conf)->announce_exit();
    DPRINTF("commlib_to_tty: exiting commlib_to_tty thread!\n");
    DRETURN(nullptr);
 }

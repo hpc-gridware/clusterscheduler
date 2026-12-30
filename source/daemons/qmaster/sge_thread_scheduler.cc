@@ -499,7 +499,7 @@ sge_scheduler_cleanup_thread(void *arg) {
        * cl_thread is deleted. Otherwise, we might run into a race condition when logging
        * is used after the call of ocs::comm::ThreadList::delete_thread_without_join()
        */
-      cl_thread_unset_thread_config();
+      ocs::comm::Thread::unset_current();
 
       /*
        * Delete the scheduler thread but don't wait for termination
@@ -704,7 +704,7 @@ sge_scheduler_main(void *arg) {
    DPRINTF(SFN "(%d) started\n", thread_name, thread_id);
 
    /* initialize commlib thread */
-   cl_thread_func_startup(thread_config);
+   thread_config->announce_startup();
 
    /* initialize monitoring */
    sge_monitor_init(&monitor, thread_config->thread_name.c_str(), SCH_EXT, SCT_WARNING, SCT_ERROR,
@@ -1140,7 +1140,7 @@ sge_scheduler_main(void *arg) {
          pthread_cleanup_push(sge_scheduler_cleanup_monitor, static_cast<void *>(&monitor));
          pthread_cleanup_push(sge_scheduler_cleanup_event_client, static_cast<void *>(&evc));
          pthread_cleanup_push(sge_scheduler_cleanup_where_what, static_cast<void *>(&where_what));
-         cl_thread_func_testcancel(thread_config);
+         thread_config->test_cancel();
          pthread_cleanup_pop(execute);
          pthread_cleanup_pop(execute);
          pthread_cleanup_pop(execute);
@@ -1157,7 +1157,7 @@ sge_scheduler_main(void *arg) {
    }
 
    // Don't add cleanup code here. It will never be executed. Instead, register a cleanup function with
-   // pthread_cleanup_push()/pthread_cleanup_pop() before the call of cl_thread_func_testcancel()
+   // pthread_cleanup_push()/pthread_cleanup_pop() before the call of Thread::test_cancel()
 }
 
 /** @brief Is the scheduler thread currently running?

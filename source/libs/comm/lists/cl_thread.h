@@ -53,21 +53,21 @@
  * @code
  * void *timeout_thread_main(void *t_conf) {
  *    auto *thread_config = (ocs::comm::Thread *)t_conf;
- *    pthread_cleanup_push((void *)cl_thread_default_cleanup_function, (void *)thread_config);
+ *    pthread_cleanup_push(ocs::comm::Thread::on_cancel, (void *)thread_config);
  *
  *    // ... initialisation
  *
- *    cl_thread_func_startup(thread_config);
+ *    thread_config->announce_startup();
  *
  *    // ... thread main
  *
- *    cl_thread_func_cleanup(thread_config);
+ *    thread_config->announce_exit();
  *    pthread_cleanup_pop(0);
  *    return nullptr;
  * }
  * @endcode
  *
- * #cl_thread_func_startup releases the creator, which is waiting on the
+ * Thread::announce_startup() releases the creator, which is waiting on the
  * startup condition; without it #cl_thread_setup times out. The
  * `pthread_cleanup_push` is what keeps the state correct when the thread is
  * cancelled rather than returning.
@@ -83,12 +83,6 @@ int cl_thread_setup(ocs::comm::Thread *thread_config,
 
 int cl_thread_cleanup(ocs::comm::Thread *thread_config);
 
-ocs::comm::Thread *cl_thread_get_thread_config();
-
-int cl_thread_set_thread_config(ocs::comm::Thread *thread_config);
-
-int cl_thread_unset_thread_config();
-
 int cl_thread_shutdown(ocs::comm::Thread *thread_config);
 
 const char *cl_thread_get_state(ocs::comm::Thread *thread_config);
@@ -96,23 +90,6 @@ const char *cl_thread_get_state(ocs::comm::Thread *thread_config);
 const char *cl_thread_convert_state_id(ocs::comm::ThreadState thread_state);
 
 int cl_thread_join(ocs::comm::Thread *thread_config);
-
-void cl_thread_cleanup_global_thread_config_key();
-
-int cl_thread_wait_for_event(ocs::comm::Thread *thread_config, long sec, long micro_sec);
-
-int cl_thread_trigger_event(ocs::comm::Thread *thread_config);
-
-int cl_thread_clear_events(ocs::comm::Thread *thread_config);
-
-
-int cl_thread_func_startup(ocs::comm::Thread *thread_config);
-
-int cl_thread_func_testcancel(ocs::comm::Thread *thread_config);
-
-int cl_thread_func_cleanup(ocs::comm::Thread *thread_config);
-
-void cl_thread_default_cleanup_function(ocs::comm::Thread *thread_config);
 
 #if defined(ENABLE_DEBUG_CHECKS)
 /** @brief Test hook of cl_thread_setup() (debug builds only, CS-3467)

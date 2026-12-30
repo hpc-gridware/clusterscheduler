@@ -37,7 +37,7 @@
 /** @def CL_DO_THREAD_DEBUG
  * @brief Log every wait and clear of every condition
  *
- * Off by default, as in cl_thread.cc; the traffic it produces is only useful when chasing a thread that will not
+ * Off by default, as in ocs_Thread.cc; the traffic it produces is only useful when chasing a thread that will not
  * wake up.
  */
 #define CL_DO_THREAD_DEBUG 0
@@ -163,7 +163,7 @@ ocs::comm::ThreadCondition::Deleter::operator()(ThreadCondition *condition) cons
  * time; before CS-3262 it was reported as a trigger.
  *
  * The wait is a cancellation point for a thread that has cancellation enabled, an application thread for
- * example; commlib threads have it disabled outside of cl_thread_func_testcancel(). A cleanup handler releases
+ * example; commlib threads have it disabled outside of Thread::test_cancel(). A cleanup handler releases
  * the mutex of the condition when the thread is cancelled in the wait, so that the mutex is not left locked by a
  * thread that no longer exists.
  *

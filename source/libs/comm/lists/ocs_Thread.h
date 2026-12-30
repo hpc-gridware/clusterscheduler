@@ -22,8 +22,9 @@
 /** @file
  * @brief A thread of the commlib thread layer: its identity, state and conditions (CS-3760)
  *
- * The functions that start, wake, cancel and join a thread are still the free `cl_thread_*` functions of
- * cl_thread.h; they take a Thread.
+ * What a thread does from inside itself - announce its start and its end, sleep on and be woken through its event
+ * condition, test for a cancel, find its own Thread - are methods of Thread. The functions that start, cancel,
+ * join and clean up a thread are still the free `cl_thread_*` functions of cl_thread.h; they take a Thread.
  */
 
 #include <atomic>
@@ -44,9 +45,9 @@ namespace ocs::comm {
     * letter shown for each.
     */
    enum class ThreadState : int {
-      STARTING = 1,   ///< Created, has not reached cl_thread_func_startup() yet, shown as `s`
+      STARTING = 1,   ///< Created, has not reached Thread::announce_startup() yet, shown as `s`
       RUNNING = 2,    ///< Doing work, shown as `r`
-      WAITING = 3,    ///< Sleeping in cl_thread_wait_for_event(), shown as `w`
+      WAITING = 3,    ///< Sleeping in Thread::wait_for_event(), shown as `w`
       EXIT = 4,       ///< Left its main function, shown as `d`
       CANCELED = 5,   ///< Cancelled rather than returned, shown as `c`
       CREATOR = 6     ///< Not a created thread at all: the one that called cl_thread_setup(), shown as `m`
@@ -90,11 +91,11 @@ namespace ocs::comm {
 
    /** @brief Everything the commlib knows about one thread
     *
-    * Each thread holds a pointer to its own, reachable from inside the thread with cl_thread_get_thread_config().
+    * Each thread holds a pointer to its own, reachable from inside the thread with Thread::current().
     * The members are still public: the free `cl_thread_*` functions and the module tests write them.
     */
    struct Thread {
-      /** @brief When the thread last called cl_thread_func_testcancel() - a thread that stops testing can no longer
+      /** @brief When the thread last called Thread::test_cancel() - a thread that stops testing can no longer
        * be cancelled. Only set with CL_DO_COMMLIB_DEBUG; a member in every build, so that the layout of the struct
        * does not depend on the flag of a translation unit (CS-3262). */
       struct timeval thread_last_cancel_test_time{};
@@ -108,7 +109,7 @@ namespace ocs::comm {
        * readers that only print the state are relaxed (CS-3471). The atomic makes the struct neither copyable
        * nor movable, so cl_thread_setup() resets a thread by destroying and constructing it in place. */
       std::atomic<ThreadState> thread_state{static_cast<ThreadState>(0)};
-      unsigned long thread_event_count{0};   ///< How often cl_thread_wait_for_event() has returned
+      unsigned long thread_event_count{0};   ///< How often Thread::wait_for_event() has returned
       std::unique_ptr<pthread_t> thread_pointer;   ///< The pthread itself; empty for a creator thread
       /** @name Conditions
        * Made by ThreadCondition::create() in cl_thread_setup() and released by cl_thread_cleanup() through
@@ -119,11 +120,36 @@ namespace ocs::comm {
        * with, releases them when it is destroyed, through the deleter of the pointer (CS-3468).
        * @{ */
       ThreadCondition::Ptr thread_event_condition;   ///< What the thread sleeps on and is woken through
-      /** @brief What the creator waits on until cl_thread_func_startup() signals it */
+      /** @brief What the creator waits on until Thread::announce_startup() signals it */
       ThreadCondition::Ptr thread_startup_condition;
       /** @} */
       ThreadCleanupFunc thread_cleanup_func{nullptr};      ///< Called when the thread ends
       ThreadType thread_type{ThreadType::UNDEFINED};       ///< What kind of thread this is
       void *thread_user_data{nullptr};    ///< Free for the thread's own use
+
+      /** @name Called by the thread itself
+       * @{ */
+      int announce_startup();
+      int test_cancel();
+      int announce_exit();
+      int wait_for_event(long sec, long micro_sec);
+      /** @} */
+
+      int trigger_event();
+      int clear_events();
+
+      static void on_cancel(void *thread);
+
+      /** @name The Thread of the calling thread
+       * @{ */
+      static Thread *current();
+      static int set_current(Thread *thread);
+      static int unset_current();
+      static void create_current_key();
+      static void delete_current_key();
+      /** @} */
+
+   private:
+      static void set_default_cancel_method();
    };
 } // namespace ocs::comm

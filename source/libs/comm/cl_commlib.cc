@@ -105,6 +105,8 @@ static void cl_thread_read_write_thread_cleanup_function(ocs::comm::Thread *thre
 
 static int cl_commlib_delete_handle_threads(cl_com_handle_t *handle);
 
+static void cl_commlib_trigger_thread_event(ocs::comm::Thread *thread);
+
 static void cl_com_default_application_debug_client_callback(int dc_connected, int debug_level);
 
 static int cl_commlib_check_callback_functions();
@@ -780,7 +782,7 @@ static int cl_commlib_check_callback_functions() {
       case CL_NO_THREAD:
          break;
       default:
-         actual_thread = cl_thread_get_thread_config();
+         actual_thread = ocs::comm::Thread::current();
          if (actual_thread != nullptr) {
             if (actual_thread->thread_type == ocs::comm::ThreadType::COMMLIB) {
                DPRINTF_LAYER(COMMD_LAYER, "called by commlib internal thread");
@@ -1097,7 +1099,7 @@ int cl_com_cleanup_commlib() {
    delete cl_com_thread_list;
    cl_com_thread_list = nullptr;
 
-   cl_thread_cleanup_global_thread_config_key();
+   ocs::comm::Thread::delete_current_key();
 
    thread_list_mutex_lock.unlock();
 
@@ -1955,7 +1957,7 @@ int cl_commlib_handle_update_ssl_client_context(cl_com_handle_t *handle) {
 /**
  * @brief Delete the write, read and service thread of a commlib handle
  *
- * The handle threads trigger each other with cl_thread_trigger_event(). A thread must not be
+ * The handle threads trigger each other with Thread::trigger_event(). A thread must not be
  * cleaned up and freed while another handle thread can still trigger it, therefore all threads
  * are first removed from the thread list, cancelled and joined, and only then their settings are
  * cleaned up and freed. Removing a thread hands its settings over to this function, which frees them at the end.
@@ -2215,7 +2217,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
             }
             case CL_RW_THREAD: {
                if (trigger_write) {
-                  cl_thread_trigger_event(handle->write_thread);
+                  cl_commlib_trigger_thread_event(handle->write_thread);
                }
 
                ocs::uti::ScopedMutex messages_ready_lock("messages_ready_mutex", &handle->messages_ready_mutex);
@@ -2317,7 +2319,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
             break;
          }
          if (cl_com_create_threads == CL_RW_THREAD) {
-            cl_thread_trigger_event(handle->write_thread);
+            cl_commlib_trigger_thread_event(handle->write_thread);
          }
       }
    }
@@ -4602,7 +4604,7 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle) {
          case CL_RW_THREAD:
             /* we just want to trigger write , no wait for read*/
             DPRINTF_LAYER(COMMD_LAYER, "trigger write thread");
-            cl_thread_trigger_event(handle->write_thread);
+            cl_commlib_trigger_thread_event(handle->write_thread);
             break;
       }
    }
@@ -4739,7 +4741,7 @@ int cl_com_external_fd_set_write_ready(cl_com_handle_t *handle, int fd) {
    if (!handle->file_descriptor_list->set_write_ready(fd)) {
       return CL_RETVAL_PARAMS;
    }
-   cl_thread_trigger_event(handle->write_thread);
+   cl_commlib_trigger_thread_event(handle->write_thread);
    return CL_RETVAL_OK;
 }
 
@@ -5740,7 +5742,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                            case CL_RW_THREAD:
                               /* we just want to trigger write , no wait for read*/
                               DPRINTF_LAYER(COMMD_LAYER, "trigger write thread");
-                              cl_thread_trigger_event(handle->write_thread);
+                              cl_commlib_trigger_thread_event(handle->write_thread);
                               break;
                         }
                      }
@@ -5792,7 +5794,7 @@ int cl_commlib_receive_message(cl_com_handle_t *handle,
                cl_commlib_trigger(handle, 1);
                break;
             case CL_RW_THREAD:
-               cl_thread_trigger_event(handle->read_thread);
+               cl_commlib_trigger_thread_event(handle->read_thread);
                return_value = handle->app_condition->wait(handle->select_sec_timeout, handle->select_usec_timeout);
 
                if (return_value == CL_RETVAL_CONDITION_WAIT_TIMEOUT) {
@@ -6162,7 +6164,7 @@ int cl_commlib_check_for_ack(cl_com_handle_t *handle, const char *un_resolved_ho
                            break;
                         case CL_RW_THREAD:
                            /* we just want to trigger write , no wait for read*/
-                           cl_thread_trigger_event(handle->write_thread);
+                           cl_commlib_trigger_thread_event(handle->write_thread);
                            break;
                      }
                   }
@@ -6451,8 +6453,8 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
          break;
       case CL_RW_THREAD:
          /* new connection, trigger read thread and write thread */
-         cl_thread_trigger_event(handle->write_thread);
-         cl_thread_trigger_event(handle->read_thread);
+         cl_commlib_trigger_thread_event(handle->write_thread);
+         cl_commlib_trigger_thread_event(handle->read_thread);
          break;
    }
    DRETURN(ret_val);
@@ -6556,7 +6558,7 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, const char *un_resolved
          }
          case CL_RW_THREAD: {
             /* we just want to trigger write , no wait for read*/
-            cl_thread_trigger_event(handle->write_thread);
+            cl_commlib_trigger_thread_event(handle->write_thread);
             break;
          }
       }
@@ -6715,7 +6717,7 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
          break;
       case CL_RW_THREAD:
          /* we just want to trigger write , no wait for read*/
-         cl_thread_trigger_event(handle->write_thread);
+         cl_commlib_trigger_thread_event(handle->write_thread);
          break;
    }
 
@@ -6759,7 +6761,7 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
                            break;
                         case CL_RW_THREAD:
                            /* we just want to trigger write , no wait for read*/
-                           cl_thread_trigger_event(handle->write_thread);
+                           cl_commlib_trigger_thread_event(handle->write_thread);
                            break;
                      }
                   }
@@ -7207,7 +7209,7 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
          *queued = true;
       }
       /* trigger write thread. He can also add the messages to the send lists */
-      cl_thread_trigger_event(handle->write_thread);
+      cl_commlib_trigger_thread_event(handle->write_thread);
    } else {
       DPRINTF_LAYER(COMMD_LAYER, "add new message for: \"%s/%s/%d\"", unique_hostname.c_str(),
                     ocs::uti::or_null(component_name), (int) component_id);
@@ -7235,7 +7237,7 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
             break;
          case CL_RW_THREAD:
             /* we just want to trigger write , no wait for read*/
-            cl_thread_trigger_event(handle->write_thread);
+            cl_commlib_trigger_thread_event(handle->write_thread);
             break;
       }
 
@@ -7389,6 +7391,20 @@ int cl_commlib_get_connect_time(cl_com_handle_t *handle,
    DRETURN(return_value);
 }
 
+/** @brief Wake a handle thread out of its wait for an event
+ *
+ * The read and write thread pointers of a handle are nullptr when the handle runs without threads or its threads
+ * are gone; such a trigger is ignored.
+ *
+ * @param thread the thread to wake, may be nullptr
+ * @return nothing
+ */
+static void cl_commlib_trigger_thread_event(ocs::comm::Thread *thread) {
+   if (thread != nullptr) {
+      thread->trigger_event();
+   }
+}
+
 /** @brief Main function of the commlib trigger thread, which does the periodic work such as the host list refresh
  *
  * @param t_conf the ocs::comm::Thread of the thread
@@ -7401,7 +7417,7 @@ static void *cl_com_trigger_thread(void *t_conf) {
    ocs::comm::Thread *thread_config = (ocs::comm::Thread *) t_conf;
 
    /* set thread config data */
-   if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
+   if (ocs::comm::Thread::set_current(thread_config) != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "thread setup error");
       do_exit = 1;
    }
@@ -7415,19 +7431,19 @@ static void *cl_com_trigger_thread(void *t_conf) {
    }
 
    /* thread init done, trigger startup conditon variable*/
-   cl_thread_func_startup(thread_config);
+   thread_config->announce_startup();
    DPRINTF_LAYER(COMMD_LAYER, "starting main loop ...");
 
    /* ok, thread main */
    while (do_exit == 0) {
-      cl_thread_func_testcancel(thread_config);
+      thread_config->test_cancel();
 
       DPRINTF_LAYER(COMMD_LAYER, "trigger host list refresh ...");
       ocs::comm::HostResolve::refresh(cl_com_get_host_list().get());
       cl_com_endpoint_list_refresh(cl_com_get_endpoint_list());
 
       DPRINTF_LAYER(COMMD_LAYER, "wait for event ...");
-      if ((ret_val = cl_thread_wait_for_event(thread_config, 1, 0)) != CL_RETVAL_OK) {  /* nothing to do */
+      if ((ret_val = thread_config->wait_for_event(1, 0)) != CL_RETVAL_OK) {  /* nothing to do */
          switch (ret_val) {
             case CL_RETVAL_CONDITION_WAIT_TIMEOUT:
                DPRINTF_LAYER(COMMD_LAYER, "condition wait timeout");
@@ -7441,7 +7457,7 @@ static void *cl_com_trigger_thread(void *t_conf) {
 
    DPRINTF_LAYER(COMMD_LAYER, "exiting ...");
    /* at least set exit state */
-   cl_thread_func_cleanup(thread_config);
+   thread_config->announce_exit();
    return (nullptr);
 }
 
@@ -7465,7 +7481,7 @@ static void *cl_com_handle_service_thread(void *t_conf) {
    ocs::comm::Thread *thread_config = (ocs::comm::Thread *) t_conf;
 
    /* set thread config data */
-   if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
+   if (ocs::comm::Thread::set_current(thread_config) != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "thread setup error");
       do_exit = 1;
    }
@@ -7477,12 +7493,12 @@ static void *cl_com_handle_service_thread(void *t_conf) {
    handle = (cl_com_handle_t *) thread_config->thread_user_data;
 
    /* thread init done, trigger startup conditon variable*/
-   cl_thread_func_startup(thread_config);
+   thread_config->announce_startup();
    DPRINTF_LAYER(COMMD_LAYER, "starting main loop ...");
 
    /* ok, thread main */
    while (do_exit == 0) {
-      cl_thread_func_testcancel(thread_config);
+      thread_config->test_cancel();
 
 #ifdef CL_DO_COMMLIB_DEBUG
                                                                                                                               {
@@ -7510,8 +7526,8 @@ static void *cl_com_handle_service_thread(void *t_conf) {
 
       /* there is nothing to do, wait for events */
       DPRINTF_LAYER(COMMD_LAYER, "wait for event ...");
-      if ((ret_val = cl_thread_wait_for_event(thread_config, handle->select_sec_timeout,
-                                              handle->select_usec_timeout)) != CL_RETVAL_OK) {
+      if ((ret_val = thread_config->wait_for_event(handle->select_sec_timeout,
+                                                   handle->select_usec_timeout)) != CL_RETVAL_OK) {
          switch (ret_val) {
             case CL_RETVAL_CONDITION_WAIT_TIMEOUT:
                DPRINTF_LAYER(COMMD_LAYER, "condition wait timeout");
@@ -7521,13 +7537,13 @@ static void *cl_com_handle_service_thread(void *t_conf) {
                do_exit = 1;
          }
       }
-      cl_thread_clear_events(thread_config);
+      thread_config->clear_events();
    }
 
    DPRINTF_LAYER(COMMD_LAYER, "exiting ...");
 
    /* at least set exit state */
-   cl_thread_func_cleanup(thread_config);
+   thread_config->announce_exit();
    return (nullptr);
 }
 
@@ -7579,7 +7595,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
    connection_poll = &thread_data->connection_poll;
 
    /* thread init */
-   if (cl_thread_func_startup(thread_config) != CL_RETVAL_OK) {
+   if (thread_config->announce_startup() != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "thread setup error");
       do_exit = 1;
    }
@@ -7597,7 +7613,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
       trigger_write_thread = 0;
       message_received = 0;
 
-      cl_thread_func_testcancel(thread_config);
+      thread_config->test_cancel();
 
       /* check number of connections */
       cl_commlib_check_connection_count(handle);
@@ -7869,7 +7885,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
       }
 
       if (trigger_write_thread != 0) {
-         cl_thread_trigger_event(handle->write_thread);
+         cl_commlib_trigger_thread_event(handle->write_thread);
       }
 
       /* trigger threads which are waiting for read_condition when
@@ -7892,8 +7908,8 @@ static void *cl_com_handle_read_thread(void *t_conf) {
                a new connection is added, use select() to sleep */
 
       if (wait_for_events != 0) {
-         if ((ret_val = cl_thread_wait_for_event(thread_config, handle->select_sec_timeout,
-                                                 handle->select_usec_timeout)) != CL_RETVAL_OK) {
+         if ((ret_val = thread_config->wait_for_event(handle->select_sec_timeout,
+                                                      handle->select_usec_timeout)) != CL_RETVAL_OK) {
             switch (ret_val) {
                case CL_RETVAL_CONDITION_WAIT_TIMEOUT:
                   DPRINTF_LAYER(COMMD_LAYER, "READ THREAD GOT CONDITION WAIT TIMEOUT");
@@ -7904,7 +7920,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
             }
          }
          /* cleanup all trigger events */
-         cl_thread_clear_events(thread_config);
+         thread_config->clear_events();
       }
    }
 
@@ -7914,7 +7930,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
    cl_thread_read_write_thread_cleanup_function(thread_config);
 
    /* at least set exit state */
-   cl_thread_func_cleanup(thread_config);
+   thread_config->announce_exit();
    return (nullptr);
 }
 
@@ -7980,7 +7996,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
    connection_poll = &thread_data->connection_poll;
 
    /* thread init */
-   if (cl_thread_func_startup(thread_config) != CL_RETVAL_OK) {
+   if (thread_config->announce_startup() != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "thread setup error");
       do_exit = 1;
    }
@@ -7995,7 +8011,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
    /* ok, thread main */
    while (do_exit == 0) {
       trigger_read_thread = 0;
-      cl_thread_func_testcancel(thread_config);
+      thread_config->test_cancel();
 
       ocs::comm::SendMessageQueue::Lock send_queue_lock = handle->send_message_queue->lock();
       ocs_commlib_flush_send_queue(handle, send_queue_lock, false);
@@ -8225,7 +8241,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
 
             connection_list_lock.unlock();
             if (trigger_read_thread != 0) {
-               cl_thread_trigger_event(handle->read_thread);
+               cl_commlib_trigger_thread_event(handle->read_thread);
             }
             break;
          default:
@@ -8237,8 +8253,8 @@ static void *cl_com_handle_write_thread(void *t_conf) {
       cl_com_trigger_external_fds(handle, CL_W_SELECT);
 
       if (wait_for_events != 0) {
-         if ((ret_val = cl_thread_wait_for_event(thread_config, handle->select_sec_timeout,
-                                                 handle->select_usec_timeout)) != CL_RETVAL_OK) {
+         if ((ret_val = thread_config->wait_for_event(handle->select_sec_timeout,
+                                                      handle->select_usec_timeout)) != CL_RETVAL_OK) {
             switch (ret_val) {
                case CL_RETVAL_CONDITION_WAIT_TIMEOUT:
                   DPRINTF_LAYER(COMMD_LAYER, "WRITE THREAD GOT CONDITION WAIT TIMEOUT");
@@ -8250,7 +8266,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
          }
          /* set event count to zero, because this thread will
             not wait when something is to do */
-         cl_thread_clear_events(thread_config);
+         thread_config->clear_events();
       }
    }
    DPRINTF_LAYER(COMMD_LAYER, "exiting ...");
@@ -8259,7 +8275,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
    cl_thread_read_write_thread_cleanup_function(thread_config);
 
    /* at least set exit state */
-   cl_thread_func_cleanup(thread_config);
+   thread_config->announce_exit();
    return (nullptr);
 }
 

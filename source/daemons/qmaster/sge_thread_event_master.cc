@@ -157,7 +157,7 @@ sge_event_master_main(void *arg) {
    DPRINTF(SFN "(%d) started\n", thread_name, thread_id);
 
    // init monitoring
-   cl_thread_func_startup(thread_config);
+   thread_config->announce_startup();
    sge_monitor_init(p_monitor, thread_config->thread_name.c_str(), EMAT_EXT, EVENT_MASTER_THREAD_WARNING,
                     EVENT_MASTER_THREAD_ERROR, ocs::ReportingFileWriter::create_monitoring_records);
    sge_qmaster_thread_init(QMASTER, EVENT_MASTER_THREAD, true);
@@ -192,7 +192,7 @@ sge_event_master_main(void *arg) {
       pthread_cleanup_push(sge_event_master_cleanup_monitor, static_cast<void *>(&monitor));
       pthread_cleanup_push(sge_event_master_cleanup_report_list, static_cast<void *>(&report_list));
       pthread_cleanup_push(sge_cleanup_event_master_control, nullptr);
-      cl_thread_func_testcancel(thread_config);
+      thread_config->test_cancel();
       pthread_cleanup_pop(execute);
       pthread_cleanup_pop(execute);
       pthread_cleanup_pop(execute);
@@ -201,6 +201,6 @@ sge_event_master_main(void *arg) {
    }
 
    // Don't add cleanup code here. It will never be executed. Instead, register a cleanup function with
-   // pthread_cleanup_push()/pthread_cleanup_pop() before and after the call of cl_thread_func_testcancel()
+   // pthread_cleanup_push()/pthread_cleanup_pop() before and after the call of Thread::test_cancel()
 }
 

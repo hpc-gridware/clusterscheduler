@@ -46,7 +46,7 @@
  *   - TLIST-06 a thread is found by its pthread (runs right after TLIST-02, while both threads live).
  *
  * CS-3760 step 1 pins what the conversion of the thread layer into classes must keep:
- *   - TLIST-07 a thread that never calls cl_thread_func_startup() times out after about 6 s, and create_thread()
+ *   - TLIST-07 a thread that never calls Thread::announce_startup() times out after about 6 s, and create_thread()
  *     cancels and joins it;
  *   - TLIST-08 the scheduler pattern: the thread takes itself out of the list and frees its settings and the list
  *     from a cleanup handler while its creator joins a copy of its pthread.
@@ -119,7 +119,7 @@ namespace {
     */
    void
    default_cleanup(void *config) {
-      cl_thread_default_cleanup_function(static_cast<ocs::comm::Thread *>(config));
+      ocs::comm::Thread::on_cancel(config);
    }
 
    /**
@@ -135,9 +135,9 @@ namespace {
       auto *config = static_cast<ocs::comm::Thread *>(t_conf);
       auto *report = static_cast<ThreadReport *>(config->thread_user_data);
       pthread_cleanup_push(default_cleanup, config);
-         cl_thread_func_startup(config);
+         config->announce_startup();
          while (report->rounds < MAX_ROUNDS) {
-            cl_thread_func_testcancel(config);
+            config->test_cancel();
             ++report->rounds;
             if (!report->found_self) {
                pthread_t self = pthread_self();
@@ -146,16 +146,16 @@ namespace {
             if (config->thread_id == 1 && partner_phase) {
                // no thread is deleted while partner_phase is set, so the pointer stays valid while it is used
                if (ocs::comm::Thread *partner = thread_list->find_by_id(2)) {
-                  if (cl_thread_trigger_event(partner) == CL_RETVAL_OK) {
+                  if (partner->trigger_event() == CL_RETVAL_OK) {
                      ++report->triggered;
                   }
                }
             }
-            if (cl_thread_wait_for_event(config, 0, 10 * 1000) == CL_RETVAL_OK) {
+            if (config->wait_for_event(0, 10 * 1000) == CL_RETVAL_OK) {
                ++report->woken;
             }
          }
-         cl_thread_func_cleanup(config);
+         config->announce_exit();
       pthread_cleanup_pop(0);
       return nullptr;
    }
@@ -430,9 +430,9 @@ namespace {
    }
 
    /**
-    * @brief Thread body of TLIST-07: never calls cl_thread_func_startup() and sleeps at a cancellation point
+    * @brief Thread body of TLIST-07: never calls Thread::announce_startup() and sleeps at a cancellation point
     *
-    * A new pthread has cancellation enabled until cl_thread_func_startup(), so the cancel of
+    * A new pthread has cancellation enabled until Thread::announce_startup(), so the cancel of
     * ocs::comm::ThreadList::create_thread() ends it in sleep(). Without a cancel it gives up after about 60 s,
     * so a failing check does not hang the test.
     *
@@ -466,7 +466,7 @@ namespace {
       const int ret = list.create_thread(&settings, "never started", 1, never_starting_main, nullptr, nullptr,
                                          ThreadType::USER1);
       const auto elapsed = std::chrono::steady_clock::now() - start;
-      CHECK(61, "a thread that never calls cl_thread_func_startup() fails with CL_RETVAL_THREAD_START_TIMEOUT",
+      CHECK(61, "a thread that never calls Thread::announce_startup() fails with CL_RETVAL_THREAD_START_TIMEOUT",
             ret == CL_RETVAL_THREAD_START_TIMEOUT && never_started.body_ran);
       CHECK(62, "the creator waits about 6 s for it, not less than 5 s",
             elapsed >= std::chrono::seconds(5) && elapsed < std::chrono::seconds(30));
@@ -482,7 +482,7 @@ namespace {
       std::atomic<int> rounds{0};                          ///< rounds of the thread's loop
       std::atomic<bool> handler_ran{false};                ///< the self removal handler ran to its end
       std::atomic<bool> saw_canceled{false};               ///< the handler saw state "c"
-      std::atomic<bool> config_unset{false};               ///< no thread config after cl_thread_unset_thread_config()
+      std::atomic<bool> config_unset{false};               ///< no thread config after Thread::unset_current()
       std::atomic<int> delete_result{CL_RETVAL_UNKNOWN};   ///< result of delete_thread_without_join()
       std::atomic<bool> list_empty{false};                 ///< the list was empty after the delete
    };
@@ -503,8 +503,8 @@ namespace {
    self_removal_cleanup(void *t_conf) {
       auto *config = static_cast<ocs::comm::Thread *>(t_conf);
       self_removal.saw_canceled = strcmp(cl_thread_get_state(config), "c") == 0;
-      cl_thread_unset_thread_config();
-      self_removal.config_unset = cl_thread_get_thread_config() == nullptr;
+      ocs::comm::Thread::unset_current();
+      self_removal.config_unset = ocs::comm::Thread::current() == nullptr;
       self_removal.delete_result = self_removal_list->delete_thread_without_join(self_removal_list->first());
       self_removal.list_empty = self_removal_list->size() == 0;
       delete self_removal_list;
@@ -523,15 +523,15 @@ namespace {
    void *
    self_removal_main(void *t_conf) {
       auto *config = static_cast<ocs::comm::Thread *>(t_conf);
-      cl_thread_func_startup(config);
+      config->announce_startup();
       while (self_removal.rounds < SELF_REMOVAL_ROUNDS) {
          pthread_cleanup_push(self_removal_cleanup, config);
-            cl_thread_func_testcancel(config);
+            config->test_cancel();
          pthread_cleanup_pop(0);
          ++self_removal.rounds;
-         cl_thread_wait_for_event(config, 0, 20 * 1000);
+         config->wait_for_event(0, 20 * 1000);
       }
-      cl_thread_func_cleanup(config);
+      config->announce_exit();
       return nullptr;
    }
 
@@ -559,9 +559,9 @@ namespace {
       CHECK(71, "the thread is created in a list of its own", created);
       CHECK(72, "its copied pthread is cancelled and joined, it ended by the cancel",
             cancelled && joined && result == PTHREAD_CANCELED);
-      CHECK(73, "the handler around cl_thread_func_testcancel() ran after the default cleanup function, state \"c\"",
+      CHECK(73, "the handler around Thread::test_cancel() ran after the default cleanup function, state \"c\"",
             self_removal.handler_ran && self_removal.saw_canceled);
-      CHECK(74, "cl_thread_unset_thread_config() in the handler leaves the thread without thread config",
+      CHECK(74, "Thread::unset_current() in the handler leaves the thread without thread config",
             self_removal.config_unset);
       CHECK(75, "the dying thread takes itself out of the list with delete_thread_without_join()",
             self_removal.delete_result == CL_RETVAL_OK && self_removal.list_empty);
@@ -592,7 +592,7 @@ main(int argc, char *argv[]) {
        "both threads run and are listed in creation order, the lookups find the right one or nothing",
        {}, {1, 2, 3, 4, 5, 6, 7}, test_create_and_lookup},
       {"TLIST-02", "threads find each other through the list (CS-3262)",
-       "a thread that looks its partner up in the list can wake it with cl_thread_trigger_event()",
+       "a thread that looks its partner up in the list can wake it with Thread::trigger_event()",
        {"wait up to 5 s until thread 2 was woken five times"},
        "thread 1 triggered and thread 2 was woken at least five times",
        {}, {11, 12}, test_partner_wakeup},
@@ -622,7 +622,7 @@ main(int argc, char *argv[]) {
        "two deletes, every thread cleaned up, the list freed and the pointer nullptr",
        {}, {41, 42, 43}, test_delete_all},
       {"TLIST-07", "thread that never starts (CS-3760)",
-       "cl_thread_setup() gives up on a thread that never calls cl_thread_func_startup() after about 6 s; "
+       "cl_thread_setup() gives up on a thread that never calls Thread::announce_startup() after about 6 s; "
        "ocs::comm::ThreadList::create_thread() then cancels and joins it, which works because cancellation is still "
        "enabled before the startup",
        {"create a thread that sleeps at a cancellation point and never announces its startup"},

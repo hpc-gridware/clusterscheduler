@@ -353,6 +353,10 @@ extern int main(int argc, char **argv) {
    return 0;
 }
 
+/** @brief Receiver thread: announces itself to the test server, then receives messages and prints the rate
+ * @param t_conf the ocs::comm::Thread of the thread
+ * @return nullptr
+ */
 void *my_receive_thread(void *t_conf) {
    int do_exit = 0;
    const char *message = "announce";
@@ -367,7 +371,7 @@ void *my_receive_thread(void *t_conf) {
    ocs::comm::Thread *thread_config = (ocs::comm::Thread *) t_conf;
 
    /* set thread config data */
-   if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
+   if (ocs::comm::Thread::set_current(thread_config) != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "thread setup error");
       do_exit = 1;
    }
@@ -376,7 +380,7 @@ void *my_receive_thread(void *t_conf) {
    DPRINTF_LAYER(COMMD_LAYER, "starting initialization ...");
 
    /* thread init done, trigger startup conditon variable*/
-   cl_thread_func_startup(thread_config);
+   thread_config->announce_startup();
    DPRINTF_LAYER(COMMD_LAYER, "starting main loop ...");
 
    handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, false, test_server_port, CL_TCP_DEFAULT, "receiver",
@@ -401,7 +405,7 @@ void *my_receive_thread(void *t_conf) {
       cl_com_message_t *message = nullptr;
       cl_com_endpoint_t *sender = nullptr;
 
-      cl_thread_func_testcancel(thread_config);
+      thread_config->test_cancel();
 
       gettimeofday(&now, nullptr);
       if (now.tv_sec >= next_calc) {
@@ -441,10 +445,14 @@ void *my_receive_thread(void *t_conf) {
 
    DPRINTF_LAYER(COMMD_LAYER, "exiting ...");
    /* at least set exit state */
-   cl_thread_func_cleanup(thread_config);
+   thread_config->announce_exit();
    return (nullptr);
 }
 
+/** @brief Sender thread: sends messages to the test server as fast as it can and prints the rate
+ * @param t_conf the ocs::comm::Thread of the thread
+ * @return nullptr
+ */
 void *my_sender_thread(void *t_conf) {
    int do_exit = 0;
    cl_com_handle_t *handle = nullptr;
@@ -458,7 +466,7 @@ void *my_sender_thread(void *t_conf) {
    ocs::comm::Thread *thread_config = (ocs::comm::Thread *) t_conf;
 
    /* set thread config data */
-   if (cl_thread_set_thread_config(thread_config) != CL_RETVAL_OK) {
+   if (ocs::comm::Thread::set_current(thread_config) != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "thread setup error");
       do_exit = 1;
    }
@@ -467,7 +475,7 @@ void *my_sender_thread(void *t_conf) {
    DPRINTF_LAYER(COMMD_LAYER, "starting initialization ...");
 
    /* thread init done, trigger startup conditon variable*/
-   cl_thread_func_startup(thread_config);
+   thread_config->announce_startup();
 
 
    handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, false, test_server_port, CL_TCP_DEFAULT, "sender",
@@ -489,7 +497,7 @@ void *my_sender_thread(void *t_conf) {
 
 
       message[0] = 0;
-      cl_thread_func_testcancel(thread_config);
+      thread_config->test_cancel();
 
       gettimeofday(&now, nullptr);
       if (now.tv_sec >= next_calc) {
@@ -521,14 +529,14 @@ void *my_sender_thread(void *t_conf) {
       }
 
       if (run_seconds == 0) {
-         cl_thread_wait_for_event(thread_config, 2, 0);
+         thread_config->wait_for_event(2, 0);
       }
    }
    DPRINTF_LAYER(COMMD_LAYER, "exiting ...");
    /* call my cleanup func */
    my_cleanup_func(thread_config);
    /* at least set exit state */
-   cl_thread_func_cleanup(thread_config);
+   thread_config->announce_exit();
    return (nullptr);
 }
 

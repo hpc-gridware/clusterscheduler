@@ -26,6 +26,7 @@ set(LIBRARY_SOURCES
         cl_util.cc
         ocs_ParameterList.cc
         ocs_StringList.cc
+        ocs_Thread.cc
         ocs_ThreadCondition.cc
         ocs_ThreadList.cc)
 set(LIBRARY_INCLUDES "./")

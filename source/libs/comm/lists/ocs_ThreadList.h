@@ -84,7 +84,7 @@ namespace ocs::comm {
       /**
        * @brief Start a thread and put it in the list
        *
-       * Wraps cl_thread_setup(), so it returns only once the new thread has reached cl_thread_func_startup().
+       * Wraps cl_thread_setup(), so it returns only once the new thread has reached Thread::announce_startup().
        *
        * @param new_thread receives the settings of the new thread, nullptr on failure
        * @param name the thread name
