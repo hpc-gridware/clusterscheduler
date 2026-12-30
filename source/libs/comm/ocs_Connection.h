@@ -221,6 +221,17 @@ namespace ocs::comm {
                              long timeout);
       int service_send_crm();
       /** @} */
+
+      /** @name Client side sub-states of complete_request()
+       *
+       * Each handles one sub-state of a connection this side opened, same contract as the service side ones.
+       * client_read_crm() handles the last sub-state checked, so its #CL_RETVAL_OK ends the call with #CL_RETVAL_OK.
+       * @{ */
+      int client_send_init(long timeout);
+      int client_send_cm(long timeout);
+      int client_read_gmsh();
+      int client_read_crm();
+      /** @} */
    };
 
 } // namespace ocs::comm

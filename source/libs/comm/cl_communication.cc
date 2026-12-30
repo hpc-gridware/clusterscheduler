@@ -1604,6 +1604,327 @@ ocs::comm::Connection::service_send_crm() {
    return CL_RETVAL_OK;
 }
 
+/** @brief Client side of complete_request(), sub-state #CL_COM_SEND_INIT: format the GMSH and the CM to send
+ *
+ * Sets the write timeout to now + @p timeout, formats the GMSH and the CM announcing our service port, the remote
+ * endpoint as destination and the local endpoint as rdata into the write buffer, and moves on to #CL_COM_SEND_CM.
+ *
+ * @param timeout seconds the CM may take to go out, measured from now
+ * @return #CL_RETVAL_OK when the CM is staged, the sub-state is now #CL_COM_SEND_CM and complete_request() continues
+ *         with it in the same call; any other code (the service port cannot be read, nothing changed; the CM cannot
+ *         be formatted, the write timeout already set) leaves the sub-state at #CL_COM_SEND_INIT and the caller must
+ *         return the code immediately
+ */
+int
+ocs::comm::Connection::client_send_init(long timeout) {
+   struct timeval now;
+   int retval = CL_RETVAL_OK;
+   // the body moved here unchanged from complete_request(), which names the connection so
+   ocs::comm::Connection *const connection = this;
+
+   unsigned long local_service_port_number = 0;
+   int service_port = 0;
+
+   DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_SEND_INIT");
+
+   if ((retval = connection->get_service_port(&service_port)) != CL_RETVAL_OK) {
+      return retval;
+   }
+
+   local_service_port_number = service_port;
+
+   /* set connecting timeout in private structure */
+   gettimeofday(&now, nullptr);
+   connection->write_buffer_timeout_time = now.tv_sec + timeout;
+
+   // the GMSH and the CM, written by the same code the wire format tests call (CS-3741)
+   ocs::comm::ConnectMessage cm_message;
+   cm_message.df = connection->data_format_type;
+   cm_message.ct = connection->data_flow_type;
+   cm_message.ac = connection->auto_close_type;
+   cm_message.port = local_service_port_number;
+   cm_message.dst = *connection->remote;
+   cm_message.rdata = *connection->local;
+   ocs::comm::FormatResult cm_sizes;
+   retval = cm_message.format(connection->data_write_buffer.get(), connection->data_buffer_size, cm_sizes);
+   if (retval != CL_RETVAL_OK) {
+      return retval;
+   }
+
+   connection->data_write_buffer_pos = 0;
+   connection->data_write_buffer_processed = 0;
+   connection->data_write_buffer_to_send = cm_sizes.message_size + cm_sizes.gmsh_size;
+   connection->data_write_flag = CL_COM_DATA_READY;
+   connection->connection_sub_state = CL_COM_SEND_CM;
+   return CL_RETVAL_OK;
+}
+
+/** @brief Client side of complete_request(), sub-state #CL_COM_SEND_CM: send the staged CM
+ *
+ * Writes the rest of the write buffer. Once all of it is out, it sets the read timeout to now + @p timeout, resets
+ * the read buffer positions and the GMSH length, clears the write timeout and moves on to #CL_COM_SEND_READ_GMSH.
+ *
+ * @param timeout seconds the service has for its GMSH and CRM, measured from the end of the write
+ * @return #CL_RETVAL_OK when the CM is out and the sub-state is now #CL_COM_SEND_READ_GMSH; complete_request()
+ *         continues with it in the same call if the connection was also polled for reading. Any other code
+ *         (#CL_RETVAL_UNCOMPLETE_WRITE on partial progress) leaves the sub-state at #CL_COM_SEND_CM with the buffer
+ *         position advanced by what was written, and the caller must return the code immediately
+ */
+int
+ocs::comm::Connection::client_send_cm(long timeout) {
+   struct timeval now;
+   int retval = CL_RETVAL_OK;
+   unsigned long data_written = 0;
+   // the body moved here unchanged from complete_request(), which names the connection so
+   ocs::comm::Connection *const connection = this;
+
+   DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_SEND_CM");
+
+   data_written = 0;
+   // the buffer from the position to continue
+   retval = connection->write(&(connection->data_write_buffer[(connection->data_write_buffer_pos)]),
+                              connection->data_write_buffer_to_send,
+                              &data_written);               /* returns the data bytes read */
+   connection->data_write_buffer_pos =
+           connection->data_write_buffer_pos + data_written;  /* add data read count to buff position */
+   connection->data_write_buffer_to_send = connection->data_write_buffer_to_send - data_written;
+
+   if (retval != CL_RETVAL_OK) {
+      return retval;
+   }
+   connection->statistic->real_bytes_sent =
+           connection->statistic->real_bytes_sent + connection->data_write_buffer_pos;
+   gettimeofday(&now, nullptr);
+   connection->read_buffer_timeout_time = now.tv_sec + timeout;
+   connection->data_read_buffer_pos = 0;
+   connection->data_read_buffer_processed = 0;
+   connection->read_gmsh_header->dl = 0;
+   connection->data_write_flag = CL_COM_DATA_NOT_READY;
+   connection->connection_sub_state = CL_COM_SEND_READ_GMSH;
+   connection->write_buffer_timeout_time = 0;
+   return CL_RETVAL_OK;
+}
+
+/** @brief Client side of complete_request(), sub-state #CL_COM_SEND_READ_GMSH: read the GMSH preceding the CRM
+ *
+ * @return #CL_RETVAL_OK when the GMSH is complete, the sub-state is now #CL_COM_SEND_READ_CRM and complete_request()
+ *         continues with it in the same call; any other code (#CL_RETVAL_UNCOMPLETE_READ on partial progress) leaves
+ *         the sub-state at #CL_COM_SEND_READ_GMSH and the caller must return the code immediately
+ */
+int
+ocs::comm::Connection::client_read_gmsh() {
+   int retval = CL_RETVAL_OK;
+   unsigned long data_read = 0;
+   // the body moved here unchanged from complete_request(), which names the connection so
+   ocs::comm::Connection *const connection = this;
+
+   DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_SEND_READ_GMSH");
+
+   /* read in GMSH header (General Message Size Header)*/
+   retval = connection->read_gmsh(&data_read);
+
+   if (retval != CL_RETVAL_OK) {
+      return retval;
+   }
+   connection->connection_sub_state = CL_COM_SEND_READ_CRM;
+   return CL_RETVAL_OK;
+}
+
+/** @brief Client side of complete_request(), sub-state #CL_COM_SEND_READ_CRM: read and evaluate the CRM
+ *
+ * Reads the rest of the CRM and parses it. A CRM that admits the connection leaves it #CL_CONNECTED / #CL_COM_WORK,
+ * any other #CL_CLOSING / #CL_COM_DO_SHUTDOWN with the application error of the refusal pushed (a
+ * #CL_CRM_CS_NOT_READY refusal is also recorded at the handle by the serial of this connection). A CRM without
+ * `<rdata>` (CS-3461) or naming another host than the local one (CS-3470) closes an admitted connection as well.
+ * Only an admitted connection takes over the component id and the parameters of the CRM (CS-3462) and hands the
+ * component id on to the handle and its service handle when they have none yet.
+ *
+ * This is the last sub-state complete_request() checks, so it returns #CL_RETVAL_OK early once the outcome is
+ * settled: the caller then returns #CL_RETVAL_OK as well, exactly as the inline block did.
+ *
+ * @return #CL_RETVAL_OK when the CRM was read and evaluated, whether it admitted the connection or not, the caller
+ *         returns #CL_RETVAL_OK; any other code (#CL_RETVAL_UNCOMPLETE_READ on partial progress,
+ *         #CL_RETVAL_STREAM_BUFFER_OVERFLOW, a parse error of the CRM) leaves the sub-state at #CL_COM_SEND_READ_CRM
+ *         and the caller must return the code immediately
+ */
+int
+ocs::comm::Connection::client_read_crm() {
+   int retval = CL_RETVAL_OK;
+   unsigned long data_read = 0;
+   unsigned long data_to_read;
+   std::string error_text;
+   // the body moved here unchanged from complete_request(), which names the connection so
+   ocs::comm::Connection *const connection = this;
+
+   cl_com_handle_t *handler = nullptr;
+
+   DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_SEND_READ_CRM");
+   DPRINTF_LAYER(COMMD_LAYER, "GMSH dl: %d", (int) connection->read_gmsh_header->dl);
+
+   /* calculate (rest) data size to read = data length - stream buff position */
+   data_to_read = connection->read_gmsh_header->dl -
+                  (connection->data_read_buffer_pos - connection->data_read_buffer_processed);
+   DPRINTF_LAYER(COMMD_LAYER, "data to read= %d", (int) data_to_read);
+
+   if ((data_to_read + connection->data_read_buffer_pos) >= connection->data_buffer_size) {
+      DPRINTF_LAYER(COMMD_LAYER, "stream buffer to small");
+      return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
+   }
+
+   /* is data already in buffer ? */
+   if (data_to_read > 0) {
+      data_read = 0;
+      // the buffer from the position to continue
+      retval = connection->read(&(connection->data_read_buffer[(connection->data_read_buffer_pos)]),
+                                data_to_read,
+                                &data_read);               /* returns the data bytes read */
+      connection->data_read_buffer_pos =
+              connection->data_read_buffer_pos + data_read;  /* add data read count to buff position */
+
+      if (retval != CL_RETVAL_OK) {
+         return retval;
+      }
+   }
+   ocs::comm::ConnectResponse crm_message;
+   retval = crm_message.parse(&(connection->data_read_buffer[(connection->data_read_buffer_processed)]),
+                              connection->read_gmsh_header->dl);
+   if (retval != CL_RETVAL_OK) {
+      return retval;
+   }
+
+   if (connection->send_message_list->size() == 0) {
+      connection->data_write_flag = CL_COM_DATA_NOT_READY;
+   } else {
+      connection->data_write_flag = CL_COM_DATA_READY;
+   }
+   connection->read_buffer_timeout_time = 0;
+
+   if (crm_message.cs_condition == CL_CRM_CS_CONNECTED) {
+      connection->connection_state = CL_CONNECTED;  /* That was it */
+      connection->connection_sub_state = CL_COM_WORK;
+      gettimeofday(&(connection->connection_connect_time), nullptr);
+#if CL_DO_COMMUNICATION_DEBUG
+      connection->dump();
+#endif
+   } else {
+      DPRINTF_LAYER(COMMD_LAYER, "Connect Error: %d", crm_message.cs_condition);
+      const char *const cs_text = crm_message.cs_text ? crm_message.cs_text->c_str() : nullptr;
+      DPRINTF_LAYER(COMMD_LAYER, "error: %s", ocs::uti::or_null(cs_text));
+      connection->connection_state = CL_CLOSING;  /* That was it */
+      connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+
+      switch (crm_message.cs_condition) {
+         case CL_CRM_CS_DENIED:
+            cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ACCESS_DENIED, cs_text);
+            break;
+         case CL_CRM_CS_ENDPOINT_NOT_UNIQUE:
+            cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ENDPOINT_NOT_UNIQUE, cs_text);
+            break;
+         case CL_CRM_CS_NOT_READY:
+            /* transient, the application retries and reports it once it gives up (CS-3522). Recorded at
+             * the handle by the serial of this connection, before the connection and the messages queued on
+             * it are removed, so a sender whose message was queued on exactly this connection finds it, see
+             * cl_com_connection_refused_not_ready() */
+            if (cl_com_handle_t *refused_handle = connection->handler; refused_handle != nullptr) {
+               refused_handle->refused_not_ready.record(connection->serial, cs_text != nullptr ? cs_text : "");
+            }
+            cl_commlib_push_application_error(CL_LOG_INFO, CL_RETVAL_SERVICE_NOT_READY, cs_text);
+            break;
+         default:
+            cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_UNKNOWN, cs_text);
+            break;
+      }
+   }
+
+   /* A CRM without <rdata> names no service: there is nothing to compare the host with and no component id to
+    * take over, so the connection is refused (CS-3461). A denial was reported above already. */
+   if (!crm_message.rdata) {
+      DPRINTF_LAYER(COMMD_LAYER, "connect response message carries no rdata, closing the connection");
+      if (connection->connection_state == CL_CONNECTED) {
+         cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_CONNECT_ERROR,
+                                           "connect response message without rdata");
+      }
+      connection->connection_state = CL_CLOSING;
+      connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+      connection->statistic->real_bytes_received =
+              connection->statistic->real_bytes_received + connection->data_read_buffer_pos;
+      return CL_RETVAL_OK;
+   }
+
+   DPRINTF_LAYER(COMMD_LAYER, "remote resolved component host name (local host) : %s",
+                 crm_message.rdata->comp_host.c_str());
+   DPRINTF_LAYER(COMMD_LAYER, "local resolved component host name (local host) : %s",
+                 connection->local->comp_host.c_str());
+
+   connection->statistic->real_bytes_received =
+           connection->statistic->real_bytes_received + connection->data_read_buffer_pos;
+
+   if (ocs::comm::HostResolve::compare(crm_message.rdata->comp_host.c_str(),
+                                       connection->local->comp_host.c_str()) != CL_RETVAL_OK) {
+      DPRINTF_LAYER(COMMD_LAYER, "host names are not resolved equal");
+      // reported like the other refusals of a CRM; a CRM that denied the connection was reported above (CS-3470)
+      if (connection->connection_state == CL_CONNECTED) {
+         ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_REMOTE_RESOLVED_LOCAL_HOSTNAME_X_NOT_Y_SS,
+                                  crm_message.rdata->comp_host.c_str(), connection->local->comp_host.c_str());
+         cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_HOSTNAME_ERROR, error_text.c_str());
+      }
+      connection->connection_state = CL_CLOSING;  /* That was it */
+      connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
+   }
+
+   /* Only a CRM that admits the connection hands over a component id and parameters; a refused connection, by
+    * the service or by the host check above, leaves both as they were (CS-3462). */
+   if (connection->connection_state != CL_CONNECTED) {
+      return CL_RETVAL_OK;
+   }
+
+   if (connection->local->comp_id == 0) {
+      connection->local->comp_id = crm_message.rdata->comp_id;
+      DPRINTF_LAYER(COMMD_LAYER, "requested local component id from server is %d",
+                    (int) connection->local->comp_id);
+   }
+
+   // here we fetch the parameter from crm_message, unescaped by ConnectResponse::parse() (CS-3743),
+   // parse it into tokens and
+   // set the parameter list values
+   if (crm_message.params && !crm_message.params->empty()) {
+      for (const std::string_view token : ocs::uti::Tokens(*crm_message.params, ":")) {
+         ocs::uti::Tokenizer sub_tokens{token, "="};
+         const std::optional<std::string> name = sub_tokens.next_string();
+         const std::optional<std::string> value = sub_tokens.next_string();
+         const char *const name_str = name ? name->c_str() : nullptr;
+         const char *const value_str = value ? value->c_str() : nullptr;
+         DPRINTF_LAYER(COMMD_LAYER, "setting parameter, got from CRM: %s", ocs::uti::or_null(name_str));
+         DPRINTF_LAYER(COMMD_LAYER, "setting value, got from CRM: %s", ocs::uti::or_null(value_str));
+         cl_com_set_parameter_list_value(name_str, value_str);
+      }
+   }
+
+   // The gdi_timeout parameter is deliberately not applied with cl_com_set_synchron_receive_timeout():
+   // GDI applies it for each wait, also when it arrives during one, see ocs_gdi_receive_answer() (CS-3614);
+   // applying it here would overwrite explicit settings, e.g. the timeout of 1 in sge_shepherd_ijs.cc.
+   // Testsuite test issue_2372 tests "gdi_timeout" this way.
+
+   DPRINTF_LAYER(COMMD_LAYER, "our local comp_id is: %d", (int) connection->local->comp_id);
+
+   handler = connection->handler;
+   if (handler != nullptr) {
+      if (handler->local->comp_id == 0) {
+         handler->local->comp_id = connection->local->comp_id;
+         DPRINTF_LAYER(COMMD_LAYER, "setting handler comp_id to reported client id: %d",
+                       (int) handler->local->comp_id);
+         if (handler->service_provider) {
+            DPRINTF_LAYER(COMMD_LAYER, "setting service handle comp_id to reported client id: %d",
+                          (int) connection->local->comp_id);
+            handler->service_handler->local->comp_id = connection->local->comp_id;
+         }
+      }
+   } else {
+      DPRINTF_LAYER(COMMD_LAYER, "connection has no handler");
+   }
+   return CL_RETVAL_OK;
+}
+
 /** @brief Carry an accepted connection through its connect handshake
  *
  * Follows ocs::comm::Connection::complete_accept(): reads the GMSH and the CM of the client, resolves and checks the
@@ -1619,9 +1940,11 @@ ocs::comm::Connection::service_send_crm() {
  *
  * The sub-states are checked in order and one call runs through as many of them as it can: a read sub-state that
  * completes falls through into the next one, and the read half into the write half when the connection was polled
- * for both. The service side sub-states #CL_COM_READ_INIT, #CL_COM_READ_GMSH, #CL_COM_READ_INIT_CRM and
- * #CL_COM_READ_SEND_CRM are private methods: #CL_RETVAL_OK from one of them means "continue with the next check",
- * any other code is returned at once, exactly as the inline block did.
+ * for both. All sub-states except #CL_COM_READ_CM are private methods: the service side ones #CL_COM_READ_INIT,
+ * #CL_COM_READ_GMSH, #CL_COM_READ_INIT_CRM and #CL_COM_READ_SEND_CRM, the client side ones #CL_COM_SEND_INIT,
+ * #CL_COM_SEND_CM, #CL_COM_SEND_READ_GMSH and #CL_COM_SEND_READ_CRM. #CL_RETVAL_OK from one of them means "continue
+ * with the next check", any other code is returned at once, exactly as the inline block did. #CL_COM_SEND_READ_CRM is
+ * the last check, so its early #CL_RETVAL_OK ends the call with #CL_RETVAL_OK as before.
  *
  * @param connection_list the handle's connections, this one among them
  * @param connection_list_lock the caller's guard of @p connection_list, which holds it
@@ -1637,9 +1960,8 @@ int
 ocs::comm::Connection::complete_request(ocs::comm::ConnectionList &connection_list,
                                         const ocs::comm::ConnectionList::Lock &connection_list_lock, long timeout,
                                         cl_select_method_t select_mode) {
-   // the body was written for a connection parameter; the client side keeps that name until it is split as well
+   // the body was written for a connection parameter; the CL_COM_READ_CM block keeps that name until it is split
    ocs::comm::Connection *const connection = this;
-   struct timeval now;
    int retval = CL_RETVAL_OK;
    std::string unique_host;
    struct in_addr tmp_addr{};
@@ -1649,7 +1971,6 @@ ocs::comm::Connection::complete_request(ocs::comm::ConnectionList &connection_li
 
    unsigned long data_read = 0;
    unsigned long data_to_read;
-   unsigned long data_written = 0;
    int connect_port = -1;
 
 
@@ -2032,249 +2353,28 @@ ocs::comm::Connection::complete_request(ocs::comm::ConnectionList &connection_li
 
 
       if (connection->connection_sub_state == CL_COM_SEND_INIT) {
-         unsigned long local_service_port_number = 0;
-         int service_port = 0;
-
-         DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_SEND_INIT");
-
-         if ((retval = connection->get_service_port(&service_port)) != CL_RETVAL_OK) {
+         if ((retval = client_send_init(timeout)) != CL_RETVAL_OK) {
             return retval;
          }
-
-         local_service_port_number = service_port;
-
-         /* set connecting timeout in private structure */
-         gettimeofday(&now, nullptr);
-         connection->write_buffer_timeout_time = now.tv_sec + timeout;
-
-         // the GMSH and the CM, written by the same code the wire format tests call (CS-3741)
-         ocs::comm::ConnectMessage cm_message;
-         cm_message.df = connection->data_format_type;
-         cm_message.ct = connection->data_flow_type;
-         cm_message.ac = connection->auto_close_type;
-         cm_message.port = local_service_port_number;
-         cm_message.dst = *connection->remote;
-         cm_message.rdata = *connection->local;
-         ocs::comm::FormatResult cm_sizes;
-         retval = cm_message.format(connection->data_write_buffer.get(), connection->data_buffer_size, cm_sizes);
-         if (retval != CL_RETVAL_OK) {
-            return retval;
-         }
-
-         connection->data_write_buffer_pos = 0;
-         connection->data_write_buffer_processed = 0;
-         connection->data_write_buffer_to_send = cm_sizes.message_size + cm_sizes.gmsh_size;
-         connection->data_write_flag = CL_COM_DATA_READY;
-         connection->connection_sub_state = CL_COM_SEND_CM;
       }
 
       if (connection->connection_sub_state == CL_COM_SEND_CM) {
-         DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_SEND_CM");
-
-         data_written = 0;
-         // the buffer from the position to continue
-         retval = connection->write(&(connection->data_write_buffer[(connection->data_write_buffer_pos)]),
-                                    connection->data_write_buffer_to_send,
-                                    &data_written);               /* returns the data bytes read */
-         connection->data_write_buffer_pos =
-                 connection->data_write_buffer_pos + data_written;  /* add data read count to buff position */
-         connection->data_write_buffer_to_send = connection->data_write_buffer_to_send - data_written;
-
-         if (retval != CL_RETVAL_OK) {
+         if ((retval = client_send_cm(timeout)) != CL_RETVAL_OK) {
             return retval;
          }
-         connection->statistic->real_bytes_sent =
-                 connection->statistic->real_bytes_sent + connection->data_write_buffer_pos;
-         gettimeofday(&now, nullptr);
-         connection->read_buffer_timeout_time = now.tv_sec + timeout;
-         connection->data_read_buffer_pos = 0;
-         connection->data_read_buffer_processed = 0;
-         connection->read_gmsh_header->dl = 0;
-         connection->data_write_flag = CL_COM_DATA_NOT_READY;
-         connection->connection_sub_state = CL_COM_SEND_READ_GMSH;
-         connection->write_buffer_timeout_time = 0;
       }
    }
 
    if (do_read_select) {
       if (connection->connection_sub_state == CL_COM_SEND_READ_GMSH) {
-         DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_SEND_READ_GMSH");
-
-         /* read in GMSH header (General Message Size Header)*/
-         retval = connection->read_gmsh(&data_read);
-
-         if (retval != CL_RETVAL_OK) {
+         if ((retval = client_read_gmsh()) != CL_RETVAL_OK) {
             return retval;
          }
-         connection->connection_sub_state = CL_COM_SEND_READ_CRM;
       }
 
       if (connection->connection_sub_state == CL_COM_SEND_READ_CRM) {
-         cl_com_handle_t *handler = nullptr;
-
-         DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_SEND_READ_CRM");
-         DPRINTF_LAYER(COMMD_LAYER, "GMSH dl: %d", (int) connection->read_gmsh_header->dl);
-
-         /* calculate (rest) data size to read = data length - stream buff position */
-         data_to_read = connection->read_gmsh_header->dl -
-                        (connection->data_read_buffer_pos - connection->data_read_buffer_processed);
-         DPRINTF_LAYER(COMMD_LAYER, "data to read= %d", (int) data_to_read);
-
-         if ((data_to_read + connection->data_read_buffer_pos) >= connection->data_buffer_size) {
-            DPRINTF_LAYER(COMMD_LAYER, "stream buffer to small");
-            return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
-         }
-
-         /* is data already in buffer ? */
-         if (data_to_read > 0) {
-            data_read = 0;
-            // the buffer from the position to continue
-            retval = connection->read(&(connection->data_read_buffer[(connection->data_read_buffer_pos)]),
-                                      data_to_read,
-                                      &data_read);               /* returns the data bytes read */
-            connection->data_read_buffer_pos =
-                    connection->data_read_buffer_pos + data_read;  /* add data read count to buff position */
-
-            if (retval != CL_RETVAL_OK) {
-               return retval;
-            }
-         }
-         ocs::comm::ConnectResponse crm_message;
-         retval = crm_message.parse(&(connection->data_read_buffer[(connection->data_read_buffer_processed)]),
-                                    connection->read_gmsh_header->dl);
-         if (retval != CL_RETVAL_OK) {
+         if ((retval = client_read_crm()) != CL_RETVAL_OK) {
             return retval;
-         }
-
-         if (connection->send_message_list->size() == 0) {
-            connection->data_write_flag = CL_COM_DATA_NOT_READY;
-         } else {
-            connection->data_write_flag = CL_COM_DATA_READY;
-         }
-         connection->read_buffer_timeout_time = 0;
-
-         if (crm_message.cs_condition == CL_CRM_CS_CONNECTED) {
-            connection->connection_state = CL_CONNECTED;  /* That was it */
-            connection->connection_sub_state = CL_COM_WORK;
-            gettimeofday(&(connection->connection_connect_time), nullptr);
-#if CL_DO_COMMUNICATION_DEBUG
-            connection->dump();
-#endif
-         } else {
-            DPRINTF_LAYER(COMMD_LAYER, "Connect Error: %d", crm_message.cs_condition);
-            const char *const cs_text = crm_message.cs_text ? crm_message.cs_text->c_str() : nullptr;
-            DPRINTF_LAYER(COMMD_LAYER, "error: %s", ocs::uti::or_null(cs_text));
-            connection->connection_state = CL_CLOSING;  /* That was it */
-            connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
-
-            switch (crm_message.cs_condition) {
-               case CL_CRM_CS_DENIED:
-                  cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ACCESS_DENIED, cs_text);
-                  break;
-               case CL_CRM_CS_ENDPOINT_NOT_UNIQUE:
-                  cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_ENDPOINT_NOT_UNIQUE, cs_text);
-                  break;
-               case CL_CRM_CS_NOT_READY:
-                  /* transient, the application retries and reports it once it gives up (CS-3522). Recorded at
-                   * the handle by the serial of this connection, before the connection and the messages queued on
-                   * it are removed, so a sender whose message was queued on exactly this connection finds it, see
-                   * cl_com_connection_refused_not_ready() */
-                  if (cl_com_handle_t *refused_handle = connection->handler; refused_handle != nullptr) {
-                     refused_handle->refused_not_ready.record(connection->serial, cs_text != nullptr ? cs_text : "");
-                  }
-                  cl_commlib_push_application_error(CL_LOG_INFO, CL_RETVAL_SERVICE_NOT_READY, cs_text);
-                  break;
-               default:
-                  cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_UNKNOWN, cs_text);
-                  break;
-            }
-         }
-
-         /* A CRM without <rdata> names no service: there is nothing to compare the host with and no component id to
-          * take over, so the connection is refused (CS-3461). A denial was reported above already. */
-         if (!crm_message.rdata) {
-            DPRINTF_LAYER(COMMD_LAYER, "connect response message carries no rdata, closing the connection");
-            if (connection->connection_state == CL_CONNECTED) {
-               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_CONNECT_ERROR,
-                                                 "connect response message without rdata");
-            }
-            connection->connection_state = CL_CLOSING;
-            connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
-            connection->statistic->real_bytes_received =
-                    connection->statistic->real_bytes_received + connection->data_read_buffer_pos;
-            return CL_RETVAL_OK;
-         }
-
-         DPRINTF_LAYER(COMMD_LAYER, "remote resolved component host name (local host) : %s",
-                       crm_message.rdata->comp_host.c_str());
-         DPRINTF_LAYER(COMMD_LAYER, "local resolved component host name (local host) : %s",
-                       connection->local->comp_host.c_str());
-
-         connection->statistic->real_bytes_received =
-                 connection->statistic->real_bytes_received + connection->data_read_buffer_pos;
-
-         if (ocs::comm::HostResolve::compare(crm_message.rdata->comp_host.c_str(),
-                                             connection->local->comp_host.c_str()) != CL_RETVAL_OK) {
-            DPRINTF_LAYER(COMMD_LAYER, "host names are not resolved equal");
-            // reported like the other refusals of a CRM; a CRM that denied the connection was reported above (CS-3470)
-            if (connection->connection_state == CL_CONNECTED) {
-               ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_REMOTE_RESOLVED_LOCAL_HOSTNAME_X_NOT_Y_SS,
-                                        crm_message.rdata->comp_host.c_str(), connection->local->comp_host.c_str());
-               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_HOSTNAME_ERROR, error_text.c_str());
-            }
-            connection->connection_state = CL_CLOSING;  /* That was it */
-            connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
-         }
-
-         /* Only a CRM that admits the connection hands over a component id and parameters; a refused connection, by
-          * the service or by the host check above, leaves both as they were (CS-3462). */
-         if (connection->connection_state != CL_CONNECTED) {
-            return CL_RETVAL_OK;
-         }
-
-         if (connection->local->comp_id == 0) {
-            connection->local->comp_id = crm_message.rdata->comp_id;
-            DPRINTF_LAYER(COMMD_LAYER, "requested local component id from server is %d",
-                          (int) connection->local->comp_id);
-         }
-
-         // here we fetch the parameter from crm_message, unescaped by ConnectResponse::parse() (CS-3743),
-         // parse it into tokens and
-         // set the parameter list values
-         if (crm_message.params && !crm_message.params->empty()) {
-            for (const std::string_view token : ocs::uti::Tokens(*crm_message.params, ":")) {
-               ocs::uti::Tokenizer sub_tokens{token, "="};
-               const std::optional<std::string> name = sub_tokens.next_string();
-               const std::optional<std::string> value = sub_tokens.next_string();
-               const char *const name_str = name ? name->c_str() : nullptr;
-               const char *const value_str = value ? value->c_str() : nullptr;
-               DPRINTF_LAYER(COMMD_LAYER, "setting parameter, got from CRM: %s", ocs::uti::or_null(name_str));
-               DPRINTF_LAYER(COMMD_LAYER, "setting value, got from CRM: %s", ocs::uti::or_null(value_str));
-               cl_com_set_parameter_list_value(name_str, value_str);
-            }
-         }
-
-         // The gdi_timeout parameter is deliberately not applied with cl_com_set_synchron_receive_timeout():
-         // GDI applies it for each wait, also when it arrives during one, see ocs_gdi_receive_answer() (CS-3614);
-         // applying it here would overwrite explicit settings, e.g. the timeout of 1 in sge_shepherd_ijs.cc.
-         // Testsuite test issue_2372 tests "gdi_timeout" this way.
-
-         DPRINTF_LAYER(COMMD_LAYER, "our local comp_id is: %d", (int) connection->local->comp_id);
-
-         handler = connection->handler;
-         if (handler != nullptr) {
-            if (handler->local->comp_id == 0) {
-               handler->local->comp_id = connection->local->comp_id;
-               DPRINTF_LAYER(COMMD_LAYER, "setting handler comp_id to reported client id: %d",
-                             (int) handler->local->comp_id);
-               if (handler->service_provider) {
-                  DPRINTF_LAYER(COMMD_LAYER, "setting service handle comp_id to reported client id: %d",
-                                (int) connection->local->comp_id);
-                  handler->service_handler->local->comp_id = connection->local->comp_id;
-               }
-            }
-         } else {
-            DPRINTF_LAYER(COMMD_LAYER, "connection has no handler");
          }
       }
    }
