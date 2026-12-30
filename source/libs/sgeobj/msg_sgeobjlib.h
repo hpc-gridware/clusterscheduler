@@ -373,5 +373,8 @@
 #define MSG_JOB_ARG_LINEBREAK_I                _MESSAGE(64602, _("job argument %d contains a line break, which is not allowed in a job argument"))
 #define MSG_JOB_MAIL_LINEBREAK_S               _MESSAGE(64603, _("the mail recipient " SFQ " contains a line break, which is not allowed in a mail address"))
 #define MSG_VAR_NAME_INVALID_S                 _MESSAGE(64604, _("the variable name " SFQ " contains a line break or \"=\", which is not allowed in a variable name"))
+#define MSG_MAIL_RECIPIENT_EMPTY               _MESSAGE(64605, _("a mail recipient must contain a user name"))
+#define MSG_MAIL_RECIPIENT_LEADINGDASH_S       _MESSAGE(64606, _("the mail recipient " SFQ " must not start with a \"-\", it would be read as an option by the mailer"))
+#define MSG_MAIL_RECIPIENT_INVALIDCHAR_S       _MESSAGE(64607, _("the mail recipient " SFQ " may contain only letters, digits and the characters \".\", \"-\", \"_\", \"+\", \"%\" and \"@\""))
 
 // clang-format on
