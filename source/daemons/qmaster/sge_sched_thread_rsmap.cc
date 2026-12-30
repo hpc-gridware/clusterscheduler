@@ -142,6 +142,7 @@ rsmap_select_granted_ids(sge_assignment_t *a, const char *name, const char *host
    // the selection for this map on this host, created on the first request scope which
    // reaches it and added to by the ones which follow
    lListElem *gru = nullptr;
+   bool gru_created = false;
    if (ret) {
       gru = gru_list_search(a->granted_rsmaps, name, host_name);
       if (gru == nullptr) {
@@ -149,6 +150,7 @@ rsmap_select_granted_ids(sge_assignment_t *a, const char *name, const char *host
          if (gru == nullptr) {
             ret = false;
          } else {
+            gru_created = true;
             lSetHost(gru, GRU_host, host_name);
             lSetUlong(gru, GRU_type, GRU_RESOURCE_MAP_TYPE);
          }
@@ -218,6 +220,12 @@ rsmap_select_granted_ids(sge_assignment_t *a, const char *name, const char *host
             }
          }
       }
+   }
+
+   // An entry created here and left without ids would tell the booking pass that this map was
+   // selected, and the task would be started without any id of it.
+   if (!ret && gru_created && lGetNumberOfElem(lGetList(gru, GRU_resource_map_list)) == 0) {
+      lRemoveElem(a->granted_rsmaps, &gru);
    }
 
    DRETURN(ret);
@@ -389,6 +397,29 @@ gru_list_apply_selected_rsmap_ids(const sge_assignment_t *a, const lListElem *ja
       const lList *ids = lGetList(selected, GRU_resource_map_list);
       if (ids != nullptr) {
          lSetList(gru, GRU_resource_map_list, lCopyList("granted_rsmap_ids", ids));
+      }
+   }
+
+   // Every resource map has to hold as many ids as were requested of it. A map with fewer ids
+   // would start the task without the devices it requested.
+   const lListElem *gru;
+   for_each_ep (gru, granted_resources_list) {
+      if (lGetUlong(gru, GRU_type) != GRU_RESOURCE_MAP_TYPE) {
+         continue;
+      }
+
+      u_long32 requested = static_cast<u_long32>(lGetDouble(gru, GRU_amount) + 0.5);
+      u_long32 granted = 0;
+      const lListElem *resl;
+      for_each_ep (resl, lGetList(gru, GRU_resource_map_list)) {
+         granted += lGetUlong(resl, RESL_amount);
+      }
+      if (granted != requested) {
+         DPRINTF("gru_list_apply_selected_rsmap_ids: %s on %s holds " sge_u32 " of " sge_u32
+                 " ids\n", lGetString(gru, GRU_name), lGetHost(gru, GRU_host), granted, requested);
+         gru_report_booking_failure(a, a->job, ja_task, lGetString(gru, GRU_name),
+                                    lGetHost(gru, GRU_host));
+         ret = false;
       }
    }
 

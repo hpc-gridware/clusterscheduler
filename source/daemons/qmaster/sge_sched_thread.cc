@@ -1209,10 +1209,11 @@ select_assign_debit(lList **queue_list, lList **dis_queue_list, lListElem *job, 
    // which the swap below puts back; choosing afterwards would read the host's real lists and
    // could reach a different set than matching had in mind. The booking further down applies
    // what is chosen here. A failure is not acted on yet - the swap has to happen first, or the
-   // reservation's lists stay in the scheduler's host list - so it is left to
-   // add_granted_resource_list(), which refuses a map that has no instances recorded.
+   // reservation's lists stay in the scheduler's host list - it is handled together with a
+   // failure of add_granted_resource_list() below.
+   bool rsmaps_selected = true;
    if (result == DISPATCH_OK || result == DISPATCH_NOT_AT_TIME) {
-      select_granted_rsmap_instances(&a, ja_task, job, host_list);
+      rsmaps_selected = select_granted_rsmap_instances(&a, ja_task, job, host_list);
    }
 
    // in case of running in an AR, we swap resources back to the original state
@@ -1239,7 +1240,8 @@ select_assign_debit(lList **queue_list, lList **dis_queue_list, lListElem *job, 
    if (result == DISPATCH_OK || result == DISPATCH_NOT_AT_TIME) {
       // create the granted resource list containing all granted consumables
       // including RSMAPs and the info which RSMAP ids were granted
-      if (!add_granted_resource_list(&a, ja_task, job, host_list)) {
+      // A failed selection has already been reported, the booking is not even tried then.
+      if (!rsmaps_selected || !add_granted_resource_list(&a, ja_task, job, host_list)) {
          // A resource map could not be granted on a host which matching had selected - only a
          // resource map reaches this, every other consumable is debited from the request and
          // has nothing to grant. Matching and booking have therefore disagreed about the same

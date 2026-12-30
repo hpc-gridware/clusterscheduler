@@ -546,7 +546,8 @@ host_debit_rsmap(lListElem *host, const char *ce_name, const lListElem *resl, in
          const lListElem *configured_id = lGetSubStr(complex_value, RESL_value, id, CE_resource_map_list);
          u_long32 configured_amount = lGetUlong(configured_id, RESL_amount);
          u_long32 utilized_amount = lGetUlong(utilized_id, RESL_amount);
-         if (configured_amount - utilized_amount - amount < 0) {
+         // the amounts are unsigned, a difference below 0 would wrap
+         if (utilized_amount + amount > configured_amount) {
             // not enough available of this id
             *just_check = false;
          }
