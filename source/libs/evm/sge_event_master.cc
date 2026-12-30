@@ -83,7 +83,7 @@
 
 #include "tom/ocs_Types.h"
 
-#include "comm/lists/cl_thread.h"
+#include "comm/lists/ocs_Thread.h"
 #include "comm/lists/cl_errors.h"
 #include "comm/cl_commlib.h"
 
@@ -1153,7 +1153,7 @@ sge_event_master_process_mod_event_client(const ocs::tom::Element<ocs::tom::EVR>
    MONITOR_EDT_MOD(monitor);
 
    ocs::comm::Thread *thread_config = ocs::comm::Thread::current();
-   DEBUG(MSG_SGETEXT_MODIFIEDINLIST_SSSS, thread_config ? thread_config->thread_name.c_str() : "-NA-", "master host",
+   DEBUG(MSG_SGETEXT_MODIFIEDINLIST_SSSS, thread_config ? thread_config->name().c_str() : "-NA-", "master host",
          event_client.get<EV_name>(), MSG_EVE_EVENTCLIENT);
 
    ev_lock.unlock();

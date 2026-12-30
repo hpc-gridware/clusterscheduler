@@ -131,9 +131,45 @@ namespace ocs::comm {
    };
 }
 
+namespace ocs::comm {
+   /** @brief Module test access to the internals of a Thread: its event counter and its conditions */
+   struct ThreadTestAccess {
+      /**
+       * @brief How often a thread has returned from Thread::wait_for_event()
+       * @param thread the thread
+       * @return the event counter
+       */
+      static unsigned long
+      event_count(const Thread &thread) {
+         return thread.event_count_;
+      }
+
+      /**
+       * @brief The event condition of a thread
+       * @param thread the thread
+       * @return the condition, nullptr if there is none
+       */
+      static const ThreadCondition *
+      event_condition(const Thread &thread) {
+         return thread.event_condition_.get();
+      }
+
+      /**
+       * @brief The startup condition of a thread
+       * @param thread the thread
+       * @return the condition, nullptr if there is none
+       */
+      static const ThreadCondition *
+      startup_condition(const Thread &thread) {
+         return thread.startup_condition_.get();
+      }
+   };
+}
+
 namespace {
    using ocs::comm::ThreadCondition;
    using ConditionAccess = ocs::comm::ThreadConditionTestAccess;
+   using ThreadAccess = ocs::comm::ThreadTestAccess;
 
    /** @brief How many threads THREAD-01 starts */
    constexpr int THREAD_COUNT = 10;
@@ -184,7 +220,7 @@ namespace {
    void *
    event_thread_main(void *t_conf) {
       auto *config = static_cast<ocs::comm::Thread *>(t_conf);
-      auto *report = static_cast<ThreadReport *>(config->thread_user_data);
+      auto *report = static_cast<ThreadReport *>(config->user_data());
       pthread_cleanup_push(default_cleanup, config);
          report->started = true;
          config->announce_startup();
@@ -204,7 +240,7 @@ namespace {
     */
    void
    user_cleanup(ocs::comm::Thread *config) {
-      static_cast<ThreadReport *>(config->thread_user_data)->user_cleanup = true;
+      static_cast<ThreadReport *>(config->user_data())->user_cleanup = true;
    }
 
    /**
@@ -215,7 +251,7 @@ namespace {
    void *
    cancel_thread_main(void *t_conf) {
       auto *config = static_cast<ocs::comm::Thread *>(t_conf);
-      auto *report = static_cast<ThreadReport *>(config->thread_user_data);
+      auto *report = static_cast<ThreadReport *>(config->user_data());
       pthread_cleanup_push(default_cleanup, config);
          report->started = true;
          config->announce_startup();
@@ -242,13 +278,13 @@ namespace {
       bool all_copied = true;
       for (int i = 0; i < THREAD_COUNT; ++i) {
          const std::string name = "thread_" + std::to_string(i);
-         all_ok = all_ok && cl_thread_setup(&threads[i], name.c_str(), i, event_thread_main, nullptr,
-                                            &reports[i], ThreadType::USER1) == CL_RETVAL_OK;
+         all_ok = all_ok && threads[i].start(name.c_str(), i, event_thread_main, nullptr,
+                                             &reports[i], ThreadType::USER1) == CL_RETVAL_OK;
          // the creator waits on the startup condition, so the thread cannot still be starting
-         all_running = all_running && reports[i].started && threads[i].thread_state != ThreadState::STARTING;
-         all_copied = all_copied && threads[i].thread_name == name && threads[i].thread_id == i &&
-                      threads[i].thread_type == ThreadType::USER1 &&
-                      threads[i].thread_pointer != nullptr;
+         all_running = all_running && reports[i].started && threads[i].state() != ThreadState::STARTING;
+         all_copied = all_copied && threads[i].name() == name && threads[i].id() == i &&
+                      threads[i].type() == ThreadType::USER1 &&
+                      threads[i].has_pthread();
       }
       CHECK(1, "cl_thread_setup() succeeds for every thread", all_ok);
       CHECK(2, "every thread is past its startup when cl_thread_setup() returns", all_running);
@@ -262,9 +298,9 @@ namespace {
       for (int i = 0; i < THREAD_COUNT; ++i) {
          wait_for(reports[i].first_wait_done);
          all_triggered = all_triggered && threads[i].trigger_event() == CL_RETVAL_OK;
-         all_joined = all_joined && cl_thread_join(&threads[i]) == CL_RETVAL_OK;
+         all_joined = all_joined && threads[i].join() == CL_RETVAL_OK;
          all_own = all_own && reports[i].own_config;
-         all_exited = all_exited && threads[i].thread_state == ThreadState::EXIT;
+         all_exited = all_exited && threads[i].state() == ThreadState::EXIT;
       }
       CHECK(5, "every thread is triggered and joined", all_triggered && all_joined);
       CHECK(6, "inside the thread Thread::current() returns the thread's settings", all_own);
@@ -272,9 +308,9 @@ namespace {
 
       bool all_clean = true;
       for (int i = 0; i < THREAD_COUNT; ++i) {
-         all_clean = all_clean && cl_thread_cleanup(&threads[i]) == CL_RETVAL_OK && threads[i].thread_name.empty() &&
-                     threads[i].thread_pointer == nullptr && threads[i].thread_event_condition == nullptr &&
-                     threads[i].thread_startup_condition == nullptr;
+         all_clean = all_clean && threads[i].release() == CL_RETVAL_OK && threads[i].name().empty() &&
+                     !threads[i].has_pthread() && ThreadAccess::event_condition(threads[i]) == nullptr &&
+                     ThreadAccess::startup_condition(threads[i]) == nullptr;
       }
       CHECK(8, "cl_thread_cleanup() clears the name, frees pthread and conditions of every thread", all_clean);
    }
@@ -288,19 +324,19 @@ namespace {
       ocs::comm::Thread thread;
       ThreadReport report;
       const auto start = std::chrono::steady_clock::now();
-      cl_thread_setup(&thread, "event thread", 1, event_thread_main, nullptr, &report, ThreadType::USER1);
+      thread.start("event thread", 1, event_thread_main, nullptr, &report, ThreadType::USER1);
       const bool first_done = wait_for(report.first_wait_done);
       CHECK(11, "a wait without a trigger ends with CL_RETVAL_CONDITION_WAIT_TIMEOUT",
             first_done && report.first_wait == CL_RETVAL_CONDITION_WAIT_TIMEOUT);
       thread.trigger_event();
-      cl_thread_join(&thread);
+      thread.join();
       const auto elapsed = std::chrono::steady_clock::now() - start;
       CHECK(12, "a triggered event ends the second wait with CL_RETVAL_OK well before its timeout",
             report.second_wait == CL_RETVAL_OK && elapsed < std::chrono::seconds(4));
-      CHECK(13, "each wait counts as an event call", thread.thread_event_count == 2);
+      CHECK(13, "each wait counts as an event call", ThreadAccess::event_count(thread) == 2);
       CHECK(14, "the thread ends in state ThreadState::EXIT, shown as \"d\"",
-            thread.thread_state == ThreadState::EXIT && strcmp(cl_thread_get_state(&thread), "d") == 0);
-      cl_thread_cleanup(&thread);
+            thread.state() == ThreadState::EXIT && strcmp(thread.state_letter(), "d") == 0);
+      thread.release();
    }
 
    /**
@@ -311,20 +347,20 @@ namespace {
    test_shutdown() {
       ocs::comm::Thread thread;
       ThreadReport report;
-      CHECK(21, "the thread starts", cl_thread_setup(&thread, "cancel thread", 1, cancel_thread_main,
-                                                     user_cleanup, &report, ThreadType::USER1) == CL_RETVAL_OK);
-      CHECK(22, "cl_thread_shutdown() succeeds", cl_thread_shutdown(&thread) == CL_RETVAL_OK);
-      CHECK(23, "the thread can be joined", cl_thread_join(&thread) == CL_RETVAL_OK);
+      CHECK(21, "the thread starts", thread.start("cancel thread", 1, cancel_thread_main,
+                                                  user_cleanup, &report, ThreadType::USER1) == CL_RETVAL_OK);
+      CHECK(22, "cl_thread_shutdown() succeeds", thread.cancel() == CL_RETVAL_OK);
+      CHECK(23, "the thread can be joined", thread.join() == CL_RETVAL_OK);
       CHECK(24, "the thread was cancelled before its loop ran out", report.loops < 500);
       CHECK(25, "the default cleanup function set state ThreadState::CANCELED, shown as \"c\"",
-            thread.thread_state == ThreadState::CANCELED && strcmp(cl_thread_get_state(&thread), "c") == 0);
+            thread.state() == ThreadState::CANCELED && strcmp(thread.state_letter(), "c") == 0);
       CHECK(26, "the user cleanup function ran", report.user_cleanup);
       CHECK(27, "the settings of the cancelled thread are cleaned up",
-            cl_thread_cleanup(&thread) == CL_RETVAL_OK);
+            thread.release() == CL_RETVAL_OK);
       // settings without a pthread: neither cancelled nor joined (CS-3262; before, both dereferenced nullptr)
       CHECK(28, "settings without a pthread are not shut down or joined",
-            cl_thread_shutdown(&thread) == CL_RETVAL_THREAD_NOT_FOUND &&
-            cl_thread_join(&thread) == CL_RETVAL_THREAD_NOT_FOUND);
+            thread.cancel() == CL_RETVAL_THREAD_NOT_FOUND &&
+            thread.join() == CL_RETVAL_THREAD_NOT_FOUND);
    }
 
    /**
@@ -371,25 +407,23 @@ namespace {
    void
    test_states_and_arguments() {
       CHECK(41, "the state letters are r, w, d, s, c, m and ? for anything else",
-            strcmp(cl_thread_convert_state_id(ThreadState::RUNNING), "r") == 0 &&
-            strcmp(cl_thread_convert_state_id(ThreadState::WAITING), "w") == 0 &&
-            strcmp(cl_thread_convert_state_id(ThreadState::EXIT), "d") == 0 &&
-            strcmp(cl_thread_convert_state_id(ThreadState::STARTING), "s") == 0 &&
-            strcmp(cl_thread_convert_state_id(ThreadState::CANCELED), "c") == 0 &&
-            strcmp(cl_thread_convert_state_id(ThreadState::CREATOR), "m") == 0 &&
-            strcmp(cl_thread_convert_state_id(static_cast<ThreadState>(0)), "?") == 0);
-      CHECK(42, "the state of nullptr settings is a message, not a letter",
-            strcmp(cl_thread_get_state(nullptr), "got no thread config") == 0);
+            strcmp(ocs::comm::Thread::state_letter(ThreadState::RUNNING), "r") == 0 &&
+            strcmp(ocs::comm::Thread::state_letter(ThreadState::WAITING), "w") == 0 &&
+            strcmp(ocs::comm::Thread::state_letter(ThreadState::EXIT), "d") == 0 &&
+            strcmp(ocs::comm::Thread::state_letter(ThreadState::STARTING), "s") == 0 &&
+            strcmp(ocs::comm::Thread::state_letter(ThreadState::CANCELED), "c") == 0 &&
+            strcmp(ocs::comm::Thread::state_letter(ThreadState::CREATOR), "m") == 0 &&
+            strcmp(ocs::comm::Thread::state_letter(static_cast<ThreadState>(0)), "?") == 0);
+      // the lifecycle is made of methods of ocs::comm::Thread now, which have no nullptr settings: checks 42 and 44
+      // look at settings that were never set up instead, as the free functions did for them
       ocs::comm::Thread thread;
-      CHECK(43, "setup without settings or name is CL_RETVAL_PARAMS",
-            cl_thread_setup(nullptr, "x", 1, event_thread_main, nullptr, nullptr, ThreadType::USER1) ==
-            CL_RETVAL_PARAMS &&
-            cl_thread_setup(&thread, nullptr, 1, event_thread_main, nullptr, nullptr, ThreadType::USER1) ==
-            CL_RETVAL_PARAMS);
-      // the in-thread protocol is made of methods of ocs::comm::Thread now, which have no nullptr case
-      CHECK(44, "the thread functions reject nullptr settings",
-            cl_thread_join(nullptr) == CL_RETVAL_PARAMS && cl_thread_cleanup(nullptr) == CL_RETVAL_PARAMS &&
-            cl_thread_shutdown(nullptr) == CL_RETVAL_PARAMS);
+      CHECK(42, "settings that were never set up show \"?\"", strcmp(thread.state_letter(), "?") == 0);
+      CHECK(43, "setup without a name is CL_RETVAL_PARAMS",
+            thread.start(nullptr, 1, event_thread_main, nullptr, nullptr, ThreadType::USER1) == CL_RETVAL_PARAMS &&
+            thread.adopt_calling_thread(nullptr, 1, ThreadType::USER1) == CL_RETVAL_PARAMS);
+      CHECK(44, "settings that were never set up are not shut down or joined, and are cleaned up",
+            thread.cancel() == CL_RETVAL_THREAD_NOT_FOUND && thread.join() == CL_RETVAL_THREAD_NOT_FOUND &&
+            thread.release() == CL_RETVAL_OK);
    }
 
    /**
@@ -625,12 +659,12 @@ namespace {
    /**
     * @brief Whether a thread shows a state letter
     * @param thread the settings of the thread
-    * @param letter the letter, see cl_thread_convert_state_id()
+    * @param letter the letter, see ocs::comm::Thread::state_letter()
     * @return true if cl_thread_get_state() returns the letter
     */
    bool
    state_is(ocs::comm::Thread *thread, const char *letter) {
-      return strcmp(cl_thread_get_state(thread), letter) == 0;
+      return strcmp(thread->state_letter(), letter) == 0;
    }
 
    /**
@@ -677,11 +711,11 @@ namespace {
       bool no_config_after_cleanup = false;
       // in a thread of its own, so that the main thread of the test keeps no thread config
       std::thread owner([&] {
-         setup_ret = cl_thread_setup(&creator, "creator", 0, nullptr, nullptr, nullptr, ThreadType::IJS_REGISTER);
+         setup_ret = creator.adopt_calling_thread("creator", 0, ThreadType::IJS_REGISTER);
          creator_state = state_is(&creator, "m");
          own_after_setup = ocs::comm::Thread::current() == &creator;
-         no_pthread = cl_thread_shutdown(&creator) == CL_RETVAL_THREAD_NOT_FOUND &&
-                      cl_thread_join(&creator) == CL_RETVAL_THREAD_NOT_FOUND;
+         no_pthread = creator.cancel() == CL_RETVAL_THREAD_NOT_FOUND &&
+                      creator.join() == CL_RETVAL_THREAD_NOT_FOUND;
          // main thread registration of the interactive job support: Thread::announce_startup() on creator settings;
          // cl_thread_setup() already disabled cancellation, enable it again so that check 85 shows what
          // Thread::announce_startup() itself does
@@ -706,7 +740,7 @@ namespace {
             cancel_after == PTHREAD_CANCEL_DISABLE);
       CHECK(86, "Thread::announce_exit() sets state \"d\" and unsets the thread config",
             func_cleanup_ret == CL_RETVAL_OK && exited && no_config_after_cleanup);
-      CHECK(87, "the creator settings are cleaned up", cl_thread_cleanup(&creator) == CL_RETVAL_OK);
+      CHECK(87, "the creator settings are cleaned up", creator.release() == CL_RETVAL_OK);
    }
 
    /**
@@ -747,7 +781,7 @@ namespace {
       int set_ret = CL_RETVAL_UNKNOWN;
       bool own = false;
       std::thread owner([&creator] {
-         cl_thread_setup(&creator, "config owner", 0, nullptr, nullptr, nullptr, ThreadType::USER1);
+         creator.adopt_calling_thread("config owner", 0, ThreadType::USER1);
          ocs::comm::Thread::unset_current();
       });
       owner.join();
@@ -762,7 +796,7 @@ namespace {
          ocs::comm::Thread::unset_current();
       });
       fresh.join();
-      cl_thread_cleanup(&creator);
+      creator.release();
       CHECK(91, "a new thread starts with cancellation enabled", before == PTHREAD_CANCEL_ENABLE);
       CHECK(92, "Thread::set_current() stores the settings and disables cancellation, deferred",
             set_ret == CL_RETVAL_OK && own && after == PTHREAD_CANCEL_DISABLE &&
@@ -771,8 +805,7 @@ namespace {
       ocs::comm::Thread thread;
       PinReport report;
       pin = &report;
-      const int setup_ret = cl_thread_setup(&thread, "cancel state", 1, cancel_state_main, nullptr, nullptr,
-                                            ThreadType::USER1);
+      const int setup_ret = thread.start("cancel state", 1, cancel_state_main, nullptr, nullptr, ThreadType::USER1);
       CHECK(93, "a thread of cl_thread_setup() has cancellation enabled until Thread::announce_startup()",
             setup_ret == CL_RETVAL_OK && report.cancel_state_before == PTHREAD_CANCEL_ENABLE);
       CHECK(94, "after Thread::announce_startup() cancellation is disabled and deferred",
@@ -780,16 +813,16 @@ namespace {
       // the thread shows "w" from just before its wait: a cancel sent now arrives before or during the wait, with
       // cancellation disabled either way
       const bool waiting = setup_ret == CL_RETVAL_OK && wait_until([&thread] { return state_is(&thread, "w"); });
-      const int shutdown_ret = cl_thread_shutdown(&thread);
+      const int shutdown_ret = thread.cancel();
       thread.trigger_event();
-      cl_thread_join(&thread);
+      thread.join();
       CHECK(95, "a cancel sent while the thread waits for an event is accepted",
             waiting && shutdown_ret == CL_RETVAL_OK);
       CHECK(96, "the cancel does not end the wait, the trigger does with CL_RETVAL_OK",
             report.after_wait && report.wait_result == CL_RETVAL_OK);
       CHECK(97, "the cancel takes effect at the next Thread::test_cancel(), state \"c\"",
             report.after_wait && !report.passed_testcancel && state_is(&thread, "c"));
-      cl_thread_cleanup(&thread);
+      thread.release();
    }
 
    /**
@@ -848,11 +881,11 @@ namespace {
       ocs::comm::Thread thread;
       PinReport report;
       pin = &report;
-      const int setup_ret = cl_thread_setup(&thread, "cleanup order", 1, order_main, order_user_cleanup, nullptr,
-                                            ThreadType::USER1);
+      const int setup_ret = thread.start("cleanup order", 1, order_main, order_user_cleanup, nullptr,
+                                         ThreadType::USER1);
       // cl_thread_join() triggers the event, so a thread in its wait reaches the cancel test at once
-      const int shutdown_ret = cl_thread_shutdown(&thread);
-      const int join_ret = cl_thread_join(&thread);
+      const int shutdown_ret = thread.cancel();
+      const int join_ret = thread.join();
       CHECK(101, "the thread starts, is shut down and joined",
             setup_ret == CL_RETVAL_OK && shutdown_ret == CL_RETVAL_OK && join_ret == CL_RETVAL_OK);
       CHECK(102, "the user cleanup function runs first of the two and once; the default one ran before it: state \"c\"",
@@ -861,7 +894,7 @@ namespace {
             report.outer_cleanup_seq == 2 && report.outer_saw_canceled && report.sequence == 2);
       CHECK(104, "the thread was cancelled before its loop ran out and stays in state \"c\"",
             report.rounds < MAX_PIN_ROUNDS && state_is(&thread, "c"));
-      cl_thread_cleanup(&thread);
+      thread.release();
    }
 
    /**
@@ -892,11 +925,10 @@ namespace {
       ocs::comm::Thread thread;
       PinReport report;
       pin = &report;
-      const int setup_ret = cl_thread_setup(&thread, "long wait", 1, long_wait_main, nullptr, nullptr,
-                                            ThreadType::USER1);
+      const int setup_ret = thread.start("long wait", 1, long_wait_main, nullptr, nullptr, ThreadType::USER1);
       const bool waiting = setup_ret == CL_RETVAL_OK && wait_until([&thread] { return state_is(&thread, "w"); });
       const auto start = std::chrono::steady_clock::now();
-      const int join_ret = cl_thread_join(&thread);
+      const int join_ret = thread.join();
       const auto elapsed = std::chrono::steady_clock::now() - start;
       CHECK(111, "the thread starts and waits for an event of up to 30 s", setup_ret == CL_RETVAL_OK && waiting);
       CHECK(112, "cl_thread_join() without a trigger or a shutdown returns long before the wait would time out",
@@ -904,7 +936,7 @@ namespace {
       CHECK(113, "the join's own trigger ended the wait with CL_RETVAL_OK, the thread ended normally, state \"d\"",
             report.after_wait && report.wait_result == CL_RETVAL_OK && state_is(&thread, "d"));
       CHECK(114, "after Thread::announce_exit() the thread has no thread config", report.no_config_at_end);
-      cl_thread_cleanup(&thread);
+      thread.release();
    }
 
    /**
@@ -948,10 +980,10 @@ namespace {
    run_names_thread(const char *name, const int id, const ocs::comm::ThreadType type, PinReport &report) {
       ocs::comm::Thread thread;
       pin = &report;
-      const int setup_ret = cl_thread_setup(&thread, name, id, names_main, nullptr, nullptr, type);
+      const int setup_ret = thread.start(name, id, names_main, nullptr, nullptr, type);
       // without a pthread the join is CL_RETVAL_THREAD_NOT_FOUND and does nothing
-      const int join_ret = cl_thread_join(&thread);
-      cl_thread_cleanup(&thread);
+      const int join_ret = thread.join();
+      thread.release();
       return setup_ret == CL_RETVAL_OK && join_ret == CL_RETVAL_OK && report.own_config;
    }
 
@@ -1043,10 +1075,10 @@ namespace {
       PinReport first;
       PinReport second;
       pin = &first;
-      const int first_setup = cl_thread_setup(&thread, "pin_first", 1, resetup_main, resetup_user_cleanup, nullptr,
-                                              ThreadType::COMMLIB);
+      const int first_setup = thread.start("pin_first", 1, resetup_main, resetup_user_cleanup, nullptr,
+                                           ThreadType::COMMLIB);
       // a join without a shutdown: the thread passes its cancel test and ends normally
-      const int first_join = cl_thread_join(&thread);
+      const int first_join = thread.join();
       CHECK(141, "the first thread runs and ends normally in state \"d\", its user cleanup function does not run",
             first_setup == CL_RETVAL_OK && first_join == CL_RETVAL_OK && first.passed_testcancel &&
             state_is(&thread, "d") && resetup_user_cleanups == 0);
@@ -1054,18 +1086,17 @@ namespace {
 
       // the used settings are set up again without cl_thread_cleanup(): the setup replaces what they held
       pin = &second;
-      const int second_setup = cl_thread_setup(&thread, "pin_second", 2, resetup_main, nullptr, nullptr,
-                                               ThreadType::COMMLIB);
+      const int second_setup = thread.start("pin_second", 2, resetup_main, nullptr, nullptr, ThreadType::COMMLIB);
       const bool second_started = second_setup == CL_RETVAL_OK && !state_is(&thread, "s");
-      const int shutdown_ret = cl_thread_shutdown(&thread);
-      const int join_ret = cl_thread_join(&thread);
+      const int shutdown_ret = thread.cancel();
+      const int join_ret = thread.join();
       CHECK(143, "the used settings are set up again without cl_thread_cleanup()", second_started);
       CHECK(144, "the new thread runs with the new name and id and sees its settings as its thread config",
             second.component_name_after == "pin_second" && second.component_id_after == 2 && second.own_config);
       CHECK(145, "it is cancelled at its cancel test, the cleanup function of the first setup is gone",
             shutdown_ret == CL_RETVAL_OK && join_ret == CL_RETVAL_OK && second.after_wait &&
             !second.passed_testcancel && state_is(&thread, "c") && resetup_user_cleanups == 0);
-      CHECK(146, "the settings are cleaned up", cl_thread_cleanup(&thread) == CL_RETVAL_OK);
+      CHECK(146, "the settings are cleaned up", thread.release() == CL_RETVAL_OK);
    }
 
    /**
@@ -1086,7 +1117,7 @@ namespace {
       // in a thread of its own, so that the main thread of the test keeps no thread config
       std::thread owner([&] {
          never = ocs::comm::Thread::current() == nullptr;
-         own = cl_thread_setup(&first, "key owner", 0, nullptr, nullptr, nullptr, ThreadType::USER1) == CL_RETVAL_OK &&
+         own = first.adopt_calling_thread("key owner", 0, ThreadType::USER1) == CL_RETVAL_OK &&
                ocs::comm::Thread::current() == &first;
          // cl_com_cleanup_commlib() deletes the key of the thread configs at its end
          commlib_up = cl_com_setup_commlib(CL_NO_THREAD) == CL_RETVAL_OK;
@@ -1095,8 +1126,7 @@ namespace {
          unset_ret = ocs::comm::Thread::unset_current();
          set_ret = ocs::comm::Thread::set_current(&first);
          // the next cl_thread_setup() creates the key again
-         again = cl_thread_setup(&second, "key owner 2", 0, nullptr, nullptr, nullptr, ThreadType::USER1) ==
-                    CL_RETVAL_OK &&
+         again = second.adopt_calling_thread("key owner 2", 0, ThreadType::USER1) == CL_RETVAL_OK &&
                  ocs::comm::Thread::current() == &second;
          ocs::comm::Thread::unset_current();
       });
@@ -1109,7 +1139,7 @@ namespace {
             unset_ret == CL_RETVAL_NOT_THREAD_SPECIFIC_INIT && set_ret == CL_RETVAL_NOT_THREAD_SPECIFIC_INIT);
       CHECK(155, "the next cl_thread_setup() creates the key again", again);
       CHECK(156, "both settings are cleaned up",
-            cl_thread_cleanup(&first) == CL_RETVAL_OK && cl_thread_cleanup(&second) == CL_RETVAL_OK);
+            first.release() == CL_RETVAL_OK && second.release() == CL_RETVAL_OK);
    }
 
 #if defined(__linux__)
@@ -1270,9 +1300,10 @@ main(int argc, char *argv[]) {
        "two waits return CL_RETVAL_OK, the third and the one after clearing time out, nullptr is CL_RETVAL_PARAMS",
        {}, {31, 32, 33, 34, 35, 36, 37, 38}, test_condition},
       {"THREAD-05", "thread state letters and arguments (CS-3262)",
-       "cl_thread_convert_state_id() gives the state letters, and the free thread functions reject nullptr",
-       {"convert every state", "call join, cleanup and shutdown with nullptr"},
-       "the letters are exact, nullptr is CL_RETVAL_PARAMS",
+       "ocs::comm::Thread::state_letter() gives the state letters, and settings never set up or without a name "
+       "are refused",
+       {"convert every state", "set up without a name, call join, cleanup and shutdown on settings never set up"},
+       "the letters are exact, no name is CL_RETVAL_PARAMS, settings never set up have no pthread",
        {}, {41, 42, 43, 44}, test_states_and_arguments},
       {"THREAD-06", "thread condition and spurious wake-ups (CS-3262)",
        "ThreadCondition::wait() ends only for a trigger, a broadcast or its timeout; a wake-up without "

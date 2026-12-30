@@ -107,8 +107,8 @@ void sighandler_client(
  */
 void my_cleanup_func(ocs::comm::Thread *thread_config) {
    cl_com_handle_t *handle = nullptr;
-   printf("my thread cleanup called: thread state is: %s\n", cl_thread_get_state(thread_config));
-   handle = (cl_com_handle_t *) thread_config->thread_user_data;
+   printf("my thread cleanup called: thread state is: %s\n", thread_config->state_letter());
+   handle = (cl_com_handle_t *) thread_config->user_data();
    if (handle != nullptr) {
       printf("shutting down handle %s/%s/%ld ...\n", handle->local->comp_host.c_str(), handle->local->comp_name.c_str(),
              handle->local->comp_id);
@@ -335,7 +335,9 @@ extern int main(int argc, char **argv) {
 
    for (i = 1; i <= TEST_RECEIVER_COUNT; i++) {
       thread_p = thread_list->find_by_id(i);
-      cl_thread_shutdown(thread_p);
+      if (thread_p != nullptr) {
+         thread_p->cancel();
+      }
    }
 
    /* delete all threads */
@@ -384,7 +386,7 @@ void *my_receive_thread(void *t_conf) {
    DPRINTF_LAYER(COMMD_LAYER, "starting main loop ...");
 
    handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, false, test_server_port, CL_TCP_DEFAULT, "receiver",
-                                 thread_config->thread_id, 1, 0);
+                                 thread_config->id(), 1, 0);
    if (handle == nullptr) {
       printf("receiver: could not get handle\n");
       do_exit = 1;
@@ -392,7 +394,7 @@ void *my_receive_thread(void *t_conf) {
 
    cl_com_set_synchron_receive_timeout(handle, 1);
 
-   thread_config->thread_user_data = (void *) handle;
+   thread_config->set_user_data((void *) handle);
 
    cl_commlib_send_message(handle, test_server_host.c_str(), "server", 1,
                            CL_MIH_MAT_NAK, ocs::ByteBuffer::copy_of(message, strlen(message) + 1),
@@ -422,8 +424,8 @@ void *my_receive_thread(void *t_conf) {
          }
          message_counter = 0;
 
-         if (thread_config->thread_id == 1) {
-            printf("receiver thread (%d): %.3f [messages/s]\n", thread_config->thread_id, messages_per_second);
+         if (thread_config->id() == 1) {
+            printf("receiver thread (%d): %.3f [messages/s]\n", thread_config->id(), messages_per_second);
          }
 
          gettimeofday(&last_now, nullptr);
@@ -479,7 +481,7 @@ void *my_sender_thread(void *t_conf) {
 
 
    handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, false, test_server_port, CL_TCP_DEFAULT, "sender",
-                                 thread_config->thread_id, 1, 0);
+                                 thread_config->id(), 1, 0);
    if (handle == nullptr) {
       printf("sender: could not get handle\n");
       do_exit = 1;
@@ -487,7 +489,7 @@ void *my_sender_thread(void *t_conf) {
 
    cl_com_set_synchron_receive_timeout(handle, 1);
 
-   thread_config->thread_user_data = (void *) handle;
+   thread_config->set_user_data((void *) handle);
 
    DPRINTF_LAYER(COMMD_LAYER, "starting main loop ...");
    /* ok, thread main */

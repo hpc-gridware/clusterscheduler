@@ -72,7 +72,7 @@
 #include "uti/ocs_string_format.h"
 
 #include "comm/cl_data_types.h"
-#include "comm/lists/cl_thread.h"
+#include "comm/lists/ocs_Thread.h"
 #include "comm/lists/ocs_ThreadList.h"
 
 #include "sge_ijs_comm.h"
@@ -1654,16 +1654,16 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
     * cleans up everything.
     */
    DPRINTF("waiting for end of commlib_to_tty thread\n");
-   cl_thread_join(pthread_commlib_to_tty);
+   pthread_commlib_to_tty->join();
 
    DPRINTF("shutting down tty_to_commlib thread\n");
    g_do_exit = true;
-   cl_thread_shutdown(pthread_tty_to_commlib);
+   pthread_tty_to_commlib->cancel();
 
    wakeup_tty_to_commlib_thread("run_ijs_server");
 
    DPRINTF("waiting for end of tty_to_commlib thread\n");
-   cl_thread_join(pthread_tty_to_commlib);
+   pthread_tty_to_commlib->join();
    DPRINTF("tty_to_commlib thread terminated\n");
 
    // remove and free both threads without joining them again; destroying the list leaves threads still in it alone

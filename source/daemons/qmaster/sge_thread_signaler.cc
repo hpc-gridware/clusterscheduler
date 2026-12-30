@@ -87,8 +87,8 @@ sge_signaler_initiate_termination() {
 
    ocs::comm::Thread *thread = Main_Control.signal_thread_pool->first();
    if (thread != nullptr) {
-      pthread_kill(*(thread->thread_pointer), SIGINT);
-      DPRINTF("send SIGINT to " SFN "\n", thread->thread_name.c_str());
+      pthread_kill(thread->native_handle(), SIGINT);
+      DPRINTF("send SIGINT to " SFN "\n", thread->name().c_str());
    }
    DRETURN_VOID;
 }
@@ -138,15 +138,15 @@ sge_signaler_main(void *arg) {
    monitoring_t monitor;
 
    // set thread name and id used by logging an others
-   const char *thread_name = thread_config->thread_name.c_str();
-   int thread_id = thread_config->thread_id;
+   const char *thread_name = thread_config->name().c_str();
+   int thread_id = thread_config->id();
    component_set_thread_name(thread_name);
    component_set_thread_id(thread_id);
    DPRINTF(SFN "(%d) started\n", thread_name, thread_id);
 
    // init monitoring
    thread_config->announce_startup();
-   sge_monitor_init(&monitor, thread_config->thread_name.c_str(), NONE_EXT, ST_WARNING, ST_ERROR,
+   sge_monitor_init(&monitor, thread_config->name().c_str(), NONE_EXT, ST_WARNING, ST_ERROR,
                     ocs::ReportingFileWriter::create_monitoring_records);
    sge_qmaster_thread_init(QMASTER, SIGNAL_THREAD, true);
 

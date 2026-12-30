@@ -628,7 +628,7 @@ sge_timer_terminate() {
    DENTER(TOP_LAYER);
 
    for (ocs::comm::Thread *pool_thread : Main_Control.timer_thread_pool->threads()) {
-      cl_thread_shutdown(pool_thread);
+      pool_thread->cancel();
    }
 
    // wake up the timer thread(s)
@@ -701,15 +701,15 @@ sge_timer_main(void *arg) {
    DPRINTF("started\n");
 
    // set the thread name and id used by logging and others
-   const char *thread_name = thread_config->thread_name.c_str();
-   int thread_id = thread_config->thread_id;
+   const char *thread_name = thread_config->name().c_str();
+   int thread_id = thread_config->id();
    component_set_thread_name(thread_name);
    component_set_thread_id(thread_id);
    DPRINTF(SFN "(%d) started\n", thread_name, thread_id);
 
    // init monitoring
    thread_config->announce_startup();
-   sge_monitor_init(p_monitor, thread_config->thread_name.c_str(), TET_EXT, TET_WARNING, TET_ERROR,
+   sge_monitor_init(p_monitor, thread_config->name().c_str(), TET_EXT, TET_WARNING, TET_ERROR,
                     ocs::ReportingFileWriter::create_monitoring_records);
    sge_qmaster_thread_init(QMASTER, TIMER_THREAD, true);
 

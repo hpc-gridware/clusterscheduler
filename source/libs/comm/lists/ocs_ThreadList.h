@@ -36,7 +36,7 @@
 
 #include <pthread.h>
 
-#include "comm/lists/cl_thread.h"
+#include "comm/lists/ocs_Thread.h"
 
 namespace ocs::comm {
 
@@ -84,7 +84,7 @@ namespace ocs::comm {
       /**
        * @brief Start a thread and put it in the list
        *
-       * Wraps cl_thread_setup(), so it returns only once the new thread has reached Thread::announce_startup().
+       * Wraps Thread::start(), so it returns only once the new thread has reached Thread::announce_startup().
        *
        * @param new_thread receives the settings of the new thread, nullptr on failure
        * @param name the thread name
@@ -93,7 +93,7 @@ namespace ocs::comm {
        * @param cleanup_func called when the thread ends, may be nullptr
        * @param user_data handed to the thread
        * @param thread_type what kind of thread it is
-       * @return #CL_RETVAL_OK, #CL_RETVAL_PARAMS, or the error of cl_thread_setup()
+       * @return #CL_RETVAL_OK, #CL_RETVAL_PARAMS, or the error of Thread::start()
        */
       int create_thread(Thread **new_thread, const char *name, int id,
                         void *(*start_routine)(void *), ThreadCleanupFunc cleanup_func, void *user_data,
@@ -129,7 +129,7 @@ namespace ocs::comm {
       /**
        * @brief Take a thread out of the list without shutting it down
        *
-       * The caller owns the settings afterwards and must call cl_thread_cleanup() before it frees them.
+       * The caller owns the settings afterwards and must call Thread::release() before it frees them.
        *
        * @param thread the thread
        * @return the settings, nullptr if the thread is not in the list

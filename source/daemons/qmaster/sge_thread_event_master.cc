@@ -117,7 +117,7 @@ sge_event_master_terminate() {
     * shutdown process will be faster
     */
    for (ocs::comm::Thread *pool_thread : Main_Control.event_master_thread_pool->threads()) {
-      cl_thread_shutdown(pool_thread);
+      pool_thread->cancel();
    }
 
    // wakeup event master thread
@@ -125,7 +125,7 @@ sge_event_master_terminate() {
 
    ocs::comm::Thread *thread = Main_Control.event_master_thread_pool->first();
    while (thread != nullptr) {
-      DPRINTF(SFN " gets canceled\n", thread->thread_name.c_str());
+      DPRINTF(SFN " gets canceled\n", thread->name().c_str());
       Main_Control.event_master_thread_pool->delete_thread(thread);
       thread = Main_Control.event_master_thread_pool->first();
    }
@@ -150,15 +150,15 @@ sge_event_master_main(void *arg) {
    uint64_t next_prof_output = 0;
 
    // set thread name and id used by logging an others
-   const char *thread_name = thread_config->thread_name.c_str();
-   const int thread_id = thread_config->thread_id;
+   const char *thread_name = thread_config->name().c_str();
+   const int thread_id = thread_config->id();
    component_set_thread_name(thread_name);
    component_set_thread_id(thread_id);
    DPRINTF(SFN "(%d) started\n", thread_name, thread_id);
 
    // init monitoring
    thread_config->announce_startup();
-   sge_monitor_init(p_monitor, thread_config->thread_name.c_str(), EMAT_EXT, EVENT_MASTER_THREAD_WARNING,
+   sge_monitor_init(p_monitor, thread_config->name().c_str(), EMAT_EXT, EVENT_MASTER_THREAD_WARNING,
                     EVENT_MASTER_THREAD_ERROR, ocs::ReportingFileWriter::create_monitoring_records);
    sge_qmaster_thread_init(QMASTER, EVENT_MASTER_THREAD, true);
 

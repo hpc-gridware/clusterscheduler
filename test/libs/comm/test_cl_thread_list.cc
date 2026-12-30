@@ -109,7 +109,7 @@ namespace {
     */
    void
    mark_cleaned(ocs::comm::Thread *config) {
-      static_cast<ThreadReport *>(config->thread_user_data)->cleaned = true;
+      static_cast<ThreadReport *>(config->user_data())->cleaned = true;
    }
 
    /**
@@ -133,7 +133,7 @@ namespace {
    void *
    list_thread_main(void *t_conf) {
       auto *config = static_cast<ocs::comm::Thread *>(t_conf);
-      auto *report = static_cast<ThreadReport *>(config->thread_user_data);
+      auto *report = static_cast<ThreadReport *>(config->user_data());
       pthread_cleanup_push(default_cleanup, config);
          config->announce_startup();
          while (report->rounds < MAX_ROUNDS) {
@@ -143,7 +143,7 @@ namespace {
                pthread_t self = pthread_self();
                report->found_self = thread_list->find_by_self(&self) == config;
             }
-            if (config->thread_id == 1 && partner_phase) {
+            if (config->id() == 1 && partner_phase) {
                // no thread is deleted while partner_phase is set, so the pointer stays valid while it is used
                if (ocs::comm::Thread *partner = thread_list->find_by_id(2)) {
                   if (partner->trigger_event() == CL_RETVAL_OK) {
@@ -188,7 +188,7 @@ namespace {
    ids_in_list() {
       std::vector<int> ids;
       for (const ocs::comm::Thread *thread : thread_list->threads()) {
-         ids.push_back(thread->thread_id);
+         ids.push_back(thread->id());
       }
       return ids;
    }
@@ -211,8 +211,8 @@ namespace {
       ocs::comm::Thread *settings = nullptr;
       const int ret = create_thread("1st thread", 1, &first_report, &settings);
       CHECK(2, "create hands out the settings of the running thread",
-            ret == CL_RETVAL_OK && settings != nullptr && settings->thread_id == 1 &&
-            settings->thread_state != ThreadState::STARTING);
+            ret == CL_RETVAL_OK && settings != nullptr && settings->id() == 1 &&
+            settings->state() != ThreadState::STARTING);
       ocs::comm::Thread *second = nullptr;
       CHECK(3, "a second thread is created", create_thread("2nd thread", 2, &second_report, &second) == CL_RETVAL_OK);
       CHECK(4, "the list holds both threads in creation order",
@@ -226,8 +226,8 @@ namespace {
       const bool none_found = thread_list->find_by_id(99) == nullptr &&
                               thread_list->find_by_name(missing_name) == nullptr &&
                               thread_list->find_by_name(nullptr) == nullptr;
-      CHECK(5, "a thread is found by its id", by_id == settings && by_id->thread_name == "1st thread");
-      CHECK(6, "a thread is found by its name", by_name != nullptr && by_name->thread_id == 2);
+      CHECK(5, "a thread is found by its id", by_id == settings && by_id->name() == "1st thread");
+      CHECK(6, "a thread is found by its name", by_name != nullptr && by_name->id() == 2);
       CHECK(7, "an unknown id or name, and a nullptr name, find nothing", none_found);
    }
 
@@ -266,7 +266,8 @@ namespace {
 
       bool each_found = thread_list->size() == 2;
       for (ocs::comm::Thread *thread : thread_list->threads()) {
-         each_found = each_found && thread_list->find_by_self(thread->thread_pointer.get()) == thread;
+         const pthread_t pthread = thread->native_handle();
+         each_found = each_found && thread_list->find_by_self(&pthread) == thread;
       }
       pthread_t self = pthread_self();
       ocs::comm::Thread *for_main = thread_list->find_by_self(&self);
@@ -309,8 +310,8 @@ namespace {
       bool count_kept = true;
       for (int round = 0; round < 10; ++round) {
          ocs::comm::Thread *first = thread_list->first();
-         const int id = first->thread_id;
-         auto *report = static_cast<ThreadReport *>(first->thread_user_data);
+         const int id = first->id();
+         auto *report = static_cast<ThreadReport *>(first->user_data());
          all_deleted = all_deleted && thread_list->delete_thread_by_id(id) == CL_RETVAL_OK;
          // the delete joins the thread, so its cleanup functions have run when it returns
          all_cleaned = all_cleaned && report->cleaned && report->rounds < MAX_ROUNDS;
@@ -361,15 +362,15 @@ namespace {
 
       // remove() hands the settings over without stopping the thread; the test then ends it and starts a new one
       ocs::comm::Thread *last = thread_list->threads().back();
-      const int last_id = last->thread_id;
-      auto *last_report = static_cast<ThreadReport *>(last->thread_user_data);
+      const int last_id = last->id();
+      auto *last_report = static_cast<ThreadReport *>(last->user_data());
       std::unique_ptr<ocs::comm::Thread> owned = thread_list->remove(last);
       const bool removed =
               owned.get() == last && thread_list->size() == 1 && thread_list->find_by_id(last_id) == nullptr;
       const bool still_running = !last_report->cleaned;
-      cl_thread_shutdown(owned.get());
-      cl_thread_join(owned.get());
-      cl_thread_cleanup(owned.get());
+      owned->cancel();
+      owned->join();
+      owned->release();
       owned.reset();
       ThreadReport *new_report = nullptr;
       ocs::comm::Thread *new_settings = nullptr;
@@ -390,7 +391,7 @@ namespace {
       bool all_cleaned = true;
       int deleted = 0;
       while (ocs::comm::Thread *thread = thread_list->first()) {
-         auto *report = static_cast<ThreadReport *>(thread->thread_user_data);
+         auto *report = static_cast<ThreadReport *>(thread->user_data());
          all_deleted = all_deleted && thread_list->delete_thread(thread) == CL_RETVAL_OK;
          all_cleaned = all_cleaned && report->cleaned;
          if (++deleted > 2) {
@@ -502,7 +503,7 @@ namespace {
    void
    self_removal_cleanup(void *t_conf) {
       auto *config = static_cast<ocs::comm::Thread *>(t_conf);
-      self_removal.saw_canceled = strcmp(cl_thread_get_state(config), "c") == 0;
+      self_removal.saw_canceled = strcmp(config->state_letter(), "c") == 0;
       ocs::comm::Thread::unset_current();
       self_removal.config_unset = ocs::comm::Thread::current() == nullptr;
       self_removal.delete_result = self_removal_list->delete_thread_without_join(self_removal_list->first());
@@ -550,9 +551,8 @@ namespace {
       bool joined = false;
       void *result = nullptr;
       if (created) {
-         // copied before the cancel, as sge_scheduler_terminate() does; direct field access, an accessor once the
-         // fields become private in the lifecycle step of CS-3760
-         const pthread_t thread = *(settings->thread_pointer);
+         // copied before the cancel, as sge_scheduler_terminate() does
+         const pthread_t thread = settings->native_handle();
          cancelled = pthread_cancel(thread) == 0;
          joined = pthread_join(thread, &result) == 0;
       }

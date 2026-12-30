@@ -84,7 +84,7 @@
 
 
 #include "comm/cl_data_types.h"
-#include "comm/lists/cl_thread.h"
+#include "comm/lists/ocs_Thread.h"
 #include "comm/lists/ocs_ThreadList.h"
 #include "sge_ijs_comm.h"
 #include <cinttypes>
@@ -2167,8 +2167,7 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
     * Register this main thread at the thread library, so it can
     * be triggered and create two worker threads.
     */
-   ret = cl_thread_setup(&g_thread_main, "main thread", 0, nullptr, nullptr, nullptr,
-                         ocs::comm::ThreadType::IJS_REGISTER);
+   ret = g_thread_main.adopt_calling_thread("main thread", 0, ocs::comm::ThreadType::IJS_REGISTER);
    if (ret == CL_RETVAL_OK) {
       ret = g_thread_main.announce_startup();
    }
@@ -2278,10 +2277,15 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
    std::unique_ptr<ocs::comm::Thread> owned_pty_to_commlib = thread_lib_handle->remove(thread_pty_to_commlib);
    std::unique_ptr<ocs::comm::Thread> owned_commlib_to_pty = thread_lib_handle->remove(thread_commlib_to_pty);
 
+   // a thread that could not be created is nullptr here, and is neither shut down, joined nor cleaned up
    shepherd_trace("parent: shutting down pty_to_commlib thread");
-   cl_thread_shutdown(thread_pty_to_commlib);
+   if (thread_pty_to_commlib != nullptr) {
+      thread_pty_to_commlib->cancel();
+   }
    shepherd_trace("parent: shutting down commlib_to_pty thread");
-   cl_thread_shutdown(thread_commlib_to_pty);
+   if (thread_commlib_to_pty != nullptr) {
+      thread_commlib_to_pty->cancel();
+   }
 
    // Workaround for CS-982 - the condition trigger below does *not* wake up commlib_to_pty thread.
    cl_com_ignore_timeouts(true);
@@ -2309,8 +2313,12 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
     * CS-3406: the descriptors of the job are closed only after both I/O threads have ended. Closed before, a thread
     * still in select(), read() or write() could use a descriptor that is closed or already given to a new file.
     */
-   cl_thread_join(thread_pty_to_commlib);
-   cl_thread_join(thread_commlib_to_pty);
+   if (thread_pty_to_commlib != nullptr) {
+      thread_pty_to_commlib->join();
+   }
+   if (thread_commlib_to_pty != nullptr) {
+      thread_commlib_to_pty->join();
+   }
    close_ijs_fds(g_p_ijs_fds);
    for (int &fd : g_x11_wakeup_pipe) {
       if (fd != -1) {
@@ -2319,8 +2327,12 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
       }
    }
    // both threads were removed from the thread list above, so they are freed here
-   cl_thread_cleanup(thread_pty_to_commlib);
-   cl_thread_cleanup(thread_commlib_to_pty);
+   if (thread_pty_to_commlib != nullptr) {
+      thread_pty_to_commlib->release();
+   }
+   if (thread_commlib_to_pty != nullptr) {
+      thread_commlib_to_pty->release();
+   }
    owned_pty_to_commlib.reset();
    owned_commlib_to_pty.reset();
    thread_pty_to_commlib = nullptr;
@@ -2333,8 +2345,8 @@ int parent_loop(int job_pid, const char *childname, int timeout, ckpt_info_t *p_
    /* From here on, only the main thread is running */
    shepherd_trace("parent: destroying thread list");
    thread_lib_handle.reset();
-   // the conditions cl_thread_setup() made for the main thread above; nothing triggers it any more (CS-3468)
-   cl_thread_cleanup(&g_thread_main);
+   // the conditions adopt_calling_thread() made for the main thread above; nothing triggers it any more (CS-3468)
+   g_thread_main.release();
 
    /* The communication will be freed in close_parent_loop() */
    err_msg.clear();

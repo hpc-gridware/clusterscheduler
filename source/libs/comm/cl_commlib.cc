@@ -767,7 +767,7 @@ static int cl_commlib_check_callback_functions() {
       default:
          actual_thread = ocs::comm::Thread::current();
          if (actual_thread != nullptr) {
-            if (actual_thread->thread_type == ocs::comm::ThreadType::COMMLIB) {
+            if (actual_thread->type() == ocs::comm::ThreadType::COMMLIB) {
                DPRINTF_LAYER(COMMD_LAYER, "called by commlib internal thread");
                is_commlib_thread = true;
             }
@@ -1337,7 +1337,7 @@ int cl_com_update_ssl_configuration(const ocs::comm::SslSetup *new_config) {
  * The thread data is owned here until the thread runs; from then on the thread frees it, through the cleanup
  * function when it is cancelled and at its normal end. A thread that never ran, because pthread_create() or the setup
  * before it failed, leaves the data here, and it is freed (CS-3468). This relies on CL_RETVAL_THREAD_START_TIMEOUT
- * being the only failure cl_thread_setup() reports after pthread_create().
+ * being the only failure ocs::comm::Thread::start() reports after pthread_create().
  *
  * @param handle the handle the thread works for
  * @param name the name of the thread
@@ -1966,7 +1966,7 @@ static int cl_commlib_delete_handle_threads(cl_com_handle_t *handle) {
          }
          if (owned[i] == nullptr) {
             // joined below, but not freed: whoever holds the settings must not find them freed
-            DPRINTF_LAYER(COMMD_LAYER, "handle thread is not in the thread list: %s", threads[i]->thread_name.c_str());
+            DPRINTF_LAYER(COMMD_LAYER, "handle thread is not in the thread list: %s", threads[i]->name().c_str());
             ret_val = CL_RETVAL_THREAD_NOT_FOUND;
          }
       }
@@ -1974,12 +1974,12 @@ static int cl_commlib_delete_handle_threads(cl_com_handle_t *handle) {
 
    for (ocs::comm::Thread *thread : threads) {
       if (thread != nullptr) {
-         cl_thread_shutdown(thread);
+         thread->cancel();
       }
    }
    for (ocs::comm::Thread *thread : threads) {
       if (thread != nullptr) {
-         int ret = cl_thread_join(thread);
+         int ret = thread->join();
          if (ret != CL_RETVAL_OK) {
             DPRINTF_LAYER(COMMD_LAYER, "error joining handle thread %s", cl_get_error_text(ret));
             if (ret_val == CL_RETVAL_OK) {
@@ -1992,7 +1992,7 @@ static int cl_commlib_delete_handle_threads(cl_com_handle_t *handle) {
    // all handle threads have terminated, none of them can trigger another one any more
    for (std::unique_ptr<ocs::comm::Thread> &thread : owned) {
       if (thread != nullptr) {
-         int ret = cl_thread_cleanup(thread.get());
+         int ret = thread->release();
          if (ret != CL_RETVAL_OK) {
             DPRINTF_LAYER(COMMD_LAYER, "error cleaning up handle thread %s", cl_get_error_text(ret));
             if (ret_val == CL_RETVAL_OK) {
@@ -7451,7 +7451,7 @@ static void *cl_com_handle_service_thread(void *t_conf) {
    DPRINTF_LAYER(COMMD_LAYER, "starting initialization ...");
 
    /* get handle from thread_config */
-   handle = (cl_com_handle_t *) thread_config->thread_user_data;
+   handle = (cl_com_handle_t *) thread_config->user_data();
 
    /* thread init done, trigger startup conditon variable*/
    thread_config->announce_startup();
@@ -7469,8 +7469,8 @@ static void *cl_com_handle_service_thread(void *t_conf) {
 
          // under the list mutex, so that no thread is freed while it is looked at
          cl_com_thread_list->for_each([&now](const ocs::comm::Thread &thread) {
-            if (thread.thread_last_cancel_test_time.tv_sec + 15 < now.tv_sec) {
-               DPRINTF_LAYER(COMMD_LAYER, "POSSIBLE DEADLOCK DETECTED (thread_list) => %s", thread.thread_name.c_str());
+            if (thread.last_cancel_test_time().tv_sec + 15 < now.tv_sec) {
+               DPRINTF_LAYER(COMMD_LAYER, "POSSIBLE DEADLOCK DETECTED (thread_list) => %s", thread.name().c_str());
             }
          });
       }
@@ -7516,11 +7516,11 @@ static void *cl_com_handle_service_thread(void *t_conf) {
  */
 static void cl_thread_read_write_thread_cleanup_function(ocs::comm::Thread *thread_config) {
    if (thread_config != nullptr) {
-      if (thread_config->thread_user_data != nullptr) {
-         auto *thread_data = static_cast<cl_com_thread_data_t *>(thread_config->thread_user_data);
+      if (thread_config->user_data() != nullptr) {
+         auto *thread_data = static_cast<cl_com_thread_data_t *>(thread_config->user_data());
          // releases the poll arrays with it; the handle is not owned, it is freed when the handle goes down
          ocs::uti::destroy(thread_data);
-         thread_config->thread_user_data = nullptr;
+         thread_config->set_user_data(nullptr);
       }
       DPRINTF_LAYER(COMMD_LAYER, "thread user data cleanup done");
    }
@@ -7551,7 +7551,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
    ocs::comm::Thread *thread_config = (ocs::comm::Thread *) t_conf;
 
    /* get handle from thread_config */
-   thread_data = (cl_com_thread_data_t *) thread_config->thread_user_data;
+   thread_data = (cl_com_thread_data_t *) thread_config->user_data();
    handle = thread_data->handle;
    connection_poll = &thread_data->connection_poll;
 
@@ -7951,7 +7951,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
    ocs::comm::Thread *thread_config = (ocs::comm::Thread *) t_conf;
 
    /* get handle from thread_config */
-   thread_data = (cl_com_thread_data_t *) thread_config->thread_user_data;
+   thread_data = (cl_com_thread_data_t *) thread_config->user_data();
    handle = thread_data->handle;
    connection_poll = &thread_data->connection_poll;
 

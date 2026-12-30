@@ -264,7 +264,7 @@ extern int main(int argc, char **argv) {
    /* delete all threads */
    while ((thread_p = thread_list->first()) != nullptr) {
       gettimeofday(&now, nullptr);
-      printf("shutting down thread %s (%ld)...", thread_p->thread_name.c_str(), (unsigned long) now.tv_sec);
+      printf("shutting down thread %s (%ld)...", thread_p->name().c_str(), (unsigned long) now.tv_sec);
       fflush(stdout);
       thread_list->delete_thread(thread_p);
       gettimeofday(&now, nullptr);
@@ -304,7 +304,7 @@ void *my_message_thread(void *t_conf) {
    thread_config->announce_startup();
    DPRINTF_LAYER(COMMD_LAYER, "starting main loop ...");
 
-   printf(" \"%s\" -> running ...\n", thread_config->thread_name.c_str());
+   printf(" \"%s\" -> running ...\n", thread_config->name().c_str());
    rcv_messages = 0;
    snd_messages = 0;
    evc_count = 0;
@@ -339,7 +339,7 @@ void *my_message_thread(void *t_conf) {
                }
             }
             if (help != 1) {
-               printf(" \"%s\" -> to much connected event clients\n", thread_config->thread_name.c_str());
+               printf(" \"%s\" -> to much connected event clients\n", thread_config->name().c_str());
                cl_com_free_endpoint(&sender);
             }
          } else {
@@ -383,7 +383,7 @@ void *my_event_thread(void *t_conf) {
    /* thread init done, trigger startup conditon variable*/
    thread_config->announce_startup();
    DPRINTF_LAYER(COMMD_LAYER, "starting main loop ...");
-   printf(" \"%s\" -> running ...\n", thread_config->thread_name.c_str());
+   printf(" \"%s\" -> running ...\n", thread_config->name().c_str());
 
 
    /* ok, thread main */

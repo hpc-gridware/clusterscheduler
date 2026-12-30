@@ -61,7 +61,7 @@
 #include "comm/cl_commlib.h"
 #include "comm/cl_communication.h"
 #include "comm/ocs_Connection.h"
-#include "comm/lists/cl_thread.h"
+#include "comm/lists/ocs_Thread.h"
 #include "uti/ocs_ByteBuffer.h"
 #include "basis_types.h"
 #include "uti/sge_rmon_macros.h"
@@ -486,7 +486,7 @@ namespace {
    const char *failing_thread_suffix = nullptr;
 
    /**
-    * @brief Start hook of cl_thread_setup(): fails the start of the thread whose name ends with the chosen suffix
+    * @brief Start hook of Thread::start(): fails the start of the thread whose name ends with the chosen suffix
     * @param thread_name the name of the thread about to be started
     * @return true to fail its start
     */
@@ -528,11 +528,11 @@ namespace {
       for (const char *const suffix : {"_service", "_read", "_write"}) {
          const int threads_before = ocs_test_thread_count();
          failing_thread_suffix = suffix;
-         ocs_thread_set_start_hook(ocs_test_fail_thread_start);
+         ocs::comm::Thread::set_start_hook(ocs_test_fail_thread_start);
          int error = CL_RETVAL_OK;
          cl_com_handle_t *handle = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, true, 0,
                                                         CL_TCP_DEFAULT, "server", SERVER_ID, 0, 10000);
-         ocs_thread_set_start_hook(nullptr);
+         ocs::comm::Thread::set_start_hook(nullptr);
          // a joined thread leaves /proc/self/task a moment after pthread_join() returned
          int threads_after = ocs_test_thread_count();
          for (int wait = 0; wait < 200 && threads_after != threads_before; ++wait) {
@@ -559,7 +559,7 @@ namespace {
       CHECK(93, "afterwards a handle of the same name is created and shut down",
             handle != nullptr && cl_commlib_shutdown_handle(handle, false) == CL_RETVAL_OK);
 #else
-      ocs::module_test::unsupported("debug only: the start hook of cl_thread_setup() exists in debug builds only");
+      ocs::module_test::unsupported("debug only: the start hook of Thread::start() exists in debug builds only");
 #endif
    }
 

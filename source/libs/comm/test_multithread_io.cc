@@ -166,7 +166,7 @@ extern int main() {
 
    /* delete all threads */
    while ((thread_p = thread_list->first()) != nullptr) {
-      int id = thread_p->thread_id;
+      int id = thread_p->id();
       printf("-----------> delete thread %d ...\n", id);
 
       thread_list->delete_thread(thread_p);
@@ -224,9 +224,9 @@ void *my_multi_thread(void *t_conf) {
       DPRINTF_LAYER(COMMD_LAYER, "test cancel ...");
       thread_config->test_cancel();
 
-      DPRINTF_LAYER(COMMD_LAYER, "thread running: %d", thread_config->thread_id);
+      DPRINTF_LAYER(COMMD_LAYER, "thread running: %d", thread_config->id());
 
-      const std::string message = "This message is from " + thread_config->thread_name;
+      const std::string message = "This message is from " + thread_config->name();
       message_length = message.size() + 1;  // with the terminating NUL
       ret_val = cl_commlib_send_message(handle, "es-ergb01-01", "server", 1, CL_MIH_MAT_ACK,
                                         ocs::ByteBuffer::copy_of(message.c_str(), message_length), &mid, 0, 0, true);
@@ -273,7 +273,7 @@ void *my_multi_read_thread(void *t_conf) {
       DPRINTF_LAYER(COMMD_LAYER, "test cancel ...");
       thread_config->test_cancel();
 
-      DPRINTF_LAYER(COMMD_LAYER, "thread running: %d", thread_config->thread_id);
+      DPRINTF_LAYER(COMMD_LAYER, "thread running: %d", thread_config->id());
 
 
       /* synchron message receive */

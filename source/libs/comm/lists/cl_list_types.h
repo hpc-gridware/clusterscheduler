@@ -47,7 +47,7 @@
 #include <vector>
 
 namespace ocs::comm {
-   struct Thread;   ///< Forward declaration, see `ocs_Thread.h`
+   class Thread;   ///< Forward declaration, see `ocs_Thread.h`
 }
 
 /* THREAD_LIST: ocs::comm::ThreadList since CS-3262 step 8i, see ocs_ThreadList.h */

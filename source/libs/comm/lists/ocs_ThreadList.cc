@@ -49,13 +49,13 @@ namespace ocs::comm {
    ThreadList::finish_thread(std::unique_ptr<Thread> thread, const bool join) {
       int ret_val = CL_RETVAL_OK;
       if (join) {
-         ret_val = cl_thread_shutdown(thread.get());
-         const int join_ret = cl_thread_join(thread.get());
+         ret_val = thread->cancel();
+         const int join_ret = thread->join();
          if (ret_val == CL_RETVAL_OK) {
             ret_val = join_ret;
          }
       }
-      const int cleanup_ret = cl_thread_cleanup(thread.get());
+      const int cleanup_ret = thread->release();
       return ret_val == CL_RETVAL_OK ? cleanup_ret : ret_val;
    }
 
@@ -69,12 +69,11 @@ namespace ocs::comm {
       *new_thread = nullptr;
 
       auto thread = std::make_unique<Thread>();
-      const int ret_val =
-              cl_thread_setup(thread.get(), name, id, start_routine, cleanup_func, user_data, thread_type);
+      const int ret_val = thread->start(name, id, start_routine, cleanup_func, user_data, thread_type);
       if (ret_val != CL_RETVAL_OK) {
-         cl_thread_shutdown(thread.get());
-         cl_thread_join(thread.get());
-         cl_thread_cleanup(thread.get());
+         thread->cancel();
+         thread->join();
+         thread->release();
          return ret_val;
       }
 
@@ -115,7 +114,7 @@ namespace ocs::comm {
          std::lock_guard<std::mutex> lock(mutex_);
          const auto found = std::find_if(entries_.begin(), entries_.end(),
                                          [id](const std::unique_ptr<Thread> &entry) {
-                                            return entry->thread_id == id;
+                                            return entry->id() == id;
                                          });
          if (found == entries_.end()) {
             return CL_RETVAL_PARAMS;
@@ -142,7 +141,7 @@ namespace ocs::comm {
    ThreadList::find_by_id(const int id) const {
       std::lock_guard<std::mutex> lock(mutex_);
       for (const std::unique_ptr<Thread> &entry : entries_) {
-         if (entry->thread_id == id) {
+         if (entry->id() == id) {
             return entry.get();
          }
       }
@@ -156,7 +155,7 @@ namespace ocs::comm {
       }
       std::lock_guard<std::mutex> lock(mutex_);
       for (const std::unique_ptr<Thread> &entry : entries_) {
-         if (entry->thread_name == name) {
+         if (entry->name() == name) {
             return entry.get();
          }
       }
@@ -170,8 +169,7 @@ namespace ocs::comm {
       }
       std::lock_guard<std::mutex> lock(mutex_);
       for (const std::unique_ptr<Thread> &entry : entries_) {
-         const pthread_t *const candidate = entry->thread_pointer.get();
-         if (candidate != nullptr && pthread_equal(*candidate, *thread) != 0) {
+         if (entry->has_pthread() && pthread_equal(entry->native_handle(), *thread) != 0) {
             return entry.get();
          }
       }

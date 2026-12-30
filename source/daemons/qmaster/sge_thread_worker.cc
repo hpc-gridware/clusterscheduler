@@ -142,7 +142,7 @@ sge_worker_terminate() {
     * shutdown process will be faster
     */
    for (ocs::comm::Thread *pool_thread : Main_Control.worker_thread_pool->threads()) {
-      cl_thread_shutdown(pool_thread);
+      pool_thread->cancel();
    }
 
    GlobalRequestQueue.wakeup_waiting();
@@ -228,15 +228,15 @@ sge_worker_main(void *arg) {
    DPRINTF("started\n");
 
    // set thread name and id used by logging an others
-   const char *thread_name = thread_config->thread_name.c_str();
-   int thread_id = thread_config->thread_id;
+   const char *thread_name = thread_config->name().c_str();
+   int thread_id = thread_config->id();
    component_set_thread_name(thread_name);
    component_set_thread_id(thread_id);
    DPRINTF(SFN "(%d) started\n", thread_name, thread_id);
 
    // init monitoring
    thread_config->announce_startup();
-   sge_monitor_init(p_monitor, thread_config->thread_name.c_str(), GDI_EXT, WT_WARNING, WT_ERROR,
+   sge_monitor_init(p_monitor, thread_config->name().c_str(), GDI_EXT, WT_WARNING, WT_ERROR,
                     ocs::ReportingFileWriter::create_monitoring_records);
    sge_qmaster_thread_init(QMASTER, WORKER_THREAD, true);
 
