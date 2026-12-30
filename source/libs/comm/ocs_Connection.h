@@ -217,6 +217,7 @@ namespace ocs::comm {
        * @{ */
       int service_read_init(long timeout);
       int service_read_gmsh();
+      int service_read_cm(ConnectionList &connection_list, const ConnectionList::Lock &connection_list_lock);
       int service_decide_crm(ConnectionList &connection_list, const ConnectionList::Lock &connection_list_lock,
                              long timeout);
       int service_send_crm();

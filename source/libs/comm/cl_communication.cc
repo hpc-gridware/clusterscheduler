@@ -1226,6 +1226,362 @@ ocs::comm::Connection::service_read_gmsh() {
    return CL_RETVAL_OK;
 }
 
+/** @brief Service side of complete_request(), sub-state #CL_COM_READ_CM: read the client's CM and check it
+ *
+ * Reads the rest of the CM and parses it, resets #crm_state to #CL_CRM_CS_UNDEFINED and resolves the destination
+ * host and, when the CM has `<rdata>`, the host of the client into #client_dst and #remote. It takes over the data
+ * flow, data format and auto close type and the client's port, hands a copy of the CM to the debug clients and
+ * checks the connection address against the announced host unless #CL_COMMLIB_TRUST_CLIENT_HOSTNAME is set. A
+ * failed host check pushes its application error and sets #crm_state to #CL_CRM_CS_DENIED and #crm_state_error,
+ * it does not end the function. A client with component id 0 gets the next free one of the handle that is not
+ * yet in @p connection_list.
+ *
+ * @param connection_list the handle's connections, this one among them
+ * @param connection_list_lock the caller's guard of @p connection_list, which holds it
+ * @return #CL_RETVAL_OK when the CM was read and checked, whether a check denied the client or not, the sub-state
+ *         is now #CL_COM_READ_INIT_CRM and complete_request() continues with it in the same call; any other code
+ *         (#CL_RETVAL_STREAM_BUFFER_OVERFLOW, #CL_RETVAL_UNCOMPLETE_READ or another read error, #CL_RETVAL_MALLOC
+ *         when the debug copy or an endpoint cannot be allocated, a parse error of the CM, an error setting the
+ *         connect port) leaves the sub-state at #CL_COM_READ_CM, with what was done until then kept (data read,
+ *         a parsed CM consumed from the read buffer, endpoints set or reset), and the caller must return the code
+ *         immediately
+ */
+int
+ocs::comm::Connection::service_read_cm(ocs::comm::ConnectionList &connection_list,
+                                       const ocs::comm::ConnectionList::Lock &connection_list_lock) {
+   int retval = CL_RETVAL_OK;
+   std::string unique_host;
+   struct in_addr tmp_addr{};
+   std::string error_text;
+   unsigned long data_read = 0;
+   unsigned long data_to_read;
+   int connect_port = -1;
+   // the body moved here unchanged from complete_request(), which names the connection so
+   ocs::comm::Connection *const connection = this;
+
+   ocs::ByteBuffer tmp_connect_message_buffer;   // a copy of the CM for the debug clients
+   DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_READ_CM");
+
+   /* calculate (rest) data size to read = data length - stream buff position */
+
+   data_to_read = connection->read_gmsh_header->dl -
+                  (connection->data_read_buffer_pos - connection->data_read_buffer_processed);
+#if CL_DO_COMMUNICATION_DEBUG
+   DPRINTF_LAYER(COMMD_LAYER, "data to read= %d", (int)data_to_read);
+#endif
+
+   if ((data_to_read + connection->data_read_buffer_pos) >= connection->data_buffer_size) {
+      DPRINTF_LAYER(COMMD_LAYER, "stream buffer to small");
+      return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
+   }
+
+   /* is data already in buffer ? */
+   if (data_to_read > 0) {
+      data_read = 0;
+      // the buffer from the position to continue
+      retval = connection->read(&(connection->data_read_buffer[(connection->data_read_buffer_pos)]),
+                                data_to_read,
+                                &data_read);               /* returns the data bytes read */
+      connection->data_read_buffer_pos =
+              connection->data_read_buffer_pos + data_read; /* add data read count to buff position */
+
+      if (retval != CL_RETVAL_OK) {
+         return retval;
+      }
+   }
+
+   /*
+    * Since xml parsing will destroy specified buffer (putting string termination chars into)
+    * we have to make a copy of the buffer if debug clients are connected.
+    */
+   if (connection->handler != nullptr) {
+      switch (connection->handler->debug_client_setup->dc_mode) {
+         /* don't add default case for this switch! */
+         case CL_DEBUG_CLIENT_ALL:
+         case CL_DEBUG_CLIENT_MSG: {
+            // the peer chose the size: out of memory closes this connection, it does not end the daemon
+            const std::size_t cm_size = connection->read_gmsh_header->dl;
+            if (ocs_cl_com_resize_peer_sized(tmp_connect_message_buffer, cm_size) != CL_RETVAL_OK) {
+               return CL_RETVAL_MALLOC;
+            }
+            if (cm_size > 0) {
+               memcpy(tmp_connect_message_buffer.data(),
+                      &connection->data_read_buffer[connection->data_read_buffer_processed], cm_size);
+            }
+            break;
+         }
+         case CL_DEBUG_CLIENT_OFF:
+         case CL_DEBUG_CLIENT_APP: {
+            break;
+         }
+      }
+   }
+
+   ocs::comm::ConnectMessage cm_message;
+   retval = cm_message.parse(&(connection->data_read_buffer[(connection->data_read_buffer_processed)]),
+                             connection->read_gmsh_header->dl);
+   if (retval != CL_RETVAL_OK) {
+      return retval;
+   }
+
+   connection->data_read_buffer_processed =
+           connection->data_read_buffer_processed + connection->read_gmsh_header->dl;
+
+   /* resolve hostnames */
+   connection->crm_state = CL_CRM_CS_UNDEFINED;
+
+   if ((retval = ocs::comm::HostResolve::cached_by_name(cm_message.dst->comp_host.c_str(), &unique_host,
+                                                        &tmp_addr, nullptr, nullptr)) != CL_RETVAL_OK) {
+      ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_CANT_RESOLVE_DESTINATION_HOST_S,
+                               cm_message.dst->comp_host.c_str());
+      cl_commlib_push_application_error(CL_LOG_ERROR, retval, error_text.c_str());
+      unique_host = "(HOST_NOT_RESOLVABLE)";
+   }
+
+   if (connection->crm_state == CL_CRM_CS_UNDEFINED &&
+       ocs::comm::HostResolve::compare(cm_message.dst->comp_host.c_str(), unique_host.c_str()) !=
+          CL_RETVAL_OK) {
+      DPRINTF_LAYER(COMMD_LAYER, "hostname resolve error (destination):");
+      DPRINTF_LAYER(COMMD_LAYER, "remote host name from connect message: %s", cm_message.dst->comp_host.c_str());
+      DPRINTF_LAYER(COMMD_LAYER, "local resolving of remote host name  : %s", unique_host.c_str());
+
+      if (!unique_host.empty()) {
+         ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_REMOTE_DESTINATION_HOSTNAME_X_NOT_Y_SS,
+                                  cm_message.dst->comp_host.c_str(), unique_host.c_str());
+      } else {
+         error_text = MSG_CL_TCP_FW_EMPTY_DESTINATION_HOST;
+      }
+      cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_HOSTNAME_ERROR, error_text.c_str());
+
+
+      /* deny access to connected client */
+      connection->crm_state = CL_CRM_CS_DENIED;
+
+      /* overwrite the last error */
+      if (!unique_host.empty()) {
+         connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE2_SS,
+                                                       cm_message.dst->comp_host.c_str(), unique_host.c_str());
+      } else {
+         connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE2_SS, "", "");
+      }
+   }
+   connection->client_dst.reset(cl_com_create_endpoint(unique_host.c_str(), cm_message.dst->comp_name.c_str(),
+                                                       cm_message.dst->comp_id, &tmp_addr));
+
+   if (cm_message.rdata) {
+      // CS-3763: a failed lookup leaves the address alone, it must not keep the one of the dst host
+      tmp_addr = {};
+      if ((retval = ocs::comm::HostResolve::cached_by_name(cm_message.rdata->comp_host.c_str(), &unique_host,
+                                                           &tmp_addr, nullptr, nullptr)) != CL_RETVAL_OK) {
+         ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_CANT_RESOLVE_RDATA_HOST_S,
+                                  cm_message.rdata->comp_host.c_str());
+         cl_commlib_push_application_error(CL_LOG_ERROR, retval, error_text.c_str());
+         unique_host = "(HOST_NOT_RESOLVABLE)";
+      }
+      connection->remote.reset(cl_com_create_endpoint(unique_host.c_str(),
+                                                      cm_message.rdata->comp_name.c_str(),
+                                                      cm_message.rdata->comp_id,
+                                                      &tmp_addr));
+
+      if (connection->crm_state == CL_CRM_CS_UNDEFINED &&
+          ocs::comm::HostResolve::compare(cm_message.rdata->comp_host.c_str(), unique_host.c_str()) !=
+             CL_RETVAL_OK) {
+         DPRINTF_LAYER(COMMD_LAYER, "hostname resolve error (rdata):");
+         DPRINTF_LAYER(COMMD_LAYER, "remote host name from connect message: %s",
+                       cm_message.rdata->comp_host.c_str());
+         DPRINTF_LAYER(COMMD_LAYER, "local resolving of remote host name  : %s", unique_host.c_str());
+
+         if (!unique_host.empty()) {
+            ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_REMOTE_RDATA_HOSTNAME_X_NOT_Y_SS,
+                                     cm_message.rdata->comp_host.c_str(), unique_host.c_str());
+         } else {
+            error_text = MSG_CL_TCP_FW_EMPTY_RDATA_HOST;
+         }
+         cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_HOSTNAME_ERROR, error_text.c_str());
+
+
+         /* deny access to connected client */
+         connection->crm_state = CL_CRM_CS_DENIED;
+
+         /* overwrite the last error */
+         if (!unique_host.empty()) {
+            connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE3_SS,
+                                                          cm_message.rdata->comp_host.c_str(),
+                                                          unique_host.c_str());
+         } else {
+            connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE3_SS, "", "");
+         }
+      }
+   }
+
+   connection->data_flow_type = cm_message.ct;
+   connection->data_format_type = cm_message.df;
+   connection->auto_close_type = cm_message.ac;
+   switch (connection->auto_close_type) {
+      case CL_CM_AC_ENABLED:
+         DPRINTF_LAYER(COMMD_LAYER, "client's auto close mode is enabled");
+         break;
+      case CL_CM_AC_DISABLED:
+         DPRINTF_LAYER(COMMD_LAYER, "client's auto close mode is disabled");
+         break;
+      default:
+         DPRINTF_LAYER(COMMD_LAYER, "unexpeced auto close mode request from client");
+   }
+
+   if (connection->data_read_buffer_pos != connection->data_read_buffer_processed) {
+      unsigned long unexpected = connection->data_read_buffer_pos - connection->data_read_buffer_processed;
+      DPRINTF_LAYER(COMMD_LAYER, "recevied more or less than expected: %d", (int) unexpected);
+   }
+
+   if (connection->remote == nullptr) {
+      connection->client_dst.reset();
+      return CL_RETVAL_MALLOC;
+   }
+
+   if (connection->client_dst == nullptr) {
+      connection->remote.reset();
+      return CL_RETVAL_MALLOC;
+   }
+
+   if ((retval = connection->get_connect_port(&connect_port)) != CL_RETVAL_OK) {
+      connection->remote.reset();
+      return retval;
+   }
+   if (connect_port != 0) {
+      DPRINTF_LAYER(COMMD_LAYER, "unexpected error: connect port should be still 0 here");
+   } else if ((retval = connection->set_connect_port((int) cm_message.port)) != CL_RETVAL_OK) {
+      connection->remote.reset();
+      return retval;
+   }
+
+   if (connection->handler != nullptr) {
+      switch (connection->handler->debug_client_setup->dc_mode) {
+         /* don't add default case for this switch! */
+         case CL_DEBUG_CLIENT_ALL:
+         case CL_DEBUG_CLIENT_MSG: {
+            cl_com_message_t *dummy_message = nullptr;
+            cl_com_create_message(&dummy_message);
+            if (dummy_message != nullptr) {
+               dummy_message->message_df = CL_MIH_DF_CM;
+               dummy_message->message_mat = CL_MIH_MAT_NAK;
+               gettimeofday(&dummy_message->message_receive_time, nullptr);
+               gettimeofday(&dummy_message->message_remove_time, nullptr);
+               dummy_message->message_length = tmp_connect_message_buffer.size();
+               dummy_message->payload = std::move(tmp_connect_message_buffer);
+               cl_com_add_debug_message(connection, nullptr, dummy_message);
+               cl_com_free_message(&dummy_message);
+            }
+            break;
+         }
+         case CL_DEBUG_CLIENT_OFF:
+         case CL_DEBUG_CLIENT_APP: {
+            break;
+         }
+      }
+   }
+
+   /* Check if remote connection matches resolved client host name.
+    *
+    * trust_client_hostname takes the name the client announced and asks nothing
+    * further of it. What is given up is this check and only this check: the
+    * name is no longer held against the host the connection address resolves
+    * to. Where a client reaches the master through address translation the two
+    * can never agree - the address belongs to whatever forwarded the
+    * connection, the name to the client behind it.
+    *
+    * The rdata check further up is a different question and stays as it is. It
+    * asks whether the announced name resolves to itself, which says nothing
+    * about where the connection came from. */
+   if (connection->crm_state == CL_CRM_CS_UNDEFINED &&
+       !cl_commlib_get_global_param(CL_COMMLIB_TRUST_CLIENT_HOSTNAME) &&
+       // an address that did not resolve is refused, as the nullptr name was before
+       (connection->client_host_name.empty() ||
+        ocs::comm::HostResolve::compare(connection->remote->comp_host, connection->client_host_name) !=
+           CL_RETVAL_OK)) {
+      DPRINTF_LAYER(COMMD_LAYER, "hostname address resolving error (IP based)");
+      DPRINTF_LAYER(COMMD_LAYER, "hostname from address resolving: %s", connection->client_host_name.c_str());
+      DPRINTF_LAYER(COMMD_LAYER, "resolved hostname from client: %s", connection->remote->comp_host.c_str());
+
+      if (!connection->client_host_name.empty()) {
+         ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_IP_ADDRESS_RESOLVING_X_NOT_Y_SSS,
+                                  connection->client_host_name.c_str(),
+                                  connection->get_ip().c_str(),
+                                  connection->remote->comp_host.c_str());
+      } else {
+         ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_CANT_RESOLVE_CLIENT_IP_S,
+                                  connection->get_ip().c_str());
+      }
+      cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_HOSTNAME_ERROR, error_text.c_str());
+
+
+      /* deny access to connected client */
+      connection->crm_state = CL_CRM_CS_DENIED;
+
+      /* overwrite the last error */
+      {
+         if (!connection->client_host_name.empty()) {
+            connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE4_SSS,
+                                                          connection->get_ip().c_str(),
+                                                          connection->client_host_name.c_str(),
+                                                          connection->remote->comp_host.c_str());
+         } else {
+            connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE4_SSS,
+                                                          connection->get_ip().c_str(), "", "");
+         }
+      }
+   }
+
+   if (connection->remote->comp_id == 0) {
+      cl_com_handle_t *handle = connection->handler;
+
+      /* connection list should be locked in higher framework */
+      if (handle != nullptr) {
+         unsigned long counter = 0;
+
+         /************************************
+         * search unique client id           *
+         ************************************/
+         /* connection list is locked by calling function , so we do not need to lock the connection list */
+         connection->remote->comp_id = handle->next_free_client_id;
+         connection->remote->hash_id = cl_create_endpoint_string(*connection->remote);
+         while (connection_list.find(connection_list_lock, *connection->remote) != nullptr) {
+
+            /* break in case of to many connections */
+            if (counter > CL_DEFINE_MAX_MESSAGE_ID) {
+               break;
+            }
+
+            /* this id is not unique, increment client id */
+            if (handle->next_free_client_id >= CL_DEFINE_MAX_MESSAGE_ID) {
+               handle->next_free_client_id = 1;
+            } else {
+               handle->next_free_client_id++;
+            }
+            connection->remote->comp_id = handle->next_free_client_id;
+            connection->remote->hash_id = cl_create_endpoint_string(*connection->remote);
+            counter++;
+         }
+         DPRINTF_LAYER(COMMD_LAYER, "client got auto client id: %d", (int) connection->remote->comp_id);
+
+         /* always increment client id */
+         if (handle->next_free_client_id >= CL_DEFINE_MAX_MESSAGE_ID) {
+            handle->next_free_client_id = 1;
+         } else {
+            handle->next_free_client_id = handle->next_free_client_id + 1;
+         }
+      } else {
+         DPRINTF_LAYER(COMMD_LAYER, "handle of connection is not set");
+         if (connection->remote->comp_id == 0) {
+            connection->remote->comp_id = 1;
+         }
+      }
+   }
+   connection->read_buffer_timeout_time = 0;
+   connection->statistic->real_bytes_received += connection->data_read_buffer_processed;
+   connection->connection_sub_state = CL_COM_READ_INIT_CRM;
+   return CL_RETVAL_OK;
+}
+
 /** @brief Service side of complete_request(), sub-state #CL_COM_READ_INIT_CRM: decide the CRM and format it
  *
  * Starts from the #crm_state the CM checks left and decides, in this
@@ -1940,8 +2296,8 @@ ocs::comm::Connection::client_read_crm() {
  *
  * The sub-states are checked in order and one call runs through as many of them as it can: a read sub-state that
  * completes falls through into the next one, and the read half into the write half when the connection was polled
- * for both. All sub-states except #CL_COM_READ_CM are private methods: the service side ones #CL_COM_READ_INIT,
- * #CL_COM_READ_GMSH, #CL_COM_READ_INIT_CRM and #CL_COM_READ_SEND_CRM, the client side ones #CL_COM_SEND_INIT,
+ * for both. Every sub-state is a private method: the service side ones #CL_COM_READ_INIT, #CL_COM_READ_GMSH,
+ * #CL_COM_READ_CM, #CL_COM_READ_INIT_CRM and #CL_COM_READ_SEND_CRM, the client side ones #CL_COM_SEND_INIT,
  * #CL_COM_SEND_CM, #CL_COM_SEND_READ_GMSH and #CL_COM_SEND_READ_CRM. #CL_RETVAL_OK from one of them means "continue
  * with the next check", any other code is returned at once, exactly as the inline block did. #CL_COM_SEND_READ_CRM is
  * the last check, so its early #CL_RETVAL_OK ends the call with #CL_RETVAL_OK as before.
@@ -1960,19 +2316,11 @@ int
 ocs::comm::Connection::complete_request(ocs::comm::ConnectionList &connection_list,
                                         const ocs::comm::ConnectionList::Lock &connection_list_lock, long timeout,
                                         cl_select_method_t select_mode) {
-   // the body was written for a connection parameter; the CL_COM_READ_CM block keeps that name until it is split
+   // the sub-state methods name the connection so as well
    ocs::comm::Connection *const connection = this;
    int retval = CL_RETVAL_OK;
-   std::string unique_host;
-   struct in_addr tmp_addr{};
    int do_read_select = 0;
    int do_write_select = 0;
-   std::string error_text;
-
-   unsigned long data_read = 0;
-   unsigned long data_to_read;
-   int connect_port = -1;
-
 
    if (connection->connection_state != CL_CONNECTING) {
       DPRINTF_LAYER(COMMD_LAYER, "connection state is not connecting");
@@ -2015,326 +2363,9 @@ ocs::comm::Connection::complete_request(ocs::comm::ConnectionList &connection_li
       }
 
       if (connection->connection_sub_state == CL_COM_READ_CM) {
-         ocs::ByteBuffer tmp_connect_message_buffer;   // a copy of the CM for the debug clients
-         DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_READ_CM");
-
-         /* calculate (rest) data size to read = data length - stream buff position */
-
-         data_to_read = connection->read_gmsh_header->dl -
-                        (connection->data_read_buffer_pos - connection->data_read_buffer_processed);
-#if CL_DO_COMMUNICATION_DEBUG
-         DPRINTF_LAYER(COMMD_LAYER, "data to read= %d", (int)data_to_read);
-#endif
-
-         if ((data_to_read + connection->data_read_buffer_pos) >= connection->data_buffer_size) {
-            DPRINTF_LAYER(COMMD_LAYER, "stream buffer to small");
-            return CL_RETVAL_STREAM_BUFFER_OVERFLOW;
-         }
-
-         /* is data already in buffer ? */
-         if (data_to_read > 0) {
-            data_read = 0;
-            // the buffer from the position to continue
-            retval = connection->read(&(connection->data_read_buffer[(connection->data_read_buffer_pos)]),
-                                      data_to_read,
-                                      &data_read);               /* returns the data bytes read */
-            connection->data_read_buffer_pos =
-                    connection->data_read_buffer_pos + data_read; /* add data read count to buff position */
-
-            if (retval != CL_RETVAL_OK) {
-               return retval;
-            }
-         }
-
-         /*
-          * Since xml parsing will destroy specified buffer (putting string termination chars into)
-          * we have to make a copy of the buffer if debug clients are connected.
-          */
-         if (connection->handler != nullptr) {
-            switch (connection->handler->debug_client_setup->dc_mode) {
-               /* don't add default case for this switch! */
-               case CL_DEBUG_CLIENT_ALL:
-               case CL_DEBUG_CLIENT_MSG: {
-                  // the peer chose the size: out of memory closes this connection, it does not end the daemon
-                  const std::size_t cm_size = connection->read_gmsh_header->dl;
-                  if (ocs_cl_com_resize_peer_sized(tmp_connect_message_buffer, cm_size) != CL_RETVAL_OK) {
-                     return CL_RETVAL_MALLOC;
-                  }
-                  if (cm_size > 0) {
-                     memcpy(tmp_connect_message_buffer.data(),
-                            &connection->data_read_buffer[connection->data_read_buffer_processed], cm_size);
-                  }
-                  break;
-               }
-               case CL_DEBUG_CLIENT_OFF:
-               case CL_DEBUG_CLIENT_APP: {
-                  break;
-               }
-            }
-         }
-
-         ocs::comm::ConnectMessage cm_message;
-         retval = cm_message.parse(&(connection->data_read_buffer[(connection->data_read_buffer_processed)]),
-                                   connection->read_gmsh_header->dl);
-         if (retval != CL_RETVAL_OK) {
+         if ((retval = service_read_cm(connection_list, connection_list_lock)) != CL_RETVAL_OK) {
             return retval;
          }
-
-         connection->data_read_buffer_processed =
-                 connection->data_read_buffer_processed + connection->read_gmsh_header->dl;
-
-         /* resolve hostnames */
-         connection->crm_state = CL_CRM_CS_UNDEFINED;
-
-         if ((retval = ocs::comm::HostResolve::cached_by_name(cm_message.dst->comp_host.c_str(), &unique_host,
-                                                              &tmp_addr, nullptr, nullptr)) != CL_RETVAL_OK) {
-            ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_CANT_RESOLVE_DESTINATION_HOST_S,
-                                     cm_message.dst->comp_host.c_str());
-            cl_commlib_push_application_error(CL_LOG_ERROR, retval, error_text.c_str());
-            unique_host = "(HOST_NOT_RESOLVABLE)";
-         }
-
-         if (connection->crm_state == CL_CRM_CS_UNDEFINED &&
-             ocs::comm::HostResolve::compare(cm_message.dst->comp_host.c_str(), unique_host.c_str()) !=
-                CL_RETVAL_OK) {
-            DPRINTF_LAYER(COMMD_LAYER, "hostname resolve error (destination):");
-            DPRINTF_LAYER(COMMD_LAYER, "remote host name from connect message: %s", cm_message.dst->comp_host.c_str());
-            DPRINTF_LAYER(COMMD_LAYER, "local resolving of remote host name  : %s", unique_host.c_str());
-
-            if (!unique_host.empty()) {
-               ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_REMOTE_DESTINATION_HOSTNAME_X_NOT_Y_SS,
-                                        cm_message.dst->comp_host.c_str(), unique_host.c_str());
-            } else {
-               error_text = MSG_CL_TCP_FW_EMPTY_DESTINATION_HOST;
-            }
-            cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_HOSTNAME_ERROR, error_text.c_str());
-
-
-            /* deny access to connected client */
-            connection->crm_state = CL_CRM_CS_DENIED;
-
-            /* overwrite the last error */
-            if (!unique_host.empty()) {
-               connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE2_SS,
-                                                             cm_message.dst->comp_host.c_str(), unique_host.c_str());
-            } else {
-               connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE2_SS, "", "");
-            }
-         }
-         connection->client_dst.reset(cl_com_create_endpoint(unique_host.c_str(), cm_message.dst->comp_name.c_str(),
-                                                             cm_message.dst->comp_id, &tmp_addr));
-
-         if (cm_message.rdata) {
-            // CS-3763: a failed lookup leaves the address alone, it must not keep the one of the dst host
-            tmp_addr = {};
-            if ((retval = ocs::comm::HostResolve::cached_by_name(cm_message.rdata->comp_host.c_str(), &unique_host,
-                                                                 &tmp_addr, nullptr, nullptr)) != CL_RETVAL_OK) {
-               ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_CANT_RESOLVE_RDATA_HOST_S,
-                                        cm_message.rdata->comp_host.c_str());
-               cl_commlib_push_application_error(CL_LOG_ERROR, retval, error_text.c_str());
-               unique_host = "(HOST_NOT_RESOLVABLE)";
-            }
-            connection->remote.reset(cl_com_create_endpoint(unique_host.c_str(),
-                                                            cm_message.rdata->comp_name.c_str(),
-                                                            cm_message.rdata->comp_id,
-                                                            &tmp_addr));
-
-            if (connection->crm_state == CL_CRM_CS_UNDEFINED &&
-                ocs::comm::HostResolve::compare(cm_message.rdata->comp_host.c_str(), unique_host.c_str()) !=
-                   CL_RETVAL_OK) {
-               DPRINTF_LAYER(COMMD_LAYER, "hostname resolve error (rdata):");
-               DPRINTF_LAYER(COMMD_LAYER, "remote host name from connect message: %s",
-                             cm_message.rdata->comp_host.c_str());
-               DPRINTF_LAYER(COMMD_LAYER, "local resolving of remote host name  : %s", unique_host.c_str());
-
-               if (!unique_host.empty()) {
-                  ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_REMOTE_RDATA_HOSTNAME_X_NOT_Y_SS,
-                                           cm_message.rdata->comp_host.c_str(), unique_host.c_str());
-               } else {
-                  error_text = MSG_CL_TCP_FW_EMPTY_RDATA_HOST;
-               }
-               cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_HOSTNAME_ERROR, error_text.c_str());
-
-
-               /* deny access to connected client */
-               connection->crm_state = CL_CRM_CS_DENIED;
-
-               /* overwrite the last error */
-               if (!unique_host.empty()) {
-                  connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE3_SS,
-                                                                cm_message.rdata->comp_host.c_str(),
-                                                                unique_host.c_str());
-               } else {
-                  connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE3_SS, "", "");
-               }
-            }
-         }
-
-         connection->data_flow_type = cm_message.ct;
-         connection->data_format_type = cm_message.df;
-         connection->auto_close_type = cm_message.ac;
-         switch (connection->auto_close_type) {
-            case CL_CM_AC_ENABLED:
-               DPRINTF_LAYER(COMMD_LAYER, "client's auto close mode is enabled");
-               break;
-            case CL_CM_AC_DISABLED:
-               DPRINTF_LAYER(COMMD_LAYER, "client's auto close mode is disabled");
-               break;
-            default:
-               DPRINTF_LAYER(COMMD_LAYER, "unexpeced auto close mode request from client");
-         }
-
-         if (connection->data_read_buffer_pos != connection->data_read_buffer_processed) {
-            unsigned long unexpected = connection->data_read_buffer_pos - connection->data_read_buffer_processed;
-            DPRINTF_LAYER(COMMD_LAYER, "recevied more or less than expected: %d", (int) unexpected);
-         }
-
-         if (connection->remote == nullptr) {
-            connection->client_dst.reset();
-            return CL_RETVAL_MALLOC;
-         }
-
-         if (connection->client_dst == nullptr) {
-            connection->remote.reset();
-            return CL_RETVAL_MALLOC;
-         }
-
-         if ((retval = connection->get_connect_port(&connect_port)) != CL_RETVAL_OK) {
-            connection->remote.reset();
-            return retval;
-         }
-         if (connect_port != 0) {
-            DPRINTF_LAYER(COMMD_LAYER, "unexpected error: connect port should be still 0 here");
-         } else if ((retval = connection->set_connect_port((int) cm_message.port)) != CL_RETVAL_OK) {
-            connection->remote.reset();
-            return retval;
-         }
-
-         if (connection->handler != nullptr) {
-            switch (connection->handler->debug_client_setup->dc_mode) {
-               /* don't add default case for this switch! */
-               case CL_DEBUG_CLIENT_ALL:
-               case CL_DEBUG_CLIENT_MSG: {
-                  cl_com_message_t *dummy_message = nullptr;
-                  cl_com_create_message(&dummy_message);
-                  if (dummy_message != nullptr) {
-                     dummy_message->message_df = CL_MIH_DF_CM;
-                     dummy_message->message_mat = CL_MIH_MAT_NAK;
-                     gettimeofday(&dummy_message->message_receive_time, nullptr);
-                     gettimeofday(&dummy_message->message_remove_time, nullptr);
-                     dummy_message->message_length = tmp_connect_message_buffer.size();
-                     dummy_message->payload = std::move(tmp_connect_message_buffer);
-                     cl_com_add_debug_message(connection, nullptr, dummy_message);
-                     cl_com_free_message(&dummy_message);
-                  }
-                  break;
-               }
-               case CL_DEBUG_CLIENT_OFF:
-               case CL_DEBUG_CLIENT_APP: {
-                  break;
-               }
-            }
-         }
-
-         /* Check if remote connection matches resolved client host name.
-          *
-          * trust_client_hostname takes the name the client announced and asks nothing
-          * further of it. What is given up is this check and only this check: the
-          * name is no longer held against the host the connection address resolves
-          * to. Where a client reaches the master through address translation the two
-          * can never agree - the address belongs to whatever forwarded the
-          * connection, the name to the client behind it.
-          *
-          * The rdata check further up is a different question and stays as it is. It
-          * asks whether the announced name resolves to itself, which says nothing
-          * about where the connection came from. */
-         if (connection->crm_state == CL_CRM_CS_UNDEFINED &&
-             !cl_commlib_get_global_param(CL_COMMLIB_TRUST_CLIENT_HOSTNAME) &&
-             // an address that did not resolve is refused, as the nullptr name was before
-             (connection->client_host_name.empty() ||
-              ocs::comm::HostResolve::compare(connection->remote->comp_host, connection->client_host_name) !=
-                 CL_RETVAL_OK)) {
-            DPRINTF_LAYER(COMMD_LAYER, "hostname address resolving error (IP based)");
-            DPRINTF_LAYER(COMMD_LAYER, "hostname from address resolving: %s", connection->client_host_name.c_str());
-            DPRINTF_LAYER(COMMD_LAYER, "resolved hostname from client: %s", connection->remote->comp_host.c_str());
-
-            if (!connection->client_host_name.empty()) {
-               ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_IP_ADDRESS_RESOLVING_X_NOT_Y_SSS,
-                                        connection->client_host_name.c_str(),
-                                        connection->get_ip().c_str(),
-                                        connection->remote->comp_host.c_str());
-            } else {
-               ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_CANT_RESOLVE_CLIENT_IP_S,
-                                        connection->get_ip().c_str());
-            }
-            cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_HOSTNAME_ERROR, error_text.c_str());
-
-
-            /* deny access to connected client */
-            connection->crm_state = CL_CRM_CS_DENIED;
-
-            /* overwrite the last error */
-            {
-               if (!connection->client_host_name.empty()) {
-                  connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE4_SSS,
-                                                                connection->get_ip().c_str(),
-                                                                connection->client_host_name.c_str(),
-                                                                connection->remote->comp_host.c_str());
-               } else {
-                  connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE4_SSS,
-                                                                connection->get_ip().c_str(), "", "");
-               }
-            }
-         }
-
-         if (connection->remote->comp_id == 0) {
-            cl_com_handle_t *handle = connection->handler;
-
-            /* connection list should be locked in higher framework */
-            if (handle != nullptr) {
-               unsigned long counter = 0;
-
-               /************************************
-               * search unique client id           *
-               ************************************/
-               /* connection list is locked by calling function , so we do not need to lock the connection list */
-               connection->remote->comp_id = handle->next_free_client_id;
-               connection->remote->hash_id = cl_create_endpoint_string(*connection->remote);
-               while (connection_list.find(connection_list_lock, *connection->remote) != nullptr) {
-
-                  /* break in case of to many connections */
-                  if (counter > CL_DEFINE_MAX_MESSAGE_ID) {
-                     break;
-                  }
-
-                  /* this id is not unique, increment client id */
-                  if (handle->next_free_client_id >= CL_DEFINE_MAX_MESSAGE_ID) {
-                     handle->next_free_client_id = 1;
-                  } else {
-                     handle->next_free_client_id++;
-                  }
-                  connection->remote->comp_id = handle->next_free_client_id;
-                  connection->remote->hash_id = cl_create_endpoint_string(*connection->remote);
-                  counter++;
-               }
-               DPRINTF_LAYER(COMMD_LAYER, "client got auto client id: %d", (int) connection->remote->comp_id);
-
-               /* always increment client id */
-               if (handle->next_free_client_id >= CL_DEFINE_MAX_MESSAGE_ID) {
-                  handle->next_free_client_id = 1;
-               } else {
-                  handle->next_free_client_id = handle->next_free_client_id + 1;
-               }
-            } else {
-               DPRINTF_LAYER(COMMD_LAYER, "handle of connection is not set");
-               if (connection->remote->comp_id == 0) {
-                  connection->remote->comp_id = 1;
-               }
-            }
-         }
-         connection->read_buffer_timeout_time = 0;
-         connection->statistic->real_bytes_received += connection->data_read_buffer_processed;
-         connection->connection_sub_state = CL_COM_READ_INIT_CRM;
       }
 
       if (connection->connection_sub_state == CL_COM_READ_INIT_CRM) {
