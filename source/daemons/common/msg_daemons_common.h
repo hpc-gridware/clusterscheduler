@@ -160,4 +160,10 @@
 #define MSG_ALIAS_FIELDTOOLONG_SI               _MESSAGE(27108, _("a field of path alias file " PFQMAX " exceeds %d characters"))
 #define MSG_CONF_NONUMBERCONFVALUE_SS         _MESSAGE(27109, _("configuration value for " SFQ " is no number: " SFQ))
 
+// 27108 and 27109 are used in later versions
+#define MSG_MAIL_MAILERFORMAT_S                 _MESSAGE(27110, _("cannot send mail: the mailer " SFQ " is not of the form [user@]path"))
+#define MSG_MAIL_MAILERUSER_SS                  _MESSAGE(27111, _("cannot send mail: looking up the user " SFQ " configured for the mailer failed: " SFN))
+#define MSG_MAIL_NOSWITCHUSER_SSS               _MESSAGE(27112, _("cannot send mail: switching to the user " SFQ " for starting the mailer " SFQ " failed: " SFN))
+#define MSG_MAIL_MAILERUSERUNKNOWN_S            _MESSAGE(27113, _("cannot send mail: the user " SFQ " configured for the mailer does not exist"))
+
 // clang-format on

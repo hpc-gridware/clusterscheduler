@@ -19,7 +19,7 @@
 /*___INFO__MARK_END_NEW__*/
 
 /*
- * Module test of the mail children (CS-3343, CS-3346).
+ * Module test of the mail children (CS-3343, CS-3346, CS-3734).
  *
  * sge_send_mail() forks an intermediate child, which forks the mailer, writes the message to the
  * mailer's stdin and waits for the mailer for a limited time. In qmaster the mail is sent by a worker
@@ -32,6 +32,13 @@
  *     the timeout as well, and the intermediate child must not hang in writing the message.
  *   - a process the mailer started must be killed with the mailer after the timeout (CS-3346), but not
  *     one a mailer that finished in time left in the background.
+ *
+ * The arguments of the mailer are compared as a whole: the subject, the "--" which ends the options
+ * (CS-3731), and the recipient. No real mail program is started and no mail is delivered.
+ *
+ * The user of the mailer (CS-3734) is tested as well: splitting the configured value in any case,
+ * and, only when the test is started by root, that the mailer runs with nothing but the ids of the
+ * user, that a hanging one is still killed, and that no mail is sent for an unknown user.
  *
  * The mailers are shell scripts in a temporary directory. The first one records the signal state a
  * command it starts gets (the shell passes on its inherited mask and ignored signals); the others
@@ -50,12 +57,16 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <vector>
 
+#include <pwd.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "uti/sge_component.h"
 #include "uti/sge_rmon_macros.h"
+#include "uti/sge_uidgid.h"
+
 #include "uti/ocs_strerror.h"
 
 #include "mail.h"
@@ -152,15 +163,57 @@ ocs_test_wait_gone(const pid_t pid, const int seconds) {
  *
  * The thread inherits the mask of the main thread, which blocks all signals.
  *
- * @param mailer path of the mailer
+ * @param mailer the mailer as it is configured, "[user@]path"
  * @param message the message
+ * @return true if the mailer could be prepared and the message was handed to the mail children
  */
-static void
+static bool
 ocs_test_send_from_thread(const std::string &mailer, const std::string &message) {
-   std::thread sender([&mailer, &message]() {
-      sge_send_mail(mailer.c_str(), 1, "nobody", nullptr, "CS-3343 test", message.c_str());
+   bool prepared = false;
+   std::thread sender([&mailer, &message, &prepared]() {
+      ocs_mailer prepared_mailer;
+      prepared = ocs_mailer_prepare(mailer.c_str(), prepared_mailer);
+      if (prepared) {
+         sge_send_mail(prepared_mailer, 1, "nobody", nullptr, "CS-3343 test", message.c_str());
+      }
    });
    sender.join();
+   return prepared;
+}
+
+/** @brief Send a mail and return the arguments the mailer got
+ * @param name a name for the files of this mail
+ * @param has_subject whether the mailer takes a subject
+ * @param user the user part of the recipient
+ * @param host the host part of the recipient, or nullptr
+ * @param subject the subject
+ * @return the arguments, each as "<argument>" and a newline, empty if the mailer did not run
+ */
+static std::string
+ocs_test_get_arguments(const std::string &name, const int has_subject, const char *user,
+                       const char *host, const char *subject) {
+   const std::string script = test_dir + "/mailer_" + name;
+   const std::string args = test_dir + "/args_" + name;
+   if (!ocs_test_write_file(script,
+         "#!/bin/sh\n"
+         "cat > /dev/null\n"
+         "for a in \"$@\"; do printf '<%s>\\n' \"$a\"; done > " + args + ".tmp\n"
+         "mv " + args + ".tmp " + args + "\n", 0755)) {
+      return "";
+   }
+   std::thread sender([&]() {
+      ocs_mailer mailer;
+      if (ocs_mailer_prepare(script.c_str(), mailer)) {
+         sge_send_mail(mailer, has_subject, user, host, subject, "message of the arguments test");
+      }
+   });
+   sender.join();
+   if (!ocs_test_wait_for_file(args, 10)) {
+      return "";
+   }
+   std::string got = ocs_test_read_file(args);
+   printf("   %s:\n%s", name.c_str(), got.c_str());
+   return got;
 }
 
 /** @brief Read the pids a test mailer wrote: its own and the one of its parent, the intermediate child
@@ -419,6 +472,220 @@ test_mailer_background_survives() {
    }
 }
 
+/** @brief The user the tests start a mailer as */
+static const char *const MAILER_USER = "nobody";
+
+/** @brief The user whose effective uid the tests send with, as a daemon uses the admin user */
+static const char *const ADMIN_USER = "daemon";
+
+/** @brief Look up a user
+ * @param name the name of the user
+ * @param uid receives the uid
+ * @param gid receives the primary group
+ * @param home receives the home directory
+ * @return true if the user exists
+ */
+static bool
+ocs_test_get_user(const char *name, uid_t &uid, gid_t &gid, std::string &home) {
+   struct passwd pw_struct{};
+   std::vector<char> buffer(get_pw_buffer_size());
+   const struct passwd *pw = sge_getpwnam_r(name, &pw_struct, buffer.data(), buffer.size());
+   if (pw == nullptr) {
+      return false;
+   }
+   uid = pw->pw_uid;
+   gid = pw->pw_gid;
+   home = pw->pw_dir;
+   return true;
+}
+
+/** @brief Send a message with the ids of a daemon: real uid root, effective uid of another user
+ * @param mailer the mailer as it is configured
+ * @param message the message
+ * @param admin_uid the effective uid to send with
+ * @param admin_gid the effective gid to send with
+ * @return true if the mailer could be prepared and the ids could be switched
+ */
+static bool
+ocs_test_send_as_daemon(const std::string &mailer, const std::string &message,
+                        const uid_t admin_uid, const gid_t admin_gid) {
+   if (setegid(admin_gid) != 0 || seteuid(admin_uid) != 0) {
+      return false;
+   }
+   const bool sent = ocs_test_send_from_thread(mailer, message);
+   return seteuid(0) == 0 && setegid(0) == 0 && sent;
+}
+
+/**
+ * @brief The configured mailer is split into the optional user and the path
+ * @return nothing; CHECK records the results
+ */
+static void
+test_mailer_split() {
+   printf("\n--- MAIL: splitting the configured mailer ---\n");
+   std::string user;
+   std::string path;
+   CHECK(51, "MAIL: a path has no user",
+         ocs_mailer_split("/bin/mail", user, path) && user.empty() && path == "/bin/mail");
+   CHECK(52, "MAIL: an @ in a path does not start a user",
+         ocs_mailer_split("/opt/a@/mail", user, path) && user.empty() && path == "/opt/a@/mail");
+   CHECK(53, "MAIL: user@path is split",
+         ocs_mailer_split("mailuser@/bin/mail", user, path) && user == "mailuser" &&
+         path == "/bin/mail");
+   CHECK(54, "MAIL: the user may contain an @",
+         ocs_mailer_split("joe@example.com@/bin/mail", user, path) && user == "joe@example.com" &&
+         path == "/bin/mail");
+   CHECK(55, "MAIL: an empty user is refused", !ocs_mailer_split("@/bin/mail", user, path));
+   CHECK(56, "MAIL: a user with a relative path is refused",
+         !ocs_mailer_split("mailuser@mail", user, path));
+   CHECK(57, "MAIL: a user with a blank is refused",
+         !ocs_mailer_split("mail user@/bin/mail", user, path));
+   CHECK(58, "MAIL: an empty value is refused",
+         !ocs_mailer_split("", user, path) && !ocs_mailer_split(nullptr, user, path));
+}
+
+/**
+ * @brief The mailer runs with the ids, groups and environment of its user only
+ * @return nothing; CHECK records the results
+ */
+static void
+test_mailer_user() {
+   printf("\n--- MAIL: the mailer is started as another user ---\n");
+   uid_t uid, admin_uid;
+   gid_t gid, admin_gid;
+   std::string home, admin_home;
+   if (getuid() != SGE_SUPERUSER_UID || access("/proc/self/status", R_OK) != 0 ||
+       !ocs_test_get_user(MAILER_USER, uid, gid, home) ||
+       !ocs_test_get_user(ADMIN_USER, admin_uid, admin_gid, admin_home)) {
+      ocs::module_test::unsupported("needs root, /proc and the users nobody and daemon");
+      return;
+   }
+   const std::string mailer = test_dir + "/mailer_user";
+   const std::string state = test_dir + "/state_user";
+   const bool written = ocs_test_write_file(mailer,
+         "#!/bin/sh\n"
+         "cat > /dev/null\n"
+         "{ grep -E '^(Uid|Gid|Groups):' /proc/self/status | tr '\\t' ' '\n"
+         "echo \"HOME=$HOME USER=$USER LOGNAME=$LOGNAME\"; } > " + state + ".tmp\n"
+         "mv " + state + ".tmp " + state + "\n", 0755);
+   CHECK(61, "MAIL: the test mailer is written", written);
+   CHECK(62, "MAIL: the message is sent",
+         ocs_test_send_as_daemon(std::string(MAILER_USER) + "@" + mailer, "message of the user",
+                                 admin_uid, admin_gid));
+   CHECK(63, "MAIL: the mailer ran", ocs_test_wait_for_file(state, 10));
+   const std::string ids = ocs_test_read_file(state);
+   printf("   mailer:\n%s", ids.c_str());
+
+   // real, effective, saved and file system id
+   const std::string u = " " + std::to_string(uid);
+   const std::string g = " " + std::to_string(gid);
+   CHECK(64, "MAIL: all uids are the ones of the user",
+         ids.find("Uid:" + u + u + u + u + "\n") != std::string::npos);
+   CHECK(65, "MAIL: all gids are the ones of the user",
+         ids.find("Gid:" + g + g + g + g + "\n") != std::string::npos);
+   const size_t groups = ids.find("Groups:");
+   std::string group_list;
+   if (groups != std::string::npos) {
+      group_list = ids.substr(groups + 7, ids.find('\n', groups) - groups - 7);
+   }
+   std::istringstream in(group_list);
+   bool has_root_group = groups == std::string::npos;
+   long group;
+   while (in >> group) {
+      has_root_group = has_root_group || group == 0;
+   }
+   CHECK(66, "MAIL: the groups of root are given up", !has_root_group);
+   CHECK(67, "MAIL: the environment is the one of the user",
+         ids.find("HOME=" + home + " USER=" + MAILER_USER + " LOGNAME=" + MAILER_USER + "\n") !=
+         std::string::npos);
+}
+
+/**
+ * @brief A hanging mailer running as another user is killed after the timeout
+ * @return nothing; CHECK records the results
+ */
+static void
+test_mailer_user_hangs() {
+   printf("\n--- MAIL: a mailer started as another user hangs ---\n");
+   uid_t uid, admin_uid;
+   gid_t gid, admin_gid;
+   std::string home, admin_home;
+   if (getuid() != SGE_SUPERUSER_UID || !ocs_test_get_user(MAILER_USER, uid, gid, home) ||
+       !ocs_test_get_user(ADMIN_USER, admin_uid, admin_gid, admin_home)) {
+      ocs::module_test::unsupported("needs root and the users nobody and daemon");
+      return;
+   }
+   const std::string mailer = test_dir + "/mailer_user_hangs";
+   const std::string pids = test_dir + "/pids_user_hangs";
+   const bool written = ocs_test_write_file(mailer,
+         "#!/bin/sh\n"
+         "cat > /dev/null\n"
+         "echo $$ $PPID > " + pids + ".tmp\n"
+         "mv " + pids + ".tmp " + pids + "\n"
+         "exec sleep 600\n", 0755);
+   CHECK(71, "MAIL: the test mailer is written", written);
+   CHECK(72, "MAIL: the message is sent",
+         ocs_test_send_as_daemon(std::string(MAILER_USER) + "@" + mailer, "message of the hang",
+                                 admin_uid, admin_gid));
+   pid_t mailer_pid = 0;
+   pid_t child_pid = 0;
+   const bool have_pids = ocs_test_read_pids(pids, mailer_pid, child_pid);
+   CHECK(73, "MAIL: the mailer ran", have_pids);
+   if (!have_pids) {
+      return;
+   }
+   const bool mailer_gone = ocs_test_wait_gone(mailer_pid, GONE_WAIT);
+   const bool child_gone = ocs_test_wait_gone(child_pid, GONE_WAIT);
+   CHECK(74, "MAIL: the hanging mailer is killed", mailer_gone);
+   CHECK(75, "MAIL: the intermediate child terminates", child_gone);
+   if (!mailer_gone || !child_gone) {
+      ocs_test_kill_leftovers(mailer_pid, child_pid);
+   }
+}
+
+/**
+ * @brief An unknown user: root sends no mail, any other user ignores the user of the mailer
+ * @return nothing; CHECK records the results
+ */
+static void
+test_mailer_unknown_user() {
+   printf("\n--- MAIL: the user of the mailer does not exist ---\n");
+   const std::string mailer = test_dir + "/mailer_unknown";
+   const std::string ran = test_dir + "/ran_unknown";
+   const bool written = ocs_test_write_file(mailer,
+         "#!/bin/sh\n"
+         "cat > /dev/null\n"
+         ": > " + ran + "\n", 0755);
+   CHECK(81, "MAIL: the test mailer is written", written);
+   const bool sent = ocs_test_send_from_thread("cs3734_no_such_user@" + mailer, "message");
+   if (getuid() == SGE_SUPERUSER_UID) {
+      CHECK(82, "MAIL: started by root, no mail is sent", !sent && !ocs_test_wait_for_file(ran, 3));
+   } else {
+      CHECK(82, "MAIL: not started by root, the user is ignored",
+            sent && ocs_test_wait_for_file(ran, 10));
+   }
+}
+
+/**
+ * @brief The mailer gets exactly the subject, the end of the options and the recipient
+ * @return nothing; CHECK records the results
+ */
+static void
+test_mailer_arguments() {
+   printf("\n--- MAIL: the arguments of the mailer ---\n");
+   CHECK(91, "MAIL: subject, -- and a recipient without a host",
+         ocs_test_get_arguments("user", 1, "jane", nullptr, "Job 1 (a job)  Started") ==
+         "<-s>\n<Job 1 (a job)  Started>\n<-->\n<jane>\n");
+   CHECK(92, "MAIL: subject, -- and a recipient with a host",
+         ocs_test_get_arguments("host", 1, "jane.doe", "example.com", "Subject") ==
+         "<-s>\n<Subject>\n<-->\n<jane.doe@example.com>\n");
+   CHECK(93, "MAIL: a mailer without a subject gets -- and the recipient only",
+         ocs_test_get_arguments("no_subject", 0, "jane", nullptr, "Subject") == "<-->\n<jane>\n");
+   CHECK(94, "MAIL: a subject and a recipient like an option stay in their places",
+         ocs_test_get_arguments("option", 1, "-x", nullptr, "-y $HOME `id`") ==
+         "<-s>\n<-y $HOME `id`>\n<-->\n<-x>\n");
+}
+
 /**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
@@ -444,6 +711,10 @@ int main(int argc, char *argv[]) {
       DRETURN(1);
    }
    test_dir = dir_template;
+   if (getuid() == SGE_SUPERUSER_UID) {
+      // the mailer started as another user writes its files here
+      chmod(dir_template, 01777);
+   }
    ocs_mail_set_timeout(MAIL_TIMEOUT);
 
    int ret = ocs::module_test::run(argc, argv, {
@@ -481,6 +752,37 @@ int main(int argc, char *argv[]) {
         "wait until the intermediate child is gone and the timeout has passed"},
        "the background process still runs",
        {}, {41, 42, 43, 44}, test_mailer_background_survives},
+      {"MAIL-06", "splitting the configured mailer (CS-3734)",
+       "the value [user@]path is split into user and path, a value of another form is refused",
+       {"split values with and without a user, and malformed ones"},
+       "user and path are correct, malformed values are refused",
+       {}, {51, 52, 53, 54, 55, 56, 57, 58}, test_mailer_split},
+      {"MAIL-07", "the mailer is started as another user (CS-3734)",
+       "a process with the real uid root and the effective uid of another user, as a daemon, "
+       "starts the mailer with nothing but the ids of the configured user",
+       {"send a mail through a mailer configured as nobody@path that records its ids and "
+        "environment"},
+       "all uids and gids are the ones of the user, the groups of root are gone, HOME, USER "
+       "and LOGNAME match",
+       {}, {61, 62, 63, 64, 65, 66, 67}, test_mailer_user},
+      {"MAIL-08", "a mailer started as another user hangs (CS-3734)",
+       "the timeout also works for a mailer running as another user",
+       {"send a mail through a mailer configured as nobody@path that sleeps",
+        "wait for the mailer and its parent to be gone"},
+       "both processes are gone shortly after the timeout",
+       {}, {71, 72, 73, 74, 75}, test_mailer_user_hangs},
+      {"MAIL-09", "the user of the mailer does not exist (CS-3734)",
+       "a daemon started by root does not fall back to its own ids, any other daemon ignores "
+       "the user",
+       {"send a mail through a mailer configured with an unknown user"},
+       "as root the mailer is not started, otherwise it is",
+       {}, {81, 82}, test_mailer_unknown_user},
+      {"MAIL-10", "the arguments of the mailer (CS-3731, CS-3734)",
+       "the mailer is called with -s, the subject, -- and the recipient, each as one argument",
+       {"send mails through a mailer that records its arguments: with and without a host, without "
+        "a subject, and with a subject and a recipient that look like options"},
+       "the recorded arguments are the expected ones, in this order and with nothing added",
+       {}, {91, 92, 93, 94}, test_mailer_arguments},
    });
 
    std::error_code error;

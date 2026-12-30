@@ -92,6 +92,7 @@
 #include "evm/sge_event_master.h"
 
 #include "configuration_qmaster.h"
+#include "mail.h"
 #include "ocs_ReportingFileWriter.h"
 #include "qmaster_to_execd.h"
 #include "sge.h"
@@ -1095,8 +1096,21 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
                DRETURN(STATUS_EEXIST);
             }
          }
-      } else if (strcmp(name, "mailer") == 0 ||
-                 strcmp(name, "xterm") == 0) {
+      } else if (strcmp(name, "mailer") == 0) {
+         // an optional prefix "user@" names the user the mailer is started as (CS-3734). Only the
+         // syntax is checked: the user may exist on the execution hosts only
+         std::string mailer_user;
+         std::string mailer_path;
+         if (!ocs_mailer_split(value, mailer_user, mailer_path)) {
+            ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_FORMATERRORFORXINYCONFIG_SS, name,
+                         conf_name);
+            DRETURN(STATUS_EEXIST);
+         }
+         if (!path_verify(mailer_path.c_str(), alpp, name, true)) {
+            answer_list_log(alpp, false, false);
+            DRETURN(STATUS_EEXIST);
+         }
+      } else if (strcmp(name, "xterm") == 0) {
          if (!path_verify(value, alpp, name, true)) {
             answer_list_log(alpp, false, false);
             DRETURN(STATUS_EEXIST);

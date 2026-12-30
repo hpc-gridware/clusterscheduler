@@ -18,6 +18,20 @@ This closes a path by which a crafted mail address could be interpreted by the m
 (the *mailer*, see xxqs_name_sxx_conf(5)) as a command line option, a pipe to a command, or a file
 name, and thereby run a command on the host that sends the mail.
 
+## Mail Program: Optional User
+
+The *mailer* of the global and the host-local configuration accepts an optional prefix which names
+the user the mail program is started as, e.g. `mailuser@/bin/mail`
+([CS-3734](https://hpc-gridware.atlassian.net/browse/CS-3734)). Without the prefix nothing changes:
+the mail program is started with the real user ID root if the daemons were started by root. Naming
+an unprivileged user takes this privilege away from the mail program.
+
+The user must exist on the master host and on all execution hosts which use the setting. If it does
+not exist, no mail is sent and an error is written to the messages file of the daemon. A
+xxqs_name_sxx_execd(8) of an older version takes the whole value as a path and cannot start the mail
+program. Set the prefix after all hosts are updated, or only in the host-local configuration of
+updated hosts.
+
 ## Limits of Parallel Jobs
 
 The resource limits of a queue, e.g. *h_cpu*, *h_vmem* or *h_rss*, are limits per slot. For a

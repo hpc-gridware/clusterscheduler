@@ -38,12 +38,30 @@
  */
 
 #include <cstdint>
+#include <string>
+#include <vector>
+
+#include <sys/types.h>
 
 #include "sgeobj/tom/ocs_tom_MR.h"
 #include "tom/ocs_List.h"
 
-void sge_send_mail(const char *mailer, int mailer_has_subj_line, const char *user, const char *host, const char *subj,
-                   const char *buf);
+/** @brief A mailer prepared for being started, see ocs_mailer_prepare() */
+struct ocs_mailer {
+   std::string path;              ///< path of the mail program
+   std::string user;              ///< the user to start it as, empty if the daemon's ids are kept
+   uid_t uid = 0;                 ///< uid of the user, only valid if user is not empty
+   gid_t gid = 0;                 ///< primary group of the user, only valid if user is not empty
+   std::vector<gid_t> groups;     ///< supplementary groups of the user
+   std::vector<std::string> env;  ///< environment ("NAME=value") for the user, empty if inherited
+};
+
+bool ocs_mailer_split(const char *value, std::string &user, std::string &path);
+
+bool ocs_mailer_prepare(const char *value, ocs_mailer &mailer);
+
+void sge_send_mail(const ocs_mailer &mailer, int mailer_has_subj_line, const char *user,
+                   const char *host, const char *subj, const char *buf);
 
 void ocs_mail_set_timeout(int seconds);
 
