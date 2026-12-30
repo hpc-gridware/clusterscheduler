@@ -297,3 +297,24 @@ namespace ocs::comm {
    }
 
 } // namespace ocs::comm
+
+/**
+ * @brief Drop endpoint entries that were not used within their life time
+ *
+ * Runs at most once per refresh interval of the list; static entries are kept.
+ *
+ * @param endpoint_list the list
+ * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS without a list
+ */
+int cl_com_endpoint_list_refresh(ocs::comm::EndpointList *endpoint_list) {
+   if (endpoint_list == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+   struct timeval now{};
+   gettimeofday(&now, nullptr);
+   for (const ocs::comm::EndpointEntry &removed : endpoint_list->refresh(now.tv_sec)) {
+      DPRINTF_LAYER(COMMD_LAYER, "removing non static element (life timeout) with comp host: %s",
+                    removed.comp_host.c_str());
+   }
+   return CL_RETVAL_OK;
+}

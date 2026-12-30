@@ -51,6 +51,8 @@
 #include "uti/sge_string.h"
 #include "uti/sge_uidgid.h"
 
+#include "comm/ocs_SslSetup.h"
+
 #include "gdi/msg_gdilib.h"
 #include "gdi/sge_gdi_data.h"
 
@@ -890,22 +892,21 @@ ocs::gdi::ClientServerBase::gdi_setup_tls_config(bool needs_client, bool is_serv
       gdi_data_set_tls_client_cert_pending(true);
    }
 
-   cl_ssl_setup_t *sec_ssl_setup_config = nullptr;
-   int cl_ret = cl_com_create_ssl_setup(&sec_ssl_setup_config, CL_SSL_PEM_FILE, CL_SSL_TLS,
-                                    client_cert_path.c_str(),
-                                    server_cert_path.c_str(),
-                                    server_key_path.c_str(),
-                                    false, needs_client);
+   ocs::comm::SslSetup::Ptr sec_ssl_setup_config;
+   int cl_ret = ocs::comm::SslSetup::create(&sec_ssl_setup_config, CL_SSL_PEM_FILE, CL_SSL_TLS,
+                                            client_cert_path.c_str(),
+                                            server_cert_path.c_str(),
+                                            server_key_path.c_str(),
+                                            false, needs_client);
    if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
-      DPRINTF("return value of cl_com_create_ssl_setup(): %s\n", cl_get_error_text(cl_ret));
+      DPRINTF("return value of ocs::comm::SslSetup::create(): %s\n", cl_get_error_text(cl_ret));
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
                               MSG_GDI_CANT_CONNECT_HANDLE_SSUUS, local_host, component_get_component_name(),
                               0, target_port, cl_get_error_text(cl_ret));
-      cl_com_free_ssl_setup(&sec_ssl_setup_config);
       DRETURN(cl_ret);
    }
-   cl_ret = cl_com_specify_ssl_configuration(sec_ssl_setup_config);
-   cl_com_free_ssl_setup(&sec_ssl_setup_config);
+   cl_ret = cl_com_specify_ssl_configuration(sec_ssl_setup_config.get());
+   sec_ssl_setup_config.reset();
    if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
       DPRINTF("return value of cl_com_specify_ssl_configuration(): %s\n", cl_get_error_text(cl_ret));
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
@@ -959,20 +960,19 @@ ocs::gdi::ClientServerBase::gdi_update_client_tls_config(ocs::tom::ListPtr<ocs::
       DRETURN(CL_RETVAL_UNKNOWN);
    }
 
-   cl_ssl_setup_t *sec_ssl_setup_config = nullptr;
-   int cl_ret = cl_com_create_ssl_setup(&sec_ssl_setup_config, CL_SSL_PEM_FILE, CL_SSL_TLS,
-                                    client_cert_path.c_str(),
-                                    nullptr, nullptr, true);
+   ocs::comm::SslSetup::Ptr sec_ssl_setup_config;
+   int cl_ret = ocs::comm::SslSetup::create(&sec_ssl_setup_config, CL_SSL_PEM_FILE, CL_SSL_TLS,
+                                            client_cert_path.c_str(),
+                                            nullptr, nullptr, true);
    if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
-      DPRINTF("return value of cl_com_create_ssl_setup(): %s\n", cl_get_error_text(cl_ret));
+      DPRINTF("return value of ocs::comm::SslSetup::create(): %s\n", cl_get_error_text(cl_ret));
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
                               MSG_GDI_CANT_CONNECT_HANDLE_SSUUS, "localhost", component_get_component_name(),
                               0, 0, cl_get_error_text(cl_ret));
-      cl_com_free_ssl_setup(&sec_ssl_setup_config);
       DRETURN(cl_ret);
    }
-   cl_ret = cl_com_update_ssl_configuration(sec_ssl_setup_config);
-   cl_com_free_ssl_setup(&sec_ssl_setup_config);
+   cl_ret = cl_com_update_ssl_configuration(sec_ssl_setup_config.get());
+   sec_ssl_setup_config.reset();
    if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
       DPRINTF("return value of cl_com_update_ssl_configuration(): %s\n", cl_get_error_text(cl_ret));
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,

@@ -209,3 +209,6 @@ namespace ocs::comm {
    };
 
 } // namespace ocs::comm
+
+/// Drop the expired entries of an endpoint list now, logging each; see the definition in ocs_EndpointList.cc
+int cl_com_endpoint_list_refresh(ocs::comm::EndpointList *endpoint_list);

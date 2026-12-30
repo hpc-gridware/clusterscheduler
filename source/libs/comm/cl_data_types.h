@@ -487,35 +487,6 @@ struct cl_debug_client_setup_t {
    int dc_app_log_level{0};        ///< Application log level to forward
    ocs::comm::StringList dc_debug_list;   ///< Queue of lines waiting to go to the debug client
 };
-/** @brief The certificates and keys a secure handle uses
- *
- * Created with `cl_com_create_ssl_setup()`, copied with
- * `cl_com_dup_ssl_setup()`, released with `cl_com_free_ssl_setup()`.
- *
- * @note The comment that used to stand here explained
- *       #cl_ssl_cert_mode_t by giving two branches with **identical**
- *       contents - `if PEM_FILE` and `else` said the same thing - so it
- *       explained nothing. What the mode really selects is documented on
- *       #cl_ssl_cert_mode_t itself.
- *
- * @todo `cl_com_create_ssl_setup()` does not fail when required parameters
- *       are missing, and does not check them.
- */
-struct cl_ssl_setup_t {
-   cl_ssl_cert_mode_t ssl_cert_mode;   ///< Whether the members below are file names or PEM data
-   cl_ssl_method_t ssl_method;         ///< Passed to `SSL_CTX_new()`
-#if defined(OCS_WITH_OPENSSL)
-   /** @name File names
-    * Each is std::nullopt while it is not set; a name that is set but empty ("", what clients pass for the
-    * server files) is a name like any other and counts as set, as the C strings did with nullptr and "".
-    * @{ */
-   std::optional<std::string> ssl_client_cert_file;   ///< Client certificate used to verify the peer
-   std::optional<std::string> ssl_server_cert_file;   ///< Server certificate identifying us
-   std::optional<std::string> ssl_server_key_file;    ///< Server key identifying us
-   /** @} */
-   bool needs_client_cert;       ///< Fail handle creation when the client certificate cannot be read. Default true; the qmaster may set it false, because `act_qmaster` can name a host for which no certificate exists
-#endif
-};
 
 
 /** @brief What a handle reports about itself

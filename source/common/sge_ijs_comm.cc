@@ -517,24 +517,24 @@ int comm_open_connection(bool b_server,
             DPRINTF("  -> client cert path: %s\n", client_cert_path.c_str());
          }
       }
-      cl_ssl_setup_t *sec_ssl_setup_config = nullptr;
+      ocs::comm::SslSetup::Ptr sec_ssl_setup_config;
       if (ret_val == COMM_RETVAL_OK) {
-         int cl_ret = cl_com_create_ssl_setup(&sec_ssl_setup_config,
-                                          CL_SSL_PEM_FILE,
-                                          CL_SSL_TLS,
-                                          client_cert_path.c_str(),
-                                          server_cert_path.c_str(),
-                                          server_key_path.c_str());
+         int cl_ret = ocs::comm::SslSetup::create(&sec_ssl_setup_config,
+                                                  CL_SSL_PEM_FILE,
+                                                  CL_SSL_TLS,
+                                                  client_cert_path.c_str(),
+                                                  server_cert_path.c_str(),
+                                                  server_key_path.c_str());
          if (cl_ret != CL_RETVAL_OK) {
             err_msg.clear();
-            ocs::uti::sprintf_append(err_msg, "comm_open_connection(): cl_com_create_ssl_setup() failed: %s\n",
+            ocs::uti::sprintf_append(err_msg, "comm_open_connection(): ocs::comm::SslSetup::create() failed: %s\n",
                                      cl_get_error_text(cl_ret));
             DPRINTF(SFNMAX "\n", err_msg.c_str());
             ret_val = COMM_CANT_SETUP_SSL;
          }
       }
       if (ret_val == COMM_RETVAL_OK) {
-         int cl_ret = cl_com_specify_ssl_configuration(sec_ssl_setup_config);
+         int cl_ret = cl_com_specify_ssl_configuration(sec_ssl_setup_config.get());
          if (cl_ret != CL_RETVAL_OK) {
             err_msg.clear();
             ocs::uti::sprintf_append(err_msg, "comm_open_connection(): cl_com_specify_ssl_configuration() failed: %s\n",
@@ -543,7 +543,6 @@ int comm_open_connection(bool b_server,
             ret_val = COMM_CANT_SETUP_SSL;
          }
       }
-      cl_com_free_ssl_setup(&sec_ssl_setup_config);
 #else
       err_msg = "comm_open_connection(): No SSL/TLS support compiled into this binary!";
       DPRINTF(SFNMAX "\n", err_msg.c_str());

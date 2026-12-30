@@ -96,11 +96,6 @@
 static void cl_dump_connection(cl_com_connection_t *connection);
 #endif
 
-/// Set by cl_com_ignore_timeouts() from signal handlers and other threads, read by the commlib threads
-/// (CS-3761): a lock-free atomic is both async-signal-safe and free of data races.
-static std::atomic<bool> cl_ingore_timeout{false};
-static_assert(std::atomic<bool>::is_always_lock_free, "the ignore-timeouts flag is written from signal handlers");
-
 
 /** @brief Are these the same endpoint?
  *
@@ -386,133 +381,6 @@ int cl_com_free_debug_client_setup(cl_debug_client_setup_t **dc_setup) {
    return CL_RETVAL_OK;
 }
 
-
-#if defined(OCS_WITH_OPENSSL)
-/** @brief Build an SSL configuration for the TLS framework
- *
- * @param new_setup receives the configuration
- * @param ssl_cert_mode whether the file parameters are names or PEM data
- * @param ssl_method which method is handed to `SSL_CTX_new()`
- * @param ssl_client_cert_file certificate used to verify the peer, may be empty
- * @param ssl_server_cert_file certificate identifying us
- * @param ssl_server_key_file key identifying us
- * @param allow_incomplete accept a configuration that is missing files
- * @param needs_client_cert fail when the client certificate cannot be read;
- *        the qmaster passes false, because `act_qmaster` can name a host for
- *        which no certificate exists
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_create_ssl_setup(cl_ssl_setup_t **new_setup,
-                            cl_ssl_cert_mode_t ssl_cert_mode,
-                            cl_ssl_method_t ssl_method,
-                            const char *ssl_client_cert_file,
-                            const char *ssl_server_cert_file,
-                            const char *ssl_server_key_file,
-                            bool allow_incomplete, bool needs_client_cert) {
-   DENTER(COMMD_LAYER);
-   cl_ssl_setup_t *tmp_setup = nullptr;
-
-   if (new_setup == nullptr) {
-      DRETURN(CL_RETVAL_PARAMS);
-   }
-
-   if (*new_setup != nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "setup configuration pointer is not nullptr");
-      DRETURN(CL_RETVAL_PARAMS);
-   }
-
-   switch (ssl_method) {
-      case CL_SSL_TLS:
-         break;
-      default:
-         DPRINTF_LAYER(COMMD_LAYER, "unsupported ssl method");
-         DRETURN(CL_RETVAL_PARAMS);
-   }
-
-
-   tmp_setup = ocs::uti::create<cl_ssl_setup_t>();   // terminates on out of memory (CS-3105)
-
-   tmp_setup->ssl_cert_mode = ssl_cert_mode;
-   tmp_setup->ssl_method = ssl_method;
-
-   if (ssl_client_cert_file != nullptr) {
-      tmp_setup->ssl_client_cert_file = ssl_client_cert_file;
-   } else {
-      DPRINTF_LAYER(COMMD_LAYER, "client certificate file not set");
-      cl_com_free_ssl_setup(&tmp_setup);
-      DRETURN(CL_RETVAL_PARAMS);
-   }
-
-   if (ssl_server_cert_file != nullptr) {
-      tmp_setup->ssl_server_cert_file = ssl_server_cert_file;
-   } else if (!allow_incomplete) {
-      DPRINTF_LAYER(COMMD_LAYER, "server certificate file not set");
-      cl_com_free_ssl_setup(&tmp_setup);
-      DRETURN(CL_RETVAL_PARAMS);
-   }
-
-   if (ssl_server_key_file != nullptr) {
-      tmp_setup->ssl_server_key_file = ssl_server_key_file;
-   } else if (!allow_incomplete) {
-      DPRINTF_LAYER(COMMD_LAYER, "server key file not set");
-      cl_com_free_ssl_setup(&tmp_setup);
-      DRETURN(CL_RETVAL_PARAMS);
-   }
-
-   tmp_setup->needs_client_cert = needs_client_cert;
-   *new_setup = tmp_setup;
-
-   DRETURN(CL_RETVAL_OK);
-}
-#endif
-
-/** @brief Copy an SSL configuration
- * @param new_setup receives the copy
- * @param source the original
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_dup_ssl_setup(cl_ssl_setup_t **new_setup, cl_ssl_setup_t *source) {
-
-   if (source == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-#if defined(OCS_WITH_OPENSSL)
-   // only a name that is not set is handed on as nullptr, so that a setup created incomplete is refused; a name
-   // that is set but empty ("", what clients pass for the server files) is copied as "" and accepted
-   const auto file = [](const std::optional<std::string> &name) {
-      return name ? name->c_str() : nullptr;
-   };
-   return cl_com_create_ssl_setup(new_setup,
-                                  source->ssl_cert_mode,
-                                  source->ssl_method,
-                                  file(source->ssl_client_cert_file),
-                                  file(source->ssl_server_cert_file),
-                                  file(source->ssl_server_key_file),
-                                  false, source->needs_client_cert);
-#endif
-      return CL_RETVAL_SSL_NOT_SUPPORTED;
-}
-
-/** @brief Release an SSL configuration
- * @param del_setup the configuration, set to nullptr
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_free_ssl_setup(cl_ssl_setup_t **del_setup) {
-   DENTER(COMMD_LAYER);
-   if (del_setup == nullptr) {
-      DRETURN(CL_RETVAL_PARAMS);
-   }
-
-   if (*del_setup == nullptr) {
-      DRETURN(CL_RETVAL_PARAMS);
-   }
-
-
-   ocs::uti::destroy(*del_setup);
-
-   DRETURN(CL_RETVAL_OK);
-}
 
 /** @brief Give a buffer a size that a peer chose, reporting out of memory instead of terminating
  *
@@ -1065,36 +933,6 @@ const char *cl_com_get_data_flow_type(cl_com_connection_t *connection) {  /* CR 
       }
    }
 }
-
-/** @brief Make every pending operation give up at once
- *
- * Safe to call from a signal handler, which is the point: it is how a process
- * being shut down stops waiting on peers that will never answer.
- *
- * @param flag true to abort, false to resume normal timeout handling
- *
- * @note Has no DENTER on purpose: it is called from signal handlers, and the trace output is not
- *       async-signal-safe (CS-3586).
- */
-void cl_com_ignore_timeouts(bool flag) {
-   /*
-    * ATTENTION: This function must be signal handler save!!!
-    * DO NOT call functions which call lock functions !!!
-    */
-   cl_ingore_timeout.store(flag);
-}
-
-/** @brief Is the abort flag set?
- * @return what #cl_com_ignore_timeouts was last given
- */
-bool cl_com_get_ignore_timeouts_flag() {
-   const bool ignore = cl_ingore_timeout.load();
-   if (ignore) {
-      DPRINTF_LAYER(COMMD_LAYER, "ignoring all communication timeouts");
-   }
-   return ignore;
-}
-
 
 
 /**
@@ -1921,41 +1759,6 @@ int cl_com_connection_set_connect_port(cl_com_connection_t *connection, int port
    return CL_RETVAL_UNKNOWN;
 }
 
-/** @brief Release a statistics block
- * @param statistic the block, set to nullptr
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_free_handle_statistic(cl_com_handle_statistic_t **statistic) {
-
-   if (statistic == nullptr || *statistic == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   ocs::uti::destroy(*statistic);
-   return CL_RETVAL_OK;
-
-}
-
-/**
- * @brief Drop endpoint entries that were not used within their life time
- *
- * Runs at most once per refresh interval of the list; static entries are kept.
- *
- * @param endpoint_list the list
- * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS without a list
- */
-int cl_com_endpoint_list_refresh(ocs::comm::EndpointList *endpoint_list) {
-   if (endpoint_list == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   struct timeval now{};
-   gettimeofday(&now, nullptr);
-   for (const ocs::comm::EndpointEntry &removed : endpoint_list->refresh(now.tv_sec)) {
-      DPRINTF_LAYER(COMMD_LAYER, "removing non static element (life timeout) with comp host: %s",
-                    removed.comp_host.c_str());
-   }
-   return CL_RETVAL_OK;
-}
 
 /**
  * @brief Setup service

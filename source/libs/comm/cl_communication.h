@@ -128,13 +128,8 @@ int cl_com_compare_endpoints(const ocs::comm::EndpointKey &endpoint1, const ocs:
  */
 void cl_com_dump_endpoint(cl_com_endpoint_t *endpoint, const char *text);
 
-int cl_com_endpoint_list_refresh(ocs::comm::EndpointList *endpoint_list);
-
 /* debug client functions */
 int cl_com_add_debug_message(cl_com_connection_t *connection, const char *message, cl_com_message_t *ms);
-
-int cl_com_free_handle_statistic(cl_com_handle_statistic_t **statistic);
-
 
 int cl_com_create_debug_client_setup(cl_debug_client_setup_t **new_setup,
                                      cl_debug_client_t dc_mode,
@@ -142,20 +137,6 @@ int cl_com_create_debug_client_setup(cl_debug_client_setup_t **new_setup,
                                      int dc_app_log_level);
 
 int cl_com_free_debug_client_setup(cl_debug_client_setup_t **new_setup);
-
-#if defined(OCS_WITH_OPENSSL)
-int cl_com_create_ssl_setup(cl_ssl_setup_t **new_setup,
-                            cl_ssl_cert_mode_t ssl_cert_mode,
-                            cl_ssl_method_t ssl_method,
-                            const char *ssl_client_cert_file,
-                            const char *ssl_server_cert_file,
-                            const char *ssl_server_key_file,
-                            bool allow_incomplete = false, bool needs_client_cert = true);
-#endif
-
-int cl_com_dup_ssl_setup(cl_ssl_setup_t **new_setup, cl_ssl_setup_t *source);
-
-int cl_com_free_ssl_setup(cl_ssl_setup_t **del_setup);
 
 /** @name Turning a connection's enum fields into names
  *
@@ -173,10 +154,6 @@ const char *cl_com_get_connection_state(cl_com_connection_t *connection);      /
 const char *cl_com_get_connection_sub_state(cl_com_connection_t *connection);  ///< Name of the sub state
 const char *cl_com_get_data_flow_type(cl_com_connection_t *connection);        ///< Stream or message oriented
 /** @} */
-
-void cl_com_ignore_timeouts(bool flag);
-
-bool cl_com_get_ignore_timeouts_flag();
 
 
 /* message functions */

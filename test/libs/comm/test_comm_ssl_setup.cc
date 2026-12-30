@@ -23,7 +23,7 @@
  *
  * The file names of an SSL setup distinguish a name that is not set (nullptr) from one that is set but empty
  * (""). Clients pass "" for the server certificate and key, servers may pass "" for the client certificate;
- * such a setup must be copied by cl_com_dup_ssl_setup(), which cl_com_specify_ssl_configuration() calls for
+ * such a setup must be copied by ocs::comm::SslSetup::copy(), which cl_com_specify_ssl_configuration() calls for
  * every TLS process:
  *   - SSLSETUP-01 a client-only and a server-only setup with empty names are created and copied;
  *   - SSLSETUP-02 a setup created incomplete (names not set) is refused by the copy, as it always was.
@@ -44,25 +44,18 @@ namespace {
     * @param client the client certificate file, may be nullptr
     * @param server the server certificate file, may be nullptr
     * @param key the server key file, may be nullptr
-    * @param allow_incomplete passed to cl_com_create_ssl_setup()
-    * @param[out] created the result of cl_com_create_ssl_setup()
-    * @return the result of cl_com_dup_ssl_setup()
+    * @param allow_incomplete passed to ocs::comm::SslSetup::create()
+    * @param[out] created the result of ocs::comm::SslSetup::create()
+    * @return the result of ocs::comm::SslSetup::copy()
     */
    int
    create_and_dup(const char *client, const char *server, const char *key, const bool allow_incomplete,
                   int &created) {
-      cl_ssl_setup_t *setup = nullptr;
-      cl_ssl_setup_t *copy = nullptr;
-      created = cl_com_create_ssl_setup(&setup, CL_SSL_PEM_FILE, CL_SSL_TLS, client, server, key, allow_incomplete,
-                                        true);
-      const int duplicated = created == CL_RETVAL_OK ? cl_com_dup_ssl_setup(&copy, setup) : created;
-      if (copy != nullptr) {
-         cl_com_free_ssl_setup(&copy);
-      }
-      if (setup != nullptr) {
-         cl_com_free_ssl_setup(&setup);
-      }
-      return duplicated;
+      ocs::comm::SslSetup::Ptr setup;
+      ocs::comm::SslSetup::Ptr copy;
+      created = ocs::comm::SslSetup::create(&setup, CL_SSL_PEM_FILE, CL_SSL_TLS, client, server, key, allow_incomplete,
+                                            true);
+      return created == CL_RETVAL_OK ? ocs::comm::SslSetup::copy(&copy, setup.get()) : created;
    }
 
    /**
@@ -90,9 +83,9 @@ namespace {
       const int incomplete = create_and_dup("/tmp/client.pem", nullptr, nullptr, true, created);
       CHECK(11, "a setup created incomplete is created, but its copy is refused with CL_RETVAL_PARAMS",
             created == CL_RETVAL_OK && incomplete == CL_RETVAL_PARAMS);
-      cl_ssl_setup_t *setup = nullptr;
+      ocs::comm::SslSetup::Ptr setup;
       CHECK(12, "a setup without a client certificate is refused with CL_RETVAL_PARAMS",
-            cl_com_create_ssl_setup(&setup, CL_SSL_PEM_FILE, CL_SSL_TLS, nullptr, "", "", true, true) ==
+            ocs::comm::SslSetup::create(&setup, CL_SSL_PEM_FILE, CL_SSL_TLS, nullptr, "", "", true, true) ==
             CL_RETVAL_PARAMS && setup == nullptr);
    }
 #else
@@ -102,8 +95,8 @@ namespace {
     */
    void
    test_no_ssl() {
-      cl_ssl_setup_t *copy = nullptr;
-      CHECK(1, "copying no setup is refused", cl_com_dup_ssl_setup(&copy, nullptr) == CL_RETVAL_PARAMS);
+      ocs::comm::SslSetup::Ptr copy;
+      CHECK(1, "copying no setup is refused", ocs::comm::SslSetup::copy(&copy, nullptr) == CL_RETVAL_PARAMS);
    }
 #endif
 
@@ -119,7 +112,7 @@ main(int argc, char *argv[]) {
    return ocs::module_test::run(argc, argv, {
 #if defined(OCS_WITH_OPENSSL)
       {"SSLSETUP-01", "SSL setups with empty file names (CS-3262)",
-       "a name that is set but empty is a name: cl_com_dup_ssl_setup() copies such a setup",
+       "a name that is set but empty is a name: ocs::comm::SslSetup::copy() copies such a setup",
        {"create and copy a client-only setup", "create and copy a server-only setup"},
        "both are created and copied",
        {}, {1, 2}, test_empty_names},

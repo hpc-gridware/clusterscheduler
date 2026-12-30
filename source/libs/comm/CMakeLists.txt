@@ -24,6 +24,7 @@ set(LIBRARY_SOURCES
         cl_commlib.cc
         cl_communication.cc
         ocs_HostResolve.cc
+        ocs_SslSetup.cc
         ocs_ConnectionPoll.cc
         ocs_ApplicationErrorList.cc
         ocs_HostAliasList.cc

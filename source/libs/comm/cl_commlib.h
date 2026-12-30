@@ -90,6 +90,7 @@
 #include "comm/cl_data_types.h"
 #include "comm/cl_communication.h"
 #include "comm/ocs_EndpointList.h"
+#include "comm/ocs_SslSetup.h"
 #include "comm/ocs_StatusMessage.h"
 
 /** @brief Component name a `qping -dump` client connects under
@@ -171,8 +172,12 @@ int cl_com_append_host_alias(char *local_resolved_name, char *alias_name);
 
 int cl_com_remove_host_alias(char *alias_name);
 
-int cl_com_specify_ssl_configuration(cl_ssl_setup_t *new_config);
-int cl_com_update_ssl_configuration(cl_ssl_setup_t *new_config);
+int cl_com_specify_ssl_configuration(const ocs::comm::SslSetup *new_config);
+int cl_com_update_ssl_configuration(const ocs::comm::SslSetup *new_config);
+
+void cl_com_ignore_timeouts(bool flag);
+
+bool cl_com_get_ignore_timeouts_flag();
 
 int cl_com_append_known_endpoint_from_name(const char *unresolved_comp_host, const char *comp_name,
                                            unsigned long comp_id,
@@ -210,6 +215,8 @@ int cl_com_get_auto_close_mode(cl_com_handle_t *handle, cl_xml_connection_autocl
 int cl_com_set_max_connection_close_mode(cl_com_handle_t *handle, cl_max_count_t mode);
 
 int cl_com_get_actual_statistic_data(cl_com_handle_t *handle, cl_com_handle_statistic_t **statistics);
+
+int cl_com_free_handle_statistic(cl_com_handle_statistic_t **statistic);
 
 /* commlib external file descriptor functions */
 int cl_com_external_fd_register(cl_com_handle_t *handle, int fd, cl_fd_func_t callback, cl_select_method_t mode,

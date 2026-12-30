@@ -236,16 +236,15 @@ namespace {
     * @brief Make a TLS setup the process wide SSL configuration
     * @param client_cert the client certificate file, "" for none
     * @param needs_client_cert whether a handle fails when the client certificate cannot be read
-    * @return the result of cl_com_specify_ssl_configuration(), or of cl_com_create_ssl_setup() if that failed
+    * @return the result of cl_com_specify_ssl_configuration(), or of ocs::comm::SslSetup::create() if that failed
     */
    int
    ocs_test_specify_tls(const std::string &client_cert, const bool needs_client_cert) {
-      cl_ssl_setup_t *setup = nullptr;
-      int ret = cl_com_create_ssl_setup(&setup, CL_SSL_PEM_FILE, CL_SSL_TLS, client_cert.c_str(), "", "", false,
-                                        needs_client_cert);
+      ocs::comm::SslSetup::Ptr setup;
+      int ret = ocs::comm::SslSetup::create(&setup, CL_SSL_PEM_FILE, CL_SSL_TLS, client_cert.c_str(), "", "", false,
+                                            needs_client_cert);
       if (ret == CL_RETVAL_OK) {
-         ret = cl_com_specify_ssl_configuration(setup);
-         cl_com_free_ssl_setup(&setup);
+         ret = cl_com_specify_ssl_configuration(setup.get());
       }
       return ret;
    }
@@ -393,21 +392,19 @@ namespace {
       CHECK(63, "destroying none is refused", ocs::comm::ThreadCondition::destroy(&condition) == CL_RETVAL_PARAMS &&
                                               ocs::comm::ThreadCondition::destroy(nullptr) == CL_RETVAL_PARAMS);
 
-      cl_ssl_setup_t *ssl_setup = nullptr;
-      CHECK(70, "freeing no SSL setup is refused", cl_com_free_ssl_setup(&ssl_setup) == CL_RETVAL_PARAMS &&
-                                                   cl_com_free_ssl_setup(nullptr) == CL_RETVAL_PARAMS);
 #if defined(OCS_WITH_OPENSSL)
+      ocs::comm::SslSetup::Ptr ssl_setup;
       CHECK(71, "an SSL setup is created with its names",
-            cl_com_create_ssl_setup(&ssl_setup, CL_SSL_PEM_FILE, CL_SSL_TLS, "c.pem", "s.pem", "s.key", false, true) ==
-            CL_RETVAL_OK && ssl_setup != nullptr && ssl_setup->ssl_client_cert_file == "c.pem" &&
-            ssl_setup->ssl_server_cert_file == "s.pem" && ssl_setup->ssl_server_key_file == "s.key" &&
-            ssl_setup->needs_client_cert);
-      cl_ssl_setup_t *ssl_kept = ssl_setup;
-      CHECK(72, "creating into a set pointer is refused and leaves it",
-            cl_com_create_ssl_setup(&ssl_setup, CL_SSL_PEM_FILE, CL_SSL_TLS, "c.pem", "", "", false, true) ==
-            CL_RETVAL_PARAMS && ssl_setup == ssl_kept);
-      CHECK(73, "it is freed and the pointer reset",
-            cl_com_free_ssl_setup(&ssl_setup) == CL_RETVAL_OK && ssl_setup == nullptr);
+            ocs::comm::SslSetup::create(&ssl_setup, CL_SSL_PEM_FILE, CL_SSL_TLS, "c.pem", "s.pem", "s.key", false,
+                                        true) == CL_RETVAL_OK && ssl_setup != nullptr &&
+            ssl_setup->ssl_client_cert_file == "c.pem" && ssl_setup->ssl_server_cert_file == "s.pem" &&
+            ssl_setup->ssl_server_key_file == "s.key" && ssl_setup->needs_client_cert);
+      const ocs::comm::SslSetup *ssl_kept = ssl_setup.get();
+      CHECK(72, "creating into a set pointer or without a target is refused and leaves it",
+            ocs::comm::SslSetup::create(&ssl_setup, CL_SSL_PEM_FILE, CL_SSL_TLS, "c.pem", "", "", false, true) ==
+            CL_RETVAL_PARAMS && ssl_setup.get() == ssl_kept &&
+            ocs::comm::SslSetup::create(nullptr, CL_SSL_PEM_FILE, CL_SSL_TLS, "c.pem", "", "", false, true) ==
+            CL_RETVAL_PARAMS);
 #endif
    }
 
@@ -636,13 +633,18 @@ main(int argc, char *argv[]) {
                         "the first is refused, the second created without a client context", {}, {30, 31, 32, 33},
                         ocs_test_in_commlib(CL_NO_THREAD, [](cl_thread_mode_t) { test_tls_missing_client_cert(); })});
 #endif
+   // the SSL setup checks need OpenSSL, the setup is released by its owner and has no free function to check
+   std::vector<int> create_free_checks{40, 41, 42, 43, 44, 50, 51, 52, 53, 60, 61, 62, 63};
+#if defined(OCS_WITH_OPENSSL)
+   create_free_checks.insert(create_free_checks.end(), {71, 72});
+#endif
    scenarios.push_back({"HANDLE-05", "create and free codes (CS-3262)",
                         "the create and free functions of connections, debug client setups, thread conditions and "
                         "SSL setups keep their return codes",
                         {"create, create again and close a connection", "the same for a debug client setup",
-                         "the same for a thread condition", "free no SSL setup, create, create again and free one"},
+                         "the same for a thread condition", "create an SSL setup, create into it again"},
                         "every code and initial state is as before", {},
-                        {40, 41, 42, 43, 44, 50, 51, 52, 53, 60, 61, 62, 63, 70, 71, 72, 73},
+                        create_free_checks,
                         ocs_test_in_commlib(CL_NO_THREAD, [](cl_thread_mode_t) { test_create_free_codes(); })});
    scenarios.push_back({"HANDLE-06", "handle creation errors and unread messages (CS-3262)",
                         "a failed handle creation releases what it made and lists nothing; a shutdown with an unread "

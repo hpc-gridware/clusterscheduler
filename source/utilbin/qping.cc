@@ -1268,21 +1268,21 @@ int main(int argc, char *argv[]) {
             exit(EXIT_FAILURE);
          }
          // pass the client certificate of the component to connect to (identified by hostname)
-         cl_ssl_setup_t *sec_ssl_setup_config = nullptr;
+         ocs::comm::SslSetup::Ptr sec_ssl_setup_config;
          std::string client_cert_path;
          ocs::uti::OpenSSL::build_cert_path(client_cert_path, nullptr, resolved_comp_host, comp_name);
-         int cl_ret = cl_com_create_ssl_setup(&sec_ssl_setup_config,
-                                          CL_SSL_PEM_FILE,
-                                          CL_SSL_TLS,
-                                          client_cert_path.c_str(),
-                                          "",
-                                          "");
+         int cl_ret = ocs::comm::SslSetup::create(&sec_ssl_setup_config,
+                                                  CL_SSL_PEM_FILE,
+                                                  CL_SSL_TLS,
+                                                  client_cert_path.c_str(),
+                                                  "",
+                                                  "");
          if (cl_ret != CL_RETVAL_OK) {
             fprintf(stderr, "cannot create ssl setup");
             exit(EXIT_FAILURE);
          }
-         cl_ret = cl_com_specify_ssl_configuration(sec_ssl_setup_config);
-         cl_com_free_ssl_setup(&sec_ssl_setup_config);
+         cl_ret = cl_com_specify_ssl_configuration(sec_ssl_setup_config.get());
+         sec_ssl_setup_config.reset();
          if (cl_ret != CL_RETVAL_OK) {
             fprintf(stderr,"cannot set ssl configuration: %s\n", cl_get_error_text(cl_ret));
             exit(EXIT_FAILURE);

@@ -270,7 +270,14 @@ static pthread_mutex_t cl_com_tag_name_mutex = PTHREAD_MUTEX_INITIALIZER;
 static cl_tag_name_func_t cl_com_tag_name_func = nullptr;
 
 static pthread_mutex_t cl_com_ssl_setup_mutex = PTHREAD_MUTEX_INITIALIZER;
-static cl_ssl_setup_t *cl_com_ssl_setup_config = nullptr;
+/// The SSL setup of the process; never destroyed, so that a commlib thread still reading it while the process
+/// exits does not find it freed (as before it became a Ptr, cf. CS-3468)
+static ocs::comm::SslSetup::Ptr &cl_com_ssl_setup_config = *new ocs::comm::SslSetup::Ptr();
+
+/// Set by cl_com_ignore_timeouts() from signal handlers and other threads, read by the commlib threads
+/// (CS-3761): a lock-free atomic is both async-signal-safe and free of data races.
+static std::atomic<bool> cl_ingore_timeout{false};
+static_assert(std::atomic<bool>::is_always_lock_free, "the ignore-timeouts flag is written from signal handlers");
 
 
 /* this is the offical commlib boolean parameter setup
@@ -1254,22 +1261,51 @@ const char *cl_commlib_get_address_from_hostname() {
    return format.empty() ? nullptr : format.c_str();
 }
 
+/** @brief Make every pending operation give up at once
+ *
+ * Safe to call from a signal handler, which is the point: it is how a process
+ * being shut down stops waiting on peers that will never answer.
+ *
+ * @param flag true to abort, false to resume normal timeout handling
+ *
+ * @note Has no DENTER on purpose: it is called from signal handlers, and the trace output is not
+ *       async-signal-safe (CS-3586).
+ */
+void cl_com_ignore_timeouts(bool flag) {
+   /*
+    * ATTENTION: This function must be signal handler save!!!
+    * DO NOT call functions which call lock functions !!!
+    */
+   cl_ingore_timeout.store(flag);
+}
+
+/** @brief Is the abort flag set?
+ * @return what #cl_com_ignore_timeouts was last given
+ */
+bool cl_com_get_ignore_timeouts_flag() {
+   const bool ignore = cl_ingore_timeout.load();
+   if (ignore) {
+      DPRINTF_LAYER(COMMD_LAYER, "ignoring all communication timeouts");
+   }
+   return ignore;
+}
+
 /** @brief Install the process wide SSL configuration
  * @param new_config the certificates and keys
  * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
  */
-int cl_com_specify_ssl_configuration(cl_ssl_setup_t *new_config) {
+int cl_com_specify_ssl_configuration(const ocs::comm::SslSetup *new_config) {
    DENTER(COMMD_LAYER);
    int ret_val = CL_RETVAL_OK;
 
    ocs::uti::ScopedMutex ssl_setup_lock("cl_com_ssl_setup_mutex", &cl_com_ssl_setup_mutex);
    if (cl_com_ssl_setup_config != nullptr) {
       DPRINTF_LAYER(COMMD_LAYER, "resetting ssl setup configuration");
-      cl_com_free_ssl_setup(&cl_com_ssl_setup_config);
+      cl_com_ssl_setup_config.reset();
    } else {
       DPRINTF_LAYER(COMMD_LAYER, "setting ssl setup configuration");
    }
-   ret_val = cl_com_dup_ssl_setup(&cl_com_ssl_setup_config, new_config);
+   ret_val = ocs::comm::SslSetup::copy(&cl_com_ssl_setup_config, new_config);
    if (ret_val != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "Cannot set ssl setup configuration! Reason: %s", cl_get_error_text(ret_val));
    }
@@ -1287,7 +1323,7 @@ int cl_com_specify_ssl_configuration(cl_ssl_setup_t *new_config) {
  * @param new_config the new certificates and keys
  * @return #CL_RETVAL_OK on success, #CL_RETVAL_PARAMS if no SSL configuration exists yet
  */
-int cl_com_update_ssl_configuration(cl_ssl_setup_t *new_config) {
+int cl_com_update_ssl_configuration(const ocs::comm::SslSetup *new_config) {
    DENTER(COMMD_LAYER);
    int ret_val = CL_RETVAL_OK;
 
@@ -1476,7 +1512,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          }
 #if defined(OCS_WITH_OPENSSL)
          std::string error;
-         // the process wide setup is a copy made by cl_com_dup_ssl_setup(), so every name is set
+         // the process wide setup is a copy made by ocs::comm::SslSetup::copy(), so every name is set
          std::string cert_path{cl_com_ssl_setup_config->ssl_server_cert_file.value_or("")};
          std::string key_path{cl_com_ssl_setup_config->ssl_server_key_file.value_or("")};
          std::string client_cert_path{cl_com_ssl_setup_config->ssl_client_cert_file.value_or("")};
@@ -4571,6 +4607,21 @@ static int cl_commlib_handle_debug_clients(cl_com_handle_t *handle) {
       }
    }
    return CL_RETVAL_OK;
+}
+
+/** @brief Release a statistics block
+ * @param statistic the block, set to nullptr
+ * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
+ */
+int cl_com_free_handle_statistic(cl_com_handle_statistic_t **statistic) {
+
+   if (statistic == nullptr || *statistic == nullptr) {
+      return CL_RETVAL_PARAMS;
+   }
+
+   ocs::uti::destroy(*statistic);
+   return CL_RETVAL_OK;
+
 }
 
 /** @brief The handle's current counters
