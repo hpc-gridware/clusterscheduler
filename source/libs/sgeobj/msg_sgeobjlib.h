@@ -469,6 +469,6 @@
 #define MSG_VAR_NAME_INVALID_S                 _MESSAGE(64617, _("the variable name " SFQ " contains a line break or \"=\", which is not allowed in a variable name"))
 #define MSG_MAIL_RECIPIENT_EMPTY               _MESSAGE(64620, _("a mail recipient must contain a user name"))
 #define MSG_MAIL_RECIPIENT_LEADINGDASH_S       _MESSAGE(64621, _("the mail recipient " SFQ " must not start with a \"-\", it would be read as an option by the mailer"))
-#define MSG_MAIL_RECIPIENT_INVALIDCHAR_S       _MESSAGE(64622, _("the mail recipient " SFQ " may contain only letters, digits and the characters \".\", \"-\", \"_\", \"+\", \"%\" and \"@\""))
+#define MSG_MAIL_RECIPIENT_INVALIDCHAR_S       _MESSAGE(64622, _("the mail recipient " SFQ " may contain only letters, digits and the characters \".\", \"-\", \"_\", \"+\", \"%%\" and \"@\""))
 
 // clang-format on

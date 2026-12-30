@@ -72,6 +72,9 @@
 #include "msg_common.h"
 #include "msg_daemons_common.h"
 
+// not declared by <unistd.h> on every platform (FreeBSD), CS-3803
+extern char **environ;
+
 #if defined(SOLARIS)
 #   include "uti/sge_smf.h"
 #endif
