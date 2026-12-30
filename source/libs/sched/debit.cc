@@ -392,7 +392,14 @@ int debit_host_consumable(const ocs::tom::ConstElement<ocs::tom::JB> jep,
    mods += rc_debit_consumable<ocs::tom::EH, EH_consumable_config_list, EH_resource_utilization>(
       jep, pe, hep, centry_list, slots, hep.get<EH_name>(), is_master_task, do_per_host_booking, just_check);
    if (jep != nullptr && jatep != nullptr) {
-      mods += ja_task_debit_host_rsmaps(granted_resources_list, hep, slots, just_check);
+      // The granted resource list holds the RSMAP ids of a host once, for all slots of the job on
+      // the host (on the global host: for the whole job). The callers walk the granted destination
+      // identifier list, which can have several entries per host, so the ids are booked like the
+      // amount of a per host consumable: only for the first entry of the host. A check
+      // (just_check) is done by its caller once per host, with all slots of the host.
+      if (do_per_host_booking || just_check != nullptr) {
+         mods += ja_task_debit_host_rsmaps(granted_resources_list, hep, slots, just_check);
+      }
       mods += ja_task_debit_host_bindings(granted_resources_list, hep, slots, just_check);
    }
    DRETURN(mods);

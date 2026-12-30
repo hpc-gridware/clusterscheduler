@@ -743,6 +743,7 @@ bool host_merge(const ocs::tom::Element<ocs::tom::EH> host, const ocs::tom::Cons
  */
 int host_debit_rsmap(const ocs::tom::Element<ocs::tom::EH> host, const char *ce_name,
                      const ocs::tom::ConstElement<ocs::tom::RESL> resl, const int slots, bool *just_check) {
+   DENTER(TOP_LAYER);
    int mods = 0;
 
    const auto resource_utilization = host.get<EH_resource_utilization>();
@@ -756,7 +757,7 @@ int host_debit_rsmap(const ocs::tom::Element<ocs::tom::EH> host, const char *ce_
       // without a utilization entry yet counts as unused (CS-3124)
       // only when slots > 0? It is never called with slots < 0 and just_check
       if (!resource) {
-         return mods;
+         DRETURN(mods);
       }
       const auto utilized_id = resource.find_first_in<RUE_utilized_now_resource_map_list, RESL_value>(id);
       const uint32_t utilized_amount = utilized_id ? utilized_id.get<RESL_amount>() : 0;
@@ -770,7 +771,7 @@ int host_debit_rsmap(const ocs::tom::Element<ocs::tom::EH> host, const char *ce_
          *just_check = false;
       }
       mods++;
-      return mods;
+      DRETURN(mods);
    }
 
    auto utilized_id = resource.find_first_in_rw<RUE_utilized_now_resource_map_list, RESL_value>(id);
@@ -779,8 +780,16 @@ int host_debit_rsmap(const ocs::tom::Element<ocs::tom::EH> host, const char *ce_
    }
    if (utilized_id) {
       if (slots < 0) {
-         // undebit
-         utilized_id.add<RESL_amount>(-amount);
+         // undebit - the amount is unsigned, releasing more than is booked would wrap and
+         // leave the id fully used although no job holds it
+         const uint32_t utilized_amount = utilized_id.get<RESL_amount>();
+         if (amount > utilized_amount) {
+            ERROR(MSG_RSMAP_UNDERFLOW_SSSUU, ce_name, host.get<EH_name>().c_str(), id, amount,
+                  utilized_amount);
+            utilized_id.set<RESL_amount>(0);
+         } else {
+            utilized_id.set<RESL_amount>(utilized_amount - amount);
+         }
       } else {
          // debit
          utilized_id.add<RESL_amount>(amount);
@@ -788,7 +797,7 @@ int host_debit_rsmap(const ocs::tom::Element<ocs::tom::EH> host, const char *ce_
       mods++;
    }
 
-   return mods;
+   DRETURN(mods);
 }
 
 /**

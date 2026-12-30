@@ -416,6 +416,7 @@
 #define MSG_RSMAP_PARAM_SCOPE_WITHOUT_SAME_SS  _MESSAGE(64586, _("RSMAP " SFQ ": parameter " SFQ " needs a same= parameter to widen"))
 #define MSG_RSMAP_PARAM_SCOPE_CONFLICT_SSSS    _MESSAGE(64587, _("RSMAP " SFQ ": parameter " SFQ " is " SFQ " in one request scope and " SFQ " in another"))
 #define MSG_RSMAP_PARAM_DEFINITION_ONLY_SS      _MESSAGE(64618, _("RSMAP " SFQ ": parameter " SFQ " is only valid in the definition of a resource map, not in a request"))
+#define MSG_RSMAP_UNDERFLOW_SSSUU              _MESSAGE(64619, _("RSMAP " SFQ " on host " SFQ ": releasing id " SFQ " " sge_u32 " times, but it is booked only " sge_u32 " times"))
 #define MSG_RSMAP_DEFAULT_HAS_PARAMS_SS        _MESSAGE(64577, _("complex " SFQ ": the default value " SFQ " must be an amount, a resource map default request cannot carry a parameter list"))
 
 // qmaster_params AUTO_ADD_HOSTS
