@@ -66,9 +66,14 @@ inline constexpr bool SKIP_NO_TRANSFER = true;
 /**
  * @brief Copy an object for an event payload
  *
- * The copy every event payload is built with: without hash tables and without the fields marked
- * #MT_NO_TRANSFER (#SKIP_NO_TRANSFER). The typed handles have no clone() with these two choices, so the copy
- * of the list core is taken over; it has the type of the original.
+ * The copy every event payload is built with: hashable and without the fields marked #MT_NO_TRANSFER
+ * (#SKIP_NO_TRANSFER). The typed handles have no clone() without these fields, so the copy of the list core is
+ * taken over; it has the type of the original.
+ *
+ * The copy and all its sub-lists are hashable (CS-3783): one internal subscriber, the scheduler's mirror among
+ * them, takes the payload over instead of a copy (CS-3247), and keyed lookups in its sub-lists, such as the
+ * resolved hosts of a host group, must not become linear searches. The tables are built by the first lookup
+ * only, so a payload that is packed for an external client costs no table.
  *
  * Hot path: no DENTER.
  *
@@ -79,7 +84,7 @@ inline constexpr bool SKIP_NO_TRANSFER = true;
 template <ocs::tom::ObjectType T>
 ocs::tom::ElementPtr<T>
 ocs_event_payload_clone(const ocs::tom::ConstElement<T> element) {
-   return ocs::tom::ElementPtr<T>::from_typed(ocs::tom::copy_elem(element.raw(), false, SKIP_NO_TRANSFER));
+   return ocs::tom::ElementPtr<T>::from_typed(ocs::tom::copy_elem(element.raw(), true, SKIP_NO_TRANSFER));
 }
 
 /**

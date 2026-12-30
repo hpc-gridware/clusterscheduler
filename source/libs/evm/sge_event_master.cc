@@ -3275,8 +3275,8 @@ static void total_update_event(const ocs::tom::Element<ocs::tom::EV> event_clien
             const auto master_list = ocs::DataStore::master_list<E::value>();
             if (master_list) {
                // the typed handles have no clone() without the MT_NO_TRANSFER fields, see
-               // ocs_event_payload_clone(); the copy keeps the name of the master list
-               payload = ocs::tom::RawListPtr(ocs::tom::copy_list(nullptr, master_list, false, SKIP_NO_TRANSFER));
+               // ocs_event_payload_clone(); the copy keeps the name of the master list and is hashable as that one is
+               payload = ocs::tom::RawListPtr(ocs::tom::copy_list(nullptr, master_list, true, SKIP_NO_TRANSFER));
             }
          });
          if (!dispatched) {
