@@ -526,6 +526,7 @@ host_merge(lListElem *host, const lListElem *global_host) {
  */
 int
 host_debit_rsmap(lListElem *host, const char *ce_name, const lListElem *resl, int slots, bool *just_check) {
+   DENTER(TOP_LAYER);
    int mods = 0;
 
    lList *resource_utilization = lGetListRW(host, EH_resource_utilization);
@@ -553,8 +554,16 @@ host_debit_rsmap(lListElem *host, const char *ce_name, const lListElem *resl, in
          }
       } else {
          if (slots < 0) {
-            // undebit
-            lAddUlong(utilized_id, RESL_amount, -amount);
+            // undebit - the amount is unsigned, releasing more than is booked would wrap and
+            // leave the id fully used although no job holds it
+            u_long32 utilized_amount = lGetUlong(utilized_id, RESL_amount);
+            if (amount > utilized_amount) {
+               ERROR(MSG_RSMAP_UNDERFLOW_SSSUU, ce_name, lGetHost(host, EH_name), id, amount,
+                     utilized_amount);
+               lSetUlong(utilized_id, RESL_amount, 0);
+            } else {
+               lSetUlong(utilized_id, RESL_amount, utilized_amount - amount);
+            }
          } else {
             // debit
             lAddUlong(utilized_id, RESL_amount, amount);
@@ -563,7 +572,7 @@ host_debit_rsmap(lListElem *host, const char *ce_name, const lListElem *resl, in
       mods++;
    }
 
-   return mods;
+   DRETURN(mods);
 }
 
 int
