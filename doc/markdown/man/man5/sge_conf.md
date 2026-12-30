@@ -473,6 +473,12 @@ administrator(s) to whom internally-generated problem reports are sent. The mail
 depends on your electronic mail system and how it is configured; consult your system's configuration guide for 
 more information.
 
+Each mail address is checked when the configuration is changed. The user part and the optional host
+part of an address may contain only letters, digits and the characters ".", "-", "_", "+", "%" and
+"@", and must not begin with a "-". A configuration that contains an address with any other
+character is rejected, so that an address cannot be interpreted by the *mailer* as an option, a pipe
+to a command, or a file name.
+
 Changing *administrator_mail* takes immediate effect. The default for *administrator_mail* is an empty mail list.
 
 This value is a global configuration parameter only. It cannot be overwritten by the execution host local configuration.

@@ -104,6 +104,12 @@ the `-M` option described below. The option arguments have the following meaning
 ## -M *user*\[@*host*\],...  
 Defines or redefines the list of users to which the qmaster sends mail.
 
+Each recipient is checked when the advance reservation is submitted or modified. The *user* part
+and the optional *host* part may contain only letters, digits and the characters ".", "-", "_",
+"+", "%" and "@", and must not begin with a "-". A recipient that contains any other character is
+rejected, so that it cannot be interpreted by the mail delivery agent (see *mailer* in
+xxqs_name_sxx_conf(5)) as an option, a pipe to a command, or a file name.
+
 ## -masterq *wc_queue_list*
 Only meaningful for a parallel AR request together with the `-pe` option. This option is used to reserve the 
 proper queues to match this request if it would be requested by a `qsub`. A more detailed description of

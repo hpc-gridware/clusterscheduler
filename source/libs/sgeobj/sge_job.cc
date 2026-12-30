@@ -2523,34 +2523,21 @@ ocs_job_verify_args(const ocs::tom::ConstList<ocs::tom::ST> args, ocs::tom::List
 /**
  * @brief Verify the mail recipients of a job
  *
- * sge_execd writes the mail list as one line into the config file of sge_shepherd, a recipient with a line
- * break would add entries of its own there, e.g. a job_owner (CS-3489). Such a recipient is rejected.
+ * Each recipient is handed to the mailer as a command line argument and sge_execd writes the mail
+ * list as one line into the config file of sge_shepherd. A recipient is restricted to a safe set of
+ * characters so it cannot be read as an option, a pipe or a file by the mailer, and cannot inject a
+ * line into the shepherd config file (CS-3489, CS-3731). See ocs_mailrec_verify_recipient().
  *
  * @param mail_list the mail recipients (MR, JB_mail_list), may be an empty handle
  * @param answer_list answer list to pass back the error message
- * @return true if no recipient contains a line break, false with the error in @p answer_list otherwise
+ * @return true if all recipients are acceptable, false with the error in @p answer_list otherwise
  *
  * @note MT-NOTE: ocs_job_verify_mail_list() is MT safe
  */
 bool
 ocs_job_verify_mail_list(const ocs::tom::ConstList<ocs::tom::MR> mail_list,
                          ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
-   for (const auto mail : mail_list) {
-      const char *user = mail.get<MR_user>();
-      const char *host = mail.get<MR_host>();
-      if ((user != nullptr && strpbrk(user, "\n\r") != nullptr) ||
-          (host != nullptr && strpbrk(host, "\n\r") != nullptr)) {
-         std::string recipient = user != nullptr ? user : "";
-         if (host != nullptr) {
-            recipient.append("@").append(host);
-         }
-         // the line break is shown as "\n", a client prints the first line of a message only
-         answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR, MSG_JOB_MAIL_LINEBREAK_S,
-                                 ocs_env_file_encode_value(recipient.c_str()).c_str());
-         return false;
-      }
-   }
-   return true;
+   return ocs_mailrec_verify_list(mail_list, answer_list);
 }
 
 /**

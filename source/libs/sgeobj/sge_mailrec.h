@@ -51,6 +51,14 @@
 
 [[nodiscard]] std::pair<int, ocs::tom::ListPtr<ocs::tom::MR>> mailrec_parse(const char *mail_str);
 
+bool
+ocs_mailrec_verify_recipient(const char *user, const char *host,
+                             ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
+
+bool
+ocs_mailrec_verify_list(ocs::tom::ConstList<ocs::tom::MR> mail_list,
+                        ocs::tom::ListPtr<ocs::tom::AN> *answer_list);
+
 void ocs_mailrec_merge(ocs::tom::ListPtr<ocs::tom::MR> &list, ocs::tom::ListPtr<ocs::tom::MR> add);
 
 std::string &ocs_mailrec_append(std::string &out, ocs::tom::ConstList<ocs::tom::MR> head);

@@ -63,6 +63,7 @@
 #include "sgeobj/sge_userset.h"
 #include "sgeobj/sge_job.h"
 #include "sgeobj/sge_cqueue.h"
+#include "sgeobj/sge_mailrec.h"
 #include "sgeobj/msg_sgeobjlib.h"
 #include "tom/ocs_Element.h"
 #include "sgeobj/tom/ocs_tom_ARA.h"
@@ -209,7 +210,10 @@ bool ar_validate(const ocs::tom::Element<ocs::tom::AR> ar, ocs::tom::ListPtr<ocs
       }
       /*   AR_mail_options, SGE_ULONG   */
       /*   AR_mail_list, SGE_LIST */
-      
+      if (!ocs_mailrec_verify_list(ar.get<AR_mail_list>(), alpp)) {
+         goto ERROR;
+      }
+
       /*   AR_master_queue_list  -masterq wc_queue_list, SGE_LIST bind master task to queue(s) */
       if (!qref_list_is_valid(ar.get<AR_master_queue_list>(), alpp, master_cqueue_list, master_hgroup_list,
                               master_centry_list)) {

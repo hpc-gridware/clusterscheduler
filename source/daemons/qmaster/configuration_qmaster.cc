@@ -72,6 +72,7 @@
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/msg_sgeobjlib.h"
 #include "sgeobj/sge_host.h"
+#include "sgeobj/sge_mailrec.h"
 #include "sgeobj/sge_userprj.h"
 #include "sgeobj/sge_userset.h"
 #include "sgeobj/sge_path_alias.h"
@@ -1030,6 +1031,19 @@ check_config(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs:
                ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_GOTINVALIDVALUEXASADMINUSER_S, value);
             }
             DRETURN(STATUS_EEXIST);
+         }
+      } else if (!strcmp(name, "administrator_mail")) {
+         /* the recipients are handed to the mailer; reject any the mailer could read as an
+          * option, a pipe to a command or a file name (CS-3731) */
+         if (strcasecmp(value, NONE_STR) != 0) {
+            auto [parse_ret, mail_list] = mailrec_parse(value);
+            if (parse_ret != 0) {
+               ERROR_ANSWER(alpp, STATUS_EEXIST, MSG_CONF_FORMATERRORFORXINYCONFIG_SS, name, conf_name);
+               DRETURN(STATUS_EEXIST);
+            }
+            if (!ocs_mailrec_verify_list(mail_list, alpp)) {
+               DRETURN(STATUS_EEXIST);
+            }
          }
       } else if (config_is_reference_list(name)) {
          // the access lists and projects named exist (also checked in phase 1 of a qconf write)

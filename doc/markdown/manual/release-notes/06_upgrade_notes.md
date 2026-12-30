@@ -1,5 +1,23 @@
 # Upgrade Notes
 
+## Mail Recipients: Mail Addresses Are Validated
+
+The mail recipients of a job (`qsub -M`, `qalter -M`), of an advance reservation (`qrsub -M`), and
+the *administrator_mail* of the global configuration are validated now
+([CS-3731](https://hpc-gridware.atlassian.net/browse/CS-3731)). A mail address consists of a user
+part and an optional host part (`user[@host]`). Both parts may contain only letters, digits and the
+characters `.`, `-`, `_`, `+`, `%` and `@`, and must not begin with a `-`.
+
+A job or advance reservation whose `-M` list contains an address with any other character is
+rejected when it is submitted and when it is altered. A global configuration whose
+*administrator_mail* contains such an address is rejected when the configuration is changed. Mail
+addresses of the usual form, e.g. `jane.doe@example.com`, are unaffected; an address that was
+accepted before but does not satisfy these rules has to be changed.
+
+This closes a path by which a crafted mail address could be interpreted by the mail delivery agent
+(the *mailer*, see xxqs_name_sxx_conf(5)) as a command line option, a pipe to a command, or a file
+name, and thereby run a command on the host that sends the mail.
+
 ## Limits of Parallel Jobs
 
 The resource limits of a queue, e.g. *h_cpu*, *h_vmem* or *h_rss*, are limits per slot. For a

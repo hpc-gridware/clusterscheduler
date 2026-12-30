@@ -38,6 +38,7 @@
  * @see sge_mailrec.h
  */
 
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -56,6 +57,7 @@
 #include "get_path.h"
 
 #include "msg_common.h"
+#include "msg_sgeobjlib.h"
 
 /**
  * @brief Whether a list of mail recipients holds an address
@@ -153,6 +155,88 @@ std::pair<int, ocs::tom::ListPtr<ocs::tom::MR>> mailrec_parse(const char *mail_s
    ocs::tom::ListPtr<ocs::tom::MR> list;
    const int ret = mailrec_parse_into(list, mail_str);
    DRETURN(std::make_pair(ret, std::move(list)));
+}
+
+/** @brief Verify that one mail recipient is safe to hand to the mailer
+ *
+ * A recipient (user and, optionally, host) is passed to the mailer (e.g. /bin/mail) as a plain
+ * command line argument. It is restricted to a safe set of characters so that it cannot be read by
+ * the mailer as an option ("-..."), a pipe to a command ("|cmd"), or a file to write ("/path"), and
+ * so that it cannot inject a line into the config file of sge_shepherd (CS-3489, CS-3731).
+ *
+ * @param user the user part of the recipient (MR_user), must not be nullptr or empty
+ * @param host the host part of the recipient (MR_host), may be nullptr
+ * @param answer_list answer list to pass back the error message
+ * @return true if the recipient is acceptable, false with the error in @p answer_list otherwise
+ *
+ * @note MT-NOTE: ocs_mailrec_verify_recipient() is MT safe
+ */
+bool
+ocs_mailrec_verify_recipient(const char *user, const char *host,
+                             ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+   static const char allowed_chars[] =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-_+%@";
+
+   DENTER(TOP_LAYER);
+
+   if (user == nullptr || user[0] == '\0') {
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                              MSG_MAIL_RECIPIENT_EMPTY);
+      DRETURN(false);
+   }
+
+   // build the recipient as the mailer would see it, for the error messages
+   std::string recipient = user;
+   if (host != nullptr) {
+      recipient.append("@").append(host);
+   }
+
+   // a line break would add entries of its own to the config file of sge_shepherd (CS-3489)
+   if (strpbrk(user, "\n\r") != nullptr || (host != nullptr && strpbrk(host, "\n\r") != nullptr)) {
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                              MSG_JOB_MAIL_LINEBREAK_S,
+                              ocs_env_file_encode_value(recipient.c_str()).c_str());
+      DRETURN(false);
+   }
+
+   // a recipient that starts with a "-" would be read as an option by the mailer (CS-3731)
+   if (user[0] == '-') {
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                              MSG_MAIL_RECIPIENT_LEADINGDASH_S, recipient.c_str());
+      DRETURN(false);
+   }
+
+   // every character of user and host must be in the allow-list; this also rejects "|cmd", "/path",
+   // shell metacharacters and white space (CS-3731)
+   if (user[strspn(user, allowed_chars)] != '\0' ||
+       (host != nullptr && host[strspn(host, allowed_chars)] != '\0')) {
+      answer_list_add_sprintf(answer_list, STATUS_ESYNTAX, ANSWER_QUALITY_ERROR,
+                              MSG_MAIL_RECIPIENT_INVALIDCHAR_S,
+                              ocs_env_file_encode_value(recipient.c_str()).c_str());
+      DRETURN(false);
+   }
+
+   DRETURN(true);
+}
+
+/** @brief Verify that every recipient in a mail list is safe to hand to the mailer
+ *
+ * @param mail_list the mail recipients (MR, JB_mail_list or AR_mail_list), may be an empty handle
+ * @param answer_list answer list to pass back the error message
+ * @return true if all recipients are acceptable, false with the error in @p answer_list otherwise
+ *
+ * @note MT-NOTE: ocs_mailrec_verify_list() is MT safe
+ */
+bool
+ocs_mailrec_verify_list(const ocs::tom::ConstList<ocs::tom::MR> mail_list,
+                        ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
+   DENTER(TOP_LAYER);
+   for (const auto mail : mail_list) {
+      if (!ocs_mailrec_verify_recipient(mail.get<MR_user>(), mail.get<MR_host>(), answer_list)) {
+         DRETURN(false);
+      }
+   }
+   DRETURN(true);
 }
 
 /**

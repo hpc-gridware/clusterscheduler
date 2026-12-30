@@ -54,9 +54,11 @@
 #include "uti/sge_stdlib.h"
 #include "uti/ocs_strerror.h"
 
+#include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_conf.h"
 #include "sgeobj/sge_job.h"
 #include "sgeobj/sge_mailrec.h"
+#include "sgeobj/tom/ocs_tom_AN.h"
 #include "sgeobj/tom/ocs_tom_MR.h"
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
@@ -114,6 +116,15 @@ void mail_to_users([[maybe_unused]] const uint32_t progid, const ocs::tom::Const
             INFO(MSG_MAIL_MAILUSER_SSSS, mail_type, user, mailer, subj ? subj : MSG_MAIL_NOSUBJ);
          } else {
             INFO(MSG_MAIL_MAILUSERHOST_SSSSS, mail_type, user, host, mailer, subj ? subj : MSG_MAIL_NOSUBJ);
+         }
+         // verify the recipient again before handing it to the mailer, so a recipient that reached
+         // the daemon by other means than submit/alter cannot be read as an option, a pipe or a
+         // file by the mailer (CS-3731)
+         ocs::tom::ListPtr<ocs::tom::AN> verify_answer;
+         if (!ocs_mailrec_verify_recipient(user, host, &verify_answer)) {
+            ERROR(SFNMAX, (!verify_answer || verify_answer->empty())
+                          ? MSG_MAIL_EMPTYUSERHOST : verify_answer->front().get<AN_text>());
+            continue;
          }
          sge_send_mail(mailer, mailer_has_subj_line, user, host, subj, buf);
       }
@@ -384,10 +395,12 @@ sge_send_mail(const char *mailer, const int mailer_has_subj_line, const char *us
 
       close(pipefds[1]);
 
+      // "--" stops the mailer from reading a recipient that starts with "-" as an option (CS-3731);
+      // the recipient is also validated against a safe character set before it reaches this point
       if (mailer_has_subj_line) {
-         execl(mailer, "mail", "-s", subj, user_str.c_str(), nullptr);
+         execl(mailer, "mail", "-s", subj, "--", user_str.c_str(), nullptr);
       } else {
-         execl(mailer, "mail", user_str.c_str(), nullptr);
+         execl(mailer, "mail", "--", user_str.c_str(), nullptr);
       }
       ocs_mail_child_fail(status_fds[1], OCS_MAIL_CHILD_NOEXEC, errno);
    }
