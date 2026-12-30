@@ -33,6 +33,9 @@
  *   - a process the mailer started must be killed with the mailer after the timeout (CS-3346), but not
  *     one a mailer that finished in time left in the background.
  *
+ * The arguments of the mailer are compared as a whole: the subject, the "--" which ends the options
+ * (CS-3731), and the recipient. No real mail program is started and no mail is delivered.
+ *
  * The user of the mailer (CS-3734) is tested as well: splitting the configured value in any case,
  * and, only when the test is started by root, that the mailer runs with nothing but the ids of the
  * user, that a hanging one is still killed, and that no mail is sent for an unknown user.
@@ -54,6 +57,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <pwd.h>
 #include <sys/stat.h>
@@ -175,6 +179,41 @@ ocs_test_send_from_thread(const std::string &mailer, const std::string &message)
    });
    sender.join();
    return prepared;
+}
+
+/** @brief Send a mail and return the arguments the mailer got
+ * @param name a name for the files of this mail
+ * @param has_subject whether the mailer takes a subject
+ * @param user the user part of the recipient
+ * @param host the host part of the recipient, or nullptr
+ * @param subject the subject
+ * @return the arguments, each as "<argument>" and a newline, empty if the mailer did not run
+ */
+static std::string
+ocs_test_get_arguments(const std::string &name, const int has_subject, const char *user,
+                       const char *host, const char *subject) {
+   const std::string script = test_dir + "/mailer_" + name;
+   const std::string args = test_dir + "/args_" + name;
+   if (!ocs_test_write_file(script,
+         "#!/bin/sh\n"
+         "cat > /dev/null\n"
+         "for a in \"$@\"; do printf '<%s>\\n' \"$a\"; done > " + args + ".tmp\n"
+         "mv " + args + ".tmp " + args + "\n", 0755)) {
+      return "";
+   }
+   std::thread sender([&]() {
+      ocs_mailer mailer;
+      if (ocs_mailer_prepare(script.c_str(), mailer)) {
+         sge_send_mail(mailer, has_subject, user, host, subject, "message of the arguments test");
+      }
+   });
+   sender.join();
+   if (!ocs_test_wait_for_file(args, 10)) {
+      return "";
+   }
+   std::string got = ocs_test_read_file(args);
+   printf("   %s:\n%s", name.c_str(), got.c_str());
+   return got;
 }
 
 /** @brief Read the pids a test mailer wrote: its own and the one of its parent, the intermediate child
@@ -448,7 +487,9 @@ static const char *const ADMIN_USER = "daemon";
  */
 static bool
 ocs_test_get_user(const char *name, uid_t &uid, gid_t &gid, std::string &home) {
-   const struct passwd *pw = getpwnam(name);
+   struct passwd pw_struct{};
+   std::vector<char> buffer(get_pw_buffer_size());
+   const struct passwd *pw = sge_getpwnam_r(name, &pw_struct, buffer.data(), buffer.size());
    if (pw == nullptr) {
       return false;
    }
@@ -626,6 +667,26 @@ test_mailer_unknown_user() {
 }
 
 /**
+ * @brief The mailer gets exactly the subject, the end of the options and the recipient
+ * @return nothing; CHECK records the results
+ */
+static void
+test_mailer_arguments() {
+   printf("\n--- MAIL: the arguments of the mailer ---\n");
+   CHECK(91, "MAIL: subject, -- and a recipient without a host",
+         ocs_test_get_arguments("user", 1, "jane", nullptr, "Job 1 (a job)  Started") ==
+         "<-s>\n<Job 1 (a job)  Started>\n<-->\n<jane>\n");
+   CHECK(92, "MAIL: subject, -- and a recipient with a host",
+         ocs_test_get_arguments("host", 1, "jane.doe", "example.com", "Subject") ==
+         "<-s>\n<Subject>\n<-->\n<jane.doe@example.com>\n");
+   CHECK(93, "MAIL: a mailer without a subject gets -- and the recipient only",
+         ocs_test_get_arguments("no_subject", 0, "jane", nullptr, "Subject") == "<-->\n<jane>\n");
+   CHECK(94, "MAIL: a subject and a recipient like an option stay in their places",
+         ocs_test_get_arguments("option", 1, "-x", nullptr, "-y $HOME `id`") ==
+         "<-s>\n<-y $HOME `id`>\n<-->\n<-x>\n");
+}
+
+/**
  * @brief Module-test entry point; runs the scenarios through the shared frame.
  * @param argc argument count, see ocs_module_test.h for the frame's options
  * @param argv argument vector
@@ -716,6 +777,12 @@ int main(int argc, char *argv[]) {
        {"send a mail through a mailer configured with an unknown user"},
        "as root the mailer is not started, otherwise it is",
        {}, {81, 82}, test_mailer_unknown_user},
+      {"MAIL-10", "the arguments of the mailer (CS-3731, CS-3734)",
+       "the mailer is called with -s, the subject, -- and the recipient, each as one argument",
+       {"send mails through a mailer that records its arguments: with and without a host, without "
+        "a subject, and with a subject and a recipient that look like options"},
+       "the recorded arguments are the expected ones, in this order and with nothing added",
+       {}, {91, 92, 93, 94}, test_mailer_arguments},
    });
 
    std::error_code error;
