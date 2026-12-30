@@ -45,7 +45,7 @@
 #include <unistd.h>
 
 #include "comm/cl_commlib.h"
-#include "comm/cl_communication.h"
+#include "comm/ocs_Message.h"
 #include "comm/ocs_ConnectionList.h"
 #include "uti/ocs_ByteBuffer.h"
 

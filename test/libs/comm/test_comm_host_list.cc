@@ -64,7 +64,7 @@
 #include "uti/sge_stdlib.h"
 
 #include "comm/cl_commlib.h"
-#include "comm/cl_communication.h"
+#include "comm/ocs_CommLimits.h"
 #include "comm/ocs_HostList.h"
 
 #include "ocs_module_test.h"

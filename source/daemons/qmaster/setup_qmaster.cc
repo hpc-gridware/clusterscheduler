@@ -134,7 +134,7 @@
 #include "sgeobj/tom/ocs_tom_HGRP.h"
 #include "sgeobj/tom/ocs_tom_US.h"
 
-#include "comm/cl_communication.h"
+#include "comm/ocs_CommLimits.h"
 #include "comm/commlib.h"
 #include "gdi/ocs_gdi_ClientBase.h"
 

@@ -40,13 +40,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cctype>
+#include <cstddef>
 
 #include <netdb.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <netinet/in.h>
 
-#include "comm/cl_communication.h"
+#include "comm/ocs_CommLimits.h"
 
 /** @brief One entry of the host name cache
  *

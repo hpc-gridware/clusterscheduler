@@ -43,6 +43,8 @@
 #include <utility>
 #include <vector>
 
+#include <pthread.h>
+
 #include "tom/ocs_Types.h"
 
 #include "sgeobj/sge_advance_reservation.h"

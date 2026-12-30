@@ -30,7 +30,6 @@
 #include <sys/time.h>
 
 #include "comm/cl_commlib.h"
-#include "comm/cl_communication.h"
 #include "comm/ocs_EndpointList.h"
 #include "uti/sge_rmon_macros.h"
 

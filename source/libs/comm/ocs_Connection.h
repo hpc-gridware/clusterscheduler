@@ -206,7 +206,7 @@ namespace ocs::comm {
       int stop_listen();
       /** @} */
 
-      /** @name The CM/CRM connect handshake, defined in cl_communication.cc
+      /** @name The CM/CRM connect handshake, defined in ocs_ConnectionHandshake.cc
        * @{ */
       int complete_request(ConnectionList &connection_list, const ConnectionList::Lock &connection_list_lock,
                            long timeout, cl_select_method_t select_mode);

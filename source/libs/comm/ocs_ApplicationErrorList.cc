@@ -26,7 +26,7 @@
 #include <string>
 #include <utility>
 
-#include "comm/cl_communication.h"
+#include "comm/ocs_CommLimits.h"
 #include "comm/ocs_ApplicationErrorList.h"
 
 namespace ocs::comm {

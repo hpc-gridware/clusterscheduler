@@ -42,6 +42,8 @@
  * the run take as long as it takes without holding a lock on the live data.
  */
 
+#include <pthread.h>
+
 #include "evc/sge_event_client.h"
 #include "mir/sge_mirror.h"
 #include "sge_sched_prepare_data.h"

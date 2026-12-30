@@ -26,12 +26,13 @@
 #include <vector>
 
 #include <arpa/inet.h>
+#include <pthread.h>
 
 #include <cinttypes>
 #include "uti/sge_uidgid.h"
 #include "uti/ocs_TaskQueue.h"
 
-#include "comm/cl_communication.h"
+#include "comm/ocs_CommLimits.h"
 
 #include "gdi/ocs_gdi_Task.h"
 #include "sgeobj/sge_answer.h"

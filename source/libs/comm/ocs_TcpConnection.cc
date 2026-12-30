@@ -36,7 +36,6 @@
 #include <unistd.h>
 
 #include "comm/cl_commlib.h"
-#include "comm/cl_communication.h"
 #include "comm/msg_commlib.h"
 #include "comm/ocs_Connection.h"
 #include "comm/ocs_MessageHeader.h"

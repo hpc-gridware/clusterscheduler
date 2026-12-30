@@ -106,7 +106,7 @@
 #include "tom/ocs_List.h"
 
 #include "comm/commlib.h"
-#include "comm/cl_communication.h"
+#include "comm/ocs_CommLimits.h"
 
 #include "sched/sge_job_schedd.h"
 #include "sched/sge_resource_utilization.h"

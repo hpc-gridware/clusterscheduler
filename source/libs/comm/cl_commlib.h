@@ -88,7 +88,14 @@
 
 #include "comm/lists/cl_lists.h"
 #include "comm/cl_data_types.h"
-#include "comm/cl_communication.h"
+#include "comm/ocs_CommLimits.h"
+#include "comm/ocs_Connection.h"
+#include "comm/ocs_ConnectionList.h"
+#include "comm/ocs_Endpoint.h"
+#include "comm/ocs_HostResolve.h"
+#include "comm/ocs_Message.h"
+#include "comm/ocs_XmlTypes.h"
+#include "uti/ocs_ByteBuffer.h"
 #include "comm/ocs_EndpointList.h"
 #include "comm/ocs_SslSetup.h"
 #include "comm/ocs_StatusMessage.h"
@@ -155,6 +162,16 @@ int cl_com_set_synchron_receive_timeout(cl_com_handle_t *handle, int timeout);
 int cl_com_set_wait_for_ccrm_ignored_timeouts(cl_com_handle_t *handle, bool wait);
 bool cl_com_close_handshake_pending(const cl_com_handle_t *handle,
                                     const ocs::comm::Connection *connection);
+
+/* debug client functions */
+int cl_com_create_debug_client_setup(cl_debug_client_setup_t **new_setup,
+                                     cl_debug_client_t dc_mode,
+                                     bool dc_dump_flag,
+                                     int dc_app_log_level);
+
+int cl_com_free_debug_client_setup(cl_debug_client_setup_t **new_setup);
+
+int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle);
 
 int cl_com_set_handle_fds(cl_com_handle_t *handle, std::vector<int> *fds);
 

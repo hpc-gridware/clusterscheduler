@@ -23,7 +23,7 @@
  * @brief The errors the commlib queues for the application, on a std::vector (CS-3262)
  *
  * Unlike the other list classes it lives beside the commlib, not in lists/, because it needs
- * `CL_DEFINE_MESSAGE_DUP_LOG_TIMEOUT` from cl_communication.h.
+ * `CL_DEFINE_MESSAGE_DUP_LOG_TIMEOUT` from ocs_CommLimits.h.
  */
 
 #include <cstddef>

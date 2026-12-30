@@ -40,6 +40,7 @@
 #include <string>
 #include "uti/sge_component.h"
 
+#include "comm/lists/cl_list_types.h"
 #include "tom/ocs_Types.h"
 
 #include "gdi/ocs_gdi_ClientServerBase.h"

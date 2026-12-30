@@ -22,8 +22,8 @@
 set(LIBRARY_NAME comm)
 set(LIBRARY_SOURCES
         cl_commlib.cc
-        cl_communication.cc
         ocs_Connection.cc
+        ocs_ConnectionHandshake.cc
         ocs_HostResolve.cc
         ocs_SslSetup.cc
         ocs_ConnectionPoll.cc
@@ -41,6 +41,7 @@ set(LIBRARY_SOURCES
         ocs_HandleList.cc
         ocs_HostList.cc
         ocs_AppMessageQueue.cc
+        ocs_Message.cc
         ocs_MessageList.cc
         ocs_ConnectionList.cc
         ocs_TcpConnection.cc)

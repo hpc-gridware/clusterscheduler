@@ -156,3 +156,16 @@ int cl_com_free_endpoint(cl_com_endpoint_t **endpoint);
  * @return the key
  */
 std::string cl_create_endpoint_string(const cl_com_endpoint_t &endpoint);
+
+int cl_com_compare_endpoints(const ocs::comm::EndpointKey &endpoint1, const ocs::comm::EndpointKey &endpoint2);
+
+/** @brief Write an endpoint to the log
+ *
+ * @param endpoint the endpoint
+ * @param text prefix for the log line
+ *
+ * @note Defined only when `CL_DO_COMMUNICATION_DEBUG` is on, which it is not
+ *       by default - so this is documented here rather than at the
+ *       definition, which doxygen never reaches.
+ */
+void cl_com_dump_endpoint(cl_com_endpoint_t *endpoint, const char *text);

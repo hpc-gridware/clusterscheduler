@@ -42,7 +42,7 @@
 #define MSG_CL_CRM_ERROR_MESSAGE3_SS                                          _MESSAGE(85002, _("server host resolves rdata host " SFQ " as " SFQ ""))
 #define MSG_CL_CRM_ERROR_MESSAGE4_SSS                                         _MESSAGE(85003, _("client IP " SFN " resolved to host name " SFQ ". This is not identical to clients host name " SFQ ""))
 
-/* the TCP transport: ocs_TcpConnection.cc, ocs_ConnectionPoll.cc, cl_communication.cc */
+/* the TCP transport: ocs_TcpConnection.cc, ocs_ConnectionPoll.cc, ocs_ConnectionHandshake.cc */
 
 #define MSG_CL_TCP_FW_SOCKET_ERROR                                            _MESSAGE(85004, _("call to socket(AF_INET, SOCK_STREAM,0) returned value < 0"))
 #define MSG_CL_TCP_FW_SETSOCKOPT_ERROR                                        _MESSAGE(85005, _("call to setsockopt() failed setting SO_REUSEADDR"))

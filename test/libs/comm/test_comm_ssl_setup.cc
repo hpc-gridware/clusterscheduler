@@ -32,7 +32,6 @@
 #include <cstdio>
 
 #include "comm/cl_commlib.h"
-#include "comm/cl_communication.h"
 
 #include "ocs_module_test.h"
 

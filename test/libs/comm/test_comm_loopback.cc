@@ -55,7 +55,7 @@
 #include <sys/time.h>
 
 #include "comm/cl_commlib.h"
-#include "comm/cl_communication.h"
+#include "comm/ocs_Message.h"
 #include "uti/ocs_ByteBuffer.h"
 #include "uti/ocs_FaultPoint.h"
 #include "uti/sge_rmon_macros.h"

@@ -27,7 +27,7 @@
 #include <string>
 
 #include "basis_types.h"
-#include "comm/cl_communication.h"
+#include "comm/ocs_CommLimits.h"
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/tom/ocs_tom_model.h"
 #include "sgeobj/sge_answer.h"

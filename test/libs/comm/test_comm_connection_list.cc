@@ -43,7 +43,6 @@
 
 #include "comm/lists/cl_errors.h"
 #include "comm/cl_commlib.h"
-#include "comm/cl_communication.h"
 #include "comm/ocs_Endpoint.h"
 #include "comm/ocs_Connection.h"
 #include "comm/ocs_ConnectionList.h"

@@ -43,7 +43,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 
-#include "comm/cl_communication.h" 
+#include "comm/ocs_CommLimits.h"
 
 #include "tom/ocs_Types.h"
 

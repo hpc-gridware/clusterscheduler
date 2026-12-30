@@ -53,7 +53,7 @@
 #include "comm/lists/cl_util.h"
 #include "comm/cl_commlib.h"
 #include "comm/cl_data_types.h"
-#include "comm/cl_communication.h"
+#include "comm/ocs_CommLimits.h"
 #include "comm/ocs_HostAliasList.h"
 #include "comm/ocs_HostList.h"
 #include "comm/ocs_HostResolve.h"

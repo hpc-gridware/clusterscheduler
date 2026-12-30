@@ -92,7 +92,8 @@
 #endif
 
 #include "comm/cl_commlib.h"
-#include "comm/cl_communication.h"
+#include "comm/ocs_CommLimits.h"
+#include "comm/ocs_Message.h"
 #include "comm/msg_commlib.h"
 #include "comm/ocs_AckMessage.h"
 #include "comm/ocs_CloseMessage.h"

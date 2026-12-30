@@ -47,7 +47,7 @@
 #include <sys/socket.h>
 
 #include "comm/cl_commlib.h"
-#include "comm/cl_communication.h"
+#include "comm/ocs_Endpoint.h"
 #include "comm/ocs_EndpointList.h"
 
 #include "ocs_module_test.h"

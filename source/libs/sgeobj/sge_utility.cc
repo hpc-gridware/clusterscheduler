@@ -45,7 +45,7 @@
 #include <cctype>
 #include <cstring>
 
-#include "comm/cl_communication.h"
+#include "comm/ocs_CommLimits.h"
 
 #include "uti/sge_log.h"
 #include "uti/sge_hostname.h"

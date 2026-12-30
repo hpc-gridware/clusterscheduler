@@ -23,7 +23,7 @@
  * @file
  * @brief The debug switch of the commlib connection code
  *
- * One switch for cl_communication.cc, ocs_Connection.cc and ocs_HostResolve.cc.
+ * One switch for ocs_ConnectionHandshake.cc, ocs_Connection.cc, ocs_Endpoint.cc and ocs_HostResolve.cc.
  */
 
 /** @def CL_DO_COMMUNICATION_DEBUG

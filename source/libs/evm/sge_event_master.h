@@ -42,6 +42,8 @@
 #include <cinttypes>
 #include <cstddef>
 
+#include <pthread.h>
+
 #include "sgeobj/sge_event.h"
 #include "sgeobj/sge_daemonize.h"
 #include "sgeobj/tom/ocs_tom_EV.h"

@@ -28,7 +28,10 @@
 #include <string>
 
 #include "comm/lists/cl_errors.h"
+#include "comm/ocs_CommDebug.h"
 #include "comm/ocs_Endpoint.h"
+#include "comm/ocs_HostResolve.h"
+#include "uti/ocs_or_null.h"
 #include "uti/sge_rmon_macros.h"
 
 /** @brief Release an endpoint
@@ -112,3 +115,39 @@ cl_com_endpoint_t *cl_com_create_endpoint(const char *host, const char *name,
    endpoint->hash_id = cl_create_endpoint_string(*endpoint);
    return endpoint;
 }
+
+/** @brief Are these the same endpoint?
+ *
+ * The host names are compared in place with HostResolve::compare(), without a copy.
+ *
+ * @param endpoint1 one endpoint
+ * @param endpoint2 the other
+ * @return 1 when component name, id and host all match, else 0
+ */
+int cl_com_compare_endpoints(const ocs::comm::EndpointKey &endpoint1, const ocs::comm::EndpointKey &endpoint2) {
+   if (endpoint1.comp_id != endpoint2.comp_id || endpoint1.comp_name != endpoint2.comp_name) {
+      return 0;
+   }
+   return ocs::comm::HostResolve::compare(endpoint1.comp_host, endpoint2.comp_host) == CL_RETVAL_OK ? 1 : 0;
+}
+
+#if CL_DO_COMMUNICATION_DEBUG
+/** @brief Write an endpoint as debug messages, only with CL_DO_COMMUNICATION_DEBUG
+ *
+ * @param endpoint the endpoint, may be nullptr
+ * @param text a text written in front
+ */
+void cl_com_dump_endpoint(cl_com_endpoint_t* endpoint, const char* text) {
+   if (endpoint == nullptr) {
+      DPRINTF_LAYER(COMMD_LAYER, "endpoint is nullptr");
+      return;
+   }
+   if (text != nullptr) {
+      DPRINTF_LAYER(COMMD_LAYER, "%s \"%s/%s/%d\"", ocs::uti::or_null(text), endpoint->comp_host.c_str(),
+                    endpoint->comp_name.c_str(), (int)endpoint->comp_id);
+   } else {
+      DPRINTF_LAYER(COMMD_LAYER, " \"%s/%s/%d\"", endpoint->comp_host.c_str(), endpoint->comp_name.c_str(),
+                    (int)endpoint->comp_id);
+   }
+}
+#endif

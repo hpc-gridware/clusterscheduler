@@ -40,7 +40,7 @@
 #include <sys/time.h>
 
 #include "comm/cl_commlib.h"
-#include "comm/cl_communication.h"
+#include "comm/ocs_CommLimits.h"
 #include "comm/msg_commlib.h"
 #include "comm/ocs_ApplicationErrorList.h"
 
