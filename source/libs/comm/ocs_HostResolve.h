@@ -31,6 +31,7 @@
 #include <string_view>
 
 #include <arpa/inet.h>
+#include <netdb.h>   // ::hostent: an undeclared struct hostent in the class would declare ocs::comm::hostent
 
 #include "comm/cl_data_types.h"
 
