@@ -499,7 +499,8 @@ proc add_update_gridware_copyright {filename copyright_var copyright_type commen
 proc file_has_changed {filename} {
    set dir [file dirname $filename]
    set name [file tail $filename]
-   set out [exec git -C $dir diff --numstat -- $name]
+   # compare with HEAD: a change which is already staged counts as well
+   set out [exec git -C $dir diff HEAD --numstat -- $name]
 
    if {$out eq ""} {
        set added 0
@@ -565,7 +566,9 @@ proc get_year_range_from_git {filename} {
    set dir [file dirname $filename]
    set gitfile [file tail $filename]
    set years {}
-   set f [open |[list git -C $dir log --follow --since=2023 --pretty=format:%as -- $gitfile] "r"]
+   # git completes a year without month and day with the current month and day, so give the full date
+   set since "2023-01-01T00:00:00"
+   set f [open |[list git -C $dir log --follow --since=$since --pretty=format:%as -- $gitfile] "r"]
    while {[gets $f line] >= 0} {
       set year [lindex [split [lindex [split $line " "] 0] "-"] 0]
       lappend years $year
