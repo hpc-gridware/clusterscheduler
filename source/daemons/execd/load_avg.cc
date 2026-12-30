@@ -58,7 +58,6 @@
 #include "uti/sge_uidgid.h"
 #include "uti/ocs_Topo.h"
 
-#include "comm/commlib.h"
 
 #include "sgeobj/ocs_DataStore.h"
 #include "sgeobj/sge_host.h"

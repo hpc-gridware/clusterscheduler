@@ -43,7 +43,7 @@
 
 #include "uti/sge_rmon_macros.h"
 
-#include "comm/commlib.h"
+#include "comm/cl_commlib.h"
 
 #include "sig_handlers.h"
 

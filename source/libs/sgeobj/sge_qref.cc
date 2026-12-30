@@ -54,7 +54,7 @@
 #include "uti/sge_string.h"
 #include "uti/sge_stdlib.h"
 
-#include "comm/commlib.h"
+#include "comm/cl_commlib.h"
 
 #include "sgeobj/ocs_parse_util.h"
 #include "sgeobj/sge_answer.h"

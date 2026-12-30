@@ -50,7 +50,6 @@
 
 #include "gdi/ocs_gdi_ClientServerBase.h"
 
-#include "comm/commlib.h"
 
 #include "dispatcher.h"
 #include "sge_load_sensor.h"

@@ -68,7 +68,6 @@
 #endif
 
 
-#include "comm/commlib.h"
 
 #include "uti/ocs_Bits.h"
 #include "uti/ocs_Systemd.h"

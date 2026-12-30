@@ -62,7 +62,7 @@
 
 #include "gdi/ocs_gdi_ClientBase.h"
 
-#include "comm/commlib.h"
+#include "comm/cl_commlib.h"
 
 #include "msg_daemons_common.h"
 

@@ -140,7 +140,7 @@
 #include "sgeobj/tom/ocs_tom_ID.h"
 #include "sgeobj/tom/ocs_tom_JJ.h"
 
-#include "comm/commlib.h"
+#include "comm/cl_commlib.h"
 
 #include "evc/sge_event_client.h"
 

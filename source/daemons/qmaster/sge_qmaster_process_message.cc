@@ -75,7 +75,7 @@
 
 #include "gdi/ocs_gdi_ClientServerBase.h"
 
-#include "comm/commlib.h"
+#include "comm/cl_commlib.h"
 
 #include "spool/sge_spooling.h"
 

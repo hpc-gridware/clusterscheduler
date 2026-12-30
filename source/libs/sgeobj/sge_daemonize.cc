@@ -53,7 +53,6 @@
 #  include <termio.h>
 #endif
 
-#include "comm/commlib.h"
 
 #include "uti/msg_utilib.h"
 #include "uti/sge_log.h"

@@ -77,7 +77,6 @@
 #include "sgeobj/tom/ocs_tom_PET.h"
 #include "sgeobj/tom/ocs_tom_QU.h"
 
-#include "comm/commlib.h"
 
 #include "symbols.h"
 #include "job_report_execd.h"

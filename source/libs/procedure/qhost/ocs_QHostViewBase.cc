@@ -41,7 +41,7 @@
 #include "uti/ocs_FormatText.h"
 #include "uti/ocs_string_format.h"
 
-#include "comm/commlib.h"
+#include "comm/cl_commlib.h"
 
 #include "sgeobj/ocs_PriorityData.h"
 #include "sgeobj/tom/ocs_tom_all.h"

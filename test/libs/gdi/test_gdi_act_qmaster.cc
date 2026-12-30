@@ -30,7 +30,7 @@
 
 #include <unistd.h>
 
-#include "comm/commlib.h"
+#include "comm/cl_commlib.h"
 
 #include "gdi/ocs_gdi_ClientBase.h"
 

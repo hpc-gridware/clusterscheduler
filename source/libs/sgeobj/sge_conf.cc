@@ -86,7 +86,6 @@
 #include "uti/sge_string.h"
 #include "uti/sge_time.h"
 
-#include "comm/commlib.h"
 
 #include "sgeobj/ocs_TopologyString.h"
 #include "sgeobj/msg_sgeobjlib.h"

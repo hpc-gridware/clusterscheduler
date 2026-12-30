@@ -50,7 +50,7 @@
 #  include <termio.h>
 #endif
 
-#include "comm/commlib.h"
+#include "comm/cl_commlib.h"
 
 #include "uti/ocs_Munge.h"
 #include "uti/msg_utilib.h"

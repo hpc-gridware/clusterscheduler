@@ -69,7 +69,7 @@
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_event.h"
 
-#include "comm/commlib.h"
+#include "comm/cl_commlib.h"
 
 #include "gdi/ocs_gdi_Client.h"
 #include "gdi/ocs_gdi_ClientBase.h"

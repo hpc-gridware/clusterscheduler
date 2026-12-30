@@ -58,7 +58,7 @@
 #include "uti/sge.h"
 #include "uti/sge_stdlib.h"
 
-#include "comm/commlib.h"
+#include "comm/cl_commlib.h"
 
 #include "tom/ocs_Types.h"
 

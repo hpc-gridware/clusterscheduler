@@ -43,7 +43,7 @@
 #include <cerrno>
 #include <string>
 
-#include "comm/commlib.h"
+#include "comm/cl_commlib.h"
 
 #include "tom/ocs_Types.h"
 #include "tom/ocs_PackCore.h"

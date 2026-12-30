@@ -60,7 +60,6 @@
 
 #include "gdi/ocs_gdi_Client.h"
 
-#include "comm/commlib.h"
 
 #include "usage.h"
 #include "sge_options.h"

@@ -105,7 +105,7 @@
 #include "sgeobj/tom/ocs_tom_RUE.h"
 #include "tom/ocs_List.h"
 
-#include "comm/commlib.h"
+#include "comm/cl_commlib.h"
 #include "comm/ocs_CommLimits.h"
 
 #include "sched/sge_job_schedd.h"

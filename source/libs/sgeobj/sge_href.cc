@@ -51,7 +51,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_string.h"
 
-#include "comm/commlib.h"
+#include "comm/cl_commlib.h"
 
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_str.h"

@@ -85,7 +85,7 @@
 
 #include "gdi/ocs_gdi_ClientBase.h"
 
-#include "comm/commlib.h"
+#include "comm/cl_commlib.h"
 
 #include "sig_handlers.h"
 #include "qmaster_heartbeat.h"

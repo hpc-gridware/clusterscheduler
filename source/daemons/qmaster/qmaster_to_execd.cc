@@ -44,7 +44,7 @@
 #include "tom/ocs_Element.h"
 #include "sgeobj/tom/ocs_tom_EH.h"
 
-#include "comm/commlib.h"
+#include "comm/cl_commlib.h"
 
 #include "gdi/ocs_gdi_ClientServerBase.h"
 

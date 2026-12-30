@@ -32,7 +32,7 @@
 #include <string>
 #include <utility>
 
-#include "comm/commlib.h"
+#include "comm/cl_commlib.h"
 
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/ocs_DataStore.h"

@@ -53,7 +53,7 @@
 #include "gdi/ocs_gdi_ClientBase.h"
 #include "gdi/ocs_gdi_ClientExecd.h"
 
-#include "comm/commlib.h"
+#include "comm/cl_commlib.h"
 
 #include "job_report_execd.h"
 #include "execd.h"

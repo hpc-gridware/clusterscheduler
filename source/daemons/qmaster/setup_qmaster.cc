@@ -135,7 +135,7 @@
 #include "sgeobj/tom/ocs_tom_US.h"
 
 #include "comm/ocs_CommLimits.h"
-#include "comm/commlib.h"
+#include "comm/cl_commlib.h"
 #include "gdi/ocs_gdi_ClientBase.h"
 
 #include "sched/debit.h"
