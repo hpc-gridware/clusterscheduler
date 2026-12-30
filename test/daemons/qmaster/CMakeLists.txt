@@ -124,7 +124,7 @@ target_include_directories(test_qmaster_job_add_timing PRIVATE "./" "../../../so
 target_link_libraries(test_qmaster_job_add_timing PRIVATE uti ${SGE_LIBS})
 add_test(NAME test_qmaster_job_add_timing COMMAND test_qmaster_job_add_timing)
 
-# The qmaster sources which test_qmaster_calendar and test_qmaster_json_reporting link, compiled once for both
+# The qmaster sources which several tests link, compiled once for all of them
 add_library(test_qmaster_objects OBJECT
         ../../../source/daemons/qmaster/ocs_CategoryQmaster.cc
         ../../../source/daemons/qmaster/ocs_FinishedJob.cc
@@ -231,6 +231,18 @@ target_link_libraries(
         ${SGE_LIBS} ${GPERFTOOLS_PROFILER})
 add_test(NAME test_qmaster_json_reporting COMMAND test_qmaster_json_reporting)
 
+# CS-3765: which queue instances and tasks suspend on subordinate and calendars suspend
+add_executable(test_qmaster_subordinate
+      test_qmaster_subordinate.cc
+      $<TARGET_OBJECTS:test_qmaster_objects>)
+target_include_directories(test_qmaster_subordinate PRIVATE "./" "../../../source/daemons/qmaster")
+# the same libraries in the same order as test_qmaster_calendar, see there
+target_link_libraries(
+        test_qmaster_subordinate
+        PRIVATE daemonscommon ${SPOOLING_LIBS} procedure spoolc_static spool sched mir evc evm sgeobj gdi tom comm commlists uti
+        ${SGE_LIBS} ${GPERFTOOLS_PROFILER})
+add_test(NAME test_qmaster_subordinate COMMAND test_qmaster_subordinate)
+
 # test client of the testsuite check bugs/jira_cs/3135, needs a running cluster, no ctest
 add_executable(test_qmaster_foreign_requests test_qmaster_foreign_requests.cc)
 target_include_directories(test_qmaster_foreign_requests PRIVATE "./")
@@ -252,5 +264,6 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_qmaster_job_add_timing DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_qmaster_rsmap_request_params DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_qmaster_json_reporting DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_qmaster_subordinate DESTINATION testbin/${SGE_ARCH})
 endif ()
 
