@@ -39,6 +39,11 @@
  * service threads, which take the connection list, message and queue locks concurrently with the test thread; the
  * test thread then waits for messages and acknowledgements with the blocking calls and the select timeout of the
  * handles instead of polling. The server listens on a free port, so the test runs next to a cluster.
+ *
+ * LOOPBACK-07 runs with commlib threads only: two application threads send acknowledged messages on one client
+ * handle at once and wait for the acknowledgements, as the former manual program test_multithread_io did against a
+ * fixed host. Its concurrent blocking receives on the client handle are not repeated: the server here sends no
+ * replies.
  */
 
 #include <atomic>
@@ -48,6 +53,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <iterator>
 #include <utility>
 #include <vector>
@@ -616,6 +622,76 @@ test_acknowledged() {
 }
 
 /**
+ * @brief Two application threads send acknowledged messages on one client handle at the same time while the
+ *        server receives
+ *
+ * Each sender sends with CL_MIH_MAT_ACK, a message id and wait_for_ack, as the former manual program
+ * test_multithread_io did: the message goes straight to the connection (not through the send queue of the handle),
+ * and the sender blocks in the acknowledgement wait until the server has taken it. Both senders are in these paths
+ * at once. Message i of sender t has the length 100 + SENDERS * i + t and the seed 300 + t * COUNT + i, so the
+ * receiver can tell from the length alone which sender and which position a message comes from and check its
+ * bytes. The messages of each sender must arrive in the order it sent them; how the senders interleave is not
+ * fixed.
+ *
+ * @return nothing; CHECK records the results
+ */
+static void
+test_concurrent_senders() {
+   constexpr unsigned SENDERS = 2;
+   constexpr unsigned COUNT = 100;
+   std::atomic<unsigned> send_failures{0};
+   std::vector<std::thread> senders;
+   for (unsigned t = 0; t < SENDERS; ++t) {
+      /** @brief Sender t: send COUNT acknowledged messages and wait for each acknowledgement */
+      senders.emplace_back([t, &send_failures]() {
+         for (unsigned i = 0; i < COUNT; ++i) {
+            unsigned long mid = 0;
+            if (cl_commlib_send_message(client, server->local->comp_host.c_str(), "server", SERVER_ID,
+                                        CL_MIH_MAT_ACK, ocs_test_payload(100 + SENDERS * i + t, 300 + t * COUNT + i),
+                                        &mid, 0, TEST_TAG, true) != CL_RETVAL_OK) {
+               ++send_failures;
+            }
+         }
+      });
+   }
+
+   unsigned next[SENDERS] = {};
+   unsigned received = 0;
+   bool intact = true;
+   bool in_order = true;
+   while (received < SENDERS * COUNT) {
+      cl_com_message_t *message = ocs_test_receive();
+      if (message == nullptr) {
+         printf("   only %u of %u messages arrived\n", received, SENDERS * COUNT);
+         break;
+      }
+      ++received;
+      const std::size_t size = message->message_length;
+      const unsigned t = size >= 100 ? static_cast<unsigned>((size - 100) % SENDERS) : 0;
+      const unsigned i = size >= 100 ? static_cast<unsigned>((size - 100) / SENDERS) : COUNT;
+      if (i >= COUNT || !ocs_test_payload_is(message, size, 300 + t * COUNT + i)) {
+         intact = false;
+      } else if (i != next[t]) {
+         in_order = false;
+         printf("   sender %u: message %u arrived where %u was expected\n", t, i, next[t]);
+         next[t] = i + 1;
+      } else {
+         ++next[t];
+      }
+      cl_com_free_message(&message);
+   }
+   for (std::thread &sender : senders) {
+      sender.join();
+   }
+
+   CHECK(60, "two threads sending 100 acknowledged messages each on one handle at once get every one acknowledged",
+         send_failures == 0);
+   CHECK(61, "all 200 messages arrive at the server, each with its own length, tag and bytes",
+         received == SENDERS * COUNT && intact);
+   CHECK(62, "the messages of each sender arrive in the order that sender queued them", in_order);
+}
+
+/**
  * @brief Shut the handles of the test down and clean the commlib up, if it is set up
  *
  * Without threads a handle only moves when it is triggered, and closing a connection blocks until the peer answers
@@ -746,6 +822,18 @@ ocs_test_scenarios(const cl_thread_mode_t mode) {
        "the server afterwards",
        {}, {40, 41, 42, 43}, test_peer_sized_connect},
    };
+   if (mode == CL_RW_THREAD) {
+      // application threads may share a handle only when the commlib runs its own threads, as in qmaster
+      scenarios.push_back(
+         {"LOOPBACK-07", "concurrent senders on one handle",
+          "two application threads sending acknowledged messages on the same client handle at the same time lose "
+          "no message, mix no bytes and keep the order of each sender, while the server receives concurrently",
+          {"start two threads that each send 100 messages of distinct length with CL_MIH_MAT_ACK and wait_for_ack "
+           "on the client handle",
+           "receive at the server while they send", "join the threads"},
+          "every send is acknowledged, all 200 messages arrive exactly, and each sender's messages arrive in order",
+          {}, {60, 61, 62}, test_concurrent_senders});
+   }
    for (ocs::module_test::Scenario &scenario : scenarios) {
       scenario.id += suffix;
       scenario.title += mode_text;
