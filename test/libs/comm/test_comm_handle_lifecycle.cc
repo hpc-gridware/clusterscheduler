@@ -352,19 +352,20 @@ namespace {
    test_create_free_codes() {
       ocs::comm::Connection *connection = nullptr;
       CHECK(40, "creating a connection without a target is refused",
-            cl_com_create_connection(nullptr) == CL_RETVAL_PARAMS);
+            ocs::comm::Connection::create(nullptr) == CL_RETVAL_PARAMS);
       CHECK(41, "a connection is created, disconnected, without a framework and with the default buffer size",
-            cl_com_create_connection(&connection) == CL_RETVAL_OK && connection != nullptr &&
+            ocs::comm::Connection::create(&connection) == CL_RETVAL_OK && connection != nullptr &&
             connection->connection_state == CL_DISCONNECTED && connection->framework_type == CL_CT_UNDEFINED &&
             connection->data_buffer_size == CL_DEFINE_DATA_BUFFER_SIZE && connection->last_send_message_id == 0 &&
             connection->tcp == nullptr);
       ocs::comm::Connection *kept = connection;
       CHECK(42, "creating into a set pointer is refused and leaves it",
-            cl_com_create_connection(&connection) == CL_RETVAL_PARAMS && connection == kept);
+            ocs::comm::Connection::create(&connection) == CL_RETVAL_PARAMS && connection == kept);
       CHECK(43, "closing a connection without a framework reports CL_RETVAL_UNDEFINED_FRAMEWORK and frees it",
-            cl_com_close_connection(&connection) == CL_RETVAL_UNDEFINED_FRAMEWORK && connection == nullptr);
-      CHECK(44, "closing no connection is refused", cl_com_close_connection(&connection) == CL_RETVAL_PARAMS &&
-                                                     cl_com_close_connection(nullptr) == CL_RETVAL_PARAMS);
+            ocs::comm::Connection::destroy(&connection) == CL_RETVAL_UNDEFINED_FRAMEWORK && connection == nullptr);
+      CHECK(44, "closing no connection is refused",
+            ocs::comm::Connection::destroy(&connection) == CL_RETVAL_PARAMS &&
+            ocs::comm::Connection::destroy(nullptr) == CL_RETVAL_PARAMS);
 
       cl_debug_client_setup_t *dc_setup = nullptr;
       CHECK(50, "a debug client setup is created",

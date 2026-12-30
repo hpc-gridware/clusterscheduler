@@ -288,7 +288,9 @@ namespace {
          return;
       }
       int service_fd = -1;
-      cl_com_connection_get_fd(server->service_handler, &service_fd);
+      if (server->service_handler != nullptr) {
+         server->service_handler->get_fd(&service_fd);
+      }
 
       CHECK(21, "a descriptor is registered, and registering it again is accepted",
             cl_com_external_fd_register(client, fds[0], fd_callback, CL_R_SELECT, nullptr) == CL_RETVAL_OK &&

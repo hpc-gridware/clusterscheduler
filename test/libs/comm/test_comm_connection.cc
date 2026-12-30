@@ -426,7 +426,7 @@ namespace {
             view.found = true;
             view.state = cl_com_get_connection_state(connection);
             view.sub_state = cl_com_get_connection_sub_state(connection);
-            if (cl_com_connection_get_fd(connection, &view.fd) != CL_RETVAL_OK) {
+            if (connection->get_fd(&view.fd) != CL_RETVAL_OK) {
                view.fd = -1;
             }
             break;
@@ -445,7 +445,7 @@ namespace {
    ocs_test_view_by_port(cl_com_handle_t *handle, const int port) {
       return ocs_test_view_if(handle, [port](ocs::comm::Connection *connection) {
          int in_port = 0;
-         return cl_com_connection_get_client_socket_in_port(connection, &in_port) == CL_RETVAL_OK && in_port == port;
+         return connection->get_client_socket_in_port(&in_port) == CL_RETVAL_OK && in_port == port;
       });
    }
 
@@ -506,7 +506,7 @@ namespace {
       int fd = -1;
       // direct field access of the handle: the service connection has no getter
       if (handle->service_handler == nullptr ||
-          cl_com_connection_get_fd(handle->service_handler, &fd) != CL_RETVAL_OK) {
+          handle->service_handler->get_fd(&fd) != CL_RETVAL_OK) {
          return -1;
       }
       return fd;

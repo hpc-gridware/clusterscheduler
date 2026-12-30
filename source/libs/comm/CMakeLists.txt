@@ -23,6 +23,7 @@ set(LIBRARY_NAME comm)
 set(LIBRARY_SOURCES
         cl_commlib.cc
         cl_communication.cc
+        ocs_Connection.cc
         ocs_HostResolve.cc
         ocs_SslSetup.cc
         ocs_ConnectionPoll.cc

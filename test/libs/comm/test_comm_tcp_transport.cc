@@ -425,7 +425,7 @@ namespace {
       const ocs::comm::ConnectionList::Lock lock = handle->connection_list->lock();
       for (ocs::comm::Connection *const connection : handle->connection_list->connections(lock)) {
          int fd = -1;
-         if (cl_com_connection_get_fd(connection, &fd) == CL_RETVAL_OK && fd >= 0) {
+         if (connection->get_fd(&fd) == CL_RETVAL_OK && fd >= 0) {
             return fd;
          }
       }
@@ -440,7 +440,7 @@ namespace {
    [[maybe_unused]] int
    ocs_test_socket_of(ocs::comm::Connection *connection) {
       int fd = -1;
-      if (cl_com_connection_get_fd(connection, &fd) != CL_RETVAL_OK) {
+      if (connection == nullptr || connection->get_fd(&fd) != CL_RETVAL_OK) {
          return -1;
       }
       return fd;
@@ -1082,7 +1082,7 @@ test_connect_timeout() {
              cl_get_error_text(third));
    }
    if (connection != nullptr) {
-      cl_com_close_connection(&connection);
+      ocs::comm::Connection::destroy(&connection);
    }
    CHECK(31, "the first open step reports the connect in progress as CL_RETVAL_UNCOMPLETE_WRITE",
          first == CL_RETVAL_UNCOMPLETE_WRITE);
@@ -1104,7 +1104,7 @@ test_connect_timeout() {
       connect_fd = -1;
    }
    if (pending != nullptr) {
-      cl_com_close_connection(&pending);
+      ocs::comm::Connection::destroy(&pending);
    }
    CHECK(35, "current behaviour: a connect in progress whose SO_ERROR reads 0 counts as connected",
          pending_first == CL_RETVAL_UNCOMPLETE_WRITE && pending_second == CL_RETVAL_OK);
@@ -1258,7 +1258,7 @@ test_setup_failure_closes_socket() {
              cl_get_error_text(open_ret), client_before, client_after, reuseaddr_failed.load());
    }
    if (connection != nullptr) {
-      cl_com_close_connection(&connection);
+      ocs::comm::Connection::destroy(&connection);
    }
    CHECK(70, "an open whose SO_REUSEADDR fails returns CL_RETVAL_SETSOCKOPT_ERROR",
          prepared && open_ret == CL_RETVAL_SETSOCKOPT_ERROR && reuseaddr_failed > 0);

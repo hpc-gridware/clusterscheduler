@@ -59,8 +59,7 @@
 #include "comm/ocs_HostResolve.h"
 #include "comm/msg_commlib.h"
 
-// The same switch as CL_DO_COMMUNICATION_DEBUG in cl_communication.cc; turn both on together
-#define CL_DO_COMMUNICATION_DEBUG 0
+#include "comm/ocs_CommDebug.h"
 
 static int cl_com_gethostbyname(const char *hostname, std::optional<cl_com_hostent_t> &hostent, int *system_error);
 

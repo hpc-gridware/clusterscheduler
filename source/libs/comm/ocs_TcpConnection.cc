@@ -90,7 +90,7 @@ namespace ocs::comm {
       }
 
       /* create new connection */
-      if ((ret_val = cl_com_create_connection(connection)) != CL_RETVAL_OK) {
+      if ((ret_val = ocs::comm::Connection::create(connection)) != CL_RETVAL_OK) {
          return ret_val;
       }
 
@@ -101,7 +101,7 @@ namespace ocs::comm {
             break;
          case CL_CT_UNDEFINED: {
             DPRINTF_LAYER(COMMT_LAYER, "unexpected framework: %s", cl_com_get_framework_type(*connection));
-            cl_com_close_connection(connection);
+            ocs::comm::Connection::destroy(connection);
             return CL_RETVAL_WRONG_FRAMEWORK;
          }
       }
@@ -138,7 +138,7 @@ namespace ocs::comm {
          tcp->ssl_connection.reset(ocs::uti::OpenSSL::OpenSSLConnection::create(ssl_context, error));
          if (tcp->ssl_connection == nullptr) {
             DPRINTF_LAYER(COMMT_LAYER, "error creating SSL connection: %s", error.c_str());
-            cl_com_close_connection(connection);
+            ocs::comm::Connection::destroy(connection);
             return CL_RETVAL_MALLOC;
          }
       }
@@ -991,7 +991,7 @@ namespace ocs::comm {
             // setup() closes a connection it had created already, so tmp_connection is nullptr here as a rule;
             // should one be left, it is freed as a whole, its transport has no socket yet
             if (tmp_connection != nullptr) {
-               cl_com_close_connection(&tmp_connection);
+               ocs::comm::Connection::destroy(&tmp_connection);
             }
             ::shutdown(new_sfd, 2);
             ::close(new_sfd);
@@ -1044,11 +1044,11 @@ namespace ocs::comm {
 
             // in case of errors: cleanup and return
             //
-            // cl_com_close_connection() is the complete teardown: it frees the SSL object *before*
+            // Connection::destroy() is the complete teardown: it frees the SSL object *before*
             // closing the socket (see CS-1858) and frees the connection itself, client_host_name with it.
             // So no extra close(new_sfd) belongs here; it would be a double close of the descriptor.
             if (!ssl_ok) {
-               cl_com_close_connection(&tmp_connection);
+               ocs::comm::Connection::destroy(&tmp_connection);
                return CL_RETVAL_SSL_ACCEPT_ERROR;
             }
          }

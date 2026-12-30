@@ -37,7 +37,6 @@
  */
 
 #include <algorithm>
-#include <atomic>
 #include <cctype>
 #include <cstdarg>
 #include <cstdio>
@@ -85,17 +84,7 @@
 #include "comm/ocs_MessageHeader.h"
 #include "comm/msg_commlib.h"
 
-/** @def CL_DO_COMMUNICATION_DEBUG
- * @brief Log every state transition of every connection
- *
- * Off by default; what it produces is only readable when chasing one
- * connection that will not complete its handshake.
- */
-#define CL_DO_COMMUNICATION_DEBUG 0
-
-#if CL_DO_COMMUNICATION_DEBUG
-static void cl_dump_connection(ocs::comm::Connection *connection);
-#endif
+#include "comm/ocs_CommDebug.h"
 
 
 /** @brief Are these the same endpoint?
@@ -516,144 +505,6 @@ int cl_com_create_message(cl_com_message_t **message) {
    return CL_RETVAL_OK;
 }
 
-/** @brief The serial the next connection gets, see ocs::comm::Connection::serial; starts at 1, 0 means none */
-static std::atomic<uint64_t> cl_com_next_connection_serial{1};
-
-/** @brief Allocate an empty connection, with a serial number of its own (CS-3522)
- * @param connection receives it
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_create_connection(ocs::comm::Connection **connection) {
-   if (connection == nullptr || *connection != nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   // value-initialised: every field zero, the strings empty; out of memory terminates (CS-3105), here and below
-   *connection = ocs::uti::create<ocs::comm::Connection>();
-
-   /* init connection struct */
-   (*connection)->serial = cl_com_next_connection_serial.fetch_add(1, std::memory_order_relaxed);
-   (*connection)->check_endpoint_flag = false;
-   (*connection)->is_read_selected = false;
-   (*connection)->is_write_selected = false;
-   (*connection)->check_endpoint_mid = 0;
-   (*connection)->crm_state = CL_CRM_CS_UNDEFINED;
-   (*connection)->error_func = nullptr;
-   (*connection)->tag_name_func = nullptr;
-   (*connection)->data_buffer_size = CL_DEFINE_DATA_BUFFER_SIZE;
-   (*connection)->auto_close_type = CL_CM_AC_UNDEFINED;
-   (*connection)->read_buffer_timeout_time = 0;
-   (*connection)->write_buffer_timeout_time = 0;
-   (*connection)->data_write_buffer_pos = 0;
-   (*connection)->data_write_buffer_processed = 0;
-   (*connection)->data_write_buffer_to_send = 0;
-   (*connection)->data_read_buffer_pos = 0;
-   (*connection)->data_read_buffer_processed = 0;
-   (*connection)->handler = nullptr;
-   (*connection)->last_send_message_id = 0;
-   (*connection)->last_received_message_id = 0;
-   (*connection)->shutdown_timeout = 0;
-   (*connection)->service_handler_flag = CL_COM_SERVICE_UNDEFINED;
-   (*connection)->framework_type = CL_CT_UNDEFINED;
-   (*connection)->connection_type = CL_COM_UNDEFINED;
-   (*connection)->data_write_flag = CL_COM_DATA_NOT_READY;
-   (*connection)->data_read_flag = CL_COM_DATA_NOT_READY;
-   (*connection)->fd_ready_for_write = CL_COM_DATA_NOT_READY;
-   (*connection)->connection_state = CL_DISCONNECTED;
-   (*connection)->connection_sub_state = CL_COM_SUB_STATE_UNDEFINED;
-   (*connection)->data_flow_type = CL_CM_CT_UNDEFINED;
-   (*connection)->was_accepted = false;
-   (*connection)->was_opened = false;
-   (*connection)->discard_unread_on_close = false;
-   (*connection)->is_carrier = false;
-   (*connection)->data_format_type = CL_CM_DF_UNDEFINED;
-
-   gettimeofday(&((*connection)->last_transfer_time), nullptr);
-   memset(&((*connection)->connection_connect_time), 0, sizeof(struct timeval));
-   memset(&((*connection)->connection_close_time), 0, sizeof(struct timeval));
-
-   // the buffers are not initialised, as before; the GMSH header and the statistics are zeroed
-   (*connection)->data_read_buffer = std::make_unique_for_overwrite<cl_byte_t[]>((*connection)->data_buffer_size);
-   (*connection)->data_write_buffer = std::make_unique_for_overwrite<cl_byte_t[]>((*connection)->data_buffer_size);
-   (*connection)->read_gmsh_header = std::make_unique<ocs::comm::GeneralHeader>();
-   (*connection)->statistic = std::make_unique<cl_com_con_statistic_t>();
-   gettimeofday(&((*connection)->statistic->last_update), nullptr);
-
-   (*connection)->received_message_list.reset(ocs::uti::create<ocs::comm::MessageList>());
-   (*connection)->send_message_list.reset(ocs::uti::create<ocs::comm::MessageList>());
-
-   /* set application callback function pionters */
-   cl_com_setup_callback_functions(*connection);
-
-   return CL_RETVAL_OK;
-}
-
-#if CL_DO_COMMUNICATION_DEBUG
-/** @brief Write the state of a connection as debug messages, only with CL_DO_COMMUNICATION_DEBUG
- *
- * @param connection the connection, may be nullptr
- */
-static void cl_dump_connection(ocs::comm::Connection *connection) {
-   if (connection == nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "connection is nullptr");
-   } else {
-      if (connection->service_handler_flag != CL_COM_SERVICE_HANDLER ) {
-         cl_com_dump_endpoint(connection->local.get(),    "local:    ");
-         cl_com_dump_endpoint(connection->remote.get(),   "remote:   ");
-      } else {
-         DPRINTF_LAYER(COMMD_LAYER, "this is local service handler:");
-         cl_com_dump_endpoint(connection->local.get(), "local:    ");
-      }
-      DPRINTF_LAYER(COMMD_LAYER, "elements in received_message_list: %d",
-                    (int)connection->received_message_list->size());
-      DPRINTF_LAYER(COMMD_LAYER, "elements in send_message_list: %d", (int)connection->send_message_list->size());
-      if (connection->handler == nullptr) {
-         DPRINTF_LAYER(COMMD_LAYER, "no handler pointer is set");
-      } else {
-         DPRINTF_LAYER(COMMD_LAYER, "handler pointer is set");
-      }
-
-      DPRINTF_LAYER(COMMD_LAYER, "framework_type: %s", cl_com_get_framework_type(connection));
-      DPRINTF_LAYER(COMMD_LAYER, "connection_type: %s", ocs::uti::or_null(cl_com_get_connection_type(connection)));
-      DPRINTF_LAYER(COMMD_LAYER, "service_handler_flag: %s",
-                    ocs::uti::or_null(cl_com_get_service_handler_flag(connection)));
-      DPRINTF_LAYER(COMMD_LAYER, "data_write_flag: %s", ocs::uti::or_null(cl_com_get_data_write_flag(connection)));
-      DPRINTF_LAYER(COMMD_LAYER, "data_read_flag: %s", ocs::uti::or_null(cl_com_get_data_read_flag(connection)));
-      DPRINTF_LAYER(COMMD_LAYER, "connection_state: %s", cl_com_get_connection_state(connection));
-      DPRINTF_LAYER(COMMD_LAYER, "data_flow_type: %s", ocs::uti::or_null(cl_com_get_data_flow_type(connection)));
-   }
-}
-#endif
-
-/** @brief Read the length prefix that precedes every message
- *
- * The GMSH says how many bytes the following message has, so nothing else can
- * be read until this succeeded - which is why every read path starts here.
- *
- * @param connection the connection
- * @param only_one_read when set, do a single read call rather than looping;
- *        receives how many bytes came in
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_read_GMSH(ocs::comm::Connection *connection, unsigned long *only_one_read) {
-
-   if (connection == nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
-      return CL_RETVAL_PARAMS;
-   }
-
-   switch (connection->framework_type) {
-      case CL_CT_TCP:
-      case CL_CT_SSL_TLS: {
-         return ocs::comm::TcpConnection::read_gmsh(*connection, only_one_read);
-      }
-      case CL_CT_UNDEFINED: {
-         break;
-      }
-   }
-   return CL_RETVAL_UNDEFINED_FRAMEWORK;
-}
-
 /** @brief Name of a connection's transport
  * @param connection the connection
  * @return a static string
@@ -951,7 +802,7 @@ const char *cl_com_get_data_flow_type(ocs::comm::Connection *connection) {  /* C
  *
  * @return CL_COMM_XXXX error value or CL_RETVAL_OK for no errors
  *
- * @see #cl_com_close_connection, ocs::comm::TcpConnection::setup()
+ * @see ocs::comm::Connection::destroy(), ocs::comm::TcpConnection::setup()
  */
 int cl_com_open_connection(ocs::comm::Connection *connection, int timeout, cl_com_endpoint_t *remote_endpoint,
                            cl_com_endpoint_t *local_endpoint) {
@@ -1019,14 +870,14 @@ int cl_com_open_connection(ocs::comm::Connection *connection, int timeout, cl_co
 
       /* set connection autoclose mode
          set connection connect port   */
-      if ((retval = cl_com_connection_get_connect_port(connection, &connect_port)) != CL_RETVAL_OK) {
+      if ((retval = connection->get_connect_port(&connect_port)) != CL_RETVAL_OK) {
          return retval;
       }
 
       if (connect_port <= 0) {
          /* The connection has no port set, try to find out correct port */
          if (cl_com_get_known_endpoint_port(connection->remote.get(), &tcp_port) == CL_RETVAL_OK) {
-            if ((retval = cl_com_connection_set_connect_port(connection, tcp_port)) != CL_RETVAL_OK) {
+            if ((retval = connection->set_connect_port(tcp_port)) != CL_RETVAL_OK) {
                DPRINTF_LAYER(COMMD_LAYER, "could not set connect port");
                return retval;
             }
@@ -1098,106 +949,6 @@ int cl_com_open_connection(ocs::comm::Connection *connection, int timeout, cl_co
       }
    }
    return retval;
-}
-
-/**
- * @brief Cleanup a connection
- *
- * For #CL_CT_TCP and #CL_CT_SSL_TLS the transport of the connection is released with
- * ocs::comm::TcpConnection::close(), which frees the TLS layer before it closes the socket (CS-1858).
- *
- * The received and the send message list of the connection are emptied, each under its own list lock (held by a
- * scoped guard and released before the list is freed). Both are ocs::comm::MessageList objects, whose lock
- * cannot fail.
- *
- * @param connection pointer to a ocs::comm::Connection structure
- *
- * @return CL_RETVAL_XXXX error or CL_RETVAL_OK on success
- *
- * @see ocs::comm::TcpConnection::setup()
- */
-/* connection_list must be locked */
-int cl_com_close_connection(ocs::comm::Connection **connection) {
-   int retval = CL_RETVAL_OK;
-   if (connection == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   if (*connection != nullptr) {
-      cl_com_message_t *message = nullptr;
-
-      DPRINTF_LAYER(COMMD_LAYER, "CLOSING CONNECTION");
-#if CL_DO_COMMUNICATION_DEBUG
-      cl_dump_connection(*connection);
-#endif
-
-      /* rcv messages list */
-      if ((*connection)->received_message_list != nullptr) {
-         ocs::comm::MessageList::Lock received_list_lock = (*connection)->received_message_list->lock();
-         while ((message = (*connection)->received_message_list->take_first(received_list_lock)) != nullptr) {
-            if (message->message_state == CL_MS_READY) {
-               DPRINTF_LAYER(COMMD_LAYER, "unread message for this connection in received message list");
-            } else {
-               DPRINTF_LAYER(COMMD_LAYER, "uncompled received message in received messages list");
-               DPRINTF_LAYER(COMMD_LAYER, "message state: %d", message->message_state);
-            }
-            /* delete elem */
-            DPRINTF_LAYER(COMMD_LAYER, "deleting message");
-            cl_com_free_message(&message);
-         }
-         received_list_lock.unlock();
-         (*connection)->received_message_list.reset();
-      }
-
-      /* snd messages list */
-      if ((*connection)->send_message_list != nullptr) {
-         ocs::comm::MessageList::Lock send_list_lock = (*connection)->send_message_list->lock();
-         while ((message = (*connection)->send_message_list->take_first(send_list_lock)) != nullptr) {
-            if (message->message_state == CL_MS_PROTOCOL && message->message_ack_flag == 1 &&
-                !message->message_ack_awaited) {
-               // delivered and acknowledged, only the application did not check it; no longer holds up a close
-               DPRINTF_LAYER(COMMD_LAYER, "acknowledged message not checked by the application: %d",
-                             (int) message->message_id);
-            } else {
-               DPRINTF_LAYER(COMMD_LAYER, "unsent message for this connection in send message list");
-               DPRINTF_LAYER(COMMD_LAYER, "message state: %d", message->message_state);
-               DPRINTF_LAYER(COMMD_LAYER, "deleting message");
-            }
-            cl_com_free_message(&message);
-         }
-         send_list_lock.unlock();
-         (*connection)->send_message_list.reset();
-      }
-
-      (*connection)->remote.reset();
-      (*connection)->local.reset();
-      (*connection)->client_dst.reset();
-
-      (*connection)->data_read_buffer.reset();
-      (*connection)->data_write_buffer.reset();
-      (*connection)->read_gmsh_header.reset();
-      (*connection)->data_flow_type = CL_CM_CT_UNDEFINED;
-
-      (*connection)->statistic.reset();
-
-      switch ((*connection)->framework_type) {
-         case CL_CT_TCP:
-         case CL_CT_SSL_TLS: {
-            retval = ocs::comm::TcpConnection::close(**connection);
-            break;
-         }
-         case CL_CT_UNDEFINED: {
-            retval = CL_RETVAL_UNDEFINED_FRAMEWORK;
-            break;
-         }
-      }
-      (*connection)->handler = nullptr;
-      // the transport is gone already for a TCP connection; any other is released with the connection
-      ocs::uti::destroy(*connection);
-      return retval;
-   } else {
-      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
-   }
-   return CL_RETVAL_PARAMS;
 }
 
 /** @brief Free the carriers of a handle whose ready messages are all gone (CS-3627)
@@ -1508,7 +1259,7 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
        */
       if (connection->connection_state == CL_CLOSING) {
          if (connection->connection_sub_state == CL_COM_DO_SHUTDOWN) {
-            ret_val = cl_com_connection_complete_shutdown(connection);
+            ret_val = connection->complete_shutdown();
             if (ret_val != CL_RETVAL_OK) {
                if (connection->connection_close_time.tv_sec <= now.tv_sec ||
                    timeout_flag) {
@@ -1572,7 +1323,7 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
          send_list_lock.unlock();
 
          /* close connection and free stuff */
-         if ((ret_val = cl_com_close_connection(&connection)) != CL_RETVAL_OK) {
+         if ((ret_val = ocs::comm::Connection::destroy(&connection)) != CL_RETVAL_OK) {
             DPRINTF_LAYER(COMMD_LAYER, "error closing connection");
          }
       }
@@ -1580,186 +1331,6 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
    }
    return ret_val;
 }
-
-/** @brief The port a service connection listens on
- * @param connection the connection
- * @param port receives it
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_connection_get_service_port(ocs::comm::Connection *connection, int *port) {
-   if (connection == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   switch (connection->framework_type) {
-      case CL_CT_TCP:
-      case CL_CT_SSL_TLS: {
-         if (port == nullptr) {
-            return CL_RETVAL_PARAMS;
-         }
-         if (connection->tcp == nullptr) {
-            return CL_RETVAL_UNKNOWN;
-         }
-         *port = connection->tcp->service_port();
-         return CL_RETVAL_OK;
-      }
-      case CL_CT_UNDEFINED: {
-         break;
-      }
-   }
-   return CL_RETVAL_UNKNOWN;
-}
-
-/** @brief The remote port a client connected from
- *
- * What makes reserved port security checkable: a port below 1024 means the
- * peer was privileged when it connected.
- *
- * @param connection the connection
- * @param port receives it
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_connection_get_client_socket_in_port(ocs::comm::Connection *connection, int *port) {
-   if (connection == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   switch (connection->framework_type) {
-      case CL_CT_TCP:
-      case CL_CT_SSL_TLS: {
-         if (port == nullptr) {
-            return CL_RETVAL_PARAMS;
-         }
-         if (connection->tcp == nullptr) {
-            return CL_RETVAL_UNKNOWN;
-         }
-         *port = connection->tcp->client_in_port();
-         return CL_RETVAL_OK;
-      }
-      case CL_CT_UNDEFINED: {
-         break;
-      }
-   }
-   return CL_RETVAL_UNKNOWN;
-}
-
-/** @brief The socket behind a connection
- * @param connection the connection
- * @param fd receives it
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_connection_get_fd(ocs::comm::Connection *connection, int *fd) {
-   int ret_val = CL_RETVAL_PARAMS;
-   if (fd == nullptr || connection == nullptr) {
-      return ret_val;
-   }
-   switch (connection->framework_type) {
-      case CL_CT_TCP:
-      case CL_CT_SSL_TLS: {
-         if (connection->tcp != nullptr) {
-            *fd = connection->tcp->fd();
-            ret_val = CL_RETVAL_OK;
-         } else {
-            DPRINTF_LAYER(COMMT_LAYER, "cannot get private connection data object!");
-            ret_val = CL_RETVAL_UNKNOWN;
-         }
-         break;
-      }
-      case CL_CT_UNDEFINED: {
-         ret_val = CL_RETVAL_NO_FRAMEWORK_INIT;
-         break;
-      }
-   }
-
-   if (ret_val == CL_RETVAL_OK && (*fd < 0)) {
-      DPRINTF_LAYER(COMMD_LAYER, "got no valid port: %d", *fd);
-      ret_val = CL_RETVAL_NO_PORT_ERROR;
-   }
-   if (ret_val != CL_RETVAL_OK) {
-      DPRINTF_LAYER(COMMD_LAYER, "Cannot get fd for connection: %s", cl_get_error_text(ret_val));
-   }
-   return ret_val;
-}
-
-/**
- * @brief Return the IP address of a connection as string.
- *
- * Returns a string containing the formatted IP (v4) address
- * for a given client connection.
- * The function retrieves the IP address via getpeername() from the
- * connection's file handle and formats it as string via inet_ntop().
- * If the connection or the file handle is not valid, "not connected"
- * is returned.
- *
- * @param connection the commlib connection object
- * @return the formatted IP address, e.g. "192.168.1.42", or "not connected"
- */
-std::string cl_com_connection_get_ip(ocs::comm::Connection *connection) {
-   int fd = -1;
-   if (cl_com_connection_get_fd(connection, &fd) == CL_RETVAL_OK) {
-      struct sockaddr_in peer_addr;
-      socklen_t len = sizeof(peer_addr);
-      if (getpeername(fd, (struct sockaddr *)&peer_addr, &len) == 0) {
-         char ip_buf[INET_ADDRSTRLEN];
-         inet_ntop(AF_INET, &peer_addr.sin_addr, ip_buf, sizeof(ip_buf));
-         return ip_buf;
-      }
-   }
-
-   return "not connected";
-}
-
-/** @brief The port a connection connects to
- * @param connection the connection
- * @param port receives it
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_connection_get_connect_port(ocs::comm::Connection *connection, int *port) {
-   if (connection == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   switch (connection->framework_type) {
-      case CL_CT_TCP:
-      case CL_CT_SSL_TLS: {
-         if (port == nullptr) {
-            return CL_RETVAL_PARAMS;
-         }
-         if (connection->tcp == nullptr) {
-            return CL_RETVAL_UNKNOWN;
-         }
-         *port = connection->tcp->connect_port();
-         return CL_RETVAL_OK;
-      }
-      case CL_CT_UNDEFINED: {
-         break;
-      }
-   }
-   return CL_RETVAL_UNKNOWN;
-}
-
-/** @brief Set the port a connection connects to
- * @param connection the connection
- * @param port the port
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_connection_set_connect_port(ocs::comm::Connection *connection, int port) {
-   if (connection == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-   switch (connection->framework_type) {
-      case CL_CT_TCP:
-      case CL_CT_SSL_TLS: {
-         if (connection->tcp == nullptr) {
-            return CL_RETVAL_UNKNOWN;
-         }
-         connection->tcp->set_connect_port(port);
-         return CL_RETVAL_OK;
-      }
-      case CL_CT_UNDEFINED: {
-         break;
-      }
-   }
-   return CL_RETVAL_UNKNOWN;
-}
-
 
 /**
  * @brief Setup service
@@ -1891,7 +1462,7 @@ int cl_com_connection_request_handler(ocs::comm::Connection *connection, ocs::co
          (*new_connection)->local.reset(cl_com_dup_endpoint(connection->local.get()));
 
          if ((*new_connection)->local == nullptr) {
-            cl_com_close_connection(new_connection);
+            ocs::comm::Connection::destroy(new_connection);
             retval = CL_RETVAL_MALLOC;
          }
       }
@@ -1941,7 +1512,7 @@ int cl_com_connection_request_handler_cleanup(ocs::comm::Connection *connection)
 
 /** @brief Carry an accepted connection through its connect handshake
  *
- * Follows #cl_com_connection_complete_accept: reads the GMSH and the CM of the client, resolves and checks the
+ * Follows ocs::comm::Connection::complete_accept(): reads the GMSH and the CM of the client, resolves and checks the
  * client's endpoint, enters a unique endpoint into the index of the connection list and sends the CRM.
  * With a timeout of 0 the function returns after one read try, and the caller calls it again. The caller holds
  * the lock of the connection list.
@@ -2034,7 +1605,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 
          /* read in GMSH header (General Message Size Header)*/
          data_read = 0;
-         retval = cl_com_read_GMSH(connection, &data_read);
+         retval = connection->read_gmsh(&data_read);
 
          if (retval != CL_RETVAL_OK) {
             return retval;
@@ -2062,10 +1633,10 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          /* is data already in buffer ? */
          if (data_to_read > 0) {
             data_read = 0;
-            retval = cl_com_read(connection,
-                                 &(connection->data_read_buffer[(connection->data_read_buffer_pos)]), /* position to continue */
-                                 data_to_read,
-                                 &data_read);               /* returns the data bytes read */
+            // the buffer from the position to continue
+            retval = connection->read(&(connection->data_read_buffer[(connection->data_read_buffer_pos)]),
+                                      data_to_read,
+                                      &data_read);               /* returns the data bytes read */
             connection->data_read_buffer_pos =
                     connection->data_read_buffer_pos + data_read; /* add data read count to buff position */
 
@@ -2227,13 +1798,13 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             return CL_RETVAL_MALLOC;
          }
 
-         if ((retval = cl_com_connection_get_connect_port(connection, &connect_port)) != CL_RETVAL_OK) {
+         if ((retval = connection->get_connect_port(&connect_port)) != CL_RETVAL_OK) {
             connection->remote.reset();
             return retval;
          }
          if (connect_port != 0) {
             DPRINTF_LAYER(COMMD_LAYER, "unexpected error: connect port should be still 0 here");
-         } else if ((retval = cl_com_connection_set_connect_port(connection, (int) cm_message.port)) != CL_RETVAL_OK) {
+         } else if ((retval = connection->set_connect_port((int) cm_message.port)) != CL_RETVAL_OK) {
             connection->remote.reset();
             return retval;
          }
@@ -2289,11 +1860,11 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             if (!connection->client_host_name.empty()) {
                ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_IP_ADDRESS_RESOLVING_X_NOT_Y_SSS,
                                         connection->client_host_name.c_str(),
-                                        cl_com_connection_get_ip(connection).c_str(),
+                                        connection->get_ip().c_str(),
                                         connection->remote->comp_host.c_str());
             } else {
                ocs::uti::sprintf_assign(error_text, MSG_CL_TCP_FW_CANT_RESOLVE_CLIENT_IP_S,
-                                        cl_com_connection_get_ip(connection).c_str());
+                                        connection->get_ip().c_str());
             }
             cl_commlib_push_application_error(CL_LOG_ERROR, CL_RETVAL_LOCAL_HOSTNAME_ERROR, error_text.c_str());
 
@@ -2305,12 +1876,12 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             {
                if (!connection->client_host_name.empty()) {
                   connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE4_SSS,
-                                                                cl_com_connection_get_ip(connection).c_str(),
+                                                                connection->get_ip().c_str(),
                                                                 connection->client_host_name.c_str(),
                                                                 connection->remote->comp_host.c_str());
                } else {
                   connection->crm_state_error = ocs_format_text(MSG_CL_CRM_ERROR_MESSAGE4_SSS,
-                                                                cl_com_connection_get_ip(connection).c_str(), "", "");
+                                                                connection->get_ip().c_str(), "", "");
                }
             }
          }
@@ -2488,7 +2059,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                   int in_port = 0;
                   int ret = 0;
                   bool client_ok = true;
-                  if ((ret = cl_com_connection_get_client_socket_in_port(connection, &in_port)) != CL_RETVAL_OK) {
+                  if ((ret = connection->get_client_socket_in_port(&in_port)) != CL_RETVAL_OK) {
                      DPRINTF_LAYER(COMMD_LAYER, "could not get client in socket connect port: %s",
                                    cl_get_error_text(ret));
                   }
@@ -2567,7 +2138,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
                if (handle->tcp_connect_mode == CL_TCP_RESERVED_PORT) {
                   int in_port = 0;
                   int ret = 0;
-                  if ((ret = cl_com_connection_get_client_socket_in_port(connection, &in_port)) != CL_RETVAL_OK) {
+                  if ((ret = connection->get_client_socket_in_port(&in_port)) != CL_RETVAL_OK) {
                      DPRINTF_LAYER(COMMD_LAYER, "could not get client in socket connect port: %s",
                                    cl_get_error_text(ret));
                   }
@@ -2626,10 +2197,10 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          DPRINTF_LAYER(COMMD_LAYER, "state is CL_COM_READ_SEND_CRM");
 
          data_written = 0;
-         retval = cl_com_write(connection,
-                               &(connection->data_write_buffer[(connection->data_write_buffer_pos)]),  /* position to continue */
-                               connection->data_write_buffer_to_send,
-                               &data_written);               /* returns the data bytes read */
+         // the buffer from the position to continue
+         retval = connection->write(&(connection->data_write_buffer[(connection->data_write_buffer_pos)]),
+                                    connection->data_write_buffer_to_send,
+                                    &data_written);               /* returns the data bytes read */
          connection->data_write_buffer_pos =
                  connection->data_write_buffer_pos + data_written;  /* add data read count to buff position */
          connection->data_write_buffer_to_send = connection->data_write_buffer_to_send - data_written;
@@ -2687,14 +2258,14 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             connection->connection_sub_state = CL_COM_WORK;
             gettimeofday(&(connection->connection_connect_time), nullptr);
 #if CL_DO_COMMUNICATION_DEBUG
-            cl_dump_connection(connection);
+            connection->dump();
 #endif
          } else {
             connection->connection_state = CL_CLOSING;  /* That was it! */
             connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
             DPRINTF_LAYER(COMMD_LAYER, "access to client denied");
 #if CL_DO_COMMUNICATION_DEBUG
-            cl_dump_connection(connection);
+            connection->dump();
 #endif
          }
          connection->statistic->real_bytes_sent =
@@ -2708,7 +2279,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
 
          DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_SEND_INIT");
 
-         if ((retval = cl_com_connection_get_service_port(connection, &service_port)) != CL_RETVAL_OK) {
+         if ((retval = connection->get_service_port(&service_port)) != CL_RETVAL_OK) {
             return retval;
          }
 
@@ -2743,10 +2314,10 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_SEND_CM");
 
          data_written = 0;
-         retval = cl_com_write(connection,
-                               &(connection->data_write_buffer[(connection->data_write_buffer_pos)]),  /* position to continue */
-                               connection->data_write_buffer_to_send,
-                               &data_written);               /* returns the data bytes read */
+         // the buffer from the position to continue
+         retval = connection->write(&(connection->data_write_buffer[(connection->data_write_buffer_pos)]),
+                                    connection->data_write_buffer_to_send,
+                                    &data_written);               /* returns the data bytes read */
          connection->data_write_buffer_pos =
                  connection->data_write_buffer_pos + data_written;  /* add data read count to buff position */
          connection->data_write_buffer_to_send = connection->data_write_buffer_to_send - data_written;
@@ -2772,7 +2343,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          DPRINTF_LAYER(COMMD_LAYER, "connection state: CL_COM_SEND_READ_GMSH");
 
          /* read in GMSH header (General Message Size Header)*/
-         retval = cl_com_read_GMSH(connection, &data_read);
+         retval = connection->read_gmsh(&data_read);
 
          if (retval != CL_RETVAL_OK) {
             return retval;
@@ -2799,10 +2370,10 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
          /* is data already in buffer ? */
          if (data_to_read > 0) {
             data_read = 0;
-            retval = cl_com_read(connection,
-                                 &(connection->data_read_buffer[(connection->data_read_buffer_pos)]),  /* position to continue */
-                                 data_to_read,
-                                 &data_read);               /* returns the data bytes read */
+            // the buffer from the position to continue
+            retval = connection->read(&(connection->data_read_buffer[(connection->data_read_buffer_pos)]),
+                                      data_to_read,
+                                      &data_read);               /* returns the data bytes read */
             connection->data_read_buffer_pos =
                     connection->data_read_buffer_pos + data_read;  /* add data read count to buff position */
 
@@ -2829,7 +2400,7 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
             connection->connection_sub_state = CL_COM_WORK;
             gettimeofday(&(connection->connection_connect_time), nullptr);
 #if CL_DO_COMMUNICATION_DEBUG
-            cl_dump_connection(connection);
+            connection->dump();
 #endif
          } else {
             DPRINTF_LAYER(COMMD_LAYER, "Connect Error: %d", crm_message.cs_condition);
@@ -2951,151 +2522,3 @@ int cl_com_connection_complete_request(ocs::comm::ConnectionList &connection_lis
    }
    return CL_RETVAL_OK;
 }
-
-/* caller has to lock the connection list */
-/** @brief Carry an incoming connection through its handshake
- *
- * Drives the #CL_ACCEPTING and #CL_CONNECTING sub states: read the GMSH, read
- * the CM, decide, send the CRM. Returns as soon as it would block, so it is
- * called repeatedly until the connection reaches #CL_CONNECTED.
- *
- * @param connection the connection
- * @param timeout when to give up
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_connection_complete_accept(ocs::comm::Connection *connection, long timeout) {
-   if (connection == nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "connection pointer is nullptr");
-      return CL_RETVAL_PARAMS;
-   }
-
-   if (connection->connection_state != CL_ACCEPTING) {
-      DPRINTF_LAYER(COMMD_LAYER, "unexpected connection state");
-      return CL_RETVAL_CONNECTION_STATE_ERROR;
-   }
-
-   switch (connection->framework_type) {
-      case CL_CT_TCP:
-      case CL_CT_SSL_TLS: {
-         if (connection->tcp == nullptr) {
-            // no transport to accept with, reported as before complete_accept() became a member of the transport
-            return CL_RETVAL_NO_FRAMEWORK_INIT;
-         }
-         return connection->tcp->complete_accept(*connection);
-      }
-      case CL_CT_UNDEFINED: {
-         break;
-      }
-   }
-   return CL_RETVAL_UNDEFINED_FRAMEWORK;
-}
-
-/** @brief Read from a connection, dispatching to its framework
- * @param connection the connection
- * @param message buffer to read into
- * @param size how many bytes are wanted
- * @param only_one_read when set, do a single read call rather than looping;
- *        receives how many bytes came in
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_read(ocs::comm::Connection *connection, cl_byte_t *message, unsigned long size,
-                unsigned long *only_one_read) {
-
-   if (connection == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   switch (connection->framework_type) {
-      case CL_CT_TCP:
-      case CL_CT_SSL_TLS: {
-         ocs::comm::TcpConnection *tcp = connection->tcp.get();
-         if (tcp == nullptr) {
-            // the argument checks of the transport come first, as before it became a member
-            if (message == nullptr) {
-               DPRINTF_LAYER(COMMT_LAYER, "no message buffer");
-               return CL_RETVAL_PARAMS;
-            }
-            if (only_one_read == nullptr) {
-               DPRINTF_LAYER(COMMT_LAYER, "only_one_read is nullptr");
-               return CL_RETVAL_PARAMS;
-            }
-            return CL_RETVAL_NO_FRAMEWORK_INIT;
-         }
-         return tcp->read(*connection, message, size, only_one_read);
-      }
-      case CL_CT_UNDEFINED: {
-         break;
-      }
-   }
-   return CL_RETVAL_UNDEFINED_FRAMEWORK;
-}
-
-/** @brief Carry a connection through the CCM/CCRM exchange
- * @param connection the connection
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int cl_com_connection_complete_shutdown(ocs::comm::Connection *connection) {
-   if (connection == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   if (connection->connection_state != CL_CLOSING) {
-      DPRINTF_LAYER(COMMD_LAYER, "unexpected connection state");
-      return CL_RETVAL_CONNECTION_STATE_ERROR;
-   }
-
-
-   switch (connection->framework_type) {
-      case CL_CT_TCP:
-      case CL_CT_SSL_TLS: {
-         /* tcp framework does not support this state */
-         return CL_RETVAL_OK;
-      }
-      case CL_CT_UNDEFINED: {
-         break;
-      }
-   }
-   return CL_RETVAL_UNDEFINED_FRAMEWORK;
-}
-
-/** @brief Write to a connection, dispatching to its framework
- * @param connection the connection
- * @param message the bytes
- * @param size how many
- * @param only_one_write when set, do a single write call rather than looping;
- *        receives how many bytes went out
- * @return #CL_RETVAL_OK on success, else a `CL_RETVAL_*` code
- */
-int
-cl_com_write(ocs::comm::Connection *connection, cl_byte_t *message, unsigned long size, unsigned long *only_one_write) {
-
-
-   if (connection == nullptr) {
-      return CL_RETVAL_PARAMS;
-   }
-
-   switch (connection->framework_type) {
-      case CL_CT_TCP:
-      case CL_CT_SSL_TLS: {
-         ocs::comm::TcpConnection *tcp = connection->tcp.get();
-         if (tcp == nullptr) {
-            // the argument checks of the transport come first, as before it became a member
-            if (message == nullptr) {
-               DPRINTF_LAYER(COMMT_LAYER, "no message to write");
-               return CL_RETVAL_PARAMS;
-            }
-            if (only_one_write == nullptr) {
-               DPRINTF_LAYER(COMMT_LAYER, "only_one_write is nullptr");
-               return CL_RETVAL_PARAMS;
-            }
-            return CL_RETVAL_NO_FRAMEWORK_INIT;
-         }
-         return tcp->write(*connection, message, size, only_one_write);
-      }
-      case CL_CT_UNDEFINED: {
-         break;
-      }
-   }
-   return CL_RETVAL_UNDEFINED_FRAMEWORK;
-}
-

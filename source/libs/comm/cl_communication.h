@@ -170,41 +170,14 @@ int cl_com_create_message(cl_com_message_t **message);
 
 int cl_com_free_message(cl_com_message_t **message);
 
-int cl_com_create_connection(ocs::comm::Connection **connection);
-
-/** @cond doxygen_note
- * There is no `cl_com_free_connection()`; #cl_com_close_connection releases
- * the connection as well.
- * @endcond
- */
-
-
-int cl_com_connection_complete_accept(ocs::comm::Connection *connection,
-                                      long timeout);
-
-int cl_com_connection_complete_shutdown(ocs::comm::Connection *connection);
-
-
 int cl_com_open_connection(ocs::comm::Connection *connection,
                            int timeout,
                            cl_com_endpoint_t *remote_endpoint,
                            cl_com_endpoint_t *local_endpoint);    /* CR check */
 
-int cl_com_close_connection(ocs::comm::Connection **connection);  /* CR check */
-
 int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle);
 
 void ocs_comm_discard_parked_connections(cl_com_handle_t *handle);
-
-int cl_com_read_GMSH(ocs::comm::Connection *connection, unsigned long *only_one_read);
-
-int cl_com_read(ocs::comm::Connection *connection, cl_byte_t *message, unsigned long size,
-                unsigned long *only_one_read);
-
-int
-cl_com_write(ocs::comm::Connection *connection, cl_byte_t *message, unsigned long size, unsigned long *only_one_write);
-
-
 
 /** @name Only valid on a service connection
  *
@@ -213,18 +186,6 @@ cl_com_write(ocs::comm::Connection *connection, cl_byte_t *message, unsigned lon
  * connection to a peer.
  * @{
  */
-
-int cl_com_connection_get_connect_port(ocs::comm::Connection *connection, int *port);
-
-int cl_com_connection_set_connect_port(ocs::comm::Connection *connection, int port);
-
-int cl_com_connection_get_service_port(ocs::comm::Connection *connection, int *port);
-
-int cl_com_connection_get_fd(ocs::comm::Connection *connection, int *fd);
-std::string cl_com_connection_get_ip(ocs::comm::Connection *connection);
-
-int cl_com_connection_get_client_socket_in_port(ocs::comm::Connection *connection, int *port);
-
 
 /* setup service */
 int cl_com_connection_request_handler_setup(ocs::comm::Connection *connection,

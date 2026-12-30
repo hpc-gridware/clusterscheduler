@@ -1726,7 +1726,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       return_value = cl_com_setup_connection(new_handle, &new_con);
 
       if (return_value != CL_RETVAL_OK) {
-         cl_com_close_connection(&new_con);
+         ocs::comm::Connection::destroy(&new_con);
          pthread_mutex_destroy(&new_handle->connection_list_mutex);
          pthread_mutex_destroy(&new_handle->messages_ready_mutex);
          ocs::uti::destroy(new_handle);
@@ -1746,7 +1746,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       return_value = cl_com_connection_request_handler_setup(new_con, new_handle->local.get());
       if (return_value != CL_RETVAL_OK) {
          cl_com_connection_request_handler_cleanup(new_con);
-         cl_com_close_connection(&new_con);
+         ocs::comm::Connection::destroy(&new_con);
          pthread_mutex_destroy(&new_handle->connection_list_mutex);
          pthread_mutex_destroy(&new_handle->messages_ready_mutex);
 
@@ -1765,7 +1765,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       /* Set handle service port, when we use random port */
       if (new_handle->service_port == 0) {
          int service_port = 0;
-         if (cl_com_connection_get_service_port(new_con, &service_port) == CL_RETVAL_OK) {
+         if (new_con->get_service_port(&service_port) == CL_RETVAL_OK) {
             new_handle->service_port = service_port;
          }
       }
@@ -1888,7 +1888,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
       }
       if (new_handle->service_handler != nullptr) {
          cl_com_connection_request_handler_cleanup(new_handle->service_handler);
-         cl_com_close_connection(&(new_handle->service_handler));
+         ocs::comm::Connection::destroy(&(new_handle->service_handler));
       }
       pthread_mutex_destroy(&new_handle->connection_list_mutex);
       pthread_mutex_destroy(&new_handle->messages_ready_mutex);
@@ -2403,7 +2403,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
       /* shutdown of service */
       if (handle->service_provider) {
          cl_com_connection_request_handler_cleanup(handle->service_handler);
-         cl_com_close_connection(&(handle->service_handler));
+         ocs::comm::Connection::destroy(&(handle->service_handler));
       }
 
       // released in the order they always were; destroy() below would release them only after the mutexes
@@ -3067,7 +3067,7 @@ int cl_com_set_handle_fds(cl_com_handle_t *handle, std::vector<int> *fds) {
    // the framework writes the descriptor even when it reports an error, so only a successful call counts
    bool have_service_fd = false;
    if (handle->service_handler != nullptr) {
-      if (cl_com_connection_get_fd(handle->service_handler, &handle_fd) == CL_RETVAL_OK) {
+      if (handle->service_handler->get_fd(&handle_fd) == CL_RETVAL_OK) {
          DPRINTF_LAYER(COMMD_LAYER, "service handle port: %d", handle_fd);
          have_service_fd = true;
          ret_val = CL_RETVAL_OK;
@@ -3084,7 +3084,7 @@ int cl_com_set_handle_fds(cl_com_handle_t *handle, std::vector<int> *fds) {
    }
 
    for (ocs::comm::Connection *connection : handle->connection_list->connections(connection_list_lock)) {
-      if (cl_com_connection_get_fd(connection, &fd) == CL_RETVAL_OK) {
+      if (connection->get_fd(&fd) == CL_RETVAL_OK) {
          DPRINTF_LAYER(COMMD_LAYER, "adding fd for connection: %d", fd);
          fds->push_back(fd);
          ret_val = CL_RETVAL_OK;
@@ -3122,7 +3122,7 @@ int cl_com_get_service_port(cl_com_handle_t *handle, int *port) {
       return CL_RETVAL_UNKNOWN;
    }
 
-   return cl_com_connection_get_service_port(handle->service_handler, port);
+   return handle->service_handler->get_service_port(port);
 }
 
 /** @brief How long a synchronous receive waits
@@ -3384,7 +3384,7 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
              (connection->fd_ready_for_write == CL_COM_DATA_READY &&
               connection->data_write_flag == CL_COM_DATA_READY)) {
 
-            return_value = cl_com_connection_complete_accept(connection, handle->open_connection_timeout);
+            return_value = connection->complete_accept(handle->open_connection_timeout);
             if (return_value != CL_RETVAL_OK) {
                if (ignore_timeouts ||
                    (return_value != CL_RETVAL_UNCOMPLETE_READ &&
@@ -3581,7 +3581,7 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
             // not in the list, so nothing else closes the accepted connection (CS-3347)
             DPRINTF_LAYER(COMMD_LAYER, "can't add new client connection into connection list: %s",
                           cl_get_error_text(append_ret));
-            cl_com_close_connection(&new_con);
+            ocs::comm::Connection::destroy(&new_con);
          }
          new_con = nullptr;
       }
@@ -3628,8 +3628,8 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
       if (is_debug_client) {
          gettimeofday(&now, nullptr);
          connection->read_buffer_timeout_time = now.tv_sec + connection->handler->read_timeout;
-         return_value = cl_com_read(connection, &(connection->data_read_buffer[connection->data_read_buffer_pos]),
-                                    connection->data_buffer_size - connection->data_read_buffer_pos, &size);
+         return_value = connection->read(&(connection->data_read_buffer[connection->data_read_buffer_pos]),
+                                         connection->data_buffer_size - connection->data_read_buffer_pos, &size);
          connection->read_buffer_timeout_time = 0;
 
          if (return_value != CL_RETVAL_OK && return_value != CL_RETVAL_UNCOMPLETE_READ) {
@@ -3711,7 +3711,7 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
          }
 
          /* Touch endpoint, he is still active */
-         if (cl_com_connection_get_connect_port(connection, &connect_port) == CL_RETVAL_OK) {
+         if (connection->get_connect_port(&connect_port) == CL_RETVAL_OK) {
             cl_com_append_known_endpoint(connection->remote.get(), connect_port, connection->auto_close_type, false);
          }
          gettimeofday(&connection->last_transfer_time, nullptr);   /* set receive time */
@@ -3722,8 +3722,7 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
          gettimeofday(&now, nullptr);
          connection->read_buffer_timeout_time = now.tv_sec + connection->handler->read_timeout;
 
-         return_value = cl_com_read(connection, connection->data_read_buffer.get(), connection->data_buffer_size,
-                                    &size);
+         return_value = connection->read(connection->data_read_buffer.get(), connection->data_buffer_size, &size);
 
          connection->read_buffer_timeout_time = 0;
 
@@ -3743,7 +3742,7 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
          gettimeofday(&message->message_receive_time, nullptr);   /* set receive time */
 
          /* Touch endpoint, he is still active */
-         if (cl_com_connection_get_connect_port(connection, &connect_port) == CL_RETVAL_OK) {
+         if (connection->get_connect_port(&connect_port) == CL_RETVAL_OK) {
             cl_com_append_known_endpoint(connection->remote.get(), connect_port, connection->auto_close_type, false);
          }
 
@@ -3836,7 +3835,7 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
       if (message->message_state == CL_MS_RCV_GMSH) {
          DPRINTF_LAYER(COMMD_LAYER, "CL_MS_RCV_GMSH");
          size = 0;
-         return_value = cl_com_read_GMSH(connection, &size);
+         return_value = connection->read_gmsh(&size);
          if (return_value != CL_RETVAL_OK) {
             /* header is not complete, try later */
             received_list_lock.unlock();
@@ -3884,8 +3883,8 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
          }
          if (size > 0) {
             unsigned long data_read = 0;
-            return_value = cl_com_read(connection, &(connection->data_read_buffer[(connection->data_read_buffer_pos)]),
-                                       size, &data_read);
+            return_value = connection->read(&(connection->data_read_buffer[(connection->data_read_buffer_pos)]),
+                                            size, &data_read);
 
             connection->data_read_buffer_pos = connection->data_read_buffer_pos + data_read;
             if (return_value != CL_RETVAL_OK) {
@@ -3949,11 +3948,10 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
          size = 0;
          /* is message already complete received ? */
          if (message->message_rcv_pointer < message->message_length) {
-            return_value = cl_com_read(connection,
-                                       reinterpret_cast<cl_byte_t *>(message->payload.data()) +
-                                       message->message_rcv_pointer,
-                                       message->message_length - message->message_rcv_pointer,
-                                       &size);
+            return_value = connection->read(reinterpret_cast<cl_byte_t *>(message->payload.data()) +
+                                            message->message_rcv_pointer,
+                                            message->message_length - message->message_rcv_pointer,
+                                            &size);
             message->message_rcv_pointer = message->message_rcv_pointer + size;
             if (return_value != CL_RETVAL_OK) {
                received_list_lock.unlock();
@@ -3993,7 +3991,7 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
          if (connection->connection_state == CL_CONNECTED) {
             int connect_port = 0;
             /* Touch endpoint, he is still active */
-            if (cl_com_connection_get_connect_port(connection, &connect_port) == CL_RETVAL_OK) {
+            if (connection->get_connect_port(&connect_port) == CL_RETVAL_OK) {
                return_value = cl_com_append_known_endpoint(connection->remote.get(), connect_port,
                                                            connection->auto_close_type, false);
             }
@@ -4691,14 +4689,17 @@ int cl_com_external_fd_register(cl_com_handle_t *handle,
 
    /* check if the fd is already registered in the connection list */
 
-   cl_com_connection_get_fd(handle->service_handler, &con_fd);
+   // a client handle has no service connection
+   if (handle->service_handler != nullptr) {
+      handle->service_handler->get_fd(&con_fd);
+   }
    if (fd == con_fd) {
       DRETURN(CL_RETVAL_DUP_SOCKET_FD_ERROR);
    }
 
    ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
    for (ocs::comm::Connection *connection : handle->connection_list->connections(connection_list_lock)) {
-      cl_com_connection_get_fd(connection, &con_fd);
+      connection->get_fd(&con_fd);
       if (fd == con_fd) {
          DRETURN(CL_RETVAL_DUP_SOCKET_FD_ERROR);
       }
@@ -5069,7 +5070,7 @@ static int cl_commlib_finish_request_completeness(ocs::comm::Connection *connect
 
    if (connection->was_accepted) {
       int connect_port = 0;
-      if (cl_com_connection_get_connect_port(connection, &connect_port) == CL_RETVAL_OK) {
+      if (connection->get_connect_port(&connect_port) == CL_RETVAL_OK) {
          if (connect_port > 0) {
             DPRINTF_LAYER(COMMD_LAYER, "comp_host : %s", connection->remote->comp_host.c_str());
             DPRINTF_LAYER(COMMD_LAYER, "comp_name : %s", connection->remote->comp_name.c_str());
@@ -5130,11 +5131,10 @@ static int cl_commlib_handle_connection_write(ocs::comm::Connection *connection)
 
       if (message->message_state == CL_MS_SND) {
          unsigned long written = 0;
-         return_value = cl_com_write(connection,
-                                     reinterpret_cast<cl_byte_t *>(message->payload.data()) +
-                                     message->message_snd_pointer,
-                                     message->message_length - message->message_snd_pointer,
-                                     &written);
+         return_value = connection->write(reinterpret_cast<cl_byte_t *>(message->payload.data()) +
+                                          message->message_snd_pointer,
+                                          message->message_length - message->message_snd_pointer,
+                                          &written);
          message->message_snd_pointer = message->message_snd_pointer + written;
          if (return_value != CL_RETVAL_OK) {
             return return_value;
@@ -5166,7 +5166,7 @@ static int cl_commlib_handle_connection_write(ocs::comm::Connection *connection)
          gettimeofday(&connection->last_transfer_time, nullptr);
 
          /* Touch endpoint, he is still active */
-         if (cl_com_connection_get_connect_port(connection, &connect_port) == CL_RETVAL_OK) {
+         if (connection->get_connect_port(&connect_port) == CL_RETVAL_OK) {
             cl_com_append_known_endpoint(connection->remote.get(), connect_port, connection->auto_close_type, false);
          }
       }
@@ -5208,10 +5208,9 @@ static int cl_commlib_handle_connection_write(ocs::comm::Connection *connection)
 
       if (message->message_state == CL_MS_SND_GMSH) {
          unsigned long written = 0;
-         return_value = cl_com_write(connection,
-                                     &(connection->data_write_buffer[connection->data_write_buffer_pos]),
-                                     connection->data_write_buffer_to_send,
-                                     &written);
+         return_value = connection->write(&(connection->data_write_buffer[connection->data_write_buffer_pos]),
+                                          connection->data_write_buffer_to_send,
+                                          &written);
          connection->data_write_buffer_pos = connection->data_write_buffer_pos + written;
          connection->data_write_buffer_to_send = connection->data_write_buffer_to_send - written;
          if (return_value != CL_RETVAL_OK) {
@@ -5255,10 +5254,9 @@ static int cl_commlib_handle_connection_write(ocs::comm::Connection *connection)
 
       if (message->message_state == CL_MS_SND_MIH) {
          unsigned long written = 0;
-         return_value = cl_com_write(connection,
-                                     &(connection->data_write_buffer[connection->data_write_buffer_pos]),
-                                     connection->data_write_buffer_to_send,
-                                     &written);
+         return_value = connection->write(&(connection->data_write_buffer[connection->data_write_buffer_pos]),
+                                          connection->data_write_buffer_to_send,
+                                          &written);
          connection->data_write_buffer_pos = connection->data_write_buffer_pos + written;
          connection->data_write_buffer_to_send = connection->data_write_buffer_to_send - written;
          if (return_value != CL_RETVAL_OK) {
@@ -5283,11 +5281,10 @@ static int cl_commlib_handle_connection_write(ocs::comm::Connection *connection)
 
       if (message->message_state == CL_MS_SND) {
          unsigned long written = 0;
-         return_value = cl_com_write(connection,
-                                     reinterpret_cast<cl_byte_t *>(message->payload.data()) +
-                                     message->message_snd_pointer,
-                                     message->message_length - message->message_snd_pointer,
-                                     &written);
+         return_value = connection->write(reinterpret_cast<cl_byte_t *>(message->payload.data()) +
+                                          message->message_snd_pointer,
+                                          message->message_length - message->message_snd_pointer,
+                                          &written);
          message->message_snd_pointer = message->message_snd_pointer + written;
          if (return_value != CL_RETVAL_OK) {
             send_list_lock.unlock();
@@ -5319,7 +5316,7 @@ static int cl_commlib_handle_connection_write(ocs::comm::Connection *connection)
          if (connection->connection_state == CL_CONNECTED) {
             int connect_port = 0;
             /* Touch endpoint, he is still active */
-            if (cl_com_connection_get_connect_port(connection, &connect_port) == CL_RETVAL_OK) {
+            if (connection->get_connect_port(&connect_port) == CL_RETVAL_OK) {
                cl_com_append_known_endpoint(connection->remote.get(), connect_port, connection->auto_close_type, false);
             }
          }
@@ -6383,7 +6380,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
    ret_val = cl_com_setup_connection(handle, &new_con);
    if (ret_val != CL_RETVAL_OK) {
       DPRINTF_LAYER(COMMD_LAYER, "could not setup connection");
-      cl_com_close_connection(&new_con);
+      ocs::comm::Connection::destroy(&new_con);
       DRETURN(ret_val);
    }
 
@@ -6401,7 +6398,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
 
    if (ret_val != CL_RETVAL_OK && ret_val != CL_RETVAL_UNCOMPLETE_WRITE) {
       DPRINTF_LAYER(COMMD_LAYER, "could not open connection");
-      cl_com_close_connection(&new_con);
+      ocs::comm::Connection::destroy(&new_con);
 
       DRETURN(ret_val);
    }
@@ -6421,7 +6418,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
       if (ret_val != CL_RETVAL_OK) {
          // not in the list, so nothing else frees the connection (CS-3347)
          DPRINTF_LAYER(COMMD_LAYER, "can't add opened connection into connection list: %s", cl_get_error_text(ret_val));
-         cl_com_close_connection(&new_con);
+         ocs::comm::Connection::destroy(&new_con);
 
          DRETURN(ret_val);
       }
@@ -6430,13 +6427,13 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
          DPRINTF_LAYER(COMMD_LAYER, "try to open connection to already connected endpoint");
 
          connection_list_lock.unlock();
-         cl_com_close_connection(&new_con);
+         ocs::comm::Connection::destroy(&new_con);
 
          DRETURN(CL_RETVAL_OK);
       } else {
          DPRINTF_LAYER(COMMD_LAYER, "client not unique error, can't add opened connection into connection list");
          connection_list_lock.unlock();
-         cl_com_close_connection(&new_con);
+         ocs::comm::Connection::destroy(&new_con);
 
          DRETURN(CL_RETVAL_ENDPOINT_NOT_UNIQUE);
       }
@@ -7704,7 +7701,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
             case CL_ACCEPTING: {
                int return_value;
                if (connection->data_read_flag == CL_COM_DATA_READY) {
-                  return_value = cl_com_connection_complete_accept(connection, handle->open_connection_timeout);
+                  return_value = connection->complete_accept(handle->open_connection_timeout);
                   if (return_value != CL_RETVAL_OK) {
                      if (return_value != CL_RETVAL_UNCOMPLETE_READ &&
                          return_value != CL_RETVAL_UNCOMPLETE_WRITE &&
@@ -7878,7 +7875,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
                // not in the list, so nothing else closes the accepted connection (CS-3347)
                DPRINTF_LAYER(COMMD_LAYER, "can't add new client connection into connection list: %s",
                              cl_get_error_text(append_ret));
-               cl_com_close_connection(&new_con);
+               ocs::comm::Connection::destroy(&new_con);
             }
             handle->statistic->new_connections = handle->statistic->new_connections + 1;
             new_con = nullptr;
@@ -8088,8 +8085,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
                      int return_value;
                      if (connection->fd_ready_for_write == CL_COM_DATA_READY &&
                          connection->data_write_flag == CL_COM_DATA_READY) {
-                        return_value = cl_com_connection_complete_accept(connection,
-                                                                         handle->open_connection_timeout);
+                        return_value = connection->complete_accept(handle->open_connection_timeout);
                         if (return_value != CL_RETVAL_OK) {
                            if (return_value != CL_RETVAL_UNCOMPLETE_READ &&
                                return_value != CL_RETVAL_UNCOMPLETE_WRITE &&

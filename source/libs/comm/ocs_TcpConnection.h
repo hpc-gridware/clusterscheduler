@@ -81,11 +81,11 @@ namespace ocs::comm {
       /**
        * @brief Create a connection carrying the TCP transport
        *
-       * Creates the connection with cl_com_create_connection(), sets its modes and attaches a new transport with
+       * Creates the connection with Connection::create(), sets its modes and attaches a new transport with
        * the given ports. For #CL_CT_SSL_TLS with a handle the transport gets a TLS layer from the server or the
        * client context of the handle. When the connection is used to provide a service the server_port must be
        * specified, when it is used to connect to a service the connect_port. The transport is released by close()
-       * or with the connection, see cl_com_close_connection().
+       * or with the connection, see Connection::destroy().
        *
        * @param handle the handle the connection belongs to, may be nullptr: then there is no TLS layer
        * @param connection receives the new connection; must point to nullptr
@@ -296,7 +296,7 @@ namespace ocs::comm {
        * @brief Shut a service down
        *
        * Shuts down and closes the listening socket of a service connection set up with listen(). Freeing the
-       * connection with cl_com_close_connection() is up to the caller. Static like close(): a connection without
+       * connection with Connection::destroy() is up to the caller. Static like close(): a connection without
        * transport is reported, not dereferenced.
        *
        * @param connection the service connection to shut down

@@ -42,8 +42,8 @@ namespace ocs::comm {
     * differ when a client reached us under a name we do not call ourselves,
     * which is what makes the mismatch diagnosable instead of just a refusal.
     *
-    * An aggregate without a constructor of its own: cl_com_create_connection() creates it value-initialized and
-    * fills it in, cl_com_close_connection() destroys it. All fields are public.
+    * An aggregate without a constructor of its own: create() creates it value-initialized and fills it in,
+    * destroy() destroys it. All fields are public.
     */
    struct Connection {
 
@@ -143,6 +143,32 @@ namespace ocs::comm {
 
       /// The transport: socket, ports and TLS layer, for #CL_CT_TCP and #CL_CT_SSL_TLS alike (CS-3748)
       ocs::comm::TcpConnectionPtr tcp;
+
+      /** @name Lifecycle
+       * @{ */
+      static int create(Connection **connection);
+      static int destroy(Connection **connection);
+      void dump() const;   ///< Defined only when `CL_DO_COMMUNICATION_DEBUG` is on
+      /** @} */
+
+      /** @name Transport, dispatched on #framework_type to ocs::comm::TcpConnection
+       * @{ */
+      int read_gmsh(unsigned long *only_one_read);
+      int read(cl_byte_t *message, unsigned long size, unsigned long *only_one_read);
+      int write(cl_byte_t *message, unsigned long size, unsigned long *only_one_write);
+      int complete_accept(long timeout);
+      int complete_shutdown() const;
+      /** @} */
+
+      /** @name Ports and socket of the transport
+       * @{ */
+      int get_service_port(int *port) const;
+      int get_client_socket_in_port(int *port) const;
+      int get_fd(int *fd) const;
+      std::string get_ip() const;
+      int get_connect_port(int *port) const;
+      int set_connect_port(int port);
+      /** @} */
    };
 
 } // namespace ocs::comm

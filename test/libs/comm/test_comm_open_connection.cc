@@ -239,7 +239,7 @@ test_open_while_closing() {
       }
    }
    if (closing != nullptr) {
-      cl_com_close_connection(&closing);
+      ocs::comm::Connection::destroy(&closing);
    }
 
    CHECK(6, "OPENCON: the client handle shuts down", cl_commlib_shutdown_handle(client, false) == CL_RETVAL_OK);
@@ -620,15 +620,15 @@ test_destroy_unhashed() {
          removed = handle->connection_list->remove(lock, alive);
       }
       if (removed) {
-         cl_com_close_connection(&alive);
+         ocs::comm::Connection::destroy(&alive);
       }
       alive = nullptr; // else the handle shutdown closes it
    }
    if (alive != nullptr) {
-      cl_com_close_connection(&alive);
+      ocs::comm::Connection::destroy(&alive);
    }
    if (closed != nullptr) {
-      cl_com_close_connection(&closed);
+      ocs::comm::Connection::destroy(&closed);
    }
    CHECK(86, "OPENCON: the handle shuts down", cl_commlib_shutdown_handle(handle, false) == CL_RETVAL_OK);
 }
