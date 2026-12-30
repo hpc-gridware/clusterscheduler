@@ -265,14 +265,15 @@ dept_is_valid_defaultdepartment(const ocs::tom::ConstElement<ocs::tom::US> dept,
 }
 
 /**
- * @brief Is the acl correct
+ * @brief Does a userset that is no department go without functional shares and override tickets?
  *
- * Check if the given "acl" is correct
+ * Both values belong to departments, the scheduler does not read them from a pure access list. A userset of
+ * type DEPT or "ACL DEPT" may have them.
  *
- * @param acl US acl
- * @param answer_list AN list
+ * @param acl the userset as it would be stored
+ * @param answer_list receives one message for each value that is not allowed
  *
- * @return 0 or 1
+ * @return STATUS_OK if the userset is correct, 0 if not
  */
 static int
 acl_is_valid_acl(const ocs::tom::ConstElement<ocs::tom::US> acl, ocs::tom::ListPtr<ocs::tom::AN> *answer_list) {
@@ -292,6 +293,75 @@ acl_is_valid_acl(const ocs::tom::ConstElement<ocs::tom::US> acl, ocs::tom::ListP
       }
    }
    DRETURN(ret);
+}
+
+/** @brief The type a userset is stored with
+ *
+ * @param type the type given for the userset, may be 0
+ * @return @p type, or US_ACL for a userset without a type: it is at least an access list (qconf -au)
+ */
+static uint32_t
+ocs_userset_effective_type(const uint32_t type) {
+   return type == 0 ? US_ACL : type;
+}
+
+/** @brief Check the rules a userset has to follow on its own, whatever else the cluster holds (CS-3751)
+ *
+ * A pure access list has no functional share and no override tickets. The reserved usersets `manager` and
+ * `operator` back the manager and operator lists (CS-2394): ACL has to be part of their type - DEPT may be added,
+ * the manager and operator rights do not depend on it (CS-3706) - and they must not lose root or the admin user.
+ * The defaultdepartment is a department without entries.
+ *
+ * This is the one place for these rules: userset_mod() checks the userset as it would be stored, and the reading
+ * phase of a file based write checks the userset as it was read, so that -strict and -dry see a violation before
+ * anything is written. A file holds the whole userset, so both see the same values.
+ *
+ * @param us the complete userset; a type of 0 counts as US_ACL
+ * @param alpp receives the reason of a refusal
+ * @return true when the userset may be stored
+ */
+bool
+ocs_userset_verify_rules(const ocs::tom::ConstElement<ocs::tom::US> us, ocs::tom::ListPtr<ocs::tom::AN> *alpp) {
+   DENTER(TOP_LAYER);
+
+   if (acl_is_valid_acl(us, alpp) != STATUS_OK) {
+      DRETURN(false);
+   }
+
+   // a userset without a name is refused for its name when it is added
+   const char *userset_name = us.get<US_name>();
+   if (userset_name == nullptr) {
+      DRETURN(true);
+   }
+
+   const bool is_manager_list = strcmp(userset_name, MANAGER_USERSET) == 0;
+   if (is_manager_list || strcmp(userset_name, OPERATOR_USERSET) == 0) {
+      const char *manop_name = is_manager_list ? MSG_OBJ_MANAGER : MSG_OBJ_OPERATOR;
+
+      /* NOTE: these rejections must not use STATUS_EEXIST: sge_client_del_user()
+       * (qconf -du) maps STATUS_EEXIST to "access list does not exist" and drops
+       * our message. STATUS_ESEMANTIC makes the client print the text below. */
+      if (!ocs::uti::has_all(ocs_userset_effective_type(us.get<US_type>()), US_ACL)) {
+         ERROR_ANSWER(alpp, STATUS_ESEMANTIC, MSG_USERSET_RESERVED_MUSTBEACL_S, userset_name);
+         DRETURN(false);
+      }
+
+      // admin_user "none" is the sentinel for "no admin user", it is not seeded either
+      const char *admin_user = ocs::Bootstrap::get_admin_user();
+      const auto entries = us.get<US_entries>();
+      if (!entries.find_first<UE_name>("root")) {
+         ERROR_ANSWER(alpp, STATUS_ESEMANTIC, MSG_SGETEXT_MAY_NOT_REMOVE_USER_FROM_LIST_SS, "root", manop_name);
+         DRETURN(false);
+      }
+      if (admin_user != nullptr && sge_strnullcasecmp(admin_user, NONE_STR) != 0 &&
+          !entries.find_first<UE_name>(admin_user)) {
+         ERROR_ANSWER(alpp, STATUS_ESEMANTIC, MSG_SGETEXT_MAY_NOT_REMOVE_USER_FROM_LIST_SS, admin_user, manop_name);
+         DRETURN(false);
+      }
+   }
+
+   // the rules of the defaultdepartment
+   DRETURN(sge_verify_department_entries(ocs::DataStore::master_list<SGE_TYPE_USERSET>(), us, alpp) == STATUS_OK);
 }
 
 /** @brief Is the job's owner a member of the given department?
@@ -666,16 +736,8 @@ int userset_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPt
    /* ---- US_type */
    new_us.copy_if_present<US_type>(delta_us);
 
-   /* ensure userset is at least an ACL (qconf -au ) */
-   if (new_us.get<US_type>() == 0) {
-      new_us.set<US_type>(US_ACL);
-   }
-   /* make sure acl is valid */
-   if (!add) {
-      if (acl_is_valid_acl(new_us, alpp) != STATUS_OK) {
-         goto ERROR;
-      }
-   }
+   new_us.set<US_type>(ocs_userset_effective_type(new_us.get<US_type>()));
+
    /* ---- US_entries: a request without the list leaves the entries alone */
    if (delta_us.has<US_entries>() &&
        !attr_mod_sub_list<US_entries, UE_name>(alpp, new_us, delta_us, sub_command, SGE_ATTR_USER_LISTS,
@@ -688,13 +750,9 @@ int userset_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPt
    }
 
    /* the manager/operator usersets back the manager/operator lists (CS-2394).
-    * They may be changed via the userset interface, but only by a manager, and they must
-    * not lose root or the admin user - the same guarantees the (retired) qconf
-    * -am/-dm/-ao/-do path always gave. ACL has to be part of their type; DEPT may be
-    * added, the manager/operator rights do not depend on it (CS-3706). */
+    * They may be changed via the userset interface, but only by a manager. What such a
+    * userset has to hold is checked below with the rules of all usersets. */
    if (strcmp(userset_name, MANAGER_USERSET) == 0 || strcmp(userset_name, OPERATOR_USERSET) == 0) {
-      const char *manop_name = (strcmp(userset_name, MANAGER_USERSET) == 0) ? MSG_OBJ_MANAGER : MSG_OBJ_OPERATOR;
-
       /* Changing the manager/operator list requires manager rights. The US_LIST target
        * itself only requires operator, so enforce it here where the reserved name is
        * known - otherwise an operator could promote users to manager via -au/-mu. */
@@ -702,34 +760,10 @@ int userset_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPt
          ERROR_ANSWER(alpp, STATUS_ENOMGR, MSG_SGETEXT_MUSTBEMANAGER_S, packet->user);
          goto ERROR;
       }
-
-      /* NOTE: these rejections must not use STATUS_EEXIST: sge_client_del_user()
-       * (qconf -du) maps STATUS_EEXIST to "access list does not exist" and drops
-       * our message. STATUS_ESEMANTIC makes the client print the text below. */
-      if (!ocs::uti::has_all(new_us.get<US_type>(), US_ACL)) {
-         ERROR_ANSWER(alpp, STATUS_ESEMANTIC, MSG_USERSET_RESERVED_MUSTBEACL_S, userset_name);
-         goto ERROR;
-      }
-
-      /* admin_user "none" is the sentinel for "no admin user", it is not seeded either */
-      const char *admin_user = ocs::Bootstrap::get_admin_user();
-      const auto entries = new_us.get<US_entries>();
-      if (!entries.find_first<UE_name>("root")) {
-         ERROR_ANSWER(alpp, STATUS_ESEMANTIC, MSG_SGETEXT_MAY_NOT_REMOVE_USER_FROM_LIST_SS, "root", manop_name);
-         goto ERROR;
-      }
-      if (admin_user != nullptr && sge_strnullcasecmp(admin_user, NONE_STR) != 0 &&
-          !entries.find_first<UE_name>(admin_user)) {
-         ERROR_ANSWER(alpp, STATUS_ESEMANTIC, MSG_SGETEXT_MAY_NOT_REMOVE_USER_FROM_LIST_SS, admin_user, manop_name);
-         goto ERROR;
-      }
    }
 
-   /*
-   ** check for users defined in more than one userset if they
-   ** are used as departments
-   */
-   if (sge_verify_department_entries(master_userset_list, new_us, alpp) != STATUS_OK) {
+   // the rules of the userset itself, also checked when a file is read
+   if (!ocs_userset_verify_rules(new_us, alpp)) {
       goto ERROR;
    }
 

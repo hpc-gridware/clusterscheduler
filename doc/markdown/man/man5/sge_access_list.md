@@ -94,11 +94,14 @@ Depending on this parameter the access list can be used as access list only or a
 
 ## *oticket*
 
-The amount of override tickets currently assigned to the department.
+The amount of override tickets currently assigned to the department. Only a department can have override tickets: if
+*type* does not contain *DEPT*, the value must be 0, and adding or modifying the access list with another value is
+refused.
 
 ## *fshare*
 
-The current functional share of the department.
+The current functional share of the department. Only a department can have a functional share: if *type* does not
+contain *DEPT*, the value must be 0, and adding or modifying the access list with another value is refused.
 
 ## *entries*
 

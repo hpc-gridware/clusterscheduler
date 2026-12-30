@@ -888,6 +888,46 @@ CheckPatternObjectNames()
    return 0
 }
 
+## @brief Reset the functional share and the override tickets of pure access lists in the backup
+#
+# Only a department can have an fshare and an oticket other than 0, and an access list that is no
+# department is refused with them. Older versions refused only to modify such a list, not to add it
+# (CS-3751), so a backup of any version may contain one and its load would fail. The values never had
+# an effect, the scheduler reads them from departments only, so they are set to 0 and each list is
+# reported, independent of the log level.
+#
+# inst_sge loads a clone of the backup, so the files are changed in place.
+#
+# @param $1 the backup directory
+# @return 0
+ResetAccessListShares()
+{
+   ras_dir="${1:?Need the backup directory}"
+
+   for ras_file in "$ras_dir/usersets/"*; do
+      if [ ! -f "$ras_file" ]; then
+         continue
+      fi
+      # a list without a type becomes an access list; the names of the types are not case sensitive
+      case "`awk '$1 == "type"' "$ras_file"`" in
+         *[Dd][Ee][Pp][Tt]*)
+            continue
+         ;;
+      esac
+      for ras_attr in fshare oticket; do
+         ras_value=`awk -v attr="$ras_attr" '$1 == attr { print $2; exit }' "$ras_file"`
+         if [ -z "$ras_value" ] || [ "$ras_value" = "0" ]; then
+            continue
+         fi
+         ras_msg="access list \"`basename "$ras_file"`\" is no department: $ras_attr $ras_value has no effect and is set to 0"
+         $INFOTEXT "$ras_msg"
+         LogIt "I" "$ras_msg"
+         ReplaceLineWithMatch "$ras_file" "^$ras_attr[[:space:]].*" "$ras_attr 0"
+      done
+   done
+   return 0
+}
+
 ########
 # MAIN #
 ########
@@ -1030,6 +1070,9 @@ CheckReservedHostGroupNames "${DIR}"
 CheckPatternObjectNames "${DIR}"
 
 ApplyNewClusterValues "${DIR}"
+
+# CS-3751: a pure access list with shares or tickets would be refused
+ResetAccessListShares "${DIR}"
 
 $INFOTEXT "Loading saved cluster configuration from $DIR (log in $MESSAGE_FILE_NAME)..."
 

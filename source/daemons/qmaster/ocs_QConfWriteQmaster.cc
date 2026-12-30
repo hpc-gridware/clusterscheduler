@@ -65,6 +65,7 @@
 #include "sge_pe_qmaster.h"
 #include "sge_role_qmaster.h"
 #include "sge_userprj_qmaster.h"
+#include "sge_userset_qmaster.h"
 #include "sge_sharetree_qmaster.h"
 
 /** @brief Whether a replacing write can delete objects of this target (CS-2823)
@@ -1310,6 +1311,14 @@ struct OcsQConfWriteCheck<ocs::tom::EH> : OcsQConfWriteCheckAlone<ocs::tom::EH, 
 template <>
 struct OcsQConfWriteCheck<ocs::tom::PR> : OcsQConfWriteCheckAlone<ocs::tom::PR, qconf_write_check_project> {};
 
+/** @brief Phase 1 check of a userset: the rules it has to follow on its own (CS-3751)
+ *
+ * Refers to nothing: ocs_userset_verify_rules() is what userset_mod() checks in phase 2, and a file breaks these
+ * rules or not whatever the cluster holds.
+ */
+template <>
+struct OcsQConfWriteCheck<ocs::tom::US> : OcsQConfWriteCheckAlone<ocs::tom::US, ocs_userset_verify_rules> {};
+
 template <>
 struct OcsQConfWriteCheck<ocs::tom::UU> : OcsQConfWriteCheckAlone<ocs::tom::UU, qconf_write_check_user> {};
 
@@ -1865,7 +1874,8 @@ qconf_write_entry(ocs::gdi::Packet *packet, ocs::gdi::Task *task, monitoring_t *
     * Since CS-2916 the cross object references - existence of the objects named,
     * cycles of host groups and roles in the final state, complex attributes a
     * replacing complex list removes while still in use - are checked in phase 1
-    * against the master lists and the request, see OcsQConfWriteCheck. What is
+    * against the master lists and the request, see OcsQConfWriteCheck; so are
+    * the rules a userset has to follow on its own (CS-3751). What is
     * left here is what needs the object merged into the stored one or the runtime
     * state: advance reservations booked on what the change takes away (slots of a
     * parallel environment, a calendar, an access list), the values of

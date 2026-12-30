@@ -221,6 +221,23 @@ himself or anybody else access he was not meant to have.
 **If you relied on it**, run the access list changes as a manager. The operator keeps every other right:
 operating queues and jobs with *qmod*, *qdel* and the other job and queue commands.
 
+## Access Lists That Are No Department Cannot Be Added With *fshare* or *oticket*
+
+Only a department, an access list whose *type* contains *DEPT*, can have a functional share or override tickets.
+`qconf -Au` accepted other values than 0 for a pure access list as well, and later changes of that list, also with
+`qconf -au` and `-du`, were then refused until both values were set to 0 or *DEPT* was added to the *type*. Now adding
+such a list is refused with the same message as modifying it:
+
+    $ qconf -Au acl1.txt ; echo "rc=$?"            # type ACL, fshare 5
+    error: not allowed to set "fshare" for ACL lists
+    rc=1
+
+The values never had an effect on scheduling. The upgrade procedure sets them to 0 for such access lists and reports
+each of them. No manual action is required.
+
+**If you relied on it**, set *fshare* and *oticket* to 0 in the files you add access lists from, or add *DEPT* to
+the *type* if the list is meant to be a department.
+
 ## Admin and Submit Hosts Are Reserved Host Groups
 
 Administrative hosts and submit hosts are now stored as the members of two reserved host groups named

@@ -218,7 +218,9 @@ queue naming an unknown host group, calendar, parallel environment, access list 
 environment, execution host, project, role or configuration naming an unknown access list or project, a user whose
 default project does not exist, a resource quota set or scheduler configuration naming an unknown complex attribute,
 or a share tree naming an unknown user or project. A host group or role that would be part of a cycle of member groups
-or parent roles, once the batch is applied, fails as well. An object may refer to another object of the same batch,
+or parent roles, once the batch is applied, fails as well, and so does an access list with a combination of values
+that is never allowed (see xxqs_name_sxx_access_list(5)), for example a functional share for a list that is no
+department. An object may refer to another object of the same batch,
 whatever the order of the files.
 
 This is a pre-apply check, not a multi-object transaction: once validation passes, a failure only the apply can

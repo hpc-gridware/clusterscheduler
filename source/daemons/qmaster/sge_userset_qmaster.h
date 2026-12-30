@@ -57,6 +57,9 @@ sge_verify_department_entries(ocs::tom::ConstList<ocs::tom::US> userset_list,
                               ocs::tom::ConstElement<ocs::tom::US> new_userset, ocs::tom::ListPtr<ocs::tom::AN> *alpp);
 
 bool
+ocs_userset_verify_rules(ocs::tom::ConstElement<ocs::tom::US> us, ocs::tom::ListPtr<ocs::tom::AN> *alpp);
+
+bool
 job_is_valid_department(ocs::tom::ConstElement<ocs::tom::JB> job, ocs::tom::ListPtr<ocs::tom::AN> *alpp,
                         const char *dept_name, ocs::tom::ConstList<ocs::tom::US> userset_list);
 
