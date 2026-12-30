@@ -60,6 +60,7 @@
 #include "sgeobj/sge_answer.h"
 #include "sgeobj/msg_sgeobjlib.h"
 #include "sgeobj/sge_host.h"
+#include "sgeobj/sge_mailrec.h"
 #include "sgeobj/sge_userprj.h"
 #include "sgeobj/sge_userset.h"
 #include "sgeobj/sge_path_alias.h"
@@ -780,6 +781,24 @@ check_config(lList **alpp, lListElem *conf) {
             DRETURN(STATUS_EEXIST);
          }
          sge_free(&buffer);
+      } else if (!strcmp(name, "administrator_mail")) {
+         /* the recipients are handed to the mailer; reject any the mailer could read as an
+          * option, a pipe to a command or a file name (CS-3731) */
+         if (strcasecmp(value, "none") != 0) {
+            lList *mail_list = nullptr;
+
+            if (mailrec_parse(&mail_list, value) != 0) {
+               ERROR(MSG_CONF_FORMATERRORFORXINYCONFIG_SS, name, conf_name);
+               answer_list_add(alpp, SGE_EVENT, STATUS_EEXIST, ANSWER_QUALITY_ERROR);
+               lFreeList(&mail_list);
+               DRETURN(STATUS_EEXIST);
+            }
+            if (!ocs_mailrec_verify_list(mail_list, alpp)) {
+               lFreeList(&mail_list);
+               DRETURN(STATUS_EEXIST);
+            }
+            lFreeList(&mail_list);
+         }
       } else if (!strcmp(name, "user_lists") || !strcmp(name, "xuser_lists")) {
          lList *tmp = nullptr;
          int ok;

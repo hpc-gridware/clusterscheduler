@@ -46,6 +46,7 @@
 #include "uti/sge_stdio.h"
 #include "uti/sge_unistd.h"
 
+#include "sgeobj/sge_answer.h"
 #include "sgeobj/sge_conf.h"
 #include "sgeobj/sge_job.h"
 #include "sgeobj/sge_mailrec.h"
@@ -111,6 +112,17 @@ void cull_mail([[maybe_unused]] u_long32 progid, const lList *user_list, const c
          } else {
             INFO(MSG_MAIL_MAILUSERHOST_SSSSS, mail_type, user, host, mailer, subj ? subj : MSG_MAIL_NOSUBJ);
          }
+         // verify the recipient again before handing it to the mailer, so a recipient that reached
+         // the daemon by other means than submit/alter cannot be read as an option, a pipe or a
+         // file by the mailer (CS-3731)
+         lList *verify_answer = nullptr;
+         if (!ocs_mailrec_verify_recipient(user, host, &verify_answer)) {
+            const lListElem *an = lFirst(verify_answer);
+            ERROR(SFNMAX, an != nullptr ? lGetString(an, AN_text) : MSG_MAIL_EMPTYUSERHOST);
+            lFreeList(&verify_answer);
+            continue;
+         }
+         lFreeList(&verify_answer);
          sge_send_mail(mailer, mailer_has_subj_line, user, host, subj, buf);
       }
    } 
@@ -378,10 +390,12 @@ sge_send_mail(const char *mailer, const int mailer_has_subj_line, const char *us
 
       close(pipefds[1]);
 
+      // "--" stops the mailer from reading a recipient that starts with "-" as an option (CS-3731);
+      // the recipient is also validated against a safe character set before it reaches this point
       if (mailer_has_subj_line) {
-         execl(mailer, "mail", "-s", subj, user_str, nullptr);
+         execl(mailer, "mail", "-s", subj, "--", user_str, nullptr);
       } else {
-         execl(mailer, "mail", user_str, nullptr);
+         execl(mailer, "mail", "--", user_str, nullptr);
       }
       ocs_mail_child_fail(status_fds[1], OCS_MAIL_CHILD_NOEXEC, errno);
    }

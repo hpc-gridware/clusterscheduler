@@ -37,6 +37,12 @@
 
 int mailrec_parse(lList **lpp, const char *mail_str);
 
+bool
+ocs_mailrec_verify_recipient(const char *user, const char *host, lList **answer_list);
+
+bool
+ocs_mailrec_verify_list(const lList *mail_list, lList **answer_list);
+
 int mailrec_unparse(const lList *head, char *mail_str, unsigned int mail_str_len);
 
 bool

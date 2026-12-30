@@ -1091,6 +1091,12 @@ Available for `qsub`, `qsh`, `qrsh`, `qlogin` and `qalter` only.
 Defines or redefines the list of users to which the server that executes the job has to send mail, if the server 
 sends mail about the job. Default is the job owner at the originating host.
 
+Each recipient is checked when the job is submitted or altered. The *user* part and the optional
+*host* part may contain only letters, digits and the characters ".", "-", "_", "+", "%" and "@",
+and must not begin with a "-". A recipient that contains any other character is rejected, so that
+it cannot be interpreted by the mail delivery agent (see *mailer* in xxqs_name_sxx_conf(5)) as an
+option, a pipe to a command, or a file name.
+
 `qalter` allows changing this option even while the job executes.
 
 If this option is specified then this value will be passed to defined JSV instances as parameter with the name
