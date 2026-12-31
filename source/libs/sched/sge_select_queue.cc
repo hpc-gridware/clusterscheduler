@@ -7428,6 +7428,9 @@ void sge_remove_queue_from_load_list(ocs::tom::ListPtr<ocs::tom::LDR> &load_list
  * The job can be scheduled if the advance reservation is in state "running"
  * and the job owner passes its access lists. A userset that does not exist
  * or is not of type ACL is the reason shown for the job, see ocs_ar_user_has_access().
+ * The state is not checked when a job is verified for an empty cluster
+ * (sge_assignment_t::is_job_verify): it may be submitted before the advance
+ * reservation starts.
  *
  * @param a assignment to match
  *
@@ -7453,7 +7456,7 @@ static dispatch_t match_static_advance_reservation(const sge_assignment_t *a) {
             /* is ar running? */
             if (a->ar.get<AR_state>() != AR_RUNNING && a->ar.get<AR_state>() != AR_ERROR) {
                schedd_mes_add(a->monitor_alpp, a->monitor_next_run, a->job_id,
-                              SCHEDD_INFO_EXECTIME_);
+                              SCHEDD_INFO_ARNOTSTARTED_I, a->ar_id);
                DRETURN(DISPATCH_NEVER_CAT);
             }
          }

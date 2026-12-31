@@ -48,7 +48,9 @@
 #include "sgeobj/tom/ocs_tom_CE.h"
 #include "sgeobj/tom/ocs_tom_EH.h"
 #include "sgeobj/tom/ocs_tom_ID.h"
+#include "sgeobj/tom/ocs_tom_PE.h"
 #include "sgeobj/tom/ocs_tom_QU.h"
+#include "sgeobj/tom/ocs_tom_RQS.h"
 #include "sgeobj/tom/ocs_tom_ST.h"
 
 #include "sgeobj/sge_daemonize.h"
@@ -56,6 +58,12 @@
 #include "sge_qmaster_timed_event.h"
 #include "sge_c_gdi.h"
 #include "sgeobj/sge_answer.h"
+
+void
+ocs_add_jobs_to_schedules(ocs::tom::List<ocs::tom::PE> pe_list, ocs::tom::List<ocs::tom::EH> host_list,
+                          ocs::tom::List<ocs::tom::QU> queue_list, ocs::tom::List<ocs::tom::RQS> rqs_list,
+                          ocs::tom::List<ocs::tom::AR> ar_list, bool for_job_scheduling, uint64_t now,
+                          bool is_scheduler_run);
 
 /* funtions called from within gdi framework in qmaster, through the typed adapters of the gdi_object_t table */
 int

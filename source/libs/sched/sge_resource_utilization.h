@@ -117,6 +117,6 @@ void prepare_resource_schedules(ocs::tom::List<ocs::tom::JB> running_jobs, ocs::
                                 ocs::tom::ConstList<ocs::tom::CE> centry_list,
                                 ocs::tom::ConstList<ocs::tom::US> acl_list,
                                 ocs::tom::ConstList<ocs::tom::HGRP> hgroup_list, ocs::tom::List<ocs::tom::AR> ar_list,
-                                bool for_job_scheduling, uint64_t now);
+                                bool for_job_scheduling, uint64_t now, bool is_scheduler_run = true);
 
 int qinstance_slots_reserved_now(ocs::tom::ConstElement<ocs::tom::QU> this_elem);

@@ -614,7 +614,7 @@ utilization_rsmap_below(const ocs::tom::ConstElement<ocs::tom::CE> definition,
  * @param ja_taskid Task id
  * @param level *_TAG
  * @param object_name The objects name
- * @param type String denoting type of utilization entry.
+ * @param type String denoting type of utilization entry, nullptr to write no schedule record
  * @param for_job reserve for a job (true) or for an advance reservation (false)
  * @param implicit_non_exclusive add implicit entry for non-exclusive jobs requesting a exclusive centry
  * @param binding_touse the topology units the job will use, booked along with
@@ -651,7 +651,9 @@ int utilization_add(const ocs::tom::Element<ocs::tom::RUE> cr, uint64_t start_ti
 
    end_time = utilization_endtime(start_time, duration);
 
-   serf_record_entry(job_id, ja_taskid, (type!=nullptr)?type:"<unknown>", start_time, end_time, level, object_name, name, utilization);
+   if (type != nullptr) {
+      serf_record_entry(job_id, ja_taskid, type, start_time, end_time, level, object_name, name, utilization);
+   }
 
    bool handle_binding = false;
    ocs::TopologyString binding_to_use_obj;
@@ -2040,6 +2042,7 @@ rqs_add_job_utilization(const ocs::tom::ConstElement<ocs::tom::JB> jep, const oc
  * @param ar_list the advance reservations
  * @param for_job_scheduling prepare for job or for advance reservation scheduling
  * @param now now time of assignment
+ * @param is_scheduler_run false to neither write schedule records nor log jobs which exceed their duration
  * @return always 0
  */
 static int
@@ -2050,14 +2053,16 @@ add_job_list_to_schedule(const ocs::tom::List<ocs::tom::JB> job_list, const bool
                          const ocs::tom::ConstList<ocs::tom::US> acl_list,
                          const ocs::tom::ConstList<ocs::tom::HGRP> hgroup_list,
                          const ocs::tom::List<ocs::tom::AR> ar_list, const bool for_job_scheduling,
-                         const uint64_t now) {
+                         const uint64_t now, const bool is_scheduler_run) {
    DENTER(TOP_LAYER);
 
    auto gep = host_list.find_first<EH_name>(ocs::tom::Host(SGE_GLOBAL_NAME));
    const char *type;
    uint32_t interval = sconf_get_schedule_interval();
 
-   if (suspended) {
+   if (!is_scheduler_run) {
+      type = nullptr;
+   } else if (suspended) {
       type = SCHEDULING_RECORD_ENTRY_TYPE_SUSPENDED;
    } else {
       type = SCHEDULING_RECORD_ENTRY_TYPE_RUNNING;
@@ -2087,7 +2092,7 @@ add_job_list_to_schedule(const ocs::tom::List<ocs::tom::JB> job_list, const bool
                time foreseen. If jobs are submitted without -l h_rt limit and 
                aren't cancelled due to default_duration only be in effect */
 
-            if (for_job_scheduling && sconf_get_max_reservations() > 0) {
+            if (is_scheduler_run && for_job_scheduling && sconf_get_max_reservations() > 0) {
                WARNING(MSG_SCHEDD_SHOULDHAVEFINISHED_UUU, a.job_id, a.ja_task_id, static_cast<uint32_t>(now - a.duration - a.start + 1));
             }
             a.duration = (now - a.start) + interval;
@@ -2176,6 +2181,8 @@ add_job_list_to_schedule(const ocs::tom::List<ocs::tom::JB> job_list, const bool
  * @param ar_list the advance reservations, whose diagrams are filled, may be an empty handle
  * @param for_job_scheduling prepare for job or for advance reservation
  * @param now now time of assignment
+ * @param is_scheduler_run false if only a question is answered: no schedule records are written and jobs which
+ *                         exceed their duration are not logged
  *
  * @note MT-NOTE: prepare_resource_schedules() is not MT safe
  */
@@ -2189,14 +2196,14 @@ prepare_resource_schedules(const ocs::tom::List<ocs::tom::JB> running_jobs,
                            const ocs::tom::ConstList<ocs::tom::US> acl_list,
                            const ocs::tom::ConstList<ocs::tom::HGRP> hgroup_list,
                            const ocs::tom::List<ocs::tom::AR> ar_list, const bool for_job_scheduling,
-                           const uint64_t now) {
+                           const uint64_t now, const bool is_scheduler_run) {
    DENTER(TOP_LAYER);
 
    // the tasks of the jobs are booked, so the job lists are changed
    add_job_list_to_schedule(running_jobs, false, pe_list, host_list, queue_list, rqs_list, centry_list, acl_list,
-                            hgroup_list, ar_list, for_job_scheduling, now);
+                            hgroup_list, ar_list, for_job_scheduling, now, is_scheduler_run);
    add_job_list_to_schedule(suspended_jobs, true, pe_list, host_list, queue_list, rqs_list, centry_list, acl_list,
-                            hgroup_list, ar_list, for_job_scheduling, now);
+                            hgroup_list, ar_list, for_job_scheduling, now, is_scheduler_run);
    add_calendar_to_schedule(queue_list, now);
 
    if (print_resource_utilization) {

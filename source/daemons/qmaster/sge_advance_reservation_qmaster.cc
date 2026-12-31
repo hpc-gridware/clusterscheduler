@@ -994,6 +994,53 @@ sge_ar_event_handler(te_event_t anEvent, monitoring_t *monitor) {
 }
 
 /**
+ * @brief Adds the running and suspended jobs and the calendars to resource schedules
+ *
+ * The scheduler does this at the begin of every run. Worker threads have to do it when they decide what is
+ * free at a certain time, because the schedules of the data store hold the advance reservations only.
+ *
+ * Nothing else the scheduler does before a run is done here: no load adjustments, no correction of capacities
+ * by load values, no check of load thresholds and no resource reservations of pending jobs.
+ *
+ * @param[in,out] pe_list            the parallel environments, a copy of the list of the data store
+ * @param[in,out] host_list          the execution hosts, a copy as well
+ * @param[in,out] queue_list         the queue instances, a copy as well; other queue instances are ignored
+ * @param[in,out] rqs_list           the resource quota sets, a copy as well, or an empty handle
+ * @param[in,out] ar_list            the advance reservations, a copy as well, or an empty handle to ignore jobs
+ *                                   running in one
+ * @param[in]     for_job_scheduling prepare for a job (true) or for an advance reservation (false)
+ * @param[in]     now                the current time
+ * @param[in]     is_scheduler_run   see prepare_resource_schedules()
+ *
+ * @note MT-NOTE: ocs_add_jobs_to_schedules() is not MT safe, the caller holds LOCK_GLOBAL for writing: the job list
+ *       is changed and restored while the jobs are copied
+ */
+void
+ocs_add_jobs_to_schedules(const ocs::tom::List<ocs::tom::PE> pe_list, const ocs::tom::List<ocs::tom::EH> host_list,
+                          const ocs::tom::List<ocs::tom::QU> queue_list, const ocs::tom::List<ocs::tom::RQS> rqs_list,
+                          const ocs::tom::List<ocs::tom::AR> ar_list, const bool for_job_scheduling,
+                          const uint64_t now, const bool is_scheduler_run) {
+   DENTER(TOP_LAYER);
+
+   ocs::tom::ListPtr<ocs::tom::JB> suspended_list;
+   ocs::tom::ListPtr<ocs::tom::JB> running_list;
+   ocs::tom::ListPtr<ocs::tom::JB> *splitted_job_lists[SPLIT_LAST]{};
+   splitted_job_lists[SPLIT_SUSPENDED] = &suspended_list;
+   splitted_job_lists[SPLIT_RUNNING] = &running_list;
+
+   // the jobs are copied, the master job list stays the data store's and is not replaced
+   split_jobs(ocs::DataStore::master_list_rw<SGE_TYPE_JOB>(), mconf_get_max_aj_instances(), splitted_job_lists, true);
+
+   prepare_resource_schedules(*running_list, *suspended_list, pe_list, host_list, queue_list, rqs_list,
+                              ocs::DataStore::master_list<SGE_TYPE_CENTRY>(),
+                              ocs::DataStore::master_list<SGE_TYPE_USERSET>(),
+                              ocs::DataStore::master_list<SGE_TYPE_HGROUP>(), ar_list, for_job_scheduling, now,
+                              is_scheduler_run);
+
+   DRETURN_VOID;
+}
+
+/**
  * @brief Selects the queues for reserving
  *
  * The function executes the scheduler code to select queues matching the
@@ -1012,10 +1059,6 @@ static bool
 ar_reserve_queues(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element<ocs::tom::AR> ar,
                   const uint64_t gdi_session) {
    DENTER(TOP_LAYER);
-   ocs::tom::ListPtr<ocs::tom::JB> *splitted_job_lists[SPLIT_LAST];
-   ocs::tom::ListPtr<ocs::tom::JB> suspended_list;
-   ocs::tom::ListPtr<ocs::tom::JB> running_list;
-
    int verify_mode = ar.get<AR_verify>();
    ocs::tom::ListPtr<ocs::tom::AN> talp;
    const auto ar_queue_request = ar.get<AR_queue_list>();
@@ -1023,11 +1066,9 @@ ar_reserve_queues(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element
    const char *ar_ckpt_request = ar.get<AR_checkpoint_name>();
 
    bool ret = true;
-   int i = 0;
    sge_assignment_t a{};
    const auto master_cqueue_list = ocs::DataStore::master_list<SGE_TYPE_CQUEUE>();
    const auto master_userset_list = ocs::DataStore::master_list<SGE_TYPE_USERSET>();
-   const auto master_job_list = ocs::DataStore::master_list_rw<SGE_TYPE_JOB>();
    const auto master_centry_list = ocs::DataStore::master_list<SGE_TYPE_CENTRY>();
    const auto master_hgroup_list = ocs::DataStore::master_list<SGE_TYPE_HGROUP>();
    const auto master_cal_list = ocs::DataStore::master_list<SGE_TYPE_CALENDAR>();
@@ -1154,33 +1195,9 @@ ar_reserve_queues(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element
       }
    }
 
-   /*
-    * split jobs
-    */
-   {
-      /* initialize all job lists */
-      for (i = SPLIT_FIRST; i < SPLIT_LAST; i++) {
-         splitted_job_lists[i] = nullptr;
-      }
-      splitted_job_lists[SPLIT_SUSPENDED] = &suspended_list;
-      splitted_job_lists[SPLIT_RUNNING] = &running_list;
-
-      // the jobs are copied, the master job list stays the data store's and is not replaced
-      split_jobs(master_job_list, mconf_get_max_aj_instances(), splitted_job_lists, true);
-   }
-
-   /*
-    * prepare resource schedule
-    */
-   prepare_resource_schedules(*running_list,
-                              *suspended_list,
-                              *master_pe_list, a.host_list, a.queue_list,
-                              ocs::tom::List<ocs::tom::RQS>(), a.centry_list, a.acl_list,
-                              a.hgrp_list, ocs::tom::List<ocs::tom::AR>(), false, a.now);
-
-   /* free generated job lists */
-   running_list.reset();
-   suspended_list.reset();
+   // running jobs and calendars have to be in the resource schedule
+   ocs_add_jobs_to_schedules(*master_pe_list, a.host_list, a.queue_list, ocs::tom::List<ocs::tom::RQS>(),
+                             ocs::tom::List<ocs::tom::AR>(), false, a.now, true);
 
    dummy_job->set<JB_execution_time>(ar.get<AR_start_time>());
    dummy_job->set<JB_deadline>(ar.get<AR_end_time>());

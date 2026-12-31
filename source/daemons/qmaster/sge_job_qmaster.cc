@@ -153,6 +153,7 @@
 #include "ocs_JobAddTiming.h"
 #include "ocs_JobScriptPrewrite.h"
 #include "ocs_ReportingFileWriter.h"
+#include "sge_advance_reservation_qmaster.h"
 #include "sge_task_depend.h"
 #include "sge_persistence_qmaster.h"
 #include "sge_job_qmaster.h"
@@ -3641,6 +3642,13 @@ static uint32_t guess_highest_job_number() {
  * Answers `qsub -w`, and rejects at submit time a job that could never be
  * scheduled anywhere rather than leaving it pending forever.
  *
+ * The modes e, w and v assume an empty cluster. Mode p (POKE_VERIFY) asks
+ * whether the job could be started now: running jobs, advance reservations and
+ * calendars count as in the scheduler, and an advance reservation the job
+ * requests has to be active. Differences to the scheduler are intended: load
+ * thresholds of queues, job_load_adjustments, the correction of capacities by
+ * load values and other pending jobs are not considered.
+ *
  * @param alpp receives messages for the caller
  * @param jep the job (`JB`)
  * @param[out] trigger receives what has to happen next
@@ -3689,8 +3697,27 @@ int verify_suitable_queues(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom
 
       sge_assignment_t a{};
 
+      // As in the scheduler the resource schedule has to hold the running jobs as soon as something is looked up in
+      // it. They are booked into copies, which have to live as long as the assignment refers to them.
+      const bool needs_schedule = verify_mode == POKE_VERIFY &&
+                                  (sconf_get_max_reservations() > 0 || !master_ar_list.empty());
+      ocs::tom::ListPtr<ocs::tom::PE> pe_copy;
+      ocs::tom::ListPtr<ocs::tom::EH> ehost_copy;
+      ocs::tom::ListPtr<ocs::tom::RQS> rqs_copy;
+      ocs::tom::ListPtr<ocs::tom::AR> ar_copy;
+      if (needs_schedule) {
+         pe_copy = master_pe_list.clone("");
+         ehost_copy = master_ehost_list.clone("");
+         rqs_copy = master_rqs_list.clone("");
+         ar_copy = master_ar_list.clone("");
+      }
+      const auto pe_list = needs_schedule ? pe_copy.get() : master_pe_list;
+      const auto ehost_list = needs_schedule ? ehost_copy.get() : master_ehost_list;
+      const auto rqs_list = needs_schedule ? rqs_copy.get() : master_rqs_list;
+      const auto ar_list = needs_schedule ? ar_copy.get() : master_ar_list;
+
       assignment_init(&a, jep, nullptr, nullptr);
-      assignment_init_ar(&a, master_ar_list);
+      assignment_init_ar(&a, ar_list);
 
       DPRINTF("verify schedulability = %c\n", OPTION_VERIFY_STR[verify_mode]);
 
@@ -3711,21 +3738,27 @@ int verify_suitable_queues(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom
             }
          }
 
-         a.host_list = master_ehost_list;
+         a.host_list = ehost_list;
          a.centry_list = master_centry_list;
          a.acl_list = master_userset_list;
          a.hgrp_list = master_hgroup_list;
          if (jep.get<JB_ar>() == 0) {
-            a.rqs_list = master_rqs_list;
+            a.rqs_list = rqs_list;
          } else {
-            a.ar_list = master_ar_list;
+            a.ar_list = ar_list;
          }
          // the global host is an EH element of the host list, host_list_locate() has no typed form
-         a.gep = ocs::tom::Element<ocs::tom::EH>::from_typed(host_list_locate(master_ehost_list, SGE_GLOBAL_NAME));
+         a.gep = ocs::tom::Element<ocs::tom::EH>::from_typed(host_list_locate(ehost_list, SGE_GLOBAL_NAME));
          a.start = DISPATCH_TIME_NOW;
          /* in reservation scheduling mode a non-zero duration always must be defined */
          job_get_duration(&a.duration, jep);
-         a.is_job_verify = true;
+         if (verify_mode == POKE_VERIFY) {
+            // the answer has to be the one of the scheduler
+            a.duration = duration_add_offset(a.duration, sge_gmt32_to_gmt64(sconf_get_duration_offset()));
+            a.is_schedule_based = sconf_get_max_reservations() > 0;
+         } else {
+            a.is_job_verify = true;
+         }
 
          if (verify_only) {
             a.monitor_alpp = &talp;
@@ -3760,7 +3793,8 @@ int verify_suitable_queues(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom
                /*
                 * When we are in POKE_VERIFY mode (qalter -w p) we may work on
                 * a reduced set of queues (the actual status of the cluster).
-                * Filter the queues that cannot be used, i.e (ALARM/SUS/DIS/UNK/ERR)
+                * Filter the queues that cannot be used, i.e (SUS/DIS/UNK/ERR).
+                * A queue in load alarm (QI_ALARM) stays: load thresholds are not evaluated here.
                 *
                 * Otherwise (qsub -w e|w|v) we assume an empty cluster with all
                 * resources available.
@@ -3819,12 +3853,16 @@ int verify_suitable_queues(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom
             }
          }
 
+         if (needs_schedule) {
+            ocs_add_jobs_to_schedules(pe_list, ehost_list, a.queue_list, rqs_list, ar_list, true, a.now, false);
+         }
+
          // in case of running in an AR, we swap resources to the AR state
          sge_ar_swap_resource_lists(a);
 
          /* check if this job can be actually scheduled */
          if (pe_name) {
-            sge_select_parallel_environment(&a, master_pe_list);
+            sge_select_parallel_environment(&a, pe_list);
          } else {
             sge_sequential_assignment(&a);
          }

@@ -1817,11 +1817,12 @@ verification. (see `-jsv` option above or find more information concerning JSV i
 Available for `qsub`, `qsh`, `qrsh`, `qlogin` and `qalter`.
 
 Specifies a validation level applied to the job to be submitted (`qsub`, `qlogin`, and `qsh`) or the specified 
-queued job (`qalter`). The information displayed indicates whether the job can possibly be scheduled assuming an 
-empty system with no other jobs. Resource requests exceeding the configured maximal thresholds or requesting 
+queued job (`qalter`). With *e*, *w* and *v* the information displayed indicates whether the job can possibly be 
+scheduled assuming an empty system with no other jobs. With *p* it indicates whether the job could be started in the 
+current state of the system. Resource requests exceeding the configured maximal thresholds or requesting 
 unavailable resource attributes are possible causes for jobs to fail this validation.
 
-The specifiers *e*, *w*, *n* and *v* define the following validation modes:
+The specifiers *e*, *w*, *n*, *p* and *v* define the following validation modes:
 
 * *e*	error - jobs with invalid requests will be rejected.
 * *w*	warning - only a warning will be displayed for invalid requests.
@@ -1830,11 +1831,26 @@ The specifiers *e*, *w*, *n* and *v* define the following validation modes:
 * *v*	verify - does not submit the job but prints a validation report based on an empty cluster.
 
 Note, that the necessary checks are performance consuming and hence the checking is switched off by default. It 
-should also be noted that load values are not taken into account with the verification since they are assumed to be 
-too volatile. To cause -w e verification to be passed at submission time, it is possible to specify non-volatile values
-(non-consumables) or maximum values (consumables) in complex_values.
+should also be noted that *e*, *w* and *v* do not take load values into account that change over time, since they are 
+assumed to be too volatile. Static load values like *arch* are considered. To cause -w e verification to be passed at
+submission time, it is possible to specify non-volatile values (non-consumables) or maximum values (consumables) in
+complex_values.
 
-## -wd *working_dir*  
+The validation with *p* considers running and suspended jobs, Advance Reservations, resource quotas, calendars, the state
+of the queues and the current load values the job requests. A job that requests an Advance Reservation can be started only
+if that reservation is active. The result can differ from the decision of the scheduler because the following is not
+considered:
+
+* load thresholds and suspend thresholds of queues. A queue that exceeds one of them is reported as available.
+* *job_load_adjustments* (see xxqs_name_sxx_sched_conf(5)).
+* consumables of a host of which less is left according to the load value than according to the running jobs.
+* other pending jobs, including resources the scheduler keeps free for them (see `-R`).
+* everything that keeps the job itself waiting independent of the resources: a start time in the future (`-a`), a hold
+  (`-h`) and jobs it has to wait for (`-hold_jid`).
+* limits for the number of running jobs and tasks: *maxujobs* (see xxqs_name_sxx_sched_conf(5)), *max_aj_instances*
+  (see xxqs_name_sxx_conf(5)) and the limit of an array job for tasks that run at the same time (`-tc`).
+
+## -wd *working_dir* 
 
 Available for `qsub`, `qsh`, `qrsh` and `qalter` only.
 

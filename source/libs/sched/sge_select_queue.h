@@ -219,7 +219,7 @@ struct sge_assignment_base_t {
    ocs::tom::List<ocs::tom::AR> ar_list;           ///< the advance reservation list
    bool       is_reservation;   ///< true, if a reservation for this job should be done
    bool       is_advance_reservation; ///< true for advance reservation scheduling
-   bool       is_job_verify;    ///< true, if job verification (-w ev) (in qmaster)
+   bool       is_job_verify;    ///< true, if a job is verified for an empty cluster (-w e|w|v), false for -w p
    bool       is_schedule_based; ///< true, if resource reservation is enabled
    bool       is_soft;          ///< true, if job has soft requests
    uint64_t   now;              ///< now time for immediate jobs
