@@ -34,7 +34,11 @@
  *   - HAPI-07 cl_com_application_debug() and the delivery of its line to a debug client;
  *   - HAPI-08 cl_com_cleanup_commlib() with live handles and the return codes of cl_commlib_trigger();
  *   - HAPI-09 the message timeout: unread messages are discarded by the queue cleanup, at most once a minute
- *     (both modes).
+ *     (both modes);
+ *   - HAPI-10 cl_com_ignore_timeouts() in the trigger without threads: CL_OPENING and CL_CONNECTING are given up
+ *     at once, CL_ACCEPTING waits for its timeout;
+ *   - HAPI-11 cl_commlib_trigger(handle, 1) with threads: the upper bound of the wait, the wake-up by a message;
+ *   - HAPI-12 the timeouts of the synchronous receive and of the blocking cl_commlib_check_for_ack() (both modes).
  *
  * The servers listen on free ports, so the test runs next to a cluster. The test binary defines gettimeofday(), so
  * that HAPI-09 can move the clock of the commlib forward, and, on Linux, accept(), so that HAPI-07 can let a debug
@@ -57,14 +61,16 @@
 #include <utility>
 #include <vector>
 
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <poll.h>
 #include <pthread.h>
+#include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
 
 #if defined(__linux__)
 #include <dlfcn.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
 #endif
 
 #include "comm/cl_commlib.h"
@@ -1319,9 +1325,475 @@ namespace {
    }
 
    /**
+    * @brief The state of the first connection of a handle
+    * @param handle the handle
+    * @return its connection_state, -1 if the handle has no connection
+    */
+   int
+   ocs_test_first_state(cl_com_handle_t *handle) {
+      const ocs::comm::ConnectionList::Lock lock = handle->connection_list->lock();
+      const ocs::comm::ConnectionList::Connections &connections = handle->connection_list->connections(lock);
+      return connections.empty() ? -1 : static_cast<int>(connections.front()->connection_state);
+   }
+
+   /**
+    * @brief Connect a plain socket to a port of the loopback address, blocking
+    * @param port the port
+    * @return the connected socket, -1 on an error
+    */
+   int
+   ocs_test_raw_connect(const int port) {
+      int fd = socket(AF_INET, SOCK_STREAM, 0);
+      struct sockaddr_in addr{};
+      addr.sin_family = AF_INET;
+      addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+      addr.sin_port = htons(static_cast<uint16_t>(port));
+      if (fd >= 0 && connect(fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) != 0) {
+         close(fd);
+         fd = -1;
+      }
+      return fd;
+   }
+
+   /**
+    * @brief Close a plain socket if it is open
+    * @param[in,out] fd the socket, set to -1
+    * @return nothing
+    */
+   void
+   ocs_test_close_fd(int &fd) {
+      if (fd >= 0) {
+         close(fd);
+      }
+      fd = -1;
+   }
+
+#if defined(__linux__)
+   /**
+    * @brief Start a connect of a plain non-blocking socket to a port of the loopback address and wait for it
+    * @param port the port
+    * @param seconds how long the connect may take
+    * @param[out] fd receives the socket, also when the connect is still in progress; -1 on an error
+    * @return true if the connect completed within @p seconds
+    */
+   bool
+   ocs_test_connect_within(const int port, const double seconds, int &fd) {
+      fd = socket(AF_INET, SOCK_STREAM, 0);
+      if (fd < 0 || fcntl(fd, F_SETFL, O_NONBLOCK) != 0) {
+         ocs_test_close_fd(fd);
+         return false;
+      }
+      struct sockaddr_in addr{};
+      addr.sin_family = AF_INET;
+      addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+      addr.sin_port = htons(static_cast<uint16_t>(port));
+      if (connect(fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) == 0) {
+         return true;
+      }
+      if (errno != EINPROGRESS) {
+         ocs_test_close_fd(fd);
+         return false;
+      }
+      struct pollfd pfd{fd, POLLOUT, 0};
+      if (poll(&pfd, 1, static_cast<int>(seconds * 1000)) != 1) {
+         return false;
+      }
+      int error = 0;
+      socklen_t len = sizeof(error);
+      return getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len) == 0 && error == 0;
+   }
+
+   /**
+    * @brief Open a listener whose accept queue is full, so that a further connect to it hangs
+    *
+    * Linux drops a SYN while the accept queue of the listener is full, that is while it holds more connections than
+    * the backlog. With a backlog of 1 two connections that are never accepted fill it. The fillers connect one after
+    * the other, so that the SYN queue never counts as full and no SYN cookies are needed; every connect is bounded.
+    * The last filler is the proof: its connect does not complete. Nothing ever accepts on the listener.
+    *
+    * @param[out] listen_fd receives the listening socket, -1 on an error
+    * @param[out] fillers receives the sockets connected or connecting to the listener, to be closed by the caller
+    * @return the port of the listener, 0 if its accept queue could not be shown to be full
+    */
+   int
+   ocs_test_full_listener(int &listen_fd, std::vector<int> &fillers) {
+      listen_fd = socket(AF_INET, SOCK_STREAM, 0);
+      struct sockaddr_in addr{};
+      addr.sin_family = AF_INET;
+      addr.sin_addr.s_addr = htonl(INADDR_ANY);
+      addr.sin_port = 0;
+      socklen_t len = sizeof(addr);
+      if (listen_fd < 0 || bind(listen_fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) != 0 ||
+          listen(listen_fd, 1) != 0 || getsockname(listen_fd, reinterpret_cast<struct sockaddr *>(&addr), &len) != 0) {
+         return 0;
+      }
+      const int port = ntohs(addr.sin_port);
+      for (int i = 0; i < 4; ++i) {
+         int fd = -1;
+         const bool connected = ocs_test_connect_within(port, 0.5, fd);
+         if (fd >= 0) {
+            fillers.push_back(fd);
+         }
+         if (!connected) {
+            // the queue is full once a connect hangs after at least one filler got in
+            return fd >= 0 && i > 0 ? port : 0;
+         }
+         // the last ACK of the handshake puts the filler into the accept queue; give a slow softirq a moment
+         std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      }
+      return 0;
+   }
+#endif
+
+   /**
+    * @brief HAPI-10: cl_com_ignore_timeouts() in the trigger without threads, CL_OPENING and CL_CONNECTING against
+    *        CL_ACCEPTING
+    *
+    * In cl_com_trigger() the timeout branches of CL_OPENING (cl_commlib.cc ~3790) and CL_CONNECTING (~3871) close
+    * the connection at once when the ignore timeouts flag is set, the one of CL_ACCEPTING (~3830) compares the time
+    * only. A plain TCP service puts an accepted connection into CL_CONNECTING, CL_ACCEPTING is the state of the TLS
+    * handshake: the test sets it on an accepted connection itself. The flag is reset before the scenario ends.
+    *
+    * @return nothing
+    */
+   void
+   test_ignore_timeouts() {
+      cl_com_handle_t *server = ocs_test_server("hapi_srv", SERVER_ID);
+      if (server == nullptr) {
+         ocs::module_test::error("setup", "no server handle");
+         return;
+      }
+      const std::string host = server->local->comp_host;
+      const int server_port = ocs_test_port(server);
+
+#if defined(__linux__)
+      int listen_fd = -1;
+      std::vector<int> fillers;
+      const int dead_port = ocs_test_full_listener(listen_fd, fillers);
+      cl_com_handle_t *opener = dead_port > 0 ? ocs_test_client("hapi_opener", 21, dead_port) : nullptr;
+      int opened = CL_RETVAL_PARAMS;
+      if (opener != nullptr) {
+         opener->open_connection_timeout = 60;
+         opened = cl_commlib_open_connection(opener, host.c_str(), "hapi_dead", SERVER_ID);
+      }
+      ocs_test_hold(0.3);
+      const int stuck = opener != nullptr ? ocs_test_first_state(opener) : -1;
+      CHECK(91, "a connect to a listener with a full accept queue hangs: without the ignore timeouts flag the "
+                "connection stays in CL_OPENING for 0.3 s of triggers, its open connection timeout is 60 s",
+            dead_port > 0 && opener != nullptr && (opened == CL_RETVAL_OK || opened == CL_RETVAL_UNCOMPLETE_WRITE) &&
+            stuck == CL_OPENING);
+      if (stuck != CL_OPENING) {
+         printf("   opener: port %d, open %s, state %d\n", dead_port, ocs::comm::error_text(opened), stuck);
+      }
+      cl_com_ignore_timeouts(true);
+      auto start = std::chrono::steady_clock::now();
+      const bool given_up = opener != nullptr && ocs_test_wait([opener]() {
+         return ocs_test_connections(opener) == 0;
+      }, 3.0);
+      const double given_up_seconds = ocs_test_since(start);
+      cl_com_ignore_timeouts(false);
+      CHECK(92, "current behaviour, not contract: with the ignore timeouts flag the triggers give the CL_OPENING "
+                "connection up at once, long before its open connection timeout of 60 s",
+            stuck == CL_OPENING && given_up && given_up_seconds < 1.5);
+      for (int &fd : fillers) {
+         ocs_test_close_fd(fd);
+      }
+      ocs_test_close_fd(listen_fd);
+#endif
+
+      // the open connection timeout is taken when the service accepts (cl_commlib.cc ~4001)
+      server->open_connection_timeout = 60;
+      int quiet_fd = ocs_test_raw_connect(server_port);
+      const bool accepted = quiet_fd >= 0 && ocs_test_wait([server]() {
+         return ocs_test_connections(server) == 1;
+      }, RECEIVE_SECONDS);
+      ocs_test_hold(0.2);
+      const int accepted_state = ocs_test_first_state(server);
+      CHECK(93, "a client that connects and sends nothing is accepted into CL_CONNECTING, not CL_ACCEPTING, and "
+                "without the flag kept for 0.2 s of triggers, its open connection timeout is 60 s",
+            accepted && ocs_test_connections(server) == 1 && accepted_state == CL_CONNECTING);
+      cl_com_ignore_timeouts(true);
+      auto quiet_start = std::chrono::steady_clock::now();
+      const bool quiet_closed = ocs_test_wait([server]() { return ocs_test_connections(server) == 0; }, 3.0);
+      const double quiet_seconds = ocs_test_since(quiet_start);
+      cl_com_ignore_timeouts(false);
+      CHECK(94, "current behaviour, not contract: with the flag the triggers close the CL_CONNECTING connection at "
+                "once as well, long before its open connection timeout",
+            accepted_state == CL_CONNECTING && quiet_closed && quiet_seconds < 1.5);
+      ocs_test_close_fd(quiet_fd);
+
+      server->open_connection_timeout = 2;
+      int silent_fd = ocs_test_raw_connect(server_port);
+      const bool silent_accepted = silent_fd >= 0 && ocs_test_wait([server]() {
+         return ocs_test_connections(server) == 1;
+      }, RECEIVE_SECONDS);
+      const auto accepted_at = std::chrono::steady_clock::now();
+      bool forced = false;
+      if (silent_accepted) {
+         const ocs::comm::ConnectionList::Lock lock = server->connection_list->lock();
+         for (ocs::comm::Connection *connection : server->connection_list->connections(lock)) {
+            if (connection->connection_state == CL_CONNECTING) {
+               // the TLS accept state, nothing to read or to write, so that the timeout branch is taken
+               connection->connection_state = CL_ACCEPTING;
+               connection->connection_sub_state = CL_COM_ACCEPT_INIT;
+               connection->data_write_flag = CL_COM_DATA_NOT_READY;
+               forced = true;
+            }
+         }
+      }
+      cl_com_ignore_timeouts(true);
+      ocs_test_hold(0.5);
+      const bool kept = ocs_test_connections(server) == 1 && ocs_test_first_state(server) == CL_ACCEPTING;
+      const bool silent_closed = ocs_test_wait([server]() { return ocs_test_connections(server) == 0; }, 5.0);
+      const double silent_seconds = ocs_test_since(accepted_at);
+      cl_com_ignore_timeouts(false);
+      CHECK(95, "current behaviour, not contract: with the flag a connection in CL_ACCEPTING is not given up at "
+                "once, it is kept for 0.5 s of triggers",
+            forced && kept);
+      // the deadline is the second of the accept plus 2, so at least 1 s after the accept
+      CHECK(96, "it is closed by its open connection timeout of 2 s, compared in whole seconds: 0.8 to 4 s after "
+                "the accept",
+            forced && silent_closed && silent_seconds >= 0.8 && silent_seconds < 4.0);
+      if (!silent_closed || silent_seconds < 0.8) {
+         printf("   CL_ACCEPTING connection closed %d after %.3f s\n", silent_closed ? 1 : 0, silent_seconds);
+      }
+      ocs_test_close_fd(silent_fd);
+   }
+
+   /**
+    * @brief Consume the pending wake-ups of the application condition of a handle, with commlib threads
+    *
+    * The last trigger, the first that finds no wake-up pending, waits the full select timeout of the handle.
+    *
+    * @param handle the handle, without a message ready for the application
+    * @return the number of wake-ups consumed
+    */
+   int
+   ocs_test_consume_wakeups(cl_com_handle_t *handle) {
+      int pending = 0;
+      while (cl_commlib_trigger(handle, 1) == CL_RETVAL_THREADS_ENABLED && pending < 50) {
+         ++pending;
+      }
+      return pending;
+   }
+
+   /**
+    * @brief HAPI-11: cl_commlib_trigger(handle, 1) with commlib threads, the parts HAPI-08 leaves out
+    *
+    * The upper bound of the wait when nothing arrives, and the wake-up of a waiting trigger by a message on an
+    * established connection. An idle service is not woken by its read thread: its poll ends with a select timeout,
+    * which triggers no condition (cl_commlib.cc ~8034, ~8299).
+    *
+    * @return nothing
+    */
+   void
+   test_trigger_wait() {
+      cl_com_handle_t *idle = ocs_test_server("hapi_idle_srv", SERVER_ID, 1);
+      if (idle == nullptr) {
+         ocs::module_test::error("setup", "no idle server");
+         return;
+      }
+      ocs_test_consume_wakeups(idle);
+      auto start = std::chrono::steady_clock::now();
+      const int idle_ret = cl_commlib_trigger(idle, 1);
+      const double idle_seconds = ocs_test_since(start);
+      printf("   idle trigger returned %s after %.3f s\n", ocs::comm::error_text(idle_ret), idle_seconds);
+      CHECK(101, "with threads, an idle server whose pending wake-ups are consumed waits its select timeout of 1 s "
+                 "in cl_commlib_trigger(handle, 1), no longer, and returns CL_RETVAL_CONDITION_WAIT_TIMEOUT",
+            idle_ret == CL_RETVAL_CONDITION_WAIT_TIMEOUT && idle_seconds >= 0.9 && idle_seconds < 3.0);
+
+      cl_com_handle_t *server = ocs_test_server("hapi_wake_srv", SERVER_ID, 3);
+      cl_com_handle_t *client = ocs_test_client("hapi_wake_cli", CLIENT_ID, ocs_test_port(server));
+      if (server == nullptr || client == nullptr) {
+         ocs::module_test::error("setup", "no server with a select timeout of 3 s or no client");
+         return;
+      }
+      const bool connected = ocs_test_round_trip(client, server);
+      const int pending = ocs_test_consume_wakeups(server);
+      std::atomic<int> sent{CL_RETVAL_UNKNOWN};
+      // taken before the thread starts, so that a late main thread cannot shorten the measured wait
+      start = std::chrono::steady_clock::now();
+      std::thread sender([client, server, &sent]() {
+         std::this_thread::sleep_for(std::chrono::milliseconds(300));
+         sent = ocs_test_send(client, server);
+      });
+      const int woken = cl_commlib_trigger(server, 1);
+      const double woken_seconds = ocs_test_since(start);
+      const unsigned long ready = ocs_test_ready(server);
+      sender.join();
+      printf("   %d pending wake-ups consumed, the trigger returned %s after %.3f s with %lu ready\n", pending,
+             ocs::comm::error_text(woken), woken_seconds, ready);
+      CHECK(102, "on an established connection a message arriving during the wait wakes cl_commlib_trigger(handle, "
+                 "1) through the application condition: CL_RETVAL_THREADS_ENABLED after the send 0.3 s into the "
+                 "wait, before the select timeout of 3 s, with the message ready",
+            connected && sent.load() == CL_RETVAL_OK && woken == CL_RETVAL_THREADS_ENABLED &&
+            woken_seconds >= 0.25 && woken_seconds < 2.8 && ready == 1);
+   }
+
+   /**
+    * @brief Send a short message that asks for an acknowledgement, and get its message id
+    * @param from the sending handle
+    * @param to the receiving handle
+    * @param mat the acknowledge type
+    * @param[out] mid receives the message id
+    * @return the result of cl_commlib_send_message()
+    */
+   int
+   ocs_test_send_mat(cl_com_handle_t *from, cl_com_handle_t *to, const cl_xml_ack_type_t mat, unsigned long *mid) {
+      const std::string text = "hapi ack";
+      return cl_commlib_send_message(from, to->local->comp_host.c_str(), to->local->comp_name.c_str(),
+                                     to->local->comp_id, mat, ocs::ByteBuffer::copy_of(text.data(), text.size()),
+                                     mid, 0, TEST_TAG, false);
+   }
+
+   /**
+    * @brief Trigger only one handle without waiting until its send list is empty, without commlib threads
+    * @param handle the handle
+    * @return true if the send list of its first connection became empty within #RECEIVE_SECONDS
+    */
+   bool
+   ocs_test_flush_alone(cl_com_handle_t *handle) {
+      const auto start = std::chrono::steady_clock::now();
+      while (cl_com_messages_in_send_queue(handle) != 0) {
+         if (ocs_test_since(start) > RECEIVE_SECONDS) {
+            return false;
+         }
+         cl_commlib_trigger(handle, 0);
+      }
+      return true;
+   }
+
+   /**
+    * @brief HAPI-12: the timeouts of the synchronous receive and of the blocking acknowledge check
+    *
+    * test_comm_loopback.cc covers the successful paths; this pins the waits and their timeouts. Without threads a
+    * blocking call triggers only its own handle, so the peer is moved before the call or not at all.
+    *
+    * @return nothing
+    */
+   void
+   test_synchronous() {
+      const bool threaded = cl_commlib_get_thread_state() != CL_NO_THREAD;
+      cl_com_handle_t *server = ocs_test_server("hapi_srv", SERVER_ID);
+      cl_com_handle_t *client = ocs_test_client("hapi_cli", CLIENT_ID, ocs_test_port(server));
+      if (server == nullptr || client == nullptr) {
+         ocs::module_test::error("setup", "no handles");
+         return;
+      }
+      const std::string host = server->local->comp_host;
+      const bool connected = ocs_test_round_trip(client, server);
+
+      cl_com_set_synchron_receive_timeout(server, 1);
+      cl_com_message_t *message = nullptr;
+      cl_com_endpoint_t *sender = nullptr;
+      auto start = std::chrono::steady_clock::now();
+      int ret = cl_commlib_receive_message(server, nullptr, nullptr, 0, true, 0, &message, &sender);
+      double seconds = ocs_test_since(start);
+      cl_com_free_endpoint(&sender);
+      const bool none = message == nullptr;
+      if (message != nullptr) {
+         cl_com_free_message(&message);
+      }
+      printf("   synchronous receive returned %s after %.3f s\n", ocs::comm::error_text(ret), seconds);
+      // it ends once now.tv_sec > start.tv_sec + timeout (cl_commlib.cc ~6039, ~6238): after 1 to 2 s
+      CHECK(111, "a synchronous receive with nothing coming returns CL_RETVAL_SYNC_RECEIVE_TIMEOUT without a message "
+                 "after its timeout of 1 s, compared in whole seconds",
+            connected && ret == CL_RETVAL_SYNC_RECEIVE_TIMEOUT && none && seconds >= 0.95 && seconds < 4.0);
+
+      cl_com_set_synchron_receive_timeout(server, 5);
+      std::atomic<int> sent{CL_RETVAL_UNKNOWN};
+      std::thread late_sender;
+      unsigned long ready_before = 0;
+      // taken before the sender thread starts; without threads it is taken again right before the receive
+      start = std::chrono::steady_clock::now();
+      if (threaded) {
+         late_sender = std::thread([client, server, &sent]() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            sent = ocs_test_send(client, server);
+         });
+      } else {
+         // the message waits unread in the socket of the server, which only the receive triggers
+         sent = ocs_test_send(client, server);
+         ocs_test_flush_alone(client);
+         ready_before = ocs_test_ready(server);
+         start = std::chrono::steady_clock::now();
+      }
+      ret = cl_commlib_receive_message(server, nullptr, nullptr, 0, true, 0, &message, &sender);
+      seconds = ocs_test_since(start);
+      if (late_sender.joinable()) {
+         late_sender.join();
+      }
+      cl_com_free_endpoint(&sender);
+      const bool tagged = message != nullptr && message->message_tag == TEST_TAG;
+      if (message != nullptr) {
+         cl_com_free_message(&message);
+      }
+      CHECK(112, "a synchronous receive with a timeout of 5 s returns a message that comes earlier at once: with "
+                 "threads one sent 0.3 s into the wait, without threads one unread in the socket, as the receive "
+                 "triggers its handle",
+            sent.load() == CL_RETVAL_OK && ret == CL_RETVAL_OK && tagged && seconds < 2.0 &&
+            (threaded ? seconds >= 0.25 : ready_before == 0));
+
+      // a safety net only: a missing acknowledgement ends the blocking check after 5 s instead of 60 s
+      client->acknowledge_timeout = 5;
+      unsigned long mid = 0;
+      const int acked_sent = ocs_test_send_mat(client, server, CL_MIH_MAT_ACK, &mid);
+      bool arrived = true;
+      if (!threaded) {
+         // the server reads the message and queues the acknowledgement; triggered alone it writes the
+         // acknowledgement, which the client reads in the blocking check
+         arrived = ocs_test_wait([server]() { return ocs_test_ready(server) == 1; }, RECEIVE_SECONDS) &&
+                   ocs_test_flush_alone(server);
+      }
+      start = std::chrono::steady_clock::now();
+      ret = cl_commlib_check_for_ack(client, host.c_str(), "hapi_srv", SERVER_ID, mid, true);
+      seconds = ocs_test_since(start);
+      const unsigned long unread = ocs_test_ready(server);
+      printf("   blocking acknowledge check returned %s after %.3f s, %lu unread at the peer\n",
+             ocs::comm::error_text(ret), seconds, unread);
+      CHECK(113, "a blocking cl_commlib_check_for_ack() returns CL_RETVAL_OK once the peer acknowledged a "
+                 "CL_MIH_MAT_ACK message; current behaviour: the peer's commlib acknowledges on arrival "
+                 "(CL_DO_SEND_ACK_AT_COMMLIB_LAYER), the application of the peer has not received it",
+            acked_sent == CL_RETVAL_OK && mid != 0 && arrived && ret == CL_RETVAL_OK && seconds < 5.0 && unread == 1);
+      const bool drained = ocs_test_receive(server);
+
+      // without threads the untriggered server never reads an acknowledged message, with threads its read
+      // thread does; a CL_MIH_MAT_SYNC message is read and never acknowledged: only CL_MIH_MAT_ACK gets
+      // send_ack_message() (cl_commlib.cc ~4454, ~5969)
+      client->acknowledge_timeout = 2;
+      const cl_xml_ack_type_t mat = threaded ? CL_MIH_MAT_SYNC : CL_MIH_MAT_ACK;
+      mid = 0;
+      start = std::chrono::steady_clock::now();
+      const int lost_sent = ocs_test_send_mat(client, server, mat, &mid);
+      ret = cl_commlib_check_for_ack(client, host.c_str(), "hapi_srv", SERVER_ID, mid, true);
+      seconds = ocs_test_since(start);
+      printf("   blocking acknowledge check of a message never acknowledged returned %s after %.3f s\n",
+             ocs::comm::error_text(ret), seconds);
+      // the message is dropped once its send second plus the acknowledge timeout is reached (cl_commlib.cc ~4809),
+      // at least 1 s after the send
+      CHECK(114, "a blocking cl_commlib_check_for_ack() for a message that is never acknowledged returns "
+                 "CL_RETVAL_MESSAGE_ACK_ERROR once the acknowledge timeout of 2 s, compared in whole seconds, "
+                 "dropped the message: 0.95 to 5 s after the send",
+            drained && lost_sent == CL_RETVAL_OK && mid != 0 && ret == CL_RETVAL_MESSAGE_ACK_ERROR &&
+            seconds >= 0.95 && seconds < 5.0);
+      // without threads the message still waits unread in the socket of the untriggered peer; triggered now, the
+      // peer reads it and sends its acknowledgement late. With threads the peer read the message long ago.
+      const unsigned long unread_before = ocs_test_ready(server);
+      const bool read_now = ocs_test_wait([server]() { return ocs_test_ready(server) == 1; }, RECEIVE_SECONDS);
+      ocs_test_hold(0.3);
+      const int after = cl_commlib_check_for_ack(client, host.c_str(), "hapi_srv", SERVER_ID, mid, false);
+      CHECK(115, "the reason: without threads the untriggered peer had not read the CL_MIH_MAT_ACK message, it reads "
+                 "it once triggered; with threads, current behaviour, the peer has the CL_MIH_MAT_SYNC message ready "
+                 "and never acknowledges it; either way the dropped message stays dropped "
+                 "(CL_RETVAL_MESSAGE_ACK_ERROR without blocking)",
+            (threaded || unread_before == 0) && read_now && after == CL_RETVAL_MESSAGE_ACK_ERROR);
+   }
+
+   /**
     * @brief Wrap a scenario body in a cl_com_setup_commlib() / cl_com_cleanup_commlib() cycle
     *
-    * The handles the body left live are shut down before the cleanup, and the clock offset is reset.
+    * The handles the body left live are shut down before the cleanup; the clock offset and the ignore timeouts flag
+    * are reset before.
     *
     * @param mode the thread mode
     * @param body the body
@@ -1336,6 +1808,7 @@ namespace {
          }
          body();
          clock_offset = 0;
+         cl_com_ignore_timeouts(false);
          ocs_test_shutdown_all();
          cl_com_cleanup_commlib();
       };
@@ -1434,6 +1907,37 @@ main(int argc, char *argv[]) {
                             "exchange a message"},
                            "the messages are discarded only when the cleanup runs, the connection stays usable", {},
                            {81, 82, 83, 84, 85}, ocs_test_in_commlib(mode, test_message_timeout)});
+   }
+   std::vector<int> ignore_checks;
+#if defined(__linux__)
+   ignore_checks.insert(ignore_checks.end(), {91, 92});
+#endif
+   ignore_checks.insert(ignore_checks.end(), {93, 94, 95, 96});
+   scenarios.push_back({"HAPI-10", "ignored timeouts in the trigger without threads (CS-3788)",
+                        "with cl_com_ignore_timeouts(true) cl_com_trigger() gives connections in CL_OPENING and "
+                        "CL_CONNECTING up at once, a connection in CL_ACCEPTING only at its open connection timeout",
+                        {"connect to a listener with a full accept queue, set the flag", "connect a silent client, "
+                         "set the flag", "connect another silent client, set it to CL_ACCEPTING, set the flag"},
+                        "the opening and the connecting connection are closed at once, the accepting one 0.8 to 4 s "
+                        "after the accept, by its open connection timeout of 2 s", {}, ignore_checks,
+                        ocs_test_in_commlib(CL_NO_THREAD, test_ignore_timeouts)});
+   scenarios.push_back({"HAPI-11", "trigger with threads: upper bound and wake-up (CS-3788)",
+                        "cl_commlib_trigger(handle, 1) with threads waits at most the select timeout, and a message "
+                        "on an established connection wakes it",
+                        {"consume the wake-ups of an idle server, trigger", "connect a client to a second server, "
+                         "consume its wake-ups, trigger while the client sends"},
+                        "the idle trigger returns after the select timeout, the waiting one when the message arrives",
+                        {}, {101, 102}, ocs_test_in_commlib(CL_RW_THREAD, test_trigger_wait)});
+   for (const cl_thread_mode_t mode : {CL_NO_THREAD, CL_RW_THREAD}) {
+      const std::string suffix = mode == CL_RW_THREAD ? "/rw" : "/no";
+      scenarios.push_back({"HAPI-12" + suffix, "synchronous receive and blocking acknowledge check (CS-3788)",
+                           "a synchronous receive ends at its timeout or with an earlier message; a blocking "
+                           "cl_commlib_check_for_ack() ends with the acknowledgement or at the acknowledge timeout",
+                           {"receive synchronously with nothing coming", "receive synchronously with a message "
+                            "coming", "send with CL_MIH_MAT_ACK, check blocking",
+                            "send a message that is never acknowledged, check blocking"},
+                           "the codes and the durations are as described", {}, {111, 112, 113, 114, 115},
+                           ocs_test_in_commlib(mode, test_synchronous)});
    }
    return ocs::module_test::run(argc, argv, scenarios);
 }
