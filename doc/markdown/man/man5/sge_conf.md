@@ -572,9 +572,22 @@ does not exist yet. Queue instances for the new host then appear wherever a clus
 a cluster queue prepared for the host group is all the configuration a new host needs. If the rule names no host
 group, the host is added to the execution host list only.
 
-The slots of the new host are set to the number of processors it reports, which is also its *num_proc* load
-value, as the execution host installation would do - that installation cannot run on such a host. A value which
-an administrator configures for the host afterwards is not overwritten.
+The *slots* value in the *complex_values* of the new host is set to the number of processors it reports, which is
+also its *num_proc* load value. It limits the jobs of all queues on the host. A value which an administrator
+configures for the host afterwards is not overwritten.
+
+The configuration of cluster queues is not changed. A queue instance on the new host gets the values the cluster
+queue defines for the host itself, otherwise those for a host group the host belongs to, otherwise the default
+values of the cluster queue. Do not define values of the same attribute for two host groups that both contain the
+host: the configuration of the queue instance is then ambiguous. It is shown in the state *c* (configuration
+ambiguous), and no further jobs are scheduled to it until the configuration is unambiguous again. The default for
+*slots* is often 1, and then the host runs only one job of that queue. Define a value for the host group once, for
+example:
+
+    slots   1,[@cloud=999]
+
+The value may be larger than the number of processors, because the host limits the jobs. It applies to every host
+that joins later, and nothing has to be cleaned up when a host leaves.
 
 Only the execution daemon of the host itself may add the host, and the host is added as an execution host and
 nothing else: it does not become an administrative host, and it does not become a submit host, unless the matching
