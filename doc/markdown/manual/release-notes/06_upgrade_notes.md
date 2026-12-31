@@ -135,6 +135,28 @@ xxqs_name_sxx_execd(8) of an older version takes the whole value as a path and c
 program. Set the prefix after all hosts are updated, or only in the host-local configuration of
 updated hosts.
 
+### Qontrol: Update to 0.22.1 or Later
+
+qconf of Gridware Cluster Scheduler 9.1.10 displays a resource map identifier that is held more than
+once in the compact form `id[shared=N]`, e.g. `gpu=8(0-1[shared=4])` instead of
+`gpu=8(0 0 0 0 1 1 1 1)`, also when it was configured by repeating the identifier
+([CS-2705](https://hpc-gridware.atlassian.net/browse/CS-2705)). Qontrol reads this form from version
+0.22.1 on ([CS-3814](https://hpc-gridware.atlassian.net/browse/CS-3814)).
+
+Sites that use Qontrol update `qontrol` before the cluster is updated to 9.1.10, and with remote
+clusters also the `qontrol-agent` of each cluster that is updated. Qontrol 0.22.1 also works with
+earlier versions of the cluster scheduler.
+
+With an older Qontrol the configuration of the cluster stays correct, but Qontrol
+
+- reports the assignment of a resource map with shared identifiers as failed although it was carried
+  out,
+- refuses a value with `shared=N`,
+- shows resource maps with shared identifiers as changed when it compares a snapshot taken before the
+  update with one taken after it.
+
+(Applies to Gridware Cluster Scheduler only.)
+
 ## v9.1.9
 
 ### JSV Protocol: What Changes for Own JSV Implementations

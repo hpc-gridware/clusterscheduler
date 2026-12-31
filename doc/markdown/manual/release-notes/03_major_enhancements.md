@@ -25,6 +25,8 @@ Scripts which parse the output of `qconf -se` have to expect the compact form. C
 keeps writing the repeated identifiers, so that the spool files stay readable for earlier 9.1
 versions.
 
+Qontrol has to be updated to version 0.22.1 or later, see the [Upgrade Notes](06_upgrade_notes.md).
+
 `shared` is a keyword inside the brackets of a resource map: it cannot be used as the name of a
 characteristic, and it is refused in a resource map request.
 
