@@ -61,13 +61,29 @@ qinstance_change_state_on_calendar(ocs::tom::Element<ocs::tom::QU> this_elem,
                                    ocs::tom::ConstElement<ocs::tom::CAL> calendar, monitoring_t *monitor,
                                    uint64_t gdi_session);
 
+/** @brief Why qinstance_modify_attributes() resolves the attributes of a queue instance from its cluster queue */
+enum class OcsQinstanceModify {
+   CHANGE,    ///< the configuration changed at run time: reservations may refuse a value, value and action go together
+   CREATE,    ///< the instance is new: no job runs in it and no reservation holds it
+   STARTUP    ///< qmaster starts: only the values, the actions follow with ocs_qinstance_startup_calendar_action() and
+              ///< ocs_qinstance_startup_subordinate_action() when the jobs are booked
+};
+
 bool
 qinstance_modify_attributes(ocs::tom::Element<ocs::tom::QU> this_elem, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                             ocs::tom::ConstElement<ocs::tom::CQ> cqueue, ocs::tom::ConstRawElement reduced_elem,
-                            bool all_attributes, bool is_create, bool initial_modify, bool *is_ambiguous,
+                            bool all_attributes, OcsQinstanceModify mode, bool *is_ambiguous,
                             bool *has_changed_conf_attr, bool *need_reinitialize, monitoring_t *monitor,
                             ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list,
                             ocs::tom::List<ocs::tom::CQ> master_cqueue_list, uint64_t gdi_session);
+
+void
+ocs_qinstance_startup_calendar_action(ocs::tom::Element<ocs::tom::QU> this_elem,
+                                      ocs::tom::ConstList<ocs::tom::CAL> master_calendar_list, monitoring_t *monitor);
+
+void
+ocs_qinstance_startup_subordinate_action(ocs::tom::Element<ocs::tom::QU> this_elem,
+                                         ocs::tom::List<ocs::tom::CQ> master_cqueue_list, monitoring_t *monitor);
 
 bool
 qinstance_change_state_on_calendar_all(const char *cal_name, uint32_t cal_order,

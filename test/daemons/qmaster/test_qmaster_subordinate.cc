@@ -23,7 +23,8 @@
  *
  * The decision and its effect on the master lists, without a cluster: which subordinates are suspended for a number
  * of used slots, how the suspensions by several superordinate queues are counted, when a signal is due if a queue is
- * suspended for more than one reason, and which task slot-wise subordination suspends and resumes.
+ * suspended for more than one reason, which task slot-wise subordination suspends and resumes, and that the start of
+ * sge_qmaster separates the values of the queue instances from what they demand of the jobs.
  *
  * All queue instances are in unknown state, as at the start of sge_qmaster. Signals are not sent then, but they are
  * noted in the queue instance and in the task (pending signal), that is what the test looks at.
@@ -31,6 +32,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <initializer_list>
 #include <string>
 #include <utility>
 
@@ -43,6 +45,7 @@
 #include "sgeobj/ocs_DataStore.h"
 #include "sgeobj/ocs_Session.h"
 #include "sgeobj/sge_calendar.h"
+#include "sgeobj/sge_cqueue.h"
 #include "sgeobj/sge_job.h"
 #include "sgeobj/sge_object.h"
 #include "sgeobj/sge_qinstance.h"
@@ -50,6 +53,9 @@
 #include "sgeobj/sge_subordinate.h"
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/tom/ocs_tom_model.h"
+#include "sgeobj/tom/ocs_tom_ASOLIST.h"
+#include "sgeobj/tom/ocs_tom_ASTR.h"
+#include "sgeobj/tom/ocs_tom_AULNG.h"
 #include "sgeobj/tom/ocs_tom_CAL.h"
 #include "sgeobj/tom/ocs_tom_CQ.h"
 #include "sgeobj/tom/ocs_tom_JAT.h"
@@ -63,6 +69,10 @@
 
 #include "evm/sge_event_master.h"
 
+#include "gdi/ocs_gdi_Packet.h"
+#include "gdi/ocs_gdi_Task.h"
+
+#include "sge_cqueue_qmaster.h"
 #include "sge_qinstance_qmaster.h"
 #include "sge_qmaster_timed_event.h"
 #include "sge_subordinate_qmaster.h"
@@ -403,6 +413,106 @@ test_slotwise(monitoring_t *monitor) {
 }
 
 /**
+ * @brief Give a cluster queue its configuration, as it is read from the spool
+ * @param name the name of the cluster queue
+ * @param slots the slots of an instance
+ * @param calendar the name of the calendar, "NONE" for none
+ * @param subordinates the queues which one used slot suspends
+ */
+static void
+configure_queue(const char *name, const uint32_t slots, const char *calendar,
+                const std::initializer_list<const char *> subordinates) {
+   const auto cqueue = ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>().find_first<CQ_name>(name);
+   ocs::tom::ListPtr<ocs::tom::AN> answer_list;
+   cqueue_set_template_attributes(cqueue, &answer_list);
+   cqueue.get<CQ_job_slots>().front().set<AULNG_value>(slots);
+   cqueue.get<CQ_calendar>().front().set<ASTR_value>(calendar);
+   if (subordinates.size() > 0) {
+      auto so_list = ocs::tom::ListPtr<ocs::tom::SO>::create("");
+      for (const char *subordinate : subordinates) {
+         so_list->emplace_back<SO_name>(subordinate).set<SO_threshold>(1);
+      }
+      cqueue.get<CQ_subordinate_list>().front().set<ASOLIST_value>(std::move(so_list));
+   }
+}
+
+/**
+ * @brief The start of sge_qmaster: first the values of all queue instances, the actions when the jobs are booked
+ *
+ * The superordinate queue is the first one in the list: it must not act before the calendars of the others did.
+ *
+ * @param monitor the monitoring data of the thread
+ */
+static void
+test_startup(monitoring_t *monitor) {
+   printf("\n--- the start of the qmaster ---\n");
+   const auto cqueues = ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>();
+   auto **calendars = ocs::DataStore::master_list_slot(SGE_TYPE_CALENDAR);
+   ocs::tom::ListPtr<ocs::tom::CAL>::from_typed(*calendars).reset();
+   *calendars = ocs::tom::ListPtr<ocs::tom::CAL>::create("").release();
+   ocs::DataStore::master_list_rw<SGE_TYPE_CALENDAR>().push_back(make_calendar("mon-sun=0-24=suspended"));
+
+   // the values are not spooled, the queue instances come without them
+   const auto super = add_queue("super", 0, 0);
+   const auto both = add_queue("both", 0, 0);
+   const auto sub = add_queue("sub", 0, 0);
+   const auto plain = add_queue("plain", 0, 0);
+   configure_queue("super", 2, "NONE", {"both", "sub"});
+   configure_queue("both", 3, "cal", {});
+   configure_queue("sub", 4, "NONE", {});
+   configure_queue("plain", 5, "NONE", {});
+
+   bool ok = true;
+   for (const auto cqueue : cqueues) {
+      ocs::gdi::Packet packet;
+      ocs::gdi::Task task;
+      packet.gdi_session = SESSION;
+      ok = cqueue_mod_qinstances(&packet, &task, cqueue, nullptr, cqueue, true, true, monitor,
+                                 ocs::DataStore::master_list<SGE_TYPE_HGROUP>(), cqueues) && ok;
+   }
+   const char *calendar = both.get<QU_calendar>();
+   CHECK(32, "all queue instances have their values",
+         ok && super.get<QU_job_slots>() == 2 && both.get<QU_job_slots>() == 3 && sub.get<QU_job_slots>() == 4 &&
+         plain.get<QU_job_slots>() == 5 && super.get<QU_subordinate_list>().size() == 2 &&
+         calendar != nullptr && std::string(calendar) == "cal");
+   CHECK(33, "the calendar has not acted yet",
+         !qinstance_state_is_cal_suspended(both) && both.get<QU_pending_signal>() == 0);
+
+   // the jobs are read and booked
+   const auto both_task = add_job(1, both, 1000);
+   const auto sub_task = add_job(2, sub, 1000);
+   const auto plain_task = add_job(3, plain, 1000);
+   for (const auto qinstance : {super, both, sub, plain}) {
+      if (!qinstance.find_first_in_rw<QU_resource_utilization, RUE_name>("slots")) {
+         qinstance.get_or_create<QU_resource_utilization>("").emplace_back<RUE_name>("slots");
+      }
+      qinstance_set_slots_used(qinstance, 1);
+   }
+
+   for (const auto qinstance : {super, both, sub, plain}) {
+      ocs_qinstance_startup_calendar_action(qinstance, ocs::DataStore::master_list<SGE_TYPE_CALENDAR>(), monitor);
+   }
+   CHECK(34, "the calendar suspends its queue instance and no other",
+         qinstance_state_is_cal_suspended(both) && take_signal(both) == SGE_SIGSTOP &&
+         !qinstance_state_is_cal_suspended(super) && !qinstance_state_is_cal_suspended(sub) &&
+         !qinstance_state_is_cal_suspended(plain));
+
+   for (const auto qinstance : {super, both, sub, plain}) {
+      ocs_qinstance_startup_subordinate_action(qinstance, cqueues, monitor);
+   }
+   CHECK(35, "the superordinate queue suspends its subordinate and the job there",
+         qinstance_state_is_susp_on_sub(sub) && take_signal(sub) == SGE_SIGSTOP &&
+         task_has(sub_task, JSUSPENDED_ON_SUBORDINATE));
+   CHECK(36, "no second signal for the queue instance which its calendar suspended",
+         qinstance_state_is_susp_on_sub(both) && take_signal(both) == 0 &&
+         task_has(both_task, JSUSPENDED_ON_SUBORDINATE));
+   CHECK(37, "a queue instance without calendar and superordinate queue is left alone",
+         !qinstance_state_is_susp_on_sub(plain) && take_signal(plain) == 0 &&
+         !task_has(plain_task, JSUSPENDED_ON_SUBORDINATE));
+   clear_master_lists();
+}
+
+/**
  * @brief Run the checks
  * @param argc unused
  * @param argv unused
@@ -430,6 +540,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    test_counter(&monitor);
    test_several_reasons(&monitor);
    test_slotwise(&monitor);
+   test_startup(&monitor);
 
    sge_monitor_free(&monitor);
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);

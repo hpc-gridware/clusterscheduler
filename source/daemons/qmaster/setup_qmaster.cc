@@ -939,11 +939,11 @@ namespace {
       "read configuration, complexes, hosts",
       "exec hosts: ensure slots",
       "read host groups, user sets, calendars, quotas, queues",
-      "queues: subordinates, queue instance state",
+      "queues: subordinates, queue instance state and values",
       "read parallel environments, roles, checkpoints, reservations, jobs",
       "jobs: priority, dependencies, requests, suspension",
       "jobs: debit in queues and parallel environments",
-      "queue instance caches",
+      "queue instances: calendar and subordinate actions",
       "read users, projects, scheduler configuration",
       "strip irrelevant usage",
       "share tree: read and check",
@@ -990,7 +990,7 @@ namespace {
       true,  // READ_JOBS
       true,  // JOBS
       true,  // DEBIT
-      true,  // QINSTANCE_CACHES
+      true,  // QINSTANCE_ACTIONS
       true,  // READ_USERS
       true,  // STRIP_USAGE
       true,  // SHARETREE
@@ -1706,6 +1706,24 @@ setup_qmaster() {
       }
    }
 
+   /*
+    * Resolve all configuration values of the queue instances, they are not spooled. The reservations and the jobs
+    * read below are booked against them. What the calendars and the subordinate lists demand of running jobs is
+    * done when the jobs are booked (CS-3765).
+    */
+   {
+      const auto master_hgroup_list = ocs::DataStore::master_list<SGE_TYPE_HGROUP>();
+      const auto master_cqueue_list = ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>();
+      for (const auto cqueue : master_cqueue_list) {
+         ocs::gdi::Packet packet;
+         ocs::gdi::Task task;
+         packet.gdi_session = ocs::SessionManager::GDI_SESSION_NONE;
+         cqueue_mod_qinstances(&packet, &task, cqueue, nullptr, cqueue, true, true, &monitor, master_hgroup_list,
+                               master_cqueue_list);
+         ocs_startup_progress_tick(cqueue.get<CQ_qinstances>().size());
+      }
+   }
+
    ocs_qmaster_startup_phase(OcsQmasterStartupPhase::READ_JOBS);
    DPRINTF("pe_list---------------------------------\n");
    spool_read_list(&answer_list, spooling_context, ocs::DataStore::master_list_slot(SGE_TYPE_PE), SGE_TYPE_PE);
@@ -1788,20 +1806,27 @@ setup_qmaster() {
    debit_all_jobs_from_pes(ocs::DataStore::master_list_rw<SGE_TYPE_PE>());
 
    /*
-    * Initialize cached values for each qinstance:
-    *    - update suspend on subordinate state according to running jobs
-    *    - update cached QI values.
+    * The queue instances have their values and the jobs are booked: set the calendar states of all queue instances
+    * first, then suspend the subordinates according to the used slots.
     */
-   const auto master_hgroup_list = ocs::DataStore::master_list<SGE_TYPE_HGROUP>();
-   const auto master_cqueue_list = ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>();
-   ocs_qmaster_startup_phase(OcsQmasterStartupPhase::QINSTANCE_CACHES);
-   for (const auto tmpqep : master_cqueue_list) {
-      ocs::gdi::Packet packet;
-      ocs::gdi::Task task;
-      packet.gdi_session = ocs::SessionManager::GDI_SESSION_NONE;
-      cqueue_mod_qinstances(&packet, &task, tmpqep, nullptr, tmpqep, true, false, &monitor, master_hgroup_list,
-                            master_cqueue_list);
-      ocs_startup_progress_tick(tmpqep.get<CQ_qinstances>().size());
+   ocs_qmaster_startup_phase(OcsQmasterStartupPhase::QINSTANCE_ACTIONS);
+   {
+      const auto master_calendar_list = ocs::DataStore::master_list<SGE_TYPE_CALENDAR>();
+      const auto master_cqueue_list = ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>();
+      for (const auto cqueue : master_cqueue_list) {
+         for (const auto qinstance : cqueue.get<CQ_qinstances>()) {
+            // book the reservations in the queue instances
+            qinstance_reinit_consumable_actual_list(qinstance, nullptr);
+            ocs_qinstance_startup_calendar_action(qinstance, master_calendar_list, &monitor);
+         }
+         ocs_startup_progress_tick(cqueue.get<CQ_qinstances>().size());
+      }
+      for (const auto cqueue : master_cqueue_list) {
+         for (const auto qinstance : cqueue.get<CQ_qinstances>()) {
+            ocs_qinstance_startup_subordinate_action(qinstance, master_cqueue_list, &monitor);
+         }
+         ocs_startup_progress_tick(cqueue.get<CQ_qinstances>().size());
+      }
    }
 
    /* rebuild signal resend events */
@@ -1862,6 +1887,7 @@ setup_qmaster() {
    DPRINTF("post init of prj/uset and create of categories--------------------\n");
    const auto master_job_list = ocs::DataStore::master_list_rw<SGE_TYPE_JOB>();
    const auto master_userset_list = ocs::DataStore::master_list_rw<SGE_TYPE_USERSET>();
+   const auto master_cqueue_list = ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>();
    const auto master_project_list = ocs::DataStore::master_list_rw<SGE_TYPE_PROJECT>();
    const auto master_rqs_list = ocs::DataStore::master_list_rw<SGE_TYPE_RQS>();
    const auto master_pe_list = ocs::DataStore::master_list<SGE_TYPE_PE>();
@@ -2183,7 +2209,7 @@ remove_irrelevant_userprj_usage(const bool user, const ocs::tom::ConstList<ocs::
  * @brief Debit the running jobs read from the spool from the hosts, queues, resource quotas and advance reservations
  *
  * Jobs referencing an advance reservation that does not exist any more are removed, as are array tasks
- * granted a queue instance that does not exist any more.
+ * granted a queue instance that does not exist any more. Nothing is booked for them.
  */
 static void
 debit_all_jobs_from_qs() {
@@ -2228,6 +2254,20 @@ debit_all_jobs_from_qs() {
          bool master_task = true;
          next_jatep = jatep.next();
 
+         // looked up before anything is booked: a task that is removed must leave no booking behind
+         const char *missing_queue = nullptr;
+         for (const auto gdi : jatep.get<JAT_granted_destin_identifier_list>()) {
+            if (cqueue_list_locate_qinstance(master_cqueue_list, gdi.get<JG_qname>()) == nullptr) {
+               missing_queue = gdi.get<JG_qname>();
+               break;
+            }
+         }
+         if (missing_queue != nullptr) {
+            ERROR(MSG_CONFIG_CANTFINDQUEUEXREFERENCEDINJOBY_SU, missing_queue, jep.get<JB_job_number>());
+            ja_tasks.erase(jatep);
+            continue;
+         }
+
          const auto pe = jatep.get<JAT_pe_object>();
 
          /* don't look at states - we only trust in "granted destin. ident. list" */
@@ -2238,55 +2278,48 @@ debit_all_jobs_from_qs() {
             int slots = (int)gdi.get<JG_slots>();
 
             const auto qep = cqueue_list_locate_qinstance(master_cqueue_list, queue_name);
-            if (qep == nullptr) {
-               ERROR(MSG_CONFIG_CANTFINDQUEUEXREFERENCEDINJOBY_SU, queue_name, jep.get<JB_job_number>());
-               // the granted list iterated here goes with the task, so the loop ends right away
-               ja_tasks.erase(jatep);
-               break;
-            } else {
-               const char *host_name = gdi.get<JG_qhostname>();
-               bool do_per_host_booking = host_do_per_host_booking(&last_hostname, host_name);
-               const auto granted_resources_list = jatep.get<JAT_granted_resources_list>();
-               // host_list_locate() searches the EH master list
-               const auto global_host = ocs::tom::Element<ocs::tom::EH>::from_typed(
-                       host_list_locate(master_exechost_list, SGE_GLOBAL_NAME));
-               const auto exec_host = ocs::tom::Element<ocs::tom::EH>::from_typed(
-                       host_list_locate(master_exechost_list, host_name));
+            const char *host_name = gdi.get<JG_qhostname>();
+            bool do_per_host_booking = host_do_per_host_booking(&last_hostname, host_name);
+            const auto granted_resources_list = jatep.get<JAT_granted_resources_list>();
+            // host_list_locate() searches the EH master list
+            const auto global_host = ocs::tom::Element<ocs::tom::EH>::from_typed(
+                    host_list_locate(master_exechost_list, SGE_GLOBAL_NAME));
+            const auto exec_host = ocs::tom::Element<ocs::tom::EH>::from_typed(
+                    host_list_locate(master_exechost_list, host_name));
 
-               /* debit in all layers */
-               debit_host_consumable(jep, jatep, granted_resources_list, pe, global_host, master_centry_list, slots,
-                                     master_task, do_per_global_host_booking, nullptr);
-               debit_host_consumable(jep, jatep, granted_resources_list, pe, exec_host, master_centry_list,
-                                     slots, master_task, do_per_host_booking, nullptr);
-               qinstance_debit_consumable(qep, jep, pe, master_centry_list, slots, master_task,
-                                          do_per_host_booking, nullptr);
-               if (ar_id == 0) {
-                  for (const auto rqs : master_rqs_list) {
-                     rqs_debit_consumable(rqs, jep, gdi, pe, master_centry_list, master_userset_list,
-                                          master_hgroup_list, slots, master_task, do_per_host_booking);
-                  }
-               } else if (ar != nullptr) {
-                  const auto queue = ar.find_first_in_rw<AR_reserved_queues, QU_full_name>(gdi.get<JG_qname>());
-                  if (queue != nullptr) {
-                     qinstance_debit_consumable(queue, jep, pe, master_centry_list, slots, master_task,
-                                                do_per_host_booking, nullptr);
-                  } else {
-                     ERROR("job " sge_u32 " runs in queue " SFQ " not reserved by AR " sge_u32,
-                           jep.get<JB_job_number>(), gdi.get<JG_qname>(), ar_id);
-                  }
+            /* debit in all layers */
+            debit_host_consumable(jep, jatep, granted_resources_list, pe, global_host, master_centry_list, slots,
+                                  master_task, do_per_global_host_booking, nullptr);
+            debit_host_consumable(jep, jatep, granted_resources_list, pe, exec_host, master_centry_list,
+                                  slots, master_task, do_per_host_booking, nullptr);
+            qinstance_debit_consumable(qep, jep, pe, master_centry_list, slots, master_task,
+                                       do_per_host_booking, nullptr);
+            if (ar_id == 0) {
+               for (const auto rqs : master_rqs_list) {
+                  rqs_debit_consumable(rqs, jep, gdi, pe, master_centry_list, master_userset_list,
+                                       master_hgroup_list, slots, master_task, do_per_host_booking);
+               }
+            } else if (ar != nullptr) {
+               const auto queue = ar.find_first_in_rw<AR_reserved_queues, QU_full_name>(gdi.get<JG_qname>());
+               if (queue != nullptr) {
+                  qinstance_debit_consumable(queue, jep, pe, master_centry_list, slots, master_task,
+                                             do_per_host_booking, nullptr);
+               } else {
+                  ERROR("job " sge_u32 " runs in queue " SFQ " not reserved by AR " sge_u32,
+                        jep.get<JB_job_number>(), gdi.get<JG_qname>(), ar_id);
+               }
 
-                  if (ar_global_host != nullptr) {
-                     debit_host_consumable(jep, jatep, granted_resources_list, pe, ar_global_host, master_centry_list,
-                                           slots, master_task, do_per_global_host_booking, nullptr);
-                  }
-                  const auto host = ar.find_first_in_rw<AR_reserved_hosts, EH_name>(host_name);
-                  if (host != nullptr) {
-                     debit_host_consumable(jep, jatep, granted_resources_list, pe, host, master_centry_list, slots,
-                                           master_task, do_per_host_booking, nullptr);
-                  } else {
-                     ERROR("job " sge_u32 " runs on host " SFQ " not reserved by AR " sge_u32,
-                           jep.get<JB_job_number>(), host_name, ar_id);
-                  }
+               if (ar_global_host != nullptr) {
+                  debit_host_consumable(jep, jatep, granted_resources_list, pe, ar_global_host, master_centry_list,
+                                        slots, master_task, do_per_global_host_booking, nullptr);
+               }
+               const auto host = ar.find_first_in_rw<AR_reserved_hosts, EH_name>(host_name);
+               if (host != nullptr) {
+                  debit_host_consumable(jep, jatep, granted_resources_list, pe, host, master_centry_list, slots,
+                                        master_task, do_per_host_booking, nullptr);
+               } else {
+                  ERROR("job " sge_u32 " runs on host " SFQ " not reserved by AR " sge_u32,
+                        jep.get<JB_job_number>(), host_name, ar_id);
                }
             }
             master_task = false;

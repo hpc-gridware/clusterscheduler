@@ -191,9 +191,9 @@ qinstance_create(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom:
     */
    *is_ambiguous = false;
    bool has_changed_conf_attr = false;   // a new instance is written as a whole anyway
-   static_cast<void>(qinstance_modify_attributes(*ret, answer_list, cqueue, nullptr, true, true, true, is_ambiguous,
-                                                 &has_changed_conf_attr, nullptr, monitor, master_hgroup_list,
-                                                 master_cqueue_list, packet->gdi_session));
+   static_cast<void>(qinstance_modify_attributes(*ret, answer_list, cqueue, nullptr, true, OcsQinstanceModify::CREATE,
+                                                 is_ambiguous, &has_changed_conf_attr, nullptr, monitor,
+                                                 master_hgroup_list, master_cqueue_list, packet->gdi_session));
 
    qinstance_set_conf_slots_used(*ret);
    qinstance_debit_consumable(*ret, ocs::tom::ConstElement<ocs::tom::JB>(), ocs::tom::ConstElement<ocs::tom::PE>(),
@@ -710,11 +710,12 @@ cqueue_route_hostlist(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const char
  *
  * @param packet the client request
  * @param task the GDI task being answered
- * @param cqueue see the brief above
+ * @param cqueue the cluster queue whose instances are updated
  * @param answer_list receives messages for the caller
- * @param reduced_elem see the brief above
- * @param refresh_all_values see the brief above
- * @param is_startup see the brief above
+ * @param reduced_elem the reduced element the client sent, it holds the changed attributes
+ * @param refresh_all_values whether all attributes are resolved, not only the changed ones
+ * @param is_startup whether qmaster starts: the instances get only their values and an empty booking, the
+ *        reservations and the jobs are not read yet, see OcsQinstanceModify::STARTUP
  * @param monitor for monitoring qmaster threads
  * @param master_hgroup_list the host groups
  * @param master_cqueue_list the cluster queues
@@ -789,7 +790,8 @@ cqueue_mod_qinstances(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs:
           */
          if (ret && !is_del) {
             ret &= qinstance_modify_attributes(qinstance, answer_list, cqueue, reduced_elem,
-                                               refresh_all_values || is_ambiguous, false, is_startup,
+                                               refresh_all_values || is_ambiguous,
+                                               is_startup ? OcsQinstanceModify::STARTUP : OcsQinstanceModify::CHANGE,
                                                &will_be_ambiguous, &conf_changed, &need_reinitialize, monitor,
                                                master_hgroup_list, master_cqueue_list, packet->gdi_session);
          }

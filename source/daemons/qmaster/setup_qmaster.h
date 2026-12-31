@@ -62,11 +62,11 @@ enum class OcsQmasterStartupPhase : uint32_t {
    READ_HOSTS,         ///< read the configuration, the complexes and the exec hosts
    ENSURE_SLOTS,       ///< exec hosts: ensure the slots are defined; ticks per host
    READ_QUEUES,        ///< read host groups, user sets, calendars, quotas and queues, seed the reserved objects
-   QUEUES,             ///< queues: subordinates and queue instance state; ticks per queue instance
+   QUEUES,             ///< queues: subordinates, queue instance state and values; ticks per queue instance
    READ_JOBS,          ///< read parallel environments, roles, checkpoints, reservations and jobs
    JOBS,               ///< jobs: priority, dependencies, requests, suspension; ticks per job
    DEBIT,              ///< debit the jobs in queues and parallel environments; ticks per job
-   QINSTANCE_CACHES,   ///< queue instance caches; ticks per queue instance
+   QINSTANCE_ACTIONS,  ///< queue instances: calendar and subordinate actions; ticks per queue instance
    READ_USERS,         ///< read users, projects and the scheduler configuration
    STRIP_USAGE,        ///< strip irrelevant usage; ticks per user and project
    SHARETREE,          ///< read and check the share tree; no units, a possible stall with a huge share tree

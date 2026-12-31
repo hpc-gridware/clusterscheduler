@@ -73,6 +73,9 @@ do_slotwise_x_on_subordinate_check(ocs::tom::Element<ocs::tom::QU> queue_instanc
 void
 unsuspend_all_tasks_in_slotwise_sub_tree(ocs::tom::Element<ocs::tom::QU> qinstance, monitoring_t *monitor);
 
+void
+ocs_unsuspend_slotwise_tasks_in_qinstance(ocs::tom::Element<ocs::tom::QU> qinstance, monitoring_t *monitor);
+
 bool
 check_new_slotwise_subordinate_tree(ocs::tom::Element<ocs::tom::QU> qinstance,
                                     ocs::tom::ConstList<ocs::tom::SO> new_so_list,

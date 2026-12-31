@@ -752,6 +752,48 @@ count_running_jobs_in_slotwise_sos_tree(ssos_tree_t &qinstances_in_slotwise_sos_
 }
 
 /**
+ * @brief Resume the slotwise suspended tasks in the queue instances of a tree
+ *
+ * @param tree the queue instances, receives the tasks
+ * @param monitor for monitoring qmaster threads
+ */
+static void
+ocs_unsuspend_slotwise_tasks_in_tree(ssos_tree_t &tree, monitoring_t *monitor) {
+   DENTER(TOP_LAYER);
+
+   const bool suspend = false;
+
+   /* fill the tree list with all slotwise suspended tasks */
+   count_running_jobs_in_slotwise_sos_tree(tree, suspend);
+
+   for (const auto &ssos_qinstance : tree) {
+      for (const auto &ssos_task : ssos_qinstance.tasks) {
+         slotwise_x_on_subordinate(ssos_qinstance.qinstance, ssos_task.job_id,
+                                   ssos_task.task.get<JAT_task_number>(), suspend, monitor);
+      }
+   }
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Unsuspends all slotwise suspended tasks in one queue instance, not in its subordinates
+ *
+ * @param qinstance the queue instance, nothing is done for an empty handle
+ * @param monitor for monitoring qmaster threads
+ */
+void
+ocs_unsuspend_slotwise_tasks_in_qinstance(const ocs::tom::Element<ocs::tom::QU> qinstance, monitoring_t *monitor) {
+   DENTER(TOP_LAYER);
+
+   if (qinstance) {
+      ssos_tree_t tree;
+      tree.emplace_front().qinstance = qinstance;
+      ocs_unsuspend_slotwise_tasks_in_tree(tree, monitor);
+   }
+   DRETURN_VOID;
+}
+
+/**
  * @brief Unsuspends all slotwise suspended tasks in a subtree
  *
  * Unsuspends all slotwise suspended tasks in the subtree of the provided
@@ -766,22 +808,11 @@ void
 unsuspend_all_tasks_in_slotwise_sub_tree(const ocs::tom::Element<ocs::tom::QU> qinstance, monitoring_t *monitor) {
    DENTER(TOP_LAYER);
 
-   const bool suspend = false;
-
    if (qinstance) {
       /* get the slotwise sos sub tree of this qinstance as a list */
       ssos_tree_t qinstances_in_slotwise_sos_tree;
       get_slotwise_sos_sub_tree_qinstances(qinstance, qinstances_in_slotwise_sos_tree, 0);
-
-      /* fill the tree list with all slotwise suspended tasks */
-      count_running_jobs_in_slotwise_sos_tree(qinstances_in_slotwise_sos_tree, suspend);
-
-      for (const auto &ssos_qinstance : qinstances_in_slotwise_sos_tree) {
-         for (const auto &ssos_task : ssos_qinstance.tasks) {
-            slotwise_x_on_subordinate(ssos_qinstance.qinstance, ssos_task.job_id,
-                                      ssos_task.task.get<JAT_task_number>(), suspend, monitor);
-         }
-      }
+      ocs_unsuspend_slotwise_tasks_in_tree(qinstances_in_slotwise_sos_tree, monitor);
    }
    DRETURN_VOID;
 }

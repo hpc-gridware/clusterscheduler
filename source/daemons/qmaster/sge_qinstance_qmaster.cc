@@ -51,6 +51,7 @@
 #include "uti/sge_string.h"
 #include "uti/sge_time.h"
 
+#include "sgeobj/ocs_Session.h"
 #include "sgeobj/ocs_DataStore.h"
 #include "sgeobj/sge_qinstance.h"
 #include "sgeobj/sge_qinstance_state.h"
@@ -143,7 +144,7 @@ qinstance_change_state_on_calender_(ocs::tom::Element<ocs::tom::QU> qi_elem, uin
  * @param[out] matching_group receives the host group, when it was one
  * @param[out] is_ambiguous receives whether two groups disagreed
  * @param[out] has_changed_conf_attr set to true if the configuration attribute changed
- * @param initial_modify whether the queue instance is being created
+ * @param mode why the attribute is resolved; OcsQinstanceModify::STARTUP sets the value without any action
  * @param[out] need_reinitialize set to true if the instance has to be rebuilt; may be nullptr
  * @param monitor for monitoring qmaster threads
  * @param master_hgroup_list the host groups, to resolve `@group`
@@ -157,7 +158,7 @@ qinstance_modify_attribute(const ocs::tom::Element<ocs::tom::QU> this_elem,
                            ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                            const ocs::tom::ConstElement<ocs::tom::CQ> cqueue, const char **matching_host_or_group,
                            const char **matching_group, bool *is_ambiguous, bool *has_changed_conf_attr,
-                           const bool initial_modify, bool *need_reinitialize, monitoring_t *monitor,
+                           const OcsQinstanceModify mode, bool *need_reinitialize, monitoring_t *monitor,
                            const ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list,
                            const ocs::tom::List<ocs::tom::CQ> master_cqueue_list, const uint64_t gdi_session) {
    DENTER(BASIS_LAYER);
@@ -165,6 +166,8 @@ qinstance_modify_attribute(const ocs::tom::Element<ocs::tom::QU> this_elem,
    using A = typename ocs::tom::FieldTraits<CqF>::Sub;
    using V = typename ocs_attr_traits<A>::value_type;
    bool ret = true;
+   // at startup the reservations and the jobs are not read yet, a new instance has none
+   const bool initial_modify = mode != OcsQinstanceModify::CHANGE;
 
    if (this_elem && cqueue) {
       const char *hostname = this_elem.get<QU_qhostname>();
@@ -194,7 +197,9 @@ qinstance_modify_attribute(const ocs::tom::Element<ocs::tom::QU> this_elem,
                                                     calendar, master_ar_list)) {
                ret = false;
             } else {
-               if (calendar != nullptr) {
+               if (mode == OcsQinstanceModify::STARTUP) {
+                  // the state follows with ocs_qinstance_startup_calendar_action()
+               } else if (calendar != nullptr) {
                   qinstance_change_state_on_calendar(this_elem, calendar, monitor, gdi_session);
                } else {
                   sge_qmaster_qinstance_state_set_cal_disabled(this_elem, false, gdi_session);
@@ -342,7 +347,9 @@ qinstance_modify_attribute(const ocs::tom::Element<ocs::tom::QU> this_elem,
                const ocs::tom::ConstElement<ocs::tom::SO> first_old_elem = old_value.front();
                const ocs::tom::ConstElement<ocs::tom::SO> first_new_elem = new_value.front();
 
-               if (first_old_elem != nullptr && first_old_elem.get<SO_slots_sum>() > 0 &&
+               if (mode == OcsQinstanceModify::STARTUP) {
+                  // the tasks and the subordinates follow with ocs_qinstance_startup_subordinate_action()
+               } else if (first_old_elem != nullptr && first_old_elem.get<SO_slots_sum>() > 0 &&
                    first_new_elem != nullptr && first_new_elem.get<SO_slots_sum>() == 0) {
                   /*
                    * If there was slotwise preemption configured before and there is
@@ -479,7 +486,7 @@ qinstance_modify_attribute(const ocs::tom::Element<ocs::tom::QU> this_elem,
  * element holds, or every attribute if @p all_attributes is set, with
  * qinstance_modify_attribute().
  *
- * Creating an instance (@p is_create) resolves every attribute even after
+ * Creating an instance (OcsQinstanceModify::CREATE) resolves every attribute even after
  * one failed. Modifying one stops at the first attribute that failed, and
  * adds a message of type QI_AMBIGUOUS for each attribute that is ambiguous.
  *
@@ -489,9 +496,7 @@ qinstance_modify_attribute(const ocs::tom::Element<ocs::tom::QU> this_elem,
  * @param reduced_elem the reduced element the client sent; it may be of another type (a host group from
  *        hgroup_mod()), then it holds no cluster queue attribute; an empty handle with @p all_attributes
  * @param all_attributes resolve every attribute, not only those @p reduced_elem holds
- * @param is_create whether the queue instance is being created, see above
- * @param initial_modify whether the queue instance is new, so nothing can conflict with running jobs or
- *        advance reservations
+ * @param mode why the attributes are resolved, see #OcsQinstanceModify and above
  * @param[in,out] is_ambiguous set to true if an attribute is ambiguous, left as it is otherwise
  * @param[in,out] has_changed_conf_attr set to true if a configuration attribute changed, left as it is otherwise
  * @param[out] need_reinitialize set to true if the instance has to be rebuilt; may be nullptr
@@ -506,8 +511,8 @@ qinstance_modify_attributes(const ocs::tom::Element<ocs::tom::QU> this_elem,
                             ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                             const ocs::tom::ConstElement<ocs::tom::CQ> cqueue,
                             const ocs::tom::ConstRawElement reduced_elem,
-                            const bool all_attributes, const bool is_create, const bool initial_modify,
-                            bool *is_ambiguous, bool *has_changed_conf_attr, bool *need_reinitialize,
+                            const bool all_attributes, const OcsQinstanceModify mode, bool *is_ambiguous,
+                            bool *has_changed_conf_attr, bool *need_reinitialize,
                             monitoring_t *monitor, const ocs::tom::ConstList<ocs::tom::HGRP> master_hgroup_list,
                             const ocs::tom::List<ocs::tom::CQ> master_cqueue_list, const uint64_t gdi_session) {
    DENTER(TOP_LAYER);
@@ -525,10 +530,10 @@ qinstance_modify_attributes(const ocs::tom::Element<ocs::tom::QU> this_elem,
 
          const bool attr_ret = qinstance_modify_attribute<E::cqueue_field, E::qinstance_field>(
             this_elem, answer_list, cqueue, &matching_host_or_group, &matching_group, &tmp_is_ambiguous,
-            has_changed_conf_attr, initial_modify, need_reinitialize, monitor, master_hgroup_list,
+            has_changed_conf_attr, mode, need_reinitialize, monitor, master_hgroup_list,
             master_cqueue_list, gdi_session);
 
-         if (!is_create) {
+         if (mode != OcsQinstanceModify::CREATE) {
             ret &= attr_ret;
             if (tmp_is_ambiguous) {
                /*
@@ -740,6 +745,63 @@ qinstance_change_state_on_calendar(const ocs::tom::Element<ocs::tom::QU> this_el
       }
    }
    DRETURN(ret);
+}
+
+/**
+ * @brief Set the calendar state of a queue instance at startup and signal its jobs
+ *
+ * The action that belongs to the value of QU_calendar, which was resolved before the reservations and the jobs were
+ * read (OcsQinstanceModify::STARTUP). To be called for all queue instances before
+ * ocs_qinstance_startup_subordinate_action(), which sends no signal to an instance its calendar suspended.
+ *
+ * @param this_elem the queue instance (QU); without a calendar nothing is done, its calendar states are unset
+ * @param master_calendar_list the calendars
+ * @param monitor for monitoring qmaster threads
+ */
+void
+ocs_qinstance_startup_calendar_action(const ocs::tom::Element<ocs::tom::QU> this_elem,
+                                      const ocs::tom::ConstList<ocs::tom::CAL> master_calendar_list,
+                                      monitoring_t *monitor) {
+   DENTER(TOP_LAYER);
+
+   if (const char *name = this_elem.get<QU_calendar>(); name != nullptr) {
+      // does nothing for a calendar which does not exist
+      qinstance_change_state_on_calendar(this_elem, master_calendar_list.find_first<CAL_name>(name), monitor,
+                                         ocs::SessionManager::GDI_SESSION_NONE);
+   }
+
+   DRETURN_VOID;
+}
+
+/**
+ * @brief Suspend the subordinates of a queue instance at startup as its used slots demand
+ *
+ * The action that belongs to the value of QU_subordinate_list, which was resolved before the reservations and the
+ * jobs were read (OcsQinstanceModify::STARTUP). The jobs have to be booked, and all queue instances need their
+ * values and their calendar state.
+ *
+ * Tasks in this queue instance that a superordinate suspended slot-wise are resumed, those in its subordinates are
+ * not touched.
+ *
+ * @param this_elem the queue instance (QU); without subordinates nothing is done
+ * @param master_cqueue_list the cluster queues
+ * @param monitor for monitoring qmaster threads
+ */
+void
+ocs_qinstance_startup_subordinate_action(const ocs::tom::Element<ocs::tom::QU> this_elem,
+                                         const ocs::tom::List<ocs::tom::CQ> master_cqueue_list,
+                                         monitoring_t *monitor) {
+   DENTER(TOP_LAYER);
+
+   if (this_elem.get<QU_subordinate_list>().front()) {
+      ocs_unsuspend_slotwise_tasks_in_qinstance(this_elem, monitor);
+
+      const auto suspended_so = qinstance_find_suspended_subordinates(this_elem, nullptr, master_cqueue_list);
+      cqueue_list_x_on_subordinate_so(master_cqueue_list, nullptr, true, suspended_so.get(), monitor,
+                                      ocs::SessionManager::GDI_SESSION_NONE);
+   }
+
+   DRETURN_VOID;
 }
 
 /**
