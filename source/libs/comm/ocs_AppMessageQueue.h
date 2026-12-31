@@ -129,6 +129,13 @@ namespace ocs::comm {
        * @return true if no message is queued
        */
       [[nodiscard]] bool empty(const Lock &lock) const;
+
+      /**
+       * @brief The number of queued messages
+       * @param lock the token of lock()
+       * @return the number of messages in the queue
+       */
+      [[nodiscard]] std::size_t size(const Lock &lock) const;
    };
 
    /**

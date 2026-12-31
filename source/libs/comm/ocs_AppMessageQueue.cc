@@ -86,6 +86,12 @@ namespace ocs::comm {
       return entries_.empty();
    }
 
+   std::size_t
+   SendMessageQueue::size(const Lock &lock) const {
+      check_held(lock);
+      return entries_.size();
+   }
+
    void
    ReceivedMessageQueue::check_held(const Lock &lock) const {
       if (!lock.owns_lock() || lock.mutex() != &mutex_) {

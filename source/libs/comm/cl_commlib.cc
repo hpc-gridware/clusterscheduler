@@ -8785,6 +8785,10 @@ static void cl_commlib_app_message_queue_cleanup(cl_com_handle_t *handle) {
  * using the cl_commlib_send_message() function but were not
  * immediately sent.
  *
+ * Counted are the messages in the handle's send message queue, which an external thread fills
+ * and the write thread moves to the connection, and the messages in the send message list of the
+ * connection, which stay there until they are completely written (CS-3816).
+ *
  * The connection list is locked by a scoped guard while the send message list of its first connection counts
  * its messages under its own lock.
  *
@@ -8801,12 +8805,19 @@ unsigned long cl_com_messages_in_send_queue(cl_com_handle_t *handle) {
    unsigned long elems = 0;
 
    if (handle != nullptr) {
+      // the queue first: the write thread takes a message off the queue and appends it to the
+      // connection under the queue lock, so a message is always seen in one of them
+      if (handle->send_message_queue != nullptr) {
+         const ocs::comm::SendMessageQueue::Lock send_queue_lock =
+            handle->send_message_queue->lock();
+         elems = handle->send_message_queue->size(send_queue_lock);
+      }
       if (handle->connection_list != nullptr) {
          ocs::comm::ConnectionList::Lock connection_list_lock = handle->connection_list->lock();
          const ocs::comm::ConnectionList::Connections &connections =
             handle->connection_list->connections(connection_list_lock);
          if (!connections.empty()) {
-            elems = connections.front()->send_message_list->size();
+            elems += connections.front()->send_message_list->size();
          }
       }
    }
