@@ -79,6 +79,14 @@ target_link_libraries(test_comm_handle_api PRIVATE comm commlists uti ${SGE_LIBS
 add_test(NAME test_comm_handle_api COMMAND test_comm_handle_api)
 set_tests_properties(test_comm_handle_api PROPERTIES TIMEOUT 120)
 
+# CS-3788: the handle API of cl_commlib.cc pinned before its refactoring; replaces gettimeofday() and, on Linux,
+# accept() in the test binary and finds the C library's accept() with dlsym()
+add_executable(test_comm_handle test_comm_handle.cc)
+target_include_directories(test_comm_handle PRIVATE "./")
+target_link_libraries(test_comm_handle PRIVATE comm commlists uti ${SGE_LIBS} ${CMAKE_DL_LIBS})
+add_test(NAME test_comm_handle COMMAND test_comm_handle)
+set_tests_properties(test_comm_handle PROPERTIES TIMEOUT 180)
+
 add_executable(test_comm_fd_list test_comm_fd_list.cc)
 target_include_directories(test_comm_fd_list PRIVATE "./")
 target_link_libraries(test_comm_fd_list PRIVATE comm commlists uti ${SGE_LIBS})
@@ -182,7 +190,8 @@ if (INSTALL_SGE_TEST)
            test_comm_compare_hosts test_comm_open_connection
            test_comm_endpoint_list test_comm_lock_paths test_comm_loopback
            test_comm_application_error_list test_comm_fd_list test_comm_handle_list test_comm_app_message_queue
-           test_comm_handle_api test_comm_close_receive test_comm_message_list test_comm_connection_list
+           test_comm_handle_api test_comm_handle test_comm_close_receive test_comm_message_list
+           test_comm_connection_list
            test_comm_string_list test_cl_parameter_list test_comm_thread test_comm_thread_list
            test_cl_hostalias_list test_comm_ssl_setup test_comm_handle_lifecycle test_comm_close_ack
            test_comm_shutdown_ccrm test_comm_close_unread test_comm_tcp_transport test_comm_connection
