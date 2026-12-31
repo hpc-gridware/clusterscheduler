@@ -58,10 +58,12 @@
 #include "ijs/sge_ijs_lib.h"
 #include "sgeobj/sge_range.h"
 #include "sgeobj/cull/sge_all_listsL.h"
+#include "msg_qsh.h"
 
 /* module variables */
 static char *g_hostname  = nullptr;
 static int  g_exit_status = 0; // set by worker thread, read by main thread
+static bool g_exit_status_received = false; // set by worker thread, read by main thread after join
 static int  g_nostdin     = 0; // set by main thread, read by worker thread
 static int  g_noshell     = 0; // set by main thread, read by worker thread
 static int  g_is_rsh      = 0; // set by main thread, read by worker thread
@@ -664,6 +666,7 @@ void* commlib_to_tty(void *t_conf)
                 * If the job was signalled, the exit code is 128+signal.
                 */
                sscanf(buf, "%d", &g_exit_status);
+               g_exit_status_received = true;
                comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
                   (unsigned char*)" ", 1, UNREGISTER_RESPONSE_CTRL_MSG, &err_msg);
 
@@ -724,6 +727,8 @@ void* commlib_to_tty(void *t_conf)
 *           5: Can't create commlib_to_tty thread
 *           6: Error shutting down commlib connection
 *           7: Error resetting terminal mode
+*           8: Connection to the shepherd lost before the exit status was
+*              received, *p_exit_status is set to 1
 *
 *  NOTES
 *     MT-NOTE: run_ijs_server is not MT-safe
@@ -748,6 +753,8 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host,
    }
    g_comm_handle = handle;
    g_hostname    = strdup(remote_host);
+   g_exit_status = 0;
+   g_exit_status_received = false;
 
    cl_com_log_list = cl_com_get_log_list();
    if (cl_com_log_list == nullptr) {
@@ -865,6 +872,14 @@ cleanup:
    }
 
    *p_exit_status = g_exit_status;
+   // CS-3817: without the UNREGISTER_CTRL_MSG the exit status of the job is unknown, the
+   // connection was lost before; this must not be reported as success
+   if (!g_exit_status_received && ret_val == 0) {
+      // first the important part, the caller prints the message with SFQ (100 characters)
+      sge_dstring_sprintf(p_err_msg, MSG_QSH_EXITSTATUSUNKNOWN_S, g_hostname);
+      *p_exit_status = 1;
+      ret_val = 8;
+   }
 
    thread_cleanup_lib(&thread_lib_handle);
    DRETURN(ret_val);
