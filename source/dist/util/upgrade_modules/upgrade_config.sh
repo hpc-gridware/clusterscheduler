@@ -41,6 +41,7 @@ HOST=$("$ROOTDIR"/utilbin/"$ARCH"/gethostname -aname)
 # found" instead of the intended message (CS-2370).
 . "$ROOTDIR"/util/arch_variables
 . "$ROOTDIR"/util/install_modules/inst_common.sh
+. "$ROOTDIR"/util/upgrade_modules/check_config.sh
 BasicSettings
 # Switch $INFOTEXT from the bare "echo" set by BasicSettings to the real
 # infotext binary; otherwise option flags like "-log" are printed literally
@@ -242,34 +243,6 @@ JsvThresholdToMilliseconds() {
    return 0
 }
 
-## @brief The value of a configuration attribute as it took effect up to 9.1 (CS-2568, CS-3252)
-#
-# Up to 9.1 a tab ended the value of the attributes that take the rest of the line, and the
-# words after it had no effect. This prints the value up to the first tab, without the white
-# space around it, and logs what the tab cut off unless asked to be quiet.
-#
-# @param $1 the configuration file
-# @param $2 the attribute name
-# @param $3 "quiet" to log nothing
-# @return 0; prints the value, empty when the attribute is missing
-ConfValueBeforeTab() {
-   cvt_file="${1:?Missing configuration file}"
-   cvt_attr="${2:?Missing attribute name}"
-   cvt_quiet="$3"
-   cvt_tab=$(printf '\t')
-
-   cvt_line=$(grep "^${cvt_attr}[ ${cvt_tab}]" "$cvt_file" 2>/dev/null | head -1)
-   # the value after the name and the white space behind it
-   cvt_all=$(echo "$cvt_line" | sed -e "s/^${cvt_attr}[ ${cvt_tab}]*//")
-   cvt_value=$(echo "$cvt_all" | cut -f 1 | sed -e 's/[ ]*$//')
-   cvt_rest=$(echo "$cvt_all" | cut -s -f 2- | sed -e "s/^[ ${cvt_tab}]*//" -e "s/[ ${cvt_tab}]*$//")
-   if [ -n "$cvt_rest" ] && [ "$cvt_quiet" != quiet ]; then
-      LogIt "W" "$cvt_attr: \"$cvt_rest\" after a tab had no effect up to 9.1 and is not taken over"
-   fi
-   echo "$cvt_value"
-   return 0
-}
-
 ## @brief The jsv_url attribute as the url of jsv_params (CS-2568)
 #
 # The url keeps its syntax [script:][user@]path. jsv_params separates its entries by commas
@@ -285,19 +258,20 @@ ConfValueBeforeTab() {
 JsvUrlToJsvParams() {
    jup_value="$1"
    jup_obj="${2:-global}"
-   jup_tab=$(printf '\t')
 
    case "$jup_value" in
       ''|[Nn][Oo][Nn][Ee])
          jup_value=NONE
          ;;
-      *" "*|*"$jup_tab"*|*,*)
-         jup_msg="Configuration $jup_obj: jsv_url \"$jup_value\" contains a blank or a comma, which 9.2 does not"
-         jup_msg="$jup_msg allow in the url of jsv_params. Move the JSV script to a path without blanks and commas,"
-         LogIt "C" "$jup_msg set jsv_url to that path in the old cluster, save its configuration and repeat the upgrade"
-         return 1
-         ;;
    esac
+   if IsJsvUrlUsable "$jup_value"; then
+      :
+   else
+      jup_msg="Configuration $jup_obj: jsv_url \"$jup_value\" contains a blank or a comma, which 9.2 does not"
+      jup_msg="$jup_msg allow in the url of jsv_params. Move the JSV script to a path without blanks and commas,"
+      LogIt "C" "$jup_msg set jsv_url to that path in the old cluster, save its configuration and repeat the upgrade"
+      return 1
+   fi
    echo "$jup_value"
    return 0
 }
@@ -1167,6 +1141,14 @@ tmp_adminhost=$($QCONF -sh | grep "^${HOST}$" 2>/dev/null)
 if [ "$tmp_adminhost" != "$HOST" ]; then
    $INFOTEXT "ERROR: Load must be started on admin host ($QMASTER_NAME host recommended)."
    LogIt "C" "Can't start load_${PRODUCT_SHORTCUT}_config.sh on $HOST: not an admin host"
+   EXIT 1
+fi
+
+# Refuse a backup that cannot be carried over, before anything is changed. It has to be done here and not
+# only in load_config.sh: the upgrade writes the new version into the backup, and the names reserved since
+# 9.2 are legal in a backup of 9.2 (CS-3802).
+if ! CheckSavedConfiguration "$DIR" "$CURRENT_VERSION"; then
+   LogIt "C" "$CHECK_CONFIG_ERROR"
    EXIT 1
 fi
 

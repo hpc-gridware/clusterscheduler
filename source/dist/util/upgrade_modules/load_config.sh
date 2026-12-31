@@ -53,6 +53,7 @@ HOST=`$SGE_ROOT/utilbin/$ARCH/gethostname -aname`
 ON_ERROR="abort"
 
 . "$SGE_ROOT/util/install_modules/inst_common.sh"
+. "$SGE_ROOT/util/upgrade_modules/check_config.sh"
 BasicSettings
 GetAdminUser
 
@@ -694,200 +695,6 @@ EXIT() {
    exit "$1"
 }
 
-# CS-2394: since 9.2 the access list (userset) names "manager" and "operator" are
-# reserved - they hold the manager and operator lists of the cluster. A cluster
-# older than 9.2 may contain a user-defined access list of that name. It cannot be
-# carried over automatically: everything that references it (user_lists/xuser_lists
-# of queues, hosts, parallel environments and the cluster configuration, acl/xacl of
-# projects, resource quota sets) would silently resolve to the reserved list after
-# the upgrade, and with that to different access rights. Renaming it here would
-# additionally be ambiguous, because user names and access list names share one
-# namespace and user names take precedence.
-#
-# Refuse to load such a configuration. This runs before any object is loaded, so
-# nothing has been changed in the new cluster when we abort.
-#
-# Note: loading a manager/operator access list from a 9.2 or newer backup is fine -
-# there they ARE the reserved lists.
-#
-#   $1 - the backup directory (as saved by save_config.sh)
-CheckReservedAccessListNames()
-{
-   dir=$1
-
-   # $LOAD_VERSION is the version of the saved cluster, e.g.
-   # "GCS 9.1.0beta1 (210226-1224)". Only a pre-9.2 backup can carry a
-   # user-defined access list named manager/operator.
-   ver=`echo "$LOAD_VERSION" | awk '{print $2}'`
-   ver_major=`echo "$ver" | cut -d. -f1 | tr -cd '0-9'`
-   ver_minor=`echo "$ver" | cut -d. -f2 | tr -cd '0-9'`
-   if [ -n "$ver_major" ] && [ -n "$ver_minor" ]; then
-      if [ "$ver_major" -gt 9 ] || { [ "$ver_major" -eq 9 ] && [ "$ver_minor" -ge 2 ]; }; then
-         return 0
-      fi
-   fi
-
-   for acl in manager operator; do
-      if [ -f "$dir/usersets/$acl" ]; then
-         $INFOTEXT ""
-         $INFOTEXT "[CRITICAL] The saved configuration contains a user-defined access list"
-         $INFOTEXT "named \"$acl\" (saved from version: $LOAD_VERSION)."
-         $INFOTEXT ""
-         $INFOTEXT "Beginning with version 9.2 the access list names \"manager\" and \"operator\""
-         $INFOTEXT "are reserved: they hold the manager and operator lists of the cluster."
-         $INFOTEXT ""
-         $INFOTEXT "Rename the access list \"$acl\" in the old cluster and adapt everything that"
-         $INFOTEXT "references it (user_lists/xuser_lists of queues, hosts, parallel environments"
-         $INFOTEXT "and the cluster configuration, acl/xacl of projects, resource quota sets),"
-         $INFOTEXT "save the configuration again, then repeat the upgrade."
-         $INFOTEXT ""
-         $INFOTEXT "Nothing has been loaded. The upgrade is aborted."
-         LogIt "C" "Backup contains a user-defined access list named \"$acl\" - name is reserved since 9.2"
-         EXIT 1
-      fi
-   done
-   return 0
-}
-
-# CS-2438: a pre-9.2 cluster may own a user-defined host group named @admin_hosts,
-# @submit_hosts or @exec_hosts. Since 9.2 those three names are reserved: they hold
-# the admin and submit host lists of the cluster, and @exec_hosts mirrors the
-# execution host list.
-#
-# Loading such a group would silently hand a security-relevant list to whatever the
-# administrator happened to put in it - every reference to the group (queue host
-# lists, "qconf -mhgrp" nesting, resource quota scopes) keeps resolving, but now to
-# the reserved group, and the qmaster adds itself to @admin_hosts on top. The same
-# hazard CheckReservedAccessListNames() closes for manager/operator.
-#
-# Refuse to load such a configuration. This runs before any object is loaded, so
-# nothing has been changed in the new cluster when we abort.
-#
-# Note: loading these host groups from a 9.2 or newer backup is fine - there they
-# ARE the reserved groups.
-#
-#   $1 - the backup directory (as saved by save_config.sh)
-CheckReservedHostGroupNames()
-{
-   dir=$1
-
-   # $LOAD_VERSION is the version of the saved cluster, e.g.
-   # "GCS 9.1.0beta1 (210226-1224)". Only a pre-9.2 backup can carry a
-   # user-defined host group under one of the reserved names.
-   ver=`echo "$LOAD_VERSION" | awk '{print $2}'`
-   ver_major=`echo "$ver" | cut -d. -f1 | tr -cd '0-9'`
-   ver_minor=`echo "$ver" | cut -d. -f2 | tr -cd '0-9'`
-   if [ -n "$ver_major" ] && [ -n "$ver_minor" ]; then
-      if [ "$ver_major" -gt 9 ] || { [ "$ver_major" -eq 9 ] && [ "$ver_minor" -ge 2 ]; }; then
-         return 0
-      fi
-   fi
-
-   for hgrp in @admin_hosts @submit_hosts @exec_hosts; do
-      if [ -f "$dir/hostgroups/$hgrp" ]; then
-         $INFOTEXT ""
-         $INFOTEXT "[CRITICAL] The saved configuration contains a user-defined host group"
-         $INFOTEXT "named \"$hgrp\" (saved from version: $LOAD_VERSION)."
-         $INFOTEXT ""
-         $INFOTEXT "Beginning with version 9.2 the host group names \"@admin_hosts\","
-         $INFOTEXT "\"@submit_hosts\" and \"@exec_hosts\" are reserved: they hold the admin and"
-         $INFOTEXT "submit host lists of the cluster, and @exec_hosts mirrors the execution host"
-         $INFOTEXT "list."
-         $INFOTEXT ""
-         $INFOTEXT "Rename the host group \"$hgrp\" in the old cluster and adapt everything that"
-         $INFOTEXT "references it (host lists of queues, nested host groups, resource quota"
-         $INFOTEXT "scopes), save the configuration again, then repeat the upgrade."
-         $INFOTEXT ""
-         $INFOTEXT "Nothing has been loaded. The upgrade is aborted."
-         LogIt "C" "Backup contains a user-defined host group named \"$hgrp\" - name is reserved since 9.2"
-         EXIT 1
-      fi
-   done
-   return 0
-}
-
-# CS-2450: the primary name of a configuration object must not contain any of the
-# characters that make up a wildcard expression - * ? [ ] & | ! ( ). Object names
-# and the references pointing at them share one namespace, and wildcards are a
-# legal means of *referencing* objects (resource quota scopes, "-q" queue patterns,
-# "qsub -pe"), so an object whose name carries such a character cannot be addressed
-# unambiguously - it resolves to different host/object sets depending on which code
-# path does the resolution.
-#
-# Since 9.2 such a name is rejected when the object is added, so a backup taken from
-# an older cluster may still contain one. Loading it would fail somewhere in the
-# middle of the run with a message that does not explain the cause, leaving the new
-# cluster half populated. Report every offender up front and refuse instead.
-#
-# Unlike CheckReservedAccessListNames() this is deliberately NOT gated on the saved
-# version: a 9.2 cluster installed before this change can contain such names too.
-#
-#   $1 - the backup directory (as saved by save_config.sh)
-CheckPatternObjectNames()
-{
-   dir=$1
-   found=false
-
-   # An object name IS the file name in the backup (see DumpItemToFile() in
-   # save_config.sh), and the characters searched for here are exactly the ones the
-   # shell expands. Switch pathname expansion off for the whole scan so that no name
-   # can ever be interpreted as a glob.
-   set -f
-
-   # "<directory written by save_config.sh>:<what the object is called for a human>"
-   for entry in \
-      hostgroups:"host group" \
-      cqueues:"cluster queue" \
-      pe:"parallel environment" \
-      usersets:"access list" \
-      users:"user" \
-      projects:"project" \
-      calendars:"calendar" \
-      ckpt:"checkpointing interface" \
-      resource_quotas:"resource quota set"
-   do
-      subdir=`expr "$entry" : '\([^:]*\)'`
-      label=`expr "$entry" : '[^:]*:\(.*\)'`
-
-      if [ ! -d "$dir/$subdir" ]; then
-         continue
-      fi
-
-      # An object name cannot contain whitespace - it is rejected on creation - so
-      # splitting the listing on whitespace is safe here.
-      for name in `ls -A -- "$dir/$subdir" 2>/dev/null | grep '[][*?&|!()]'`; do
-         if [ "$found" = false ]; then
-            $INFOTEXT ""
-            $INFOTEXT "[CRITICAL] The saved configuration contains object names with wildcard"
-            $INFOTEXT "expression characters (saved from version: $LOAD_VERSION):"
-            $INFOTEXT ""
-            found=true
-         fi
-         $INFOTEXT "   $label \"$name\""
-         LogIt "I" "Backup contains $label \"$name\" carrying wildcard expression characters"
-      done
-   done
-
-   set +f
-
-   if [ "$found" = true ]; then
-      $INFOTEXT ""
-      $INFOTEXT "Beginning with version 9.2 the characters * ? [ ] & | ! ( ) are not allowed in"
-      $INFOTEXT "the name of a configuration object. They are reserved for referencing objects:"
-      $INFOTEXT "resource quota scopes, \"-q\" queue patterns and \"qsub -pe\" keep accepting"
-      $INFOTEXT "wildcards, so a name containing one of them cannot be addressed unambiguously"
-      $INFOTEXT "and does not resolve consistently."
-      $INFOTEXT ""
-      $INFOTEXT "Rename the objects listed above in the old cluster and adapt everything that"
-      $INFOTEXT "references them, save the configuration again, then repeat the upgrade."
-      $INFOTEXT ""
-      $INFOTEXT "Nothing has been loaded. The upgrade is aborted."
-      LogIt "C" "Backup contains object names with wildcard expression characters - upgrade aborted"
-      EXIT 1
-   fi
-   return 0
-}
-
 ## @brief Reset the functional share and the override tickets of pure access lists in the backup
 #
 # Only a department can have an fshare and an oticket other than 0, and an access list that is no
@@ -1057,17 +864,14 @@ LogIt "I" "LOAD $DIR"
 LogIt "I" "$CURRENT_VERSION"
 LogIt "I" "$LOAD_VERSION"
 
-# CS-2394: refuse a pre-9.2 backup that uses the now-reserved access list names.
-# Must run before IterativeLoad, i.e. before anything is loaded.
-CheckReservedAccessListNames "${DIR}"
-
-# CS-2438: refuse a pre-9.2 backup that uses the now-reserved host group names.
-# Must run before IterativeLoad, i.e. before anything is loaded.
-CheckReservedHostGroupNames "${DIR}"
-
-# CS-2450: refuse a backup whose object names carry wildcard expression characters.
-# Must run before IterativeLoad, i.e. before anything is loaded.
-CheckPatternObjectNames "${DIR}"
+# Refuse a backup that this version cannot load completely, before anything is loaded. inst_sge -upd
+# and upgrade_config.sh did the same before; this one is for a call of this script alone (CS-3802).
+if CheckSavedConfiguration "${DIR}" "${LOAD_VERSION}"; then
+   :
+else
+   LogIt "C" "$CHECK_CONFIG_ERROR"
+   EXIT 1
+fi
 
 ApplyNewClusterValues "${DIR}"
 

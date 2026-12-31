@@ -208,6 +208,7 @@ while [ $ARGC != 0 ]; do
      . ./util/install_modules/inst_qmaster.sh
      . ./util/install_modules/inst_berkeley.sh
      . ./util/upgrade_modules/inst_upgrade.sh
+     . ./util/upgrade_modules/check_config.sh
      ;;
    -post-upd)
      POST_UPDATE=true
@@ -360,6 +361,12 @@ if [ "$UPDATE" = true ]; then
    original_backup_directory=$UPGRADE_BACKUP_DIR
    current_date=`date '+%Y-%m-%d_%H:%M:%S'`
    cloned_backup_directory=`CloneDir ${UPGRADE_BACKUP_DIR} ${current_date}`
+   if [ $? -ne 0 ] || [ ! -d "$cloned_backup_directory" ]; then
+      echo "Cannot copy the backup directory: $cloned_backup_directory"
+      exit 1
+   fi
+   # Every exit before the upgrade changes anything removes the clone, whichever function it comes from
+   trap 'rm -rf "$cloned_backup_directory"' 0
    UPGRADE_BACKUP_DIR=$cloned_backup_directory
 
    # CloneDir ran before we knew the cluster's admin_user (ADMINUSER is
@@ -422,6 +429,19 @@ if [ "$UPDATE" = true ]; then
    # a mode that cannot be kept, the removed afs included (CS-3326), ends the upgrade before
    # anything is changed: up to here only the backup clone and its owner were touched
    SetUpgradeProductMode "${UPGRADE_BACKUP_DIR}/cell" "${UPGRADE_MODE:-copy}" "$original_backup_directory"
+
+   # Names and settings that cannot be carried over end the upgrade here, while the cell, the spooling
+   # data and the old configuration are still untouched. upgrade_config.sh and load_config.sh repeat the
+   # check, but they run against the new qmaster, after the old spooling data was removed (CS-3802)
+   backup_version=`cat "$UPGRADE_BACKUP_DIR/version"`
+   if CheckSavedConfiguration "$UPGRADE_BACKUP_DIR" "$backup_version"; then
+      :
+   else
+      $INFOTEXT "The configuration was read from the backup directory %s.\n" "$original_backup_directory"
+      exit 1
+   fi
+   # From here on the clone is needed, and it stays for the analysis of a failed upgrade
+   trap - 0
 
    # Depending on mode we might need new ports
    if [ "$UPGRADE_MODE" != "upgrade" ]; then

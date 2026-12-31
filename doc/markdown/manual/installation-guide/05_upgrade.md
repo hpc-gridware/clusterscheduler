@@ -256,6 +256,11 @@ The upgrade is done with the following steps:
    The upgrade procedure asks for the new configuration settings defined in step 3. It also asks for
    the location of the old configuration files and objects saved in step 4.
 
+   If the saved configuration contains names or settings that cannot be carried over, the upgrade
+   stops with a message before it changes anything, see [Names and Settings That Cannot Be Carried
+   Over](#names-and-settings-that-cannot-be-carried-over). Correct them in the old cluster, save the
+   configuration again, and repeat this step.
+
    At the end of this step, the new `sge_qmaster` process is active.
 
 7. Set up the execution hosts. This step initializes each execution daemon's spool directory and
@@ -359,8 +364,10 @@ The in-place upgrade is done with the following steps:
 
 4. Wait for all jobs to complete, or delete all jobs.
 
-5. Save the configuration of the old cluster. The directory has to be outside \$SGE_ROOT, otherwise
-   it is removed in step 7.
+5. Check the configuration for the names and settings listed in [Names and Settings That Cannot Be
+   Carried Over](#names-and-settings-that-cannot-be-carried-over) and correct them while the old
+   cluster is still running. Then save the configuration. The directory has to be outside
+   \$SGE_ROOT, otherwise it is removed in step 7.
 
    ```
    # cd $SGE_ROOT
@@ -392,6 +399,11 @@ The in-place upgrade is done with the following steps:
 
    The upgrade procedure asks several questions about configuration settings. It also asks for the
    location of the configuration saved in step 5.
+
+   If the saved configuration contains names or settings that cannot be carried over, the upgrade
+   stops with a message before it changes anything: the \$SGE_CELL directory and the spooling data
+   are still those of the old version. To correct the configuration, install the old version of the
+   software in \$SGE_ROOT again, start its `sge_qmaster`, make the changes, and continue with step 5.
 
    At the end of this step, the new `sge_qmaster` process is active.
 
@@ -451,6 +463,25 @@ The in-place upgrade is done with the following steps:
 
 12. Verify the version of the cluster as described in step 8 of [Patch
     Installation](#patch-installation), submit some test jobs, and enable job submission again.
+
+## Names and Settings That Cannot Be Carried Over
+
+An upgrade to version 9.2 or newer refuses a saved configuration that contains one of the following.
+All of them are reported at once.
+
+* An access list named `manager` or `operator`, saved from a version before 9.2. `qconf -sul` lists the
+  access lists.
+* A host group named `@admin_hosts`, `@submit_hosts` or `@exec_hosts`, saved from a version before 9.2.
+  Upper and lower case letters are not distinguished in these names, so `@Admin_Hosts` is refused as
+  well. `qconf -shgrpl` lists the host groups.
+* A cluster queue whose name has more than 252 characters. `qconf -sql` lists the cluster queues.
+* An access list, calendar, checkpointing interface, cluster queue, host group, parallel environment,
+  project, resource quota set or user whose name contains one of the characters `* ? [ ] & | ! ( )`.
+* A *jsv_url* in the global configuration that contains a blank or a comma, see `qconf -sconf`.
+
+Rename such an object in the old cluster and adapt everything that references it. Move the JSV script
+to a path without blanks and commas. The chapters *Upgrade Notes* and *Compatibility Notes* of the
+release notes explain the reasons.
 
 [//]: # (Each file has to end with two empty lines)
 
