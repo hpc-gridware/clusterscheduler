@@ -8408,6 +8408,11 @@ static void cl_commlib_app_message_queue_cleanup(cl_com_handle_t *handle) {
 *     using the cl_commlib_send_message() function but were not
 *     immediately sent.
 *
+*     Counted are the messages in the handle's send message queue, which an
+*     external thread fills and the write thread moves to the connection,
+*     and the messages in the send message list of the connection, which stay
+*     there until they are completely written (CS-3816).
+*
 *  INPUTS
 *     cl_com_handle_t *handle - Handle of the commlib instance.
 *
@@ -8427,13 +8432,20 @@ unsigned long cl_com_messages_in_send_queue(cl_com_handle_t *handle) {
    unsigned long elems = 0;
 
    if (handle != nullptr) {
+      // the queue first: the write thread appends a message to the connection before it removes
+      // it from the queue, both under the queue lock, so a message is always seen in one of them
+      if (handle->send_message_queue != nullptr) {
+         cl_raw_list_lock(handle->send_message_queue);
+         elems = cl_raw_list_get_elem_count(handle->send_message_queue);
+         cl_raw_list_unlock(handle->send_message_queue);
+      }
       if (handle->connection_list != nullptr) {
          cl_raw_list_lock(handle->connection_list);
          con_elem = cl_connection_list_get_first_elem(handle->connection_list);
 
          if (con_elem != nullptr) {
             cl_raw_list_lock(con_elem->connection->send_message_list);
-            elems = cl_raw_list_get_elem_count(con_elem->connection->send_message_list);
+            elems += cl_raw_list_get_elem_count(con_elem->connection->send_message_list);
             cl_raw_list_unlock(con_elem->connection->send_message_list);
          }
          cl_raw_list_unlock(handle->connection_list);
