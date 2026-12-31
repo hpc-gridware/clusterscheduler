@@ -325,6 +325,7 @@ static int test_rsmap_utilization();
 static int test_rsmap_below();
 static int test_below_window_before_closed_period();
 static int test_binding_release();
+static int test_unbound_booking_keeps_instances();
 
 /**
  * @brief Run the checks of this module test
@@ -378,6 +379,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    s_fail += test_rsmap_below();
    s_fail += test_below_window_before_closed_period();
    s_fail += test_binding_release();
+   s_fail += test_unbound_booking_keeps_instances();
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
    DRETURN(s_fail == 0 ? 0 : 1);
@@ -985,6 +987,108 @@ static int test_binding_release() {
    if (entries != 0) {
       printf("   FAIL: the diagram still has %zu entries\n", static_cast<size_t>(entries));
       ret++;
+   }
+
+   return ret;
+}
+
+/**
+ * @brief A booking without cores and resource map instances does not hide those of others (CS-3771)
+ *
+ * One core and one instance are in use from 1000 to 2000. A second booking needs neither, or only one of both. For
+ * every position of the second booking both are booked and given back in either order. After each step the amount, the
+ * cores and the instances have to be right at every point in time, and the diagram has to be empty at the end.
+ *
+ * @return the number of failed checks
+ */
+static int test_unbound_booking_keeps_instances() {
+   int ret = 0;
+
+   printf("\n - test that a booking without binding keeps the bound cores of others - \n\n");
+
+   auto core0 = make_binding("(N(s(x(y(c(t)(t)))))(S(X(Y(C(T)(T))))))");
+   auto core1 = make_binding("(N(S(X(Y(C(T)(T)))))(s(x(y(c(t)(t))))))");
+   auto gpu0 = make_rsmap("gpu0", 1, nullptr);
+
+   constexpr uint64_t start = 1000;
+   constexpr uint64_t end = 2000;
+   struct {
+      const char *what;
+      uint64_t start;
+      uint64_t end;
+   } positions[] = {
+      {"inside", 1200, 1500},       {"overlaps the start", 500, 1500}, {"overlaps the end", 1500, 2500},
+      {"same start", 1000, 1500},   {"same end", 1500, 2000},          {"same window", 1000, 2000},
+      {"around", 500, 2500},        {"directly before", 500, 1000},    {"directly after", 2000, 2500},
+      {"before", 500, 800},         {"after", 2200, 2500},
+   };
+
+   // what the second booking has itself
+   struct {
+      const char *what;
+      ocs::tom::ConstList<ocs::tom::ST> binding;
+      ocs::tom::ConstList<ocs::tom::RESL> rsmap;
+      int cores;
+   } seconds[] = {
+      {"neither core nor instance", no_binding, no_rsmap, 0},
+      {"a core, no instance",       *core1,     no_rsmap, 1},
+   };
+
+   for (const auto &second : seconds) {
+      for (const auto &pos : positions) {
+         // bit 0: the second booking is made first, bit 1: it is given back first
+         for (int order = 0; order < 4; order++) {
+            const bool second_in_first = (order & 1) != 0;
+            const bool second_out_first = (order & 2) != 0;
+            auto cr = ocs::tom::ElementPtr<ocs::tom::RUE>::create();
+            cr->set<RUE_name>("slots");
+            bool has_first = false;
+            bool has_second = false;
+            int failed = 0;
+
+            for (int step = 0; step < 4; step++) {
+               const bool book = step < 2;
+               const bool is_second = ((step % 2) == 0) == (book ? second_in_first : second_out_first);
+               if (is_second) {
+                  // the amount is the one of the first booking, so entries differ in cores and instances only
+                  utilization_add(*cr, pos.start, pos.end - pos.start, book ? 1 : -1, 101, 1, HOST_TAG, "node01",
+                                  "RESERVING", false, false, second.binding, second.rsmap);
+                  has_second = book;
+               } else {
+                  utilization_add(*cr, start, end - start, book ? 1 : -1, 100, 1, HOST_TAG, "node01", "RESERVING",
+                                  false, false, core0, gpu0);
+                  has_first = book;
+               }
+
+               for (uint64_t time = 400; time <= 2700; time += 100) {
+                  const bool in_first = has_first && time >= start && time < end;
+                  const bool in_second = has_second && time >= pos.start && time < pos.end;
+                  const double amount = (in_first ? 1.0 : 0.0) + (in_second ? 1.0 : 0.0);
+                  const int cores = (in_first ? 1 : 0) + (in_second ? second.cores : 0);
+                  const uint32_t instances = in_first ? 1 : 0;
+
+                  const auto rde = rde_at_time(*cr, time);
+                  const double got_amount = rde != nullptr ? rde.get<RDE_amount>() : 0.0;
+                  const int got_cores = binding_used_cores(*cr, time);
+                  const uint32_t got_instances = rde != nullptr ? rsmap_at(rde, "gpu0") : 0;
+                  if (got_amount != amount || got_cores != cores || got_instances != instances) {
+                     printf("      step %d, at " sge_u64 ": amount %.0f, cores %d, instances " sge_u32
+                            ", expected %.0f, %d, " sge_u32 "\n",
+                            step, time, got_amount, got_cores, got_instances, amount, cores, instances);
+                     failed++;
+                  }
+               }
+            }
+            if (!cr->get<RUE_utilized>().empty()) {
+               printf("      the diagram is not empty at the end\n");
+               failed++;
+            }
+            printf("   %s: second booking with %s, %s, %s booked first, %s given back first\n",
+                   failed == 0 ? "ok" : "FAIL", second.what, pos.what, second_in_first ? "second" : "first",
+                   second_out_first ? "second" : "first");
+            ret += failed == 0 ? 0 : 1;
+         }
+      }
    }
 
    return ret;

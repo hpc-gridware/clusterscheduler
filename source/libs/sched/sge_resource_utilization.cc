@@ -602,6 +602,10 @@ utilization_rsmap_below(const ocs::tom::ConstElement<ocs::tom::CE> definition,
  * A jobs resource utilization is debited into the resource
  * utilization diagram at the given time for the given duration.
  *
+ * An entry says what is in use from its time onwards. So a new entry takes over
+ * the bound cores and the resource map instances of the entry before it, also
+ * if the utilization booked here has none.
+ *
  * @param cr Resource utilization entry (RUE)
  * @param start_time Start time of utilization
  * @param duration Duration
@@ -737,8 +741,11 @@ int utilization_add(const ocs::tom::Element<ocs::tom::RUE> cr, uint64_t start_ti
          }
          ocs::TopologyString::elem_mark_nodes_as_used_or_unused<RDE_binding_inuse>(start, topo_binding_now,
                                                                                    binding_to_use_obj, taken);
+      } else if (binding_prev != nullptr) {
+         // cores bound by others stay in use from here on, also if this booking binds none (CS-3771)
+         start.set<RDE_binding_inuse>(binding_prev);
       }
-      if (handle_rsmap) {
+      if (handle_rsmap || !rsmap_prev.empty()) {
          utilization_rsmap_set(start, rsmap_prev, rsmap_inuse, taken);
       }
 
@@ -798,8 +805,10 @@ int utilization_add(const ocs::tom::Element<ocs::tom::RUE> cr, uint64_t start_ti
          }
          ocs::TopologyString::elem_mark_nodes_as_used_or_unused<RDE_binding_inuse>(new_end.get(), topo_binding_now,
                                                                                    binding_to_use_obj, !taken);
+      } else if (binding_prev != nullptr) {
+         new_end->set<RDE_binding_inuse>(binding_prev);
       }
-      if (handle_rsmap) {
+      if (handle_rsmap || !rsmap_prev_end.empty()) {
          utilization_rsmap_set(new_end.get(), rsmap_prev_end, rsmap_inuse, !taken);
       }
 
