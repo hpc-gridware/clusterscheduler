@@ -110,6 +110,39 @@ ocs_ar_warn_unusable_usersets(const uint32_t ar_id, const ocs::tom::ConstList<oc
    DRETURN_VOID;
 }
 
+/** @brief Log a warning for every complex the requests of a reservation need and that does not exist
+ *
+ * That is the requested complex itself or a characteristic named in a resource map request.
+ *
+ * To be called after centry_list_fill_request() failed. It clears the type of every request it cannot fill in, and
+ * the scheduler refuses jobs with such a request.
+ *
+ * @param ar_id the id of the reservation
+ * @param request_list its requests
+ * @param master_centry_list the defined complex entries
+ * @return true if a missing complex is the only reason of the failure
+ *
+ * @note MT-NOTE: ocs_ar_warn_missing_complexes() is MT safe
+ */
+static bool
+ocs_ar_warn_missing_complexes(const uint32_t ar_id, const ocs::tom::ConstList<ocs::tom::CE> request_list,
+                              const ocs::tom::ConstList<ocs::tom::CE> master_centry_list) {
+   DENTER(TOP_LAYER);
+
+   bool only_missing = true;
+   for (const auto request : request_list) {
+      const std::vector<std::string> missing = ocs_centry_request_missing_complexes(request, master_centry_list);
+      for (const std::string &name : missing) {
+         WARNING(MSG_AR_COMPLEXMISSING_US, ar_id, name.c_str());
+      }
+      if (missing.empty() && request.get<CE_valtype>() == 0) {
+         only_missing = false;
+      }
+   }
+
+   DRETURN(only_missing);
+}
+
 /**
  * @brief Validate a advance reservation
  *
@@ -226,10 +259,19 @@ bool ar_validate(const ocs::tom::Element<ocs::tom::AR> ar, ocs::tom::ListPtr<ocs
       }
       /*   AR_resource_list, SGE_LIST */
       {
+         ocs::tom::ListPtr<ocs::tom::AN> fill_answers;
          if (centry_list_fill_request(ar.get<AR_resource_list>(),
-                                      alpp, master_centry_list, false, true, false)) {
-            goto ERROR;
+                                      &fill_answers, master_centry_list, false, true, false)) {
+            // CS-3789: a reservation read from the spool area is kept without the complex, it would be lost
+            // together with its jobs; ar_initialize_resource_booking() puts it into state error
+            if (!is_spool ||
+                !ocs_ar_warn_missing_complexes(ar.get<AR_id>(), ar.get<AR_resource_list>(), master_centry_list)) {
+               answer_list_append_list(alpp, &fill_answers);
+               goto ERROR;
+            }
+            fill_answers.reset();
          }
+         answer_list_append_list(alpp, &fill_answers);
          if (compress_ressources(alpp, ar.get<AR_resource_list>(), SGE_OBJ_AR)) {
             goto ERROR;
          }

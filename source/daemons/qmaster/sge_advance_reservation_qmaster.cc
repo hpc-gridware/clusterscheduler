@@ -2022,6 +2022,20 @@ ar_initialize_resource_booking(const ocs::tom::Element<ocs::tom::AR> ar) {
       is_master_queue = false;
    }
 
+   // CS-3789: a reservation read from the spool area may request a complex that does not exist any more. It is kept,
+   // but in state error, until sge_qmaster is started with the complex defined again
+   for (const auto request : ar.get<AR_resource_list>()) {
+      for (const std::string &ce_name : ocs_centry_request_missing_complexes(request, master_centry_list)) {
+         ar.add<AR_qi_errors>(1);
+         buffer.clear();
+         ocs::uti::sprintf_append(buffer, MSG_AR_REQUESTEDCOMPLEXMISSING_S, ce_name.c_str());
+         // no state of the queue instance belongs to the message, so no change of its state removes it
+         for (const auto queue : *queue_list) {
+            qinstance_message_add(queue, 0, buffer.c_str());
+         }
+      }
+   }
+
    for (const auto queue : *queue_list) {
       // make sure all complex attributes are properly filled in
       centry_list_fill_config(queue.get<QU_consumable_config_list>(), master_centry_list);
@@ -2476,6 +2490,9 @@ ar_list_has_reservation_due_to_qinstance_complex_attr(const ocs::tom::ConstList<
          for (const auto request : ar.get<AR_resource_list>()) {
             const char *ce_name = request.get<CE_name>();
             const auto ce = ce_master_list.find_first<CE_name>(ce_name);
+            if (!ce) {
+               continue; // CS-3789: the complex was deleted, there is nothing to compare
+            }
             bool is_consumable = (ce.get<CE_consumable>() > 0) ? true : false;
 
             if (!is_consumable) {
@@ -2505,6 +2522,9 @@ ar_list_has_reservation_due_to_qinstance_complex_attr(const ocs::tom::ConstList<
          for (const auto rue : rue_list) {
             const char *ce_name = rue.get<RUE_name>();
             const auto ce = ce_master_list.find_first<CE_name>(ce_name);
+            if (!ce) {
+               continue; // CS-3789: the complex was deleted, there is nothing to compare
+            }
             bool is_consumable = (ce.get<CE_consumable>() > 0) ? true : false;
 
             if (is_consumable) {
@@ -2570,6 +2590,9 @@ ar_list_has_reservation_due_to_host_complex_attr(const ocs::tom::ConstList<ocs::
             for (const auto request : ar.get<AR_resource_list>()) {
                const char *ce_name = request.get<CE_name>();
                const auto ce = ce_master_list.find_first<CE_name>(ce_name);
+               if (!ce) {
+                  continue; // CS-3789: the complex was deleted, there is nothing to compare
+               }
                bool is_consumable = (ce.get<CE_consumable>() > 0) ? true : false;
 
                if (!is_consumable) {
@@ -2593,6 +2616,9 @@ ar_list_has_reservation_due_to_host_complex_attr(const ocs::tom::ConstList<ocs::
             for (const auto rue : rue_list) {
                const char *ce_name = rue.get<RUE_name>();
                const auto ce = ce_master_list.find_first<CE_name>(ce_name);
+               if (!ce) {
+                  continue; // CS-3789: the complex was deleted, there is nothing to compare
+               }
                bool is_consumable = (ce.get<CE_consumable>() > 0) ? true : false;
 
                if (is_consumable) {

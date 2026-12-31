@@ -49,6 +49,7 @@
 #include "comm/cl_commlib.h"
 
 #include "sgeobj/sge_answer.h"
+#include "sgeobj/sge_centry.h"
 #include "sgeobj/sge_conf.h"
 #include "sgeobj/ocs_DataStore.h"
 #include "sgeobj/sge_cqueue.h"
@@ -572,8 +573,9 @@ int sge_resolve_hostname(const char *hostname, char *unique, const int nm) {
 /**
  * @brief Does an execution host refer to a complex entry at all?
  *
- * Checks the complex values, the load values and the report variables, so a
- * complex entry that any of the three names cannot be deleted.
+ * Checks the complex values with the characteristics of the resource maps, the
+ * load values and the report variables, so a complex entry that any of the
+ * three names cannot be deleted.
  *
  * @param this_elem the host to check (EH); an empty handle yields false
  * @param centry the complex entry to look for (CE)
@@ -597,7 +599,7 @@ bool host_is_centry_referenced(const ocs::tom::ConstElement<ocs::tom::EH> this_e
        *    - load_list
        *    - report_variables
        */
-      if (ce_values.find_first<CE_name>(name) || load_list.find_first<HL_name>(name) ||
+      if (ocs_centry_list_names_complex(ce_values, centry) || load_list.find_first<HL_name>(name) ||
           rep_vars.find_first<STU_name>(name)) {
          ret = true;
       }

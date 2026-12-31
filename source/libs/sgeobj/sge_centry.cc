@@ -80,9 +80,12 @@
 #include "sgeobj/ocs_parse_util.h"
 #include "sgeobj/msg_sgeobjlib.h"
 #include "sgeobj/tom/ocs_tom_ACELIST.h"
+#include "sgeobj/tom/ocs_tom_AR.h"
 #include "sgeobj/tom/ocs_tom_CE.h"
 #include "sgeobj/tom/ocs_tom_CQ.h"
 #include "sgeobj/tom/ocs_tom_EH.h"
+#include "sgeobj/tom/ocs_tom_QU.h"
+#include "sgeobj/tom/ocs_tom_RESL.h"
 #include "sgeobj/tom/ocs_tom_RQS.h"
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
@@ -475,17 +478,126 @@ centry_create(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *name) {
 }
 
 /**
+ * @brief Whether a list of requests or of configured values names a complex entry
+ *
+ * An entry names the complex it is a value of. A resource map names further ones in the characteristics of its ids,
+ * `gpu=2(gpu0[memory=40G] gpu1[memory=80G])`, and a request for it in its parameters, `gpu=1[memory=40G]`.
+ *
+ * @param list the requests or values (CE), may be an empty handle
+ * @param centry the complex entry
+ * @return true if an entry of the list names it
+ *
+ * @note MT-NOTE: ocs_centry_list_names_complex() is MT safe
+ */
+bool
+ocs_centry_list_names_complex(const ocs::tom::ConstList<ocs::tom::CE> list,
+                              const ocs::tom::ConstElement<ocs::tom::CE> centry) {
+   DENTER(CENTRY_LAYER);
+
+   const char *name = centry.get<CE_name>();
+   const char *shortcut = centry.get<CE_shortcut>();
+   for (const auto entry : list) {
+      if (sge_strnullcmp(entry.get<CE_name>(), name) == 0) {
+         DRETURN(true);
+      }
+      for (const auto id : entry.get<CE_resource_map_list>()) {
+         if (id.find_first_in<RESL_properties, CE_name>(name)) {
+            DRETURN(true);
+         }
+      }
+      for (const std::string &param : ocs_centry_rsmap_request_complexes(entry)) {
+         if (param == name || (shortcut != nullptr && param == shortcut)) {
+            DRETURN(true);
+         }
+      }
+   }
+
+   DRETURN(false);
+}
+
+/**
+ * @brief The complexes a request needs and that are not defined
+ *
+ * @param request the request (CE)
+ * @param master_centry_list the defined complex entries
+ * @return the name of the requested complex when that is missing, otherwise the missing ones among those the
+ *         parameters of a resource map request name; empty when nothing is missing
+ *
+ * @note MT-NOTE: ocs_centry_request_missing_complexes() is MT safe
+ */
+std::vector<std::string>
+ocs_centry_request_missing_complexes(const ocs::tom::ConstElement<ocs::tom::CE> request,
+                                     const ocs::tom::ConstList<ocs::tom::CE> master_centry_list) {
+   DENTER(CENTRY_LAYER);
+
+   std::vector<std::string> missing;
+   const char *name = request.get<CE_name>();
+   const auto definition = centry_list_locate(master_centry_list, name);
+   if (!definition) {
+      missing.emplace_back(name);
+   } else if (static_cast<ocs::CEntry::Type>(definition.get<CE_valtype>()) == ocs::CEntry::Type::RSMAP) {
+      for (std::string &param : ocs_centry_rsmap_request_complexes(request)) {
+         if (!centry_list_locate(master_centry_list, param.c_str())) {
+            missing.push_back(std::move(param));
+         }
+      }
+   }
+
+   DRETURN(missing);
+}
+
+/**
+ * @brief Whether an advance reservation needs a complex entry
+ *
+ * That is the case when it requests the complex, also as a characteristic of a resource map, or when it holds an
+ * amount because of the default request of a consumable. The reservation also keeps the fixed values its hosts and
+ * queue instances had when it was granted, and an entry with the amount 0 for a consumable without a default request.
+ * They do not count, a job in the reservation can do without them.
+ *
+ * @param ar the advance reservation
+ * @param centry the complex entry
+ * @return true if the reservation needs it
+ */
+static bool
+ocs_ar_is_centry_referenced(const ocs::tom::ConstElement<ocs::tom::AR> ar,
+                            const ocs::tom::ConstElement<ocs::tom::CE> centry) {
+   DENTER(CENTRY_LAYER);
+
+   const char *name = centry.get<CE_name>();
+   if (ocs_centry_list_names_complex(ar.get<AR_resource_list>(), centry)) {
+      DRETURN(true);
+   }
+   if (centry.get<CE_consumable>() != CONSUMABLE_NO) {
+      for (const auto host : ar.get<AR_reserved_hosts>()) {
+         const auto held = host.find_first_in<EH_consumable_config_list, CE_name>(name);
+         if (held && held.get<CE_doubleval>() != 0.0) {
+            DRETURN(true);
+         }
+      }
+      for (const auto queue : ar.get<AR_reserved_queues>()) {
+         const auto held = queue.find_first_in<QU_consumable_config_list, CE_name>(name);
+         if (held && held.get<CE_doubleval>() != 0.0) {
+            DRETURN(true);
+         }
+      }
+   }
+
+   DRETURN(false);
+}
+
+/**
  * @brief Is centry element referenced?
  *
- * Is the centry element referenced in a sublist of
- * "master_queue_list", "master_exechost_list" or
- * "master_sconf_list".
+ * Is the centry element referenced in the scheduler configuration, a cluster queue, a host, a resource quota set or
+ * an advance reservation? They are checked in this order, and the message names the first reference found. Of the
+ * advance reservations it names all, because each of them has to be deleted before the complex can be.
  *
  * @param centry CE element
- * @param answer_list AN list, receives an info message naming the first reference found
+ * @param answer_list AN list, receives an info message naming the reference
  * @param master_cqueue_list CQ list, may be an empty handle
  * @param master_exechost_list EH list, may be an empty handle
  * @param master_rqs_list RQS list, may be an empty handle
+ * @param master_ar_list AR list, may be an empty handle
  *
  * @return true if the complex entry is referenced, else false
  */
@@ -493,7 +605,8 @@ bool centry_is_referenced(const ocs::tom::ConstElement<ocs::tom::CE> centry,
                           ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                           const ocs::tom::ConstList<ocs::tom::CQ> master_cqueue_list,
                           const ocs::tom::ConstList<ocs::tom::EH> master_exechost_list,
-                          const ocs::tom::ConstList<ocs::tom::RQS> master_rqs_list) {
+                          const ocs::tom::ConstList<ocs::tom::RQS> master_rqs_list,
+                          const ocs::tom::ConstList<ocs::tom::AR> master_ar_list) {
    DENTER(CENTRY_LAYER);
 
    bool ret = false;
@@ -511,7 +624,7 @@ bool centry_is_referenced(const ocs::tom::ConstElement<ocs::tom::CE> centry,
        */
       for (const auto cqueue : master_cqueue_list) {
          for (const auto cel : cqueue.get<CQ_consumable_config_list>()) {
-            if (cel.find_first_in<ACELIST_value, CE_name>(centry_name)) {
+            if (ocs_centry_list_names_complex(cel.get<ACELIST_value>(), centry)) {
                answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN,
                                        ANSWER_QUALITY_INFO,
                                        MSG_CENTRYREFINQUEUE_SS,
@@ -550,6 +663,22 @@ bool centry_is_referenced(const ocs::tom::ConstElement<ocs::tom::CE> centry,
             ret = true;
             break;
          }
+      }
+   }
+   if (!ret) {
+      std::string ar_ids;
+      for (const auto ar : master_ar_list) {
+         if (ocs_ar_is_centry_referenced(ar, centry)) {
+            if (!ar_ids.empty()) {
+               ar_ids.append(", ");
+            }
+            ocs::uti::append_number(ar_ids, ar.get<AR_id>());
+         }
+      }
+      if (!ar_ids.empty()) {
+         answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_INFO, MSG_CENTRYREFINAR_SS, centry_name,
+                                 ar_ids.c_str());
+         ret = true;
       }
    }
 

@@ -385,6 +385,7 @@ sge_del_centry(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::C
    const auto master_cqueue_list = ocs::DataStore::master_list<SGE_TYPE_CQUEUE>();
    const auto master_ehost_list = ocs::DataStore::master_list<SGE_TYPE_EXECHOST>();
    const auto master_rqs_list = ocs::DataStore::master_list<SGE_TYPE_RQS>();
+   const auto master_ar_list = ocs::DataStore::master_list<SGE_TYPE_AR>();
 
    if (centry && remote_user != nullptr && remote_host != nullptr) {
       const char *name = centry.get<CE_name>();
@@ -404,7 +405,7 @@ sge_del_centry(ocs::gdi::Packet *packet, ocs::gdi::Task *task, const ocs::tom::C
          if (ret) {
             if (tmp_centry) {
                if (!centry_is_referenced(tmp_centry, &local_answer_list, master_cqueue_list, master_ehost_list,
-                                         master_rqs_list)) {
+                                         master_rqs_list, master_ar_list)) {
                   if (sge_event_spool(answer_list, 0, sgeE_CENTRY_DEL,
                                       0, 0, name, nullptr, nullptr,
                                       nullptr, nullptr, nullptr, true, true, packet->gdi_session)) {

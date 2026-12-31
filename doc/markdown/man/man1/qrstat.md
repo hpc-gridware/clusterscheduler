@@ -36,7 +36,8 @@ This option can be used to select a specific execution context where qrstat shou
 Please note, that this switch is experimental and may be removed in a future release.
 
 ## `-explain`  
-Displays the reason for the error state of an AR. Possible reasons are the unknown state of a host or queue instance.
+Displays the reason for the error state of an AR. Possible reasons are the unknown state of a host or queue instance,
+or a requested complex that did not exist when xxqs_name_sxx_qmaster(8) was started.
 
 The output format for the alarm reasons is one line per reason.
 

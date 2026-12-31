@@ -1663,8 +1663,8 @@ int add_job_utilization(const sge_assignment_t *a, const char *type, bool for_jo
  * @param[in]     granted_resources_list the granted resources of the task
  *                                    (`GRU`), or an empty handle
  *
- * @return the number of modifications made, -1 if a configured attribute is
- *         missing in the complexes
+ * @return the number of modifications made; a configured attribute missing in
+ *         the complexes is reported and skipped
  */
 template <typename T, auto ConfigF, auto ActualF>
 static int
@@ -1701,8 +1701,9 @@ rc_add_job_utilization_impl(const ocs::tom::ConstElement<ocs::tom::JG> gdil,
       /* search default request */  
       const auto dcep = centry_list_locate(centry_list, name);
       if (dcep == nullptr) {
+         // CS-3789: the copies an advance reservation holds may name a deleted complex, the others are booked
          ERROR(MSG_ATTRIB_MISSINGATTRIBUTEXINCOMPLEXES_S , name);
-         DRETURN(-1);
+         continue;
       }
 
       uint32_t consumable = dcep.get<CE_consumable>();
@@ -1836,7 +1837,7 @@ rc_add_job_utilization_impl(const ocs::tom::ConstElement<ocs::tom::JG> gdil,
  * @param[in]     do_per_host_booking whether the per host consumables have to be booked in this call
  * @param[in]     granted_resources_list the granted resources of the task, or an empty handle
  *
- * @return the number of modifications made, -1 if a configured attribute is missing in the complexes
+ * @return the number of modifications made; a configured attribute missing in the complexes is reported and skipped
  */
 int
 rc_add_job_utilization(const ocs::tom::ConstElement<ocs::tom::JG> gdil, const ocs::tom::ConstElement<ocs::tom::JB> jep,
@@ -1871,7 +1872,7 @@ rc_add_job_utilization(const ocs::tom::ConstElement<ocs::tom::JG> gdil, const oc
  * @param[in]     do_per_host_booking whether the per host consumables have to be booked in this call
  * @param[in]     granted_resources_list the granted resources of the task, or an empty handle
  *
- * @return the number of modifications made, -1 if a configured attribute is missing in the complexes
+ * @return the number of modifications made; a configured attribute missing in the complexes is reported and skipped
  */
 int
 rc_add_job_utilization(const ocs::tom::ConstElement<ocs::tom::JG> gdil, const ocs::tom::ConstElement<ocs::tom::JB> jep,

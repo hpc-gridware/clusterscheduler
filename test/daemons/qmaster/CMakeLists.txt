@@ -243,6 +243,18 @@ target_link_libraries(
         ${SGE_LIBS} ${GPERFTOOLS_PROFILER})
 add_test(NAME test_qmaster_subordinate COMMAND test_qmaster_subordinate)
 
+# CS-3789: an advance reservation whose requested complex does not exist any more
+add_executable(test_qmaster_ar_missing_complex
+      test_qmaster_ar_missing_complex.cc
+      $<TARGET_OBJECTS:test_qmaster_objects>)
+target_include_directories(test_qmaster_ar_missing_complex PRIVATE "./" "../../../source/daemons/qmaster")
+# the same libraries in the same order as test_qmaster_calendar, see there
+target_link_libraries(
+        test_qmaster_ar_missing_complex
+        PRIVATE daemonscommon ${SPOOLING_LIBS} procedure spoolc_static spool sched mir evc evm sgeobj gdi tom comm commlists uti
+        ${SGE_LIBS} ${GPERFTOOLS_PROFILER})
+add_test(NAME test_qmaster_ar_missing_complex COMMAND test_qmaster_ar_missing_complex)
+
 # test client of the testsuite check bugs/jira_cs/3135, needs a running cluster, no ctest
 add_executable(test_qmaster_foreign_requests test_qmaster_foreign_requests.cc)
 target_include_directories(test_qmaster_foreign_requests PRIVATE "./")
@@ -265,5 +277,6 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_qmaster_rsmap_request_params DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_qmaster_json_reporting DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_qmaster_subordinate DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_qmaster_ar_missing_complex DESTINATION testbin/${SGE_ARCH})
 endif ()
 

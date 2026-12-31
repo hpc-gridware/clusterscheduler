@@ -1635,6 +1635,12 @@ rc_time_by_slots(sge_assignment_t *a, const ocs::tom::List<ocs::tom::CE> request
             /* consumable && used in this global/host/queue && not requested */
             if (!is_requested(requested, name)) {
                ocs::tom::ConstElement<ocs::tom::CE> centry = a->centry_list.find_first<CE_name>(name);
+               if (centry == nullptr) {
+                  // CS-3789: the hosts and queues of an advance reservation are copies, they may hold a complex that
+                  // was deleted; without a definition there is no default request
+                  DPRINTF("%s: complex \"%s\" is not defined, no default request\n", object_name, name);
+                  continue;
+               }
                const char *def_req = centry.get<CE_defaultval>();
                auto valtype = static_cast<ocs::CEntry::Type>(centry.get<CE_valtype>());
                // CS-459: parsed once by qmaster, 0 if the default does not parse
@@ -6861,6 +6867,11 @@ parallel_rc_slots_by_time(sge_assignment_t *a, int *slots, const ocs::tom::Const
       }
       // the complex definition is read only: in qmaster a->centry_list is the master complex list
       const auto cep = centry_list_locate(a->centry_list, name);
+      if (cep == nullptr) {
+         // CS-3789: deleted while an advance reservation holds it, see rc_time_by_slots()
+         DPRINTF("%s: complex \"%s\" is not defined, no default request\n", object_name, name);
+         continue;
+      }
 
       // we need to check how much would give us a default request if the attribute is not requested
       // if there are any tasks (master or slave) which have no request

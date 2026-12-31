@@ -40,6 +40,7 @@
  */
 
 #include <string>
+#include <vector>
 
 #include "sgeobj/tom/ocs_tom_SCT.h"
 #include "sgeobj/tom/ocs_tom_REF.h"
@@ -51,6 +52,7 @@
 
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
+#include "sgeobj/tom/ocs_tom_AR.h"
 #include "sgeobj/tom/ocs_tom_CE.h"
 #include "sgeobj/tom/ocs_tom_CQ.h"
 #include "sgeobj/tom/ocs_tom_EH.h"
@@ -176,10 +178,17 @@ map_consumable2str(uint32_t op);
 [[nodiscard]] ocs::tom::ElementPtr<ocs::tom::CE> centry_create(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                                                                const char *name);
 
+bool ocs_centry_list_names_complex(ocs::tom::ConstList<ocs::tom::CE> list, ocs::tom::ConstElement<ocs::tom::CE> centry);
+
+[[nodiscard]] std::vector<std::string>
+ocs_centry_request_missing_complexes(ocs::tom::ConstElement<ocs::tom::CE> request,
+                                     ocs::tom::ConstList<ocs::tom::CE> master_centry_list);
+
 bool centry_is_referenced(ocs::tom::ConstElement<ocs::tom::CE> centry, ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                           ocs::tom::ConstList<ocs::tom::CQ> master_cqueue_list,
                           ocs::tom::ConstList<ocs::tom::EH> master_exechost_list,
-                          ocs::tom::ConstList<ocs::tom::RQS> master_rqs_list);
+                          ocs::tom::ConstList<ocs::tom::RQS> master_rqs_list,
+                          ocs::tom::ConstList<ocs::tom::AR> master_ar_list);
 
 std::string &ocs_centry_resource_append(std::string &out, ocs::tom::ConstElement<ocs::tom::CE> this_elem);
 

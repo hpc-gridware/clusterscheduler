@@ -339,6 +339,14 @@ Object-specific notes:
   role, the global configuration or an advance reservation uses the userset. The message
   names every advance reservation in question; the userset can be deleted once these
   reservations have ended or have been deleted with qrdel(1).
+- `-dce` deletion is refused while the scheduler configuration, a cluster queue, host,
+  resource quota set or an advance reservation refers to the complex. An advance
+  reservation refers to it when it requests the complex or holds an amount of a consumable
+  because of its *default*. A characteristic of a resource map counts as well, in the
+  values of a host or queue and in the request of an advance reservation. The message
+  names every advance reservation in question; the complex can be deleted once these
+  reservations have ended or have been deleted with qrdel(1). The same applies to a
+  complex that is missing in the file of `-Mc` or removed in the editor of `-mc`.
 - `-dhgrp` deletion is refused for the three reserved host groups and for the host
   group of a cluster queue, whose name begins with "@@": that group is removed with
   its queue, so use `-dq` (see xxqs_name_sxx_hostgroup(5)).

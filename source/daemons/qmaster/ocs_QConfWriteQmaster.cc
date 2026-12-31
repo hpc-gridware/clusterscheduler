@@ -1493,10 +1493,10 @@ qconf_write_check_references([[maybe_unused]] const ocs::tom::ConstList<typename
 /** @brief Phase 1 of a replacing write of the complex list: no entry it removes is still referenced (CS-2916)
  *
  * A replacing write deletes in phase 3 the stored entries its texts do not hold, and sge_del_centry() refuses an
- * entry a queue, a host, a resource quota set or the scheduler configuration still refers to - after phase 2 has
- * written the rest. The same check runs here, before anything is written: the texts of the complex list are one
- * list, so a referenced entry among the removals fails every item, and -strict, the dry run and the list's own
- * all-or-nothing see it. An entry the type retains on a replace (a built-in) is no removal.
+ * entry a queue, a host, a resource quota set, an advance reservation or the scheduler configuration still refers to
+ * - after phase 2 has written the rest. The same check runs here, before anything is written: the texts of the
+ * complex list are one list, so a referenced entry among the removals fails every item, and -strict, the dry run and
+ * the list's own all-or-nothing see it. An entry the type retains on a replace (a built-in) is no removal.
  *
  * Does nothing for another type, for a write that does not replace, and when an item already failed to read
  * (phase 3 does not run then).
@@ -1535,6 +1535,7 @@ qconf_write_check_removals([[maybe_unused]] const E &type_entry, [[maybe_unused]
       const auto master_cqueue_list = ocs::DataStore::master_list<SGE_TYPE_CQUEUE>();
       const auto master_ehost_list = ocs::DataStore::master_list<SGE_TYPE_EXECHOST>();
       const auto master_rqs_list = ocs::DataStore::master_list<SGE_TYPE_RQS>();
+      const auto master_ar_list = ocs::DataStore::master_list<SGE_TYPE_AR>();
       for (const auto ep : master_list) {
          const char *name = ocs_qconf_key_of<E>(ep);
          if (name == nullptr || held.contains(name) ||
@@ -1542,7 +1543,8 @@ qconf_write_check_removals([[maybe_unused]] const E &type_entry, [[maybe_unused]
             continue;
          }
          ocs::tom::ListPtr<ocs::tom::AN> local_answer_list;
-         if (centry_is_referenced(ep, &local_answer_list, master_cqueue_list, master_ehost_list, master_rqs_list)) {
+         if (centry_is_referenced(ep, &local_answer_list, master_cqueue_list, master_ehost_list, master_rqs_list,
+                                 master_ar_list)) {
             // the message sge_del_centry() gives for it in phase 3
             const auto answer = local_answer_list != nullptr ? local_answer_list->front() : ocs::tom::Element<ocs::tom::AN>();
             ERROR_ANSWER(answer_list, STATUS_EUNKNOWN, "denied: %s", answer != nullptr ? answer.get<AN_text>() : name);

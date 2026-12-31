@@ -29,6 +29,8 @@
 #include <string>
 #include "tom/ocs_Types.h"
 
+#include <vector>
+
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
 #include "sgeobj/tom/ocs_tom_CE.h"
@@ -78,6 +80,9 @@ bool centry_rsmap_request_is_job_scope(ocs::tom::ConstElement<ocs::tom::CE> cent
 bool centry_rsmap_check_request_params(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                                        ocs::tom::ConstElement<ocs::tom::CE> centry,
                                        ocs::tom::ConstList<ocs::tom::CE> master_centry_list);
+
+[[nodiscard]] std::vector<std::string>
+ocs_centry_rsmap_request_complexes(ocs::tom::ConstElement<ocs::tom::CE> request);
 
 bool centry_rsmap_get_request_param(ocs::tom::ConstElement<ocs::tom::CE> centry, const char *param, std::string &value);
 

@@ -473,5 +473,8 @@
 // CS-3785: an advance reservation looks its access lists up among the usersets of type ACL
 #define MSG_AR_USERSETNOACL_S                  _MESSAGE(64623, _("userset " SFQ " is not of type ACL, an advance reservation cannot use it as access list"))
 #define MSG_AR_USERSETMISSING_US               _MESSAGE(64624, _("advance reservation " sge_u32 " is kept although its userset " SFQ " is missing or not of type ACL"))
+// CS-3789: a complex an advance reservation needs is not deleted; a reservation whose complex is gone is kept
+#define MSG_CENTRYREFINAR_SS                   _MESSAGE(64625, _("complex " SFQ " is requested by advance reservation " SFN))
+#define MSG_AR_COMPLEXMISSING_US               _MESSAGE(64626, _("advance reservation " sge_u32 " is kept in error state although its requested complex " SFQ " does not exist"))
 
 // clang-format on

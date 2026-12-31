@@ -644,6 +644,54 @@ bool centry_rsmap_check_request_params(ocs::tom::ListPtr<ocs::tom::AN> *answer_l
 }
 
 /**
+ * @brief The complexes a resource map request names in its parameter list
+ *
+ * These are the characteristics it matches, `gpu=1[memory=40G]`, and the one its instances have to agree in,
+ * `gpu=2[same=memory]`. The request is valid only as long as they are defined.
+ *
+ * @param request the request (CE), of any type; may be an empty handle
+ * @return the names as they are written in the request, so they can be shortcuts; empty when it names none
+ *
+ * @note MT-NOTE: ocs_centry_rsmap_request_complexes() is MT safe
+ */
+std::vector<std::string>
+ocs_centry_rsmap_request_complexes(const ocs::tom::ConstElement<ocs::tom::CE> request) {
+   std::vector<std::string> names;
+   const char *open;
+   const char *close;
+
+   if (!request || !centry_rsmap_find_params(request.get<CE_stringval>(), &open, &close)) {
+      return names;
+   }
+   // in the value of any other type a bracket is part of the value; an entry that could not be filled in has no type
+   const auto type = static_cast<ocs::CEntry::Type>(request.get<CE_valtype>());
+   if (type != ocs::CEntry::Type::RSMAP && type != ocs::CEntry::Type::NONE) {
+      return names;
+   }
+
+   std::vector<std::string> params;
+   centry_rsmap_split_params(open, close, params);
+   for (const std::string &param : params) {
+      const size_t eq = param.find('=');
+      if (eq == std::string::npos || eq == 0) {
+         continue;
+      }
+      std::string name = param.substr(0, eq);
+      if (name == RSMAP_REQUEST_PARAM_SAME) {
+         name = param.substr(eq + 1);
+         if (name == RSMAP_REQUEST_PARAM_ID) {
+            continue;
+         }
+      } else if (centry_rsmap_is_reserved_param(name.c_str())) {
+         continue;
+      }
+      names.push_back(std::move(name));
+   }
+
+   return names;
+}
+
+/**
  * @brief resolve the characteristics a request asks for into something an instance can be
  *        matched against
  *

@@ -836,5 +836,7 @@
 #define MSG_QMASTER_REFLECTEDCREDENTIAL_SS     _MESSAGE(34053, _("rejecting a request from host " SFQ " component " SFQ " that carries the qmaster's own credential (a reflected answer or event credential)"))
 // CS-3785: follows the messages naming the advance reservations
 #define MSG_USERSET_ACLUSEDBYAR_S              _MESSAGE(34054, _("denied: the type of userset " SFQ " must contain ACL while an advance reservation uses it"))
+// CS-3789: the reason of the error state in qrstat -explain
+#define MSG_AR_REQUESTEDCOMPLEXMISSING_S       _MESSAGE(34055, _("requested complex " SFQ " does not exist"))
 
 // clang-format on

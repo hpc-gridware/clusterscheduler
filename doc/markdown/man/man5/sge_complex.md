@@ -35,7 +35,10 @@ the plain list of complex names without additional characteristics.
 The characteristics of a complex are: name, shortcut, type, relop, requestable, consumable, default, and urgency.
 Value and meanings are described further down below.
 
-An attribute can only be removed, when it is not referenced in global/host or queue object anymore. The system also has 
+An attribute can only be removed, when it is not referenced in global/host or queue object anymore. The same applies to
+a resource quota set, the scheduler configuration and an advance reservation, which refers to an attribute when it
+requests it or holds an amount of a consumable because of its *default*. The message names every advance reservation in
+question. The system also has
 a set of default resource attributes which are always attached to a host or queue. They cannot be deleted nor
 can the type of such an attribute be changed.
 

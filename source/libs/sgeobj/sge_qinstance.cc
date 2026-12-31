@@ -809,8 +809,8 @@ rc_debit_consumable_explicit_request(const char *name, const char *obj_type, con
  * @param do_per_host_booking true when a per host consumable still has to be booked on this host
  * @param just_check If != nullptr do not do the actual debiting, but just check if debiting would exceed resources. Only makes sense for debiting (slots > 0).
  *
- * @return -1 in case of an error. Otherwise the number of (un)debitations that actually took place;
- *         0 means the consumable resources of the 'ep' object have not changed.
+ * @return the number of (un)debitations that actually took place; 0 means the consumable resources of the 'ep'
+ *         object have not changed. A configured value missing in the complexes is reported and skipped.
  */
 template <typename T, auto CONFIG_NM, auto ACTUAL_NM>
 int rc_debit_consumable(const ocs::tom::ConstElement<ocs::tom::JB> jep, const ocs::tom::ConstElement<ocs::tom::PE> pe,
@@ -837,8 +837,9 @@ int rc_debit_consumable(const ocs::tom::ConstElement<ocs::tom::JB> jep, const oc
       // search complex definition (with default request); found in a CE list, so no check is needed
       const auto dcep = ocs::tom::ConstElement<ocs::tom::CE>::from_typed(centry_list_locate(centry_list, name));
       if (!dcep) {
+         // CS-3789: the copies an advance reservation holds may name a deleted complex, the others are booked
          ERROR(MSG_ATTRIB_MISSINGATTRIBUTEXINCOMPLEXES_S , name);
-         DRETURN(-1);
+         continue;
       }
 
       uint32_t consumable = dcep.get<CE_consumable>();
