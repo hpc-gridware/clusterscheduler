@@ -306,13 +306,6 @@ int sge_get_execd_port() {
 
 }
 
-/* this globals are used for profiling */
-unsigned long gethostbyname_calls = 0;   ///< number of `gethostbyname` calls made
-unsigned long gethostbyname_sec = 0;     ///< seconds spent in `gethostbyname`
-unsigned long gethostbyaddr_calls = 0;   ///< number of `gethostbyaddr` calls made
-unsigned long gethostbyaddr_sec = 0;     ///< seconds spent in `gethostbyaddr`
-
-
 #ifdef GETHOSTBYNAME_M
 /* guards access to the non-MT-safe gethostbyname system call */
 static pthread_mutex_t hostbyname_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -408,7 +401,6 @@ struct hostent *sge_gethostbyname(const char *name, int *system_error_retval) {
     * later. */
 
    time_t now = time(nullptr);
-   gethostbyname_calls++;       /* profiling */
 
 #ifdef GETHOSTBYNAME_R6
 #define SGE_GETHOSTBYNAME_FOUND
@@ -498,7 +490,6 @@ struct hostent *sge_gethostbyname(const char *name, int *system_error_retval) {
 #endif
 
    time_t duration = time(nullptr) - now;
-   gethostbyname_sec += duration;   /* profiling */
 
    /* warn about blocking gethostbyname() calls */
    if (duration > MAX_RESOLVER_BLOCKING) {
@@ -619,7 +610,6 @@ struct hostent *sge_gethostbyaddr(const struct in_addr *addr, int *system_error_
     * so that's probably ok.  If it's not ok, the interface can be changed
     * later. */
 
-   gethostbyaddr_calls++;      /* profiling */
    time_t now = time(nullptr);
 
 #ifdef GETHOSTBYADDR_R8
@@ -690,7 +680,6 @@ struct hostent *sge_gethostbyaddr(const struct in_addr *addr, int *system_error_
 #error "no sge_gethostbyaddr() definition for this architecture."
 #endif
    time_t duration = time(nullptr) - now;
-   gethostbyaddr_sec += duration;   /* profiling */
 
    /* warn about blocking gethostbyaddr() calls */
    if (duration > MAX_RESOLVER_BLOCKING) {

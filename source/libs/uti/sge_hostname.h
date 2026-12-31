@@ -62,12 +62,6 @@ struct host {
    struct host *next;                 ///< next entry in the cache
 };
 
-/* These external variables are used for profiling */
-extern unsigned long gethostbyname_calls;   ///< number of `gethostbyname` calls made
-extern unsigned long gethostbyname_sec;     ///< seconds spent in `gethostbyname`
-extern unsigned long gethostbyaddr_calls;   ///< number of `gethostbyaddr` calls made
-extern unsigned long gethostbyaddr_sec;     ///< seconds spent in `gethostbyaddr`
-
 int sge_hostcmp(const char *h1, const char *h2);
 
 int sge_hostmatch(const char *h1, const char *h2);
