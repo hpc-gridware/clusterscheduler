@@ -2231,45 +2231,50 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
          }
 
 
-         DPRINTF_LAYER(COMMD_LAYER, "starting handle service thread ...");
-         snprintf(help_buffer, 80, "%s_service", new_handle->local->comp_name.c_str());
+         // write and read thread first: they and the service thread wake each other through the thread pointers of
+         // the handle, and the service thread accepts the first connection (CS-3808)
+         DPRINTF_LAYER(COMMD_LAYER, "starting handle write thread ...");
+         snprintf(help_buffer, 80, "%s_write", new_handle->local->comp_name.c_str());
          {
-            sigset_t old_sigmask;
-            sge_thread_block_all_signals(&old_sigmask);
-
-            return_value = cl_com_thread_list->create_thread(&(new_handle->service_thread),
-                                                             help_buffer, 2, cl_com_handle_service_thread, nullptr,
-                                                             (void *) new_handle, ocs::comm::ThreadType::COMMLIB);
-
-            pthread_sigmask(SIG_SETMASK, &old_sigmask, nullptr);
+            ocs::comm::Thread *thread = nullptr;
+            return_value = ocs_commlib_start_rw_thread(new_handle, help_buffer, 2, cl_com_handle_write_thread, &thread);
+            new_handle->write_thread = thread;
          }
-
          if (return_value != CL_RETVAL_OK) {
-            DPRINTF_LAYER(COMMD_LAYER, "could not start handle service thread");
+            DPRINTF_LAYER(COMMD_LAYER, "could not start handle write thread");
             thread_start_error = 1;
             break;
          }
 
          DPRINTF_LAYER(COMMD_LAYER, "starting handle read thread ...");
          snprintf(help_buffer, 80, "%s_read", new_handle->local->comp_name.c_str());
-
-         return_value = ocs_commlib_start_rw_thread(new_handle, help_buffer, 3, cl_com_handle_read_thread,
-                                                    &(new_handle->read_thread));
-
+         {
+            ocs::comm::Thread *thread = nullptr;
+            return_value = ocs_commlib_start_rw_thread(new_handle, help_buffer, 3, cl_com_handle_read_thread, &thread);
+            new_handle->read_thread = thread;
+         }
          if (return_value != CL_RETVAL_OK) {
             DPRINTF_LAYER(COMMD_LAYER, "could not start handle read thread");
             thread_start_error = 1;
             break;
          }
 
-         DPRINTF_LAYER(COMMD_LAYER, "starting handle write thread ...");
-         snprintf(help_buffer, 80, "%s_write", new_handle->local->comp_name.c_str());
+         DPRINTF_LAYER(COMMD_LAYER, "starting handle service thread ...");
+         snprintf(help_buffer, 80, "%s_service", new_handle->local->comp_name.c_str());
+         {
+            sigset_t old_sigmask;
+            sge_thread_block_all_signals(&old_sigmask);
 
-         return_value = ocs_commlib_start_rw_thread(new_handle, help_buffer, 2, cl_com_handle_write_thread,
-                                                    &(new_handle->write_thread));
+            ocs::comm::Thread *thread = nullptr;
+            return_value = cl_com_thread_list->create_thread(&thread, help_buffer, 2, cl_com_handle_service_thread,
+                                                             nullptr, (void *) new_handle,
+                                                             ocs::comm::ThreadType::COMMLIB);
+            new_handle->service_thread = thread;
 
+            pthread_sigmask(SIG_SETMASK, &old_sigmask, nullptr);
+         }
          if (return_value != CL_RETVAL_OK) {
-            DPRINTF_LAYER(COMMD_LAYER, "could not start handle write thread");
+            DPRINTF_LAYER(COMMD_LAYER, "could not start handle service thread");
             thread_start_error = 1;
             break;
          }

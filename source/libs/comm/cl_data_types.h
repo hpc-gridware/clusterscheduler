@@ -277,9 +277,12 @@ struct cl_com_handle_t {
    ocs::comm::ThreadCondition::Ptr app_condition;
    ocs::comm::ThreadCondition::Ptr read_condition;    ///< Wakes the read thread
    ocs::comm::ThreadCondition::Ptr write_condition;   ///< Wakes the write thread
-   ocs::comm::Thread *service_thread;    ///< Accepts connections and does the periodic housekeeping
-   ocs::comm::Thread *read_thread;       ///< Reads from connections
-   ocs::comm::Thread *write_thread;      ///< Writes to connections
+   // The thread pointers are stored by cl_com_create_handle() once a thread runs and read without a lock by the
+   // other commlib threads to wake each other up (CS-3808). The write and the read thread are started before the
+   // service thread, which accepts the connections, so both are known before any connection exists.
+   std::atomic<ocs::comm::Thread *> service_thread{nullptr};   ///< Accepts connections and does the housekeeping
+   std::atomic<ocs::comm::Thread *> read_thread{nullptr};      ///< Reads from connections
+   std::atomic<ocs::comm::Thread *> write_thread{nullptr};     ///< Writes to connections
    /** @} */
 
    pthread_mutex_t messages_ready_mutex;    ///< Guards #messages_ready_for_read
