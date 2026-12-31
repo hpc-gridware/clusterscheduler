@@ -25,6 +25,7 @@
 #include <cerrno>
 #include <fnmatch.h>
 #include <limits>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 
@@ -971,8 +972,8 @@ void ocs::QStatModelBase::filter_jobs(const QStatParameter &parameter) {
        !parameter.get_resource_list().empty() || !parameter.get_queue_user_list().empty()) {
 
       // @todo Will this call cause an issue if executed in the reader thread pool
-      // do not debit for running jobs
-      sconf_set_qs_state(QS_STATE_EMPTY);
+      // do not debit for running jobs, until the end of this block
+      const ocs::ScopedQsState empty_qs(QS_STATE_EMPTY);
 
       // unselect all pending jobs that fit in none of the selected queues
       for (const auto jep : job_list) {
@@ -1017,10 +1018,6 @@ void ocs::QStatModelBase::filter_jobs(const QStatParameter &parameter) {
             jep.set<JB_ja_s_h_ids>(nullptr);
          }
       }
-
-      // @todo Will this call cause an issue if executed in the reader thread pool
-      // re-enable debit for running jobs
-      sconf_set_qs_state(QS_STATE_FULL);
    }
 
    // prepare queues for output
@@ -1181,8 +1178,9 @@ int ocs::QStatModelBase::select_by_resource_list(const ocs::tom::List<ocs::tom::
    /* prepare request */
    for (const auto cqueue : queue_list) {
       for (const auto qep : cqueue.get<CQ_qinstances>()) {
+         std::optional<ocs::ScopedQsState> qs_state;
          if (empty_qs) {
-            sconf_set_qs_state(QS_STATE_EMPTY);
+            qs_state.emplace(QS_STATE_EMPTY);
          }
 
          const bool selected = sge_select_queue(resource_list, qep, ocs::tom::ConstElement<ocs::tom::EH>(),
@@ -1190,9 +1188,7 @@ int ocs::QStatModelBase::select_by_resource_list(const ocs::tom::List<ocs::tom::
                                                 ocs::tom::ConstList<ocs::tom::ST>(),
                                                 ocs::tom::ConstList<ocs::tom::US>(),
                                                 ocs::tom::ConstElement<ocs::tom::JB>());
-         if (empty_qs) {
-            sconf_set_qs_state(QS_STATE_FULL);
-         }
+         qs_state.reset();
 
          if (!selected) {
             DPRINTF("unselecting queue " SFQ "\n", qep.get<QU_full_name>());

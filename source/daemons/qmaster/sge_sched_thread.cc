@@ -1157,8 +1157,8 @@ select_assign_debit(ocs::tom::ListPtr<ocs::tom::QU> &queue_list, ocs::tom::ListP
     *------------------------------------------------------------------*/
    a.gep = ocs::tom::Element<ocs::tom::EH>(host_list_locate(host_list, SGE_GLOBAL_NAME));
 
-   // in case of running in an AR, we swap resources to the AR state
-   sge_ar_swap_resource_lists(a);
+   // in case of running in an AR, the hosts and queues show the resources of the AR until ar_swap.restore()
+   ocs::ArResourceSwap ar_swap(a);
 
    if ((pe_name = job.get<JB_pe>()) != nullptr) {
       /*------------------------------------------------------------------
@@ -1255,18 +1255,17 @@ select_assign_debit(ocs::tom::ListPtr<ocs::tom::QU> &queue_list, ocs::tom::ListP
 
    // Choose the resource map instances while the hosts still show what matching worked from.
    // Inside an advance reservation that is the reservation's own capacity and utilization,
-   // which the swap below puts back; choosing afterwards would read the host's real lists and
+   // which ar_swap.restore() puts back; choosing afterwards would read the host's real lists and
    // could reach a different set than matching had in mind. The booking further down applies
-   // what is chosen here. A failure is not acted on yet - the swap has to happen first, or the
-   // reservation's lists stay in the scheduler's host list - it is handled together with a
-   // failure of add_granted_resource_list() below.
+   // what is chosen here. A failure is not acted on yet, it is handled together with
+   // a failure of add_granted_resource_list() below.
    bool rsmaps_selected = true;
    if (result == DISPATCH_OK || result == DISPATCH_NOT_AT_TIME) {
       rsmaps_selected = select_granted_rsmap_instances(&a, ja_task, job, host_list);
    }
 
-   // in case of running in an AR, we swap resources back to the original state
-   sge_ar_swap_resource_lists(a);
+   // in case of running in an AR, the booking below needs the original resources back
+   ar_swap.restore();
 
    /*------------------------------------------------------------------
     * BUILD ORDERS LIST THAT TRANSFERS OUR DECISIONS TO QMASTER

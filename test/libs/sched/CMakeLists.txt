@@ -69,6 +69,12 @@ target_include_directories(test_sched_ar_access PRIVATE "./")
 target_link_libraries(test_sched_ar_access PRIVATE sched sgeobj gdi tom comm commlists uti ${SGE_LIBS})
 add_test(NAME test_sched_ar_access COMMAND test_sched_ar_access)
 
+# CS-3790: the resources of an advance reservation are taken out of the hosts on every way out; needs no cluster
+add_executable(test_sched_ar_swap test_sched_ar_swap.cc)
+target_include_directories(test_sched_ar_swap PRIVATE "./")
+target_link_libraries(test_sched_ar_swap PRIVATE sched sgeobj gdi tom comm commlists uti ${SGE_LIBS})
+add_test(NAME test_sched_ar_swap COMMAND test_sched_ar_swap)
+
 # CS-913: the format of the ticket orders (sub-objects instead of a reduced job); needs no cluster
 add_executable(test_sched_ticket_orders test_sched_ticket_orders.cc)
 target_include_directories(test_sched_ticket_orders PRIVATE "./")
@@ -85,4 +91,5 @@ if (INSTALL_SGE_TEST)
    install(TARGETS test_sched_ticket_orders DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_sched_messages DESTINATION testbin/${SGE_ARCH})
    install(TARGETS test_sched_ar_access DESTINATION testbin/${SGE_ARCH})
+   install(TARGETS test_sched_ar_swap DESTINATION testbin/${SGE_ARCH})
 endif ()

@@ -7486,47 +7486,71 @@ static dispatch_t match_static_advance_reservation(const sge_assignment_t *a) {
 }
 
 /**
- * @brief swap resource lists between AR resources and master resources
+ * @brief Exchange the capacities and the bookings of the host and the queue pairs
  *
- * Swaps the resource lists between the resources reserved by an AR (AR_reserved_hosts and AR_reserved_queues)
- * and their counterparts in the global queue and host lists.
- * This allows us to do the regular scheduling for AR jobs with just a few additions (e.g. doing ar static matching)
- * instead of handling AR jobs in various places all over the scheduling code.
- * We swap both the resource capacities (EH_consumable_config_list / QU_consumable_config_list)
- * and the resource booking (current booking and the resource diagram,
- * EH_resource_utilization / QU_resource_utilization).
- *
- * @param a the assignment structure
+ * Called twice it restores the state before the first call. swap() throws only for an empty handle or an element
+ * that does not hold the field, before it changes anything.
  */
 void
-sge_ar_swap_resource_lists(sge_assignment_t &a) {
+ocs::ArResourceSwap::exchange() const {
+   for (const auto &[reserved, actual] : hosts_) {
+      reserved.swap<EH_consumable_config_list, EH_consumable_config_list>(actual);
+      reserved.swap<EH_resource_utilization, EH_resource_utilization>(actual);
+   }
+   for (const auto &[reserved, actual] : queues_) {
+      reserved.swap<QU_consumable_config_list, QU_consumable_config_list>(actual);
+      reserved.swap<QU_resource_utilization, QU_resource_utilization>(actual);
+   }
+}
+
+/**
+ * @brief Put the resources of the advance reservation of an assignment into its hosts and queue instances
+ *
+ * Every pair is looked up before the first one is exchanged, so nothing is changed if a lookup fails. An assignment
+ * without a reservation is left alone.
+ *
+ * @param a the assignment, its hosts and queue instances have to live as long as the object
+ */
+ocs::ArResourceSwap::ArResourceSwap(const sge_assignment_t &a) {
    DENTER(TOP_LAYER);
 
    if (a.ar != nullptr) {
       DPRINTF("SWAP RESOURCE LIST FOR AR %d\n", a.ar_id);
 
-      // swap host resources
-      for (auto host : a.ar.get<AR_reserved_hosts>()) {
-         const char *host_name = host.get<EH_name>();
-         ocs::tom::Element<ocs::tom::EH> a_host = a.host_list.find_first<EH_name>(ocs::tom::Host(host_name));
-         if (a_host != nullptr) {
-            host.swap<EH_consumable_config_list, EH_consumable_config_list>(a_host);
-            host.swap<EH_resource_utilization, EH_resource_utilization>(a_host);
+      for (const auto reserved : a.ar.get<AR_reserved_hosts>()) {
+         const auto actual = a.host_list.find_first<EH_name>(ocs::tom::Host(reserved.get<EH_name>()));
+         if (actual != nullptr) {
+            hosts_.emplace_back(reserved, actual);
          }
       }
-
-      // swap queue resources
-      for (auto queue : a.ar.get<AR_reserved_queues>()) {
-         const char *queue_name = queue.get<QU_full_name>();
-         ocs::tom::Element<ocs::tom::QU> a_queue = a.queue_list.find_first<QU_full_name>(queue_name);
-         if (a_queue != nullptr) {
-            queue.swap<QU_consumable_config_list, QU_consumable_config_list>(a_queue);
-            queue.swap<QU_resource_utilization, QU_resource_utilization>(a_queue);
+      for (const auto reserved : a.ar.get<AR_reserved_queues>()) {
+         const auto actual = a.queue_list.find_first<QU_full_name>(reserved.get<QU_full_name>());
+         if (actual != nullptr) {
+            queues_.emplace_back(reserved, actual);
          }
       }
+      exchange();
    }
 
    DRETURN_VOID;
+}
+
+/** @brief Put the resources back unless restore() did it before */
+ocs::ArResourceSwap::~ArResourceSwap() noexcept {
+   restore();
+}
+
+/**
+ * @brief Put the resources back before the end of the scope
+ *
+ * The destructor and further calls do nothing then.
+ */
+void
+ocs::ArResourceSwap::restore() noexcept {
+   // the same exchange succeeded in the constructor, it does not throw here
+   exchange();
+   hosts_.clear();
+   queues_.clear();
 }
 
 /**

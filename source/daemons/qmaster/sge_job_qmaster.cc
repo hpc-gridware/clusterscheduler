@@ -3776,9 +3776,10 @@ int verify_suitable_queues(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom
          auto queue_copy = ocs::tom::ListPtr<ocs::tom::QU>::create("");
          a.queue_list = queue_copy.get();
 
-         /* imagine qs is empty */
+         /* imagine qs is empty, until the end of this block */
+         std::optional<ocs::ScopedQsState> empty_qs;
          if (verify_mode != POKE_VERIFY) {
-            sconf_set_qs_state(QS_STATE_EMPTY);
+            empty_qs.emplace(QS_STATE_EMPTY);
          }
 
          for (const auto cqueue : master_cqueue_list) {
@@ -3857,22 +3858,16 @@ int verify_suitable_queues(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom
             ocs_add_jobs_to_schedules(pe_list, ehost_list, a.queue_list, rqs_list, ar_list, true, a.now, false);
          }
 
-         // in case of running in an AR, we swap resources to the AR state
-         sge_ar_swap_resource_lists(a);
+         {
+            // in case of running in an AR, the hosts and queues show the resources of the AR within this block
+            const ocs::ArResourceSwap ar_swap(a);
 
-         /* check if this job can be actually scheduled */
-         if (pe_name) {
-            sge_select_parallel_environment(&a, pe_list);
-         } else {
-            sge_sequential_assignment(&a);
-         }
-
-         // in case of running in an AR, we swap resources back to the normal state
-         sge_ar_swap_resource_lists(a);
-
-         /* stop dreaming */
-         if (verify_mode != POKE_VERIFY) {
-            sconf_set_qs_state(QS_STATE_FULL);
+            /* check if this job can be actually scheduled */
+            if (pe_name) {
+               sge_select_parallel_environment(&a, pe_list);
+            } else {
+               sge_sequential_assignment(&a);
+            }
          }
 
          queue_copy.reset();

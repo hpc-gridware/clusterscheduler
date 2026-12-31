@@ -236,6 +236,26 @@ void sconf_enable_schedd_job_info();
 void sconf_set_qs_state(qs_state_t state);
 qs_state_t sconf_get_qs_state();
 
+namespace ocs {
+   /**
+    * @brief Evaluates the queue state differently for the lifetime of the object
+    *
+    * Replaces a `sconf_set_qs_state(QS_STATE_EMPTY)` ... `sconf_set_qs_state(QS_STATE_FULL)` pair. The state found
+    * at the start is set again on every way out, an exception included: the setting belongs to the thread, which
+    * would otherwise treat the cluster as empty in the requests that follow (CS-3790).
+    */
+   class ScopedQsState {
+      qs_state_t previous_;   ///< the state to set again
+
+   public:
+      explicit ScopedQsState(qs_state_t state);
+      ~ScopedQsState() noexcept;
+
+      ScopedQsState(const ScopedQsState &) = delete;
+      ScopedQsState &operator=(const ScopedQsState &) = delete;
+   };
+} // namespace ocs
+
 void sconf_set_global_load_correction(bool flag);
 bool sconf_get_global_load_correction();
 

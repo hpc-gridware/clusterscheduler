@@ -108,7 +108,7 @@ gru_add_selected_instances(const ocs::tom::Element<ocs::tom::GRU> gru,
  *
  * Matching and booking used to derive the ids separately, agreeing only because nothing is
  * debited between the two. Nothing enforced that, and it did not hold inside an advance
- * reservation, where sge_ar_swap_resource_lists() swaps the reservation's lists back before the
+ * reservation, where ocs::ArResourceSwap puts the host's own lists back before the
  * booking runs - booking had to reach into AR_reserved_hosts to find what matching had seen.
  *
  * The decision is now taken once, while matching's view of the hosts is still in place, and the
@@ -142,7 +142,7 @@ rsmap_select_granted_ids(sge_assignment_t *a, const char *name, const char *host
 
    // Inside an advance reservation the instances come from what the reservation holds rather
    // than from what the host has free, and the host answers that on its own here: this runs
-   // while sge_ar_swap_resource_lists() still has the reservation's capacity and utilization
+   // while ocs::ArResourceSwap still has the reservation's capacity and utilization
    // swapped into the host list, which is the same view matching worked from. Reading
    // AR_reserved_hosts instead would reach the real lists, which is the opposite of what is
    // wanted - while the swap is in place the reservation's copy is where the host's own
@@ -604,7 +604,7 @@ gru_build_granted_resource_list(sge_assignment_t *a, const ocs::tom::ConstElemen
 /**
  * @brief choose the resource map instances this assignment is granted
  *
- * Runs as soon as the assignment is fixed and before sge_ar_swap_resource_lists() puts an
+ * Runs as soon as the assignment is fixed and before ocs::ArResourceSwap puts an
  * advance reservation's lists back, so that the choice is made from the host configuration and
  * the utilization matching worked from. The choice is recorded on the assignment; the booking
  * applies it.

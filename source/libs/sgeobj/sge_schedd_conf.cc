@@ -2774,6 +2774,21 @@ qs_state_t sconf_get_qs_state() {
    GET_SPECIFIC(sc_state_t, sc_state, sc_state_init, sc_state_key);
    return sc_state->queue_state;
 }
+
+/**
+ * @brief Set how the queue state is evaluated until the object is destroyed
+ *
+ * @param state see sconf_set_qs_state()
+ */
+ocs::ScopedQsState::ScopedQsState(const qs_state_t state) : previous_(sconf_get_qs_state()) {
+   sconf_set_qs_state(state);
+}
+
+/** @brief Set the state found at the start again */
+ocs::ScopedQsState::~ScopedQsState() noexcept {
+   sconf_set_qs_state(previous_);
+}
+
 /**
  * @brief Switch load correction for just started jobs on or off
  *

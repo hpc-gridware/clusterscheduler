@@ -59,6 +59,8 @@
 #include <limits>
 #include <type_traits>
 #include <string>
+#include <utility>
+#include <vector>
 
 #ifndef __SGE_H
 #   include "uti/sge.h"
@@ -377,8 +379,40 @@ ri_time_by_slots(const sge_assignment_t *a, ocs::tom::ConstElement<ocs::tom::CE>
 
 dispatch_t cqueue_match_static(const char *cqname, sge_assignment_t *a);
 
-void
-sge_ar_swap_resource_lists(sge_assignment_t &a);
+namespace ocs {
+   /**
+    * @brief Shows a job in an advance reservation the resources of the reservation while the object lives
+    *
+    * Exchanges the resource lists of the hosts and queue instances of an assignment with those the advance
+    * reservation holds (AR_reserved_hosts and AR_reserved_queues). Jobs in a reservation then go through the regular
+    * matching with just a few additions, e.g. the static matching of the reservation, instead of being handled in
+    * various places all over the scheduling code. Both the capacities (EH_consumable_config_list,
+    * QU_consumable_config_list) and the bookings (EH_resource_utilization, QU_resource_utilization) are exchanged.
+    *
+    * sge_qmaster checks a job on its own hosts, not on copies, so they have to get their values back on every way
+    * out, also when the matching throws. Otherwise the hosts keep the values of the reservation, and the next change
+    * of a host spools them (CS-3790).
+    *
+    * Matching may sort the lists of the assignment, but must not remove an element while the object lives.
+    */
+   class ArResourceSwap {
+      /// hosts of the reservation and the hosts of the assignment with the same name
+      std::vector<std::pair<ocs::tom::Element<ocs::tom::EH>, ocs::tom::Element<ocs::tom::EH>>> hosts_;
+      /// queue instances of the reservation and those of the assignment with the same name
+      std::vector<std::pair<ocs::tom::Element<ocs::tom::QU>, ocs::tom::Element<ocs::tom::QU>>> queues_;
+
+      void exchange() const;
+
+   public:
+      explicit ArResourceSwap(const sge_assignment_t &a);
+      ~ArResourceSwap() noexcept;
+
+      ArResourceSwap(const ArResourceSwap &) = delete;
+      ArResourceSwap &operator=(const ArResourceSwap &) = delete;
+
+      void restore() noexcept;
+   };
+} // namespace ocs
 
 dispatch_t
 parallel_limit_slots_by_time(sge_assignment_t *a, int *slots, ocs::tom::ConstElement<ocs::tom::CE> centry,

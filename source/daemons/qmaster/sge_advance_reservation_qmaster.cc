@@ -1113,8 +1113,8 @@ ar_reserve_queues(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element
    auto queue_copy = ocs::tom::ListPtr<ocs::tom::QU>::create("");
    a.queue_list = queue_copy.get();
 
-   /* imagine qs is empty */
-   sconf_set_qs_state(QS_STATE_EMPTY);
+   /* imagine qs is empty, until the end of this function */
+   const ocs::ScopedQsState empty_qs(QS_STATE_EMPTY);
 
    /* redirect scheduler monitoring into answer list */
    if (verify_mode == AR_JUST_VERIFY) {
@@ -1260,10 +1260,6 @@ ar_reserve_queues(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element
          ar_do_reservation(ar, true, gdi_session);
       }
    }
-
-
-   /* stop dreaming */
-   sconf_set_qs_state(QS_STATE_FULL);
 
    queue_copy.reset();
    a.queue_list = nullptr;
