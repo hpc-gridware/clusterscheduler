@@ -82,10 +82,12 @@
 #include "sgeobj/sge_range.h"
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "tom/ocs_Element.h"
+#include "msg_qsh.h"
 
 /* module variables */
 static char *g_hostname  = nullptr;
 static int  g_exit_status = 0; // set by worker thread, read by main thread
+static bool g_exit_status_received = false; // set by worker thread, read by main thread after join
 static int  g_nostdin     = 0; // set by main thread, read by worker thread
 static int  g_noshell     = 0; // set by main thread, read by worker thread
 static int  g_is_rsh      = 0; // set by main thread, read by worker thread
@@ -1459,6 +1461,7 @@ void *commlib_to_tty(void *t_conf) {
                if (!ocs::uti::parse_number(buf, g_exit_status)) {
                   DPRINTF("commlib_to_tty: exit status \"%s\" is no number\n", buf);
                }
+               g_exit_status_received = true;
                comm_write_message(g_comm_handle, g_hostname, COMM_CLIENT, 1,
                   (unsigned char*)" ", 1, UNREGISTER_RESPONSE_CTRL_MSG, err_msg);
 
@@ -1507,7 +1510,9 @@ void *commlib_to_tty(void *t_conf) {
  *         1 invalid parameter, 2 commlib not set up,
  *         3 terminal mode error, 4 tty_to_commlib thread error,
  *         5 commlib_to_tty thread error, 6 commlib shutdown error,
- *         7 terminal mode reset error.
+ *         7 terminal mode reset error,
+ *         8 connection to the shepherd lost before the exit status was received,
+ *           *p_exit_status is set to 1 then (CS-3817).
  * @note MT-NOTE: not MT-safe.
  */
 int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, int noshell,
@@ -1538,6 +1543,8 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
    g_escape_char        = escape_char;
    g_escape_disconnect  = false;
    g_keepalive_timeout  = false;
+   g_exit_status        = 0;
+   g_exit_status_received = false;
    g_keepalive_interval = mconf_get_ijs_keepalive_interval();
    g_keepalive_count    = mconf_get_ijs_keepalive_count();
    g_keepalive_missed   = 0;
@@ -1686,6 +1693,16 @@ cleanup:
 
    // a session lost to the keepalive has no exit status of the remote command (CS-3237)
    *p_exit_status = g_keepalive_timeout ? IJS_KEEPALIVE_TIMEOUT_EXIT_STATUS : g_exit_status;
+   // CS-3817: without the UNREGISTER_CTRL_MSG the exit status of the job is unknown, the
+   // connection was lost before; this must not be reported as success. A `~.` disconnect and a
+   // keepalive timeout end the session on purpose and keep their exit status (CS-3237).
+   if (!g_exit_status_received && !g_escape_disconnect && !g_keepalive_timeout && ret_val == 0) {
+      // first the important part, the caller prints the message with SFQ (100 characters)
+      err_msg.clear();
+      ocs::uti::sprintf_append(err_msg, MSG_QSH_EXITSTATUSUNKNOWN_S, g_hostname);
+      *p_exit_status = 1;
+      ret_val = 8;
+   }
 
    // Close any still-open X11 server connections.
    if (g_forward_x11) {

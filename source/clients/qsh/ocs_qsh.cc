@@ -1193,7 +1193,9 @@ static int do_qrsh_reconnect(const char *job_id_str,
    set_expected_reconnect_token(nullptr);
    stop_ijs_server(&comm_handle, err_msg);
 
-   DRETURN(rc != 0 ? rc : exit_status);
+   // a lost exit status (8) ends qrsh with the exit status 1 run_ijs_server() set, as the other
+   // paths do (CS-3817)
+   DRETURN(rc != 0 && rc != 8 ? rc : exit_status);
 }
 
 /**
