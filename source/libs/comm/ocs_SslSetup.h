@@ -27,7 +27,7 @@
 #include <optional>
 #include <string>
 
-#include "comm/cl_data_types.h"
+#include "comm/ocs_CommTypes.h"
 
 namespace ocs::comm {
 

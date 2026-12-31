@@ -71,7 +71,7 @@
 #include "uti/ocs_strerror.h"
 #include "uti/ocs_string_format.h"
 
-#include "comm/cl_data_types.h"
+#include "comm/ocs_CommTypes.h"
 #include "comm/lists/ocs_Thread.h"
 #include "comm/lists/ocs_ThreadList.h"
 

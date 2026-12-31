@@ -40,7 +40,7 @@
 #include <vector>
 #include <version>
 
-#include "comm/cl_data_types.h"
+#include "comm/ocs_CommTypes.h"
 
 namespace ocs::comm {
 

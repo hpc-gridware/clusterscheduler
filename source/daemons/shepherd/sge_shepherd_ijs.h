@@ -39,7 +39,7 @@
 
 #include <string>
 
-#include "comm/cl_data_types.h"
+#include "comm/ocs_CommTypes.h"
 
 #include "shepherd.h"
 

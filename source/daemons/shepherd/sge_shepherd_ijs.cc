@@ -83,7 +83,7 @@
 #include "uti/ocs_strerror.h"
 
 
-#include "comm/cl_data_types.h"
+#include "comm/ocs_CommTypes.h"
 #include "comm/lists/ocs_Thread.h"
 #include "comm/lists/ocs_ThreadList.h"
 #include "sge_ijs_comm.h"
