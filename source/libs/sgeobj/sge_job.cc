@@ -2045,7 +2045,7 @@ int job_resolve_host_for_path_list(const ocs::tom::List<ocs::tom::PN> path_list,
 
    for (const auto ep : path_list) {
       int res = ocs_resolve_host<PN_host>(ep);
-      DPRINTF("after ocs_resolve_host() which returned %s\n", cl_get_error_text(res));
+      DPRINTF("after ocs_resolve_host() which returned %s\n", ocs::comm::error_text(res));
       if (res != CL_RETVAL_OK) {
          const char *hostname = ep.get<PN_host>();
          if (hostname != nullptr) {

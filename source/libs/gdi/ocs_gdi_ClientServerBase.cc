@@ -203,7 +203,7 @@ ocs::gdi::ClientServerBase::gdi_send_message(const int synchron, const char *toc
             commlib_error = ocs::comm::HostResolve::cached_by_name(tohost, &resolved_host, nullptr, nullptr, nullptr);
             if (commlib_error != CL_RETVAL_OK) {
                ERROR(MSG_GDI_CANT_CREATE_HANDLE_TOEXECD_S, tocomproc);
-               ERROR(SFNMAX, cl_get_error_text(commlib_error));
+               ERROR(SFNMAX, ocs::comm::error_text(commlib_error));
                DRETURN(commlib_error);
             }
             ocs::tom::ListPtr<ocs::tom::AN> answer_list;
@@ -224,7 +224,7 @@ ocs::gdi::ClientServerBase::gdi_send_message(const int synchron, const char *toc
          handle = cl_com_get_handle("execd_handle", 0);
          if (handle == nullptr) {
             ERROR(MSG_GDI_CANT_CREATE_HANDLE_TOEXECD_S, tocomproc);
-            ERROR(SFNMAX, cl_get_error_text(commlib_error));
+            ERROR(SFNMAX, ocs::comm::error_text(commlib_error));
          }
       }
    }
@@ -373,7 +373,7 @@ ocs::gdi::ClientServerBase::gdi_receive_message(char *fromcommproc, u_short *fro
          handle = cl_com_get_handle("execd_handle", 0);
          if (handle == nullptr) {
             ERROR(MSG_GDI_CANT_CREATE_HANDLE_TOEXECD_S, fromcommproc);
-            ERROR(SFNMAX, cl_get_error_text(commlib_error));
+            ERROR(SFNMAX, ocs::comm::error_text(commlib_error));
          }
       }
    }
@@ -514,7 +514,7 @@ ocs::gdi::ClientServerBase::sge_gdi_send_any_request(int synchron, uint32_t *mid
    if (i != CL_RETVAL_OK) {
       answer_list_add_sprintf(alpp, STATUS_NOCOMMD, ANSWER_QUALITY_ERROR,
                               MSG_GDI_SENDMESSAGETOCOMMPROCFAILED_SSISS, (synchron ? "" : "a"), commproc, id, rhost,
-                              cl_get_error_text(i));
+                              ocs::comm::error_text(i));
    }
 
    DRETURN(i);
@@ -598,7 +598,7 @@ ocs::gdi::ClientServerBase::sge_gdi_get_any_request(char *rhost, char *commproc,
       if (i != CL_RETVAL_NO_MESSAGE) {
          /* This if for errors */
          DPRINTF(MSG_GDI_RECEIVEMESSAGEFROMCOMMPROCFAILED_SISS, (commproc[0] ? commproc : "any"), (int) usid,
-                 (commproc[0] ? commproc : "any"), cl_get_error_text(i));
+                 (commproc[0] ? commproc : "any"), ocs::comm::error_text(i));
       }
       // also if no message is there; received frees what commlib may have handed out
       PROF_STOP_MEASUREMENT(SGE_PROF_GDI);
@@ -899,19 +899,19 @@ ocs::gdi::ClientServerBase::gdi_setup_tls_config(bool needs_client, bool is_serv
                                             server_key_path.c_str(),
                                             false, needs_client);
    if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
-      DPRINTF("return value of ocs::comm::SslSetup::create(): %s\n", cl_get_error_text(cl_ret));
+      DPRINTF("return value of ocs::comm::SslSetup::create(): %s\n", ocs::comm::error_text(cl_ret));
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
                               MSG_GDI_CANT_CONNECT_HANDLE_SSUUS, local_host, component_get_component_name(),
-                              0, target_port, cl_get_error_text(cl_ret));
+                              0, target_port, ocs::comm::error_text(cl_ret));
       DRETURN(cl_ret);
    }
    cl_ret = cl_com_specify_ssl_configuration(sec_ssl_setup_config.get());
    sec_ssl_setup_config.reset();
    if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
-      DPRINTF("return value of cl_com_specify_ssl_configuration(): %s\n", cl_get_error_text(cl_ret));
+      DPRINTF("return value of cl_com_specify_ssl_configuration(): %s\n", ocs::comm::error_text(cl_ret));
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
                               MSG_GDI_CANT_CONNECT_HANDLE_SSUUS, local_host, component_get_component_name(),
-                              0, target_port, cl_get_error_text(cl_ret));
+                              0, target_port, ocs::comm::error_text(cl_ret));
       DRETURN(cl_ret);
    }
 
@@ -965,29 +965,29 @@ ocs::gdi::ClientServerBase::gdi_update_client_tls_config(ocs::tom::ListPtr<ocs::
                                             client_cert_path.c_str(),
                                             nullptr, nullptr, true);
    if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
-      DPRINTF("return value of ocs::comm::SslSetup::create(): %s\n", cl_get_error_text(cl_ret));
+      DPRINTF("return value of ocs::comm::SslSetup::create(): %s\n", ocs::comm::error_text(cl_ret));
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
                               MSG_GDI_CANT_CONNECT_HANDLE_SSUUS, "localhost", component_get_component_name(),
-                              0, 0, cl_get_error_text(cl_ret));
+                              0, 0, ocs::comm::error_text(cl_ret));
       DRETURN(cl_ret);
    }
    cl_ret = cl_com_update_ssl_configuration(sec_ssl_setup_config.get());
    sec_ssl_setup_config.reset();
    if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
-      DPRINTF("return value of cl_com_update_ssl_configuration(): %s\n", cl_get_error_text(cl_ret));
+      DPRINTF("return value of cl_com_update_ssl_configuration(): %s\n", ocs::comm::error_text(cl_ret));
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
                               MSG_GDI_CANT_CONNECT_HANDLE_SSUUS, "localhost", component_get_component_name(),
-                              0, 0, cl_get_error_text(cl_ret));
+                              0, 0, ocs::comm::error_text(cl_ret));
       DRETURN(cl_ret);
    }
 
    cl_com_handle_t *handle = cl_com_get_handle(component_get_component_name(), 0);
    cl_ret = cl_commlib_handle_update_ssl_client_context(handle);
    if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
-      DPRINTF("return value of cl_com_update_ssl_configuration(): %s\n", cl_get_error_text(cl_ret));
+      DPRINTF("return value of cl_com_update_ssl_configuration(): %s\n", ocs::comm::error_text(cl_ret));
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
                               MSG_GDI_CANT_CONNECT_HANDLE_SSUUS, "localhost", component_get_component_name(),
-                              0, 0, cl_get_error_text(cl_ret));
+                              0, 0, ocs::comm::error_text(cl_ret));
       DRETURN(cl_ret);
    }
 

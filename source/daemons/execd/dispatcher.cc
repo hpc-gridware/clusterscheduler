@@ -160,7 +160,7 @@ execd_setup_reap_wakeup(cl_com_handle_t *handle) {
    int cl_ret = cl_com_external_fd_register(handle, fds[0], execd_reap_wakeup_callback, CL_R_SELECT,
                                             nullptr);
    if (cl_ret != CL_RETVAL_OK) {
-      WARNING(MSG_EXECD_REAPWAKEUP_S, cl_get_error_text(cl_ret));
+      WARNING(MSG_EXECD_REAPWAKEUP_S, ocs::comm::error_text(cl_ret));
       close(fds[0]);
       close(fds[1]);
       DRETURN_VOID;

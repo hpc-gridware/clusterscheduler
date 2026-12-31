@@ -327,7 +327,7 @@ int main(int argc, char *argv[]) {
    cl_com_set_admission_func(ocs_qmaster_admit_endpoint);
    ret_val = cl_com_set_status_func(sge_qmaster_application_status);
    if (ret_val != CL_RETVAL_OK) {
-      ERROR(SFNMAX, cl_get_error_text(ret_val));
+      ERROR(SFNMAX, ocs::comm::error_text(ret_val));
    }
 
    /* this must be done as root user to be able to bind ports < 1024 */

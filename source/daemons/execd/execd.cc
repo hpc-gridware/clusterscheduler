@@ -298,7 +298,7 @@ int main(int argc, char **argv) {
     */
    ret_val = cl_com_set_status_func(sge_execd_application_status);
    if (ret_val != CL_RETVAL_OK) {
-      ERROR(SFNMAX, cl_get_error_text(ret_val));
+      ERROR(SFNMAX, ocs::comm::error_text(ret_val));
    }
 
    /* test connection */
@@ -308,7 +308,7 @@ int main(int argc, char **argv) {
                                                (char *)ocs::gdi::ClientBase::gdi_get_act_master_host(true),
                                                to_cstr(QMASTER), 1, status);
       if (ret_val != CL_RETVAL_OK) {
-         ERROR(SFNMAX, cl_get_error_text(ret_val));
+         ERROR(SFNMAX, ocs::comm::error_text(ret_val));
          ERROR(SFNMAX, MSG_CONF_NOCONFBG);
       }
       status.reset();

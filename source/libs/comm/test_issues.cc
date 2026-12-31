@@ -313,7 +313,7 @@ extern int main(int argc, char **argv) {
                                                  nullptr, 0, 0,
                                                  false);
                if (ret_val != CL_RETVAL_OK) {
-                  DPRINTF_LAYER(COMMD_LAYER, "cl_commlib_send_message() returned: %s", cl_get_error_text(ret_val));
+                  DPRINTF_LAYER(COMMD_LAYER, "cl_commlib_send_message() returned: %s", ocs::comm::error_text(ret_val));
                }
             }
             cl_com_free_message(&message);
@@ -365,7 +365,7 @@ extern int main(int argc, char **argv) {
             cl_commlib_trigger(handle, 1);
             ret_val = cl_commlib_receive_message(handle, nullptr, nullptr, 0, false, 0, &message, &sender);
             if (ret_val != CL_RETVAL_OK && ret_val != CL_RETVAL_NO_MESSAGE) {
-               printf("cl_commlib_receive_message returned: %s\n", cl_get_error_text(ret_val));
+               printf("cl_commlib_receive_message returned: %s\n", ocs::comm::error_text(ret_val));
                printf("issue #1389 failed\n");
                main_return = 1;
                break;
@@ -437,7 +437,7 @@ extern int main(int argc, char **argv) {
          printf("issue #1400 failed\n");
          main_return = 2;
       } else {
-         printf("3. connection send returned: \"%s\" and failed - ok\n", cl_get_error_text(ret_val));
+         printf("3. connection send returned: \"%s\" and failed - ok\n", ocs::comm::error_text(ret_val));
       }
 
       printf("resetting server ...\n");

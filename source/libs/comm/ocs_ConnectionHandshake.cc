@@ -54,7 +54,7 @@
 #include "uti/ocs_Tokenizer.h"
 #include "uti/sge_rmon_macros.h"
 
-#include "comm/lists/cl_errors.h"
+#include "comm/lists/ocs_Errors.h"
 #include "comm/cl_commlib.h"
 #include "comm/cl_data_types.h"
 #include "comm/ocs_CommLimits.h"
@@ -659,7 +659,7 @@ ocs::comm::Connection::service_decide_crm(ocs::comm::ConnectionList &connection_
             bool client_ok = true;
             if ((ret = connection->get_client_socket_in_port(&in_port)) != CL_RETVAL_OK) {
                DPRINTF_LAYER(COMMD_LAYER, "could not get client in socket connect port: %s",
-                             cl_get_error_text(ret));
+                             ocs::comm::error_text(ret));
             }
             DPRINTF_LAYER(COMMD_LAYER, "new debug client connection from port %d", in_port);
 
@@ -738,7 +738,7 @@ ocs::comm::Connection::service_decide_crm(ocs::comm::ConnectionList &connection_
             int ret = 0;
             if ((ret = connection->get_client_socket_in_port(&in_port)) != CL_RETVAL_OK) {
                DPRINTF_LAYER(COMMD_LAYER, "could not get client in socket connect port: %s",
-                             cl_get_error_text(ret));
+                             ocs::comm::error_text(ret));
             }
             if (in_port <= 0 || in_port >= IPPORT_RESERVED) {
                DPRINTF_LAYER(COMMD_LAYER, "new debug client connection is not from a reserved port");

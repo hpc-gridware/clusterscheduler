@@ -723,7 +723,7 @@ int cl_commlib_push_application_error(cl_log_t cl_err_type, int cl_error, const 
 
    ocs::uti::ScopedMutex error_mutex_lock("cl_com_error_mutex", &cl_com_error_mutex);
    if (cl_com_error_status_func != nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "add application error id: %s", cl_get_error_text(cl_error));
+      DPRINTF_LAYER(COMMD_LAYER, "add application error id: %s", ocs::comm::error_text(cl_error));
       DPRINTF_LAYER(COMMD_LAYER, "add application error: %s", ocs::uti::or_null(cl_info));
       struct timeval now{};
       gettimeofday(&now, nullptr);
@@ -732,14 +732,14 @@ int cl_commlib_push_application_error(cl_log_t cl_err_type, int cl_error, const 
           cl_com_application_error_list->push(cl_err_type, cl_error, cl_info, now)) {
          // reported within the last CL_DEFINE_MESSAGE_DUP_LOG_TIMEOUT seconds: queued as already logged
          DPRINTF_LAYER(COMMD_LAYER, "ignore application error - found entry in already logged list: %s",
-                       cl_get_error_text(cl_error));
+                       ocs::comm::error_text(cl_error));
          DPRINTF_LAYER(COMMD_LAYER, "ignore application error - found entry in already logged list: %s",
                        ocs::uti::or_null(cl_info));
       }
    } else {
       retval = CL_RETVAL_UNKNOWN;
       DPRINTF_LAYER(COMMD_LAYER, "no application error function set");
-      DPRINTF_LAYER(COMMD_LAYER, "ignore application error id: %s", cl_get_error_text(cl_error));
+      DPRINTF_LAYER(COMMD_LAYER, "ignore application error id: %s", ocs::comm::error_text(cl_error));
       DPRINTF_LAYER(COMMD_LAYER, "ignore application error: %s", ocs::uti::or_null(cl_info));
    }
    return retval;
@@ -1050,7 +1050,7 @@ int cl_com_cleanup_commlib() {
       // a handle that could not be shut down stays first in the list: stop instead of trying it forever
       if (shutdown_result != CL_RETVAL_OK && cl_com_handle_list->first() == handle) {
          DPRINTF_LAYER(COMMD_LAYER, "cannot shut down handle, stopping commlib cleanup of the handles: %s",
-                       cl_get_error_text(shutdown_result));
+                       ocs::comm::error_text(shutdown_result));
          break;
       }
    }
@@ -1066,7 +1066,7 @@ int cl_com_cleanup_commlib() {
          DPRINTF_LAYER(COMMD_LAYER, "shutdown trigger thread ...");
          ret_val = cl_com_thread_list != nullptr ? cl_com_thread_list->delete_thread_by_id(1) : CL_RETVAL_PARAMS;
          if (ret_val != CL_RETVAL_OK) {
-            DPRINTF_LAYER(COMMD_LAYER, "error shutting down trigger thread %s", cl_get_error_text(ret_val));
+            DPRINTF_LAYER(COMMD_LAYER, "error shutting down trigger thread %s", ocs::comm::error_text(ret_val));
          } else {
             DPRINTF_LAYER(COMMD_LAYER, "shutdown trigger thread OK");
          }
@@ -1079,7 +1079,7 @@ int cl_com_cleanup_commlib() {
       const int delete_result = cl_com_thread_list->delete_thread(thread_p);
       if (delete_result != CL_RETVAL_OK && cl_com_thread_list->first() == thread_p) {
          DPRINTF_LAYER(COMMD_LAYER, "cannot delete thread, stopping commlib cleanup of the threads: %s",
-                       cl_get_error_text(delete_result));
+                       ocs::comm::error_text(delete_result));
          break;
       }
    }
@@ -1646,11 +1646,11 @@ int cl_connection_list_destroy_connections_to_close(cl_com_handle_t *handle) {
                } else {
                   if (ret_val == CL_RETVAL_UNCOMPLETE_READ || ret_val == CL_RETVAL_UNCOMPLETE_WRITE) {
                      DPRINTF_LAYER(COMMD_LAYER, "cl_com_connection_complete_shutdown() returned: %s",
-                                   cl_get_error_text(ret_val));
+                                   ocs::comm::error_text(ret_val));
                      return false; /* skip this connection this time */
                   }
                   DPRINTF_LAYER(COMMD_LAYER, "skipping another connection shutdown, last one returned: %s",
-                                cl_get_error_text(ret_val));
+                                ocs::comm::error_text(ret_val));
                }
             }
             connection->connection_sub_state = CL_COM_SHUTDOWN_DONE;
@@ -1727,7 +1727,7 @@ int cl_com_specify_ssl_configuration(const ocs::comm::SslSetup *new_config) {
    }
    ret_val = ocs::comm::SslSetup::copy(&cl_com_ssl_setup_config, new_config);
    if (ret_val != CL_RETVAL_OK) {
-      DPRINTF_LAYER(COMMD_LAYER, "Cannot set ssl setup configuration! Reason: %s", cl_get_error_text(ret_val));
+      DPRINTF_LAYER(COMMD_LAYER, "Cannot set ssl setup configuration! Reason: %s", ocs::comm::error_text(ret_val));
    }
    ssl_setup_lock.unlock();
 
@@ -1897,7 +1897,7 @@ cl_com_handle_t *cl_com_create_handle(int *commlib_error,
 
    return_value = ocs::comm::HostResolve::gethostname(&local_hostname, &local_addr, nullptr, nullptr);
    if (return_value != CL_RETVAL_OK) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(return_value));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(return_value));
       cl_commlib_push_application_error(CL_LOG_ERROR, return_value, nullptr);
       handle_list_lock.unlock();
       if (commlib_error) {
@@ -2416,7 +2416,7 @@ static int cl_commlib_delete_handle_threads(cl_com_handle_t *handle) {
       if (thread != nullptr) {
          int ret = thread->join();
          if (ret != CL_RETVAL_OK) {
-            DPRINTF_LAYER(COMMD_LAYER, "error joining handle thread %s", cl_get_error_text(ret));
+            DPRINTF_LAYER(COMMD_LAYER, "error joining handle thread %s", ocs::comm::error_text(ret));
             if (ret_val == CL_RETVAL_OK) {
                ret_val = ret;
             }
@@ -2429,7 +2429,7 @@ static int cl_commlib_delete_handle_threads(cl_com_handle_t *handle) {
       if (thread != nullptr) {
          int ret = thread->release();
          if (ret != CL_RETVAL_OK) {
-            DPRINTF_LAYER(COMMD_LAYER, "error cleaning up handle thread %s", cl_get_error_text(ret));
+            DPRINTF_LAYER(COMMD_LAYER, "error cleaning up handle thread %s", ocs::comm::error_text(ret));
             if (ret_val == CL_RETVAL_OK) {
                ret_val = ret;
             }
@@ -2470,7 +2470,7 @@ static void ocs_commlib_flush_send_queue(cl_com_handle_t *handle,
                                                       entry.response_mid, entry.tag, nullptr, false);
       if (ret_val != CL_RETVAL_OK) {
          // a payload that was not taken goes with the entry
-         DPRINTF_LAYER(COMMD_LAYER, "can't send message: %s", cl_get_error_text(ret_val));
+         DPRINTF_LAYER(COMMD_LAYER, "can't send message: %s", ocs::comm::error_text(ret_val));
       }
    }
 }
@@ -2769,7 +2769,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
             DPRINTF_LAYER(COMMD_LAYER, "shutdown handle threads ...");
             ret_val = cl_commlib_delete_handle_threads(handle);
             if (ret_val != CL_RETVAL_OK) {
-               DPRINTF_LAYER(COMMD_LAYER, "error shutting down handle threads %s", cl_get_error_text(ret_val));
+               DPRINTF_LAYER(COMMD_LAYER, "error shutting down handle threads %s", ocs::comm::error_text(ret_val));
             } else {
                DPRINTF_LAYER(COMMD_LAYER, "shutdown handle threads OK");
             }
@@ -2778,7 +2778,8 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
             DPRINTF_LAYER(COMMD_LAYER, "shutdown handle write condition ...");
             ret_val = ocs::comm::ThreadCondition::destroy(&handle->write_condition);
             if (ret_val != CL_RETVAL_OK) {
-               DPRINTF_LAYER(COMMD_LAYER, "error shutting down handle write condition %s", cl_get_error_text(ret_val));
+               DPRINTF_LAYER(COMMD_LAYER, "error shutting down handle write condition %s",
+                             ocs::comm::error_text(ret_val));
             } else {
                DPRINTF_LAYER(COMMD_LAYER, "shutdown handle write condition OK");
             }
@@ -2787,7 +2788,7 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
             ret_val = ocs::comm::ThreadCondition::destroy(&handle->app_condition);
             if (ret_val != CL_RETVAL_OK) {
                DPRINTF_LAYER(COMMD_LAYER, "error shutting down handle application read condition %s",
-                             cl_get_error_text(ret_val));
+                             ocs::comm::error_text(ret_val));
             } else {
                DPRINTF_LAYER(COMMD_LAYER, "shutdown handle application read condition OK");
             }
@@ -2795,7 +2796,8 @@ int cl_commlib_shutdown_handle(cl_com_handle_t *handle, bool return_for_messages
             DPRINTF_LAYER(COMMD_LAYER, "shutdown handle read condition ...");
             ret_val = ocs::comm::ThreadCondition::destroy(&handle->read_condition);
             if (ret_val != CL_RETVAL_OK) {
-               DPRINTF_LAYER(COMMD_LAYER, "error shutting down handle read condition %s", cl_get_error_text(ret_val));
+               DPRINTF_LAYER(COMMD_LAYER, "error shutting down handle read condition %s",
+                             ocs::comm::error_text(ret_val));
             } else {
                DPRINTF_LAYER(COMMD_LAYER, "shutdown handle read condition OK");
             }
@@ -3773,7 +3775,7 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
 
             if (return_value != CL_RETVAL_OK) {
                if (ignore_timeouts || return_value != CL_RETVAL_UNCOMPLETE_WRITE) {
-                  DPRINTF_LAYER(COMMD_LAYER, "could not open connection: %s", cl_get_error_text(return_value));
+                  DPRINTF_LAYER(COMMD_LAYER, "could not open connection: %s", ocs::comm::error_text(return_value));
                   connection->connection_state = CL_CLOSING;
                   connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                }
@@ -3809,7 +3811,7 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
                    (return_value != CL_RETVAL_UNCOMPLETE_READ &&
                     return_value != CL_RETVAL_UNCOMPLETE_WRITE &&
                     return_value != CL_RETVAL_SELECT_ERROR)) {
-                  DPRINTF_LAYER(COMMD_LAYER, "connection accept error: %s", cl_get_error_text(return_value));
+                  DPRINTF_LAYER(COMMD_LAYER, "connection accept error: %s", ocs::comm::error_text(return_value));
                   connection->connection_state = CL_CLOSING;
                   connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                }
@@ -3849,7 +3851,7 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
                    (return_value != CL_RETVAL_UNCOMPLETE_READ &&
                     return_value != CL_RETVAL_UNCOMPLETE_WRITE &&
                     return_value != CL_RETVAL_SELECT_ERROR)) {
-                  DPRINTF_LAYER(COMMD_LAYER, "connection establish error: %s", cl_get_error_text(return_value));
+                  DPRINTF_LAYER(COMMD_LAYER, "connection establish error: %s", ocs::comm::error_text(return_value));
                   connection->connection_state = CL_CLOSING;
                   connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                }
@@ -3897,7 +3899,7 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
                   connection->connection_state = CL_CLOSING;
                   connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                   DPRINTF_LAYER(COMMD_LAYER, "read from connection: setting close flag! Reason: %s",
-                                cl_get_error_text(return_value));
+                                ocs::comm::error_text(return_value));
                   std::string error_text;
                   ocs::uti::sprintf_assign(error_text, MSG_CL_COMMLIB_CLOSING_SSL,
                                            connection->remote->comp_host.c_str(),
@@ -3941,7 +3943,7 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
                   connection->connection_state = CL_CLOSING;
                   connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                   DPRINTF_LAYER(COMMD_LAYER, "write to connection: setting close flag! Reason: %s",
-                                cl_get_error_text(return_value));
+                                ocs::comm::error_text(return_value));
                   std::string error_text;
                   ocs::uti::sprintf_assign(error_text, MSG_CL_COMMLIB_CLOSING_SSL,
                                            connection->remote->comp_host.c_str(),
@@ -3998,7 +4000,7 @@ static int cl_com_trigger(cl_com_handle_t *handle, int synchron) {
          if (append_ret != CL_RETVAL_OK) {
             // not in the list, so nothing else closes the accepted connection (CS-3347)
             DPRINTF_LAYER(COMMD_LAYER, "can't add new client connection into connection list: %s",
-                          cl_get_error_text(append_ret));
+                          ocs::comm::error_text(append_ret));
             ocs::comm::Connection::destroy(&new_con);
          }
          new_con = nullptr;
@@ -4261,7 +4263,7 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
                received_queue_lock.unlock();
                messages_ready_lock.unlock();
             }
-            DPRINTF_LAYER(COMMD_LAYER, "cl_com_read_GMSH returned %s", cl_get_error_text(return_value));
+            DPRINTF_LAYER(COMMD_LAYER, "cl_com_read_GMSH returned %s", ocs::comm::error_text(return_value));
 
             /* recalculate timeout when some data was received */
             if (size > 0) {
@@ -4311,7 +4313,7 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
                   received_queue_lock.unlock();
                   messages_ready_lock.unlock();
                }
-               DPRINTF_LAYER(COMMD_LAYER, "cl_com_read returned: %s", cl_get_error_text(return_value));
+               DPRINTF_LAYER(COMMD_LAYER, "cl_com_read returned: %s", ocs::comm::error_text(return_value));
 
                /* recalculate timeout when some data was received */
                if (data_read > 0) {
@@ -4333,7 +4335,7 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
                received_queue_lock.unlock();
                messages_ready_lock.unlock();
             }
-            DPRINTF_LAYER(COMMD_LAYER, "MIH parse returned %s", cl_get_error_text(return_value));
+            DPRINTF_LAYER(COMMD_LAYER, "MIH parse returned %s", ocs::comm::error_text(return_value));
             return return_value;
          }
 
@@ -4377,7 +4379,7 @@ static int cl_commlib_handle_connection_read(ocs::comm::Connection *connection,
                   received_queue_lock.unlock();
                   messages_ready_lock.unlock();
                }
-               DPRINTF_LAYER(COMMD_LAYER, "cl_com_read returned: %s", cl_get_error_text(return_value));
+               DPRINTF_LAYER(COMMD_LAYER, "cl_com_read returned: %s", ocs::comm::error_text(return_value));
 
                /* recalculate timeout when some data was received */
                if (size > 0) {
@@ -6636,7 +6638,7 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
 
    /* check endpoint parameters: un_resolved_hostname , component_name and component_id */
    if (un_resolved_hostname == nullptr || component_name == nullptr || component_id == 0) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_UNKNOWN_ENDPOINT));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_UNKNOWN_ENDPOINT));
       DRETURN(CL_RETVAL_UNKNOWN_ENDPOINT);
    }
 
@@ -6645,14 +6647,14 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
    DPRINTF_LAYER(COMMD_LAYER, "open component_id   : %d", (int) component_id);
 
    if (handle == nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_HANDLE_NOT_FOUND));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_HANDLE_NOT_FOUND));
       DRETURN(CL_RETVAL_HANDLE_NOT_FOUND);
    }
 
    /* resolve hostname */
    ret_val = ocs::comm::HostResolve::cached_by_name(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
    if (ret_val != CL_RETVAL_OK) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(ret_val));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(ret_val));
       DRETURN(ret_val);
    }
 
@@ -6816,7 +6818,8 @@ int cl_commlib_open_connection(cl_com_handle_t *handle, const char *un_resolved_
       connection_list_lock.unlock();
       if (ret_val != CL_RETVAL_OK) {
          // not in the list, so nothing else frees the connection (CS-3347)
-         DPRINTF_LAYER(COMMD_LAYER, "can't add opened connection into connection list: %s", cl_get_error_text(ret_val));
+         DPRINTF_LAYER(COMMD_LAYER, "can't add opened connection into connection list: %s",
+                       ocs::comm::error_text(ret_val));
          ocs::comm::Connection::destroy(&new_con);
 
          DRETURN(ret_val);
@@ -6885,19 +6888,19 @@ int cl_commlib_close_connection(cl_com_handle_t *handle, const char *un_resolved
    cl_commlib_check_callback_functions();
 
    if (handle == nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_HANDLE_NOT_FOUND));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_HANDLE_NOT_FOUND));
       DRETURN(CL_RETVAL_HANDLE_NOT_FOUND);
    }
    /* check endpoint parameters: un_resolved_hostname , componenet_name and componenet_id */
    if (un_resolved_hostname == nullptr || component_name == nullptr || component_id == 0) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_UNKNOWN_ENDPOINT));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_UNKNOWN_ENDPOINT));
       DRETURN(CL_RETVAL_UNKNOWN_ENDPOINT);
    }
    /* resolve hostname */
    return_value =
       ocs::comm::HostResolve::cached_by_name(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
    if (return_value != CL_RETVAL_OK) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(return_value));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(return_value));
       DRETURN(return_value);
    }
    /* the key of the endpoint, a view of the names */
@@ -7066,13 +7069,13 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
    cl_commlib_check_callback_functions();
 
    if (handle == nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_HANDLE_NOT_FOUND));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_HANDLE_NOT_FOUND));
       DRETURN(CL_RETVAL_PARAMS);
    }
 
    /* check endpoint parameters: un_resolved_hostname , componenet_name and componenet_id */
    if (un_resolved_hostname == nullptr || component_name == nullptr || component_id == 0) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_UNKNOWN_ENDPOINT));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_UNKNOWN_ENDPOINT));
       DRETURN(CL_RETVAL_UNKNOWN_ENDPOINT);
    }
 
@@ -7088,7 +7091,7 @@ int cl_commlib_get_endpoint_status(cl_com_handle_t *handle, char *un_resolved_ho
    return_value =
       ocs::comm::HostResolve::cached_by_name(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
    if (return_value != CL_RETVAL_OK) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(return_value));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(return_value));
       DRETURN(return_value);
    }
 
@@ -7263,25 +7266,25 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
    if (ack_type == CL_MIH_MAT_UNDEFINED) {
       /* If ack_type == CL_MIH_MAT_UNDEFINED we send a SIM to the endpoint */
       if (!payload.empty()) {
-         DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
+         DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_PARAMS));
          return CL_RETVAL_PARAMS;
       }
       message_type = 1;
    } else {
       if (payload.empty()) {
-         DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
+         DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_PARAMS));
          return CL_RETVAL_PARAMS;
       }
       message_type = 0;
    }
 
    if (handle == nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_HANDLE_NOT_FOUND));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_HANDLE_NOT_FOUND));
       return CL_RETVAL_HANDLE_NOT_FOUND;
    }
 
    if (comp_host == nullptr || comp_name == nullptr || comp_id == 0) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_UNKNOWN_ENDPOINT));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_UNKNOWN_ENDPOINT));
       return CL_RETVAL_UNKNOWN_ENDPOINT;
    }
 
@@ -7308,7 +7311,7 @@ static int cl_commlib_append_message_to_connection(cl_com_handle_t *handle,
       /* TODO (NEW): We might want to handle over a flag if open connection should lock the list, because we already have the lock */
       return_value = cl_commlib_open_connection(handle, comp_host, comp_name, comp_id);
       if (return_value != CL_RETVAL_OK) {
-         DPRINTF_LAYER(COMMD_LAYER, "cl_commlib_open_connection() returned: %s", cl_get_error_text(return_value));
+         DPRINTF_LAYER(COMMD_LAYER, "cl_commlib_open_connection() returned: %s", ocs::comm::error_text(return_value));
          DPRINTF_LAYER(COMMD_LAYER, "cannot open connection to: \"%s/%s/%d\"", ocs::uti::or_null(comp_host),
                        ocs::uti::or_null(comp_name), (int) comp_id);
          return return_value;
@@ -7537,18 +7540,18 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
 
    /* check acknowledge method */
    if (ack_type == CL_MIH_MAT_UNDEFINED || payload.empty()) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_PARAMS));
       DRETURN(CL_RETVAL_PARAMS);
    }
 
    if (handle == nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_HANDLE_NOT_FOUND));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_HANDLE_NOT_FOUND));
       DRETURN(CL_RETVAL_HANDLE_NOT_FOUND);
    }
 
    /* check endpoint parameters: un_resolved_hostname , componenet_name and componenet_id */
    if (un_resolved_hostname == nullptr || component_name == nullptr || component_id == 0) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_UNKNOWN_ENDPOINT));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_UNKNOWN_ENDPOINT));
       DRETURN(CL_RETVAL_UNKNOWN_ENDPOINT);
    }
 
@@ -7570,7 +7573,7 @@ int cl_commlib_send_message(cl_com_handle_t *handle,
    return_value =
       ocs::comm::HostResolve::cached_by_name(un_resolved_hostname, &unique_hostname, &in_addr, nullptr, nullptr);
    if (return_value != CL_RETVAL_OK) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(return_value));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(return_value));
       DRETURN(return_value);
    }
 
@@ -7846,7 +7849,7 @@ static void *cl_com_trigger_thread(void *t_conf) {
                DPRINTF_LAYER(COMMD_LAYER, "condition wait timeout");
                break;
             default:
-               DPRINTF_LAYER(COMMD_LAYER, ">got error<: %s", cl_get_error_text(ret_val));
+               DPRINTF_LAYER(COMMD_LAYER, ">got error<: %s", ocs::comm::error_text(ret_val));
                do_exit = 1;
          }
       }
@@ -7930,7 +7933,7 @@ static void *cl_com_handle_service_thread(void *t_conf) {
                DPRINTF_LAYER(COMMD_LAYER, "condition wait timeout");
                break;
             default:
-               DPRINTF_LAYER(COMMD_LAYER, ">got error<: %s", cl_get_error_text(ret_val));
+               DPRINTF_LAYER(COMMD_LAYER, ">got error<: %s", ocs::comm::error_text(ret_val));
                do_exit = 1;
          }
       }
@@ -8041,7 +8044,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
             wait_for_events = 0;
             break;
          default:
-            DPRINTF_LAYER(COMMD_LAYER, "got error: %s", cl_get_error_text(ret_val));
+            DPRINTF_LAYER(COMMD_LAYER, "got error: %s", ocs::comm::error_text(ret_val));
             break;
       }
 
@@ -8066,7 +8069,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
                if (connection->data_read_flag == CL_COM_DATA_READY) {
                   return_value = connection->open(handle->open_connection_timeout, nullptr, nullptr);
                   if (return_value != CL_RETVAL_OK && return_value != CL_RETVAL_UNCOMPLETE_WRITE) {
-                     DPRINTF_LAYER(COMMD_LAYER, "could not open connection: %s", cl_get_error_text(return_value));
+                     DPRINTF_LAYER(COMMD_LAYER, "could not open connection: %s", ocs::comm::error_text(return_value));
                      connection->connection_state = CL_CLOSING;
                      connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                   }
@@ -8105,7 +8108,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
                      if (return_value != CL_RETVAL_UNCOMPLETE_READ &&
                          return_value != CL_RETVAL_UNCOMPLETE_WRITE &&
                          return_value != CL_RETVAL_SELECT_ERROR) {
-                        DPRINTF_LAYER(COMMD_LAYER, "connection accept error: %s", cl_get_error_text(return_value));
+                        DPRINTF_LAYER(COMMD_LAYER, "connection accept error: %s", ocs::comm::error_text(return_value));
                         connection->connection_state = CL_CLOSING;
                         connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                      } else if (cl_com_get_ignore_timeouts_flag()) {
@@ -8146,7 +8149,8 @@ static void *cl_com_handle_read_thread(void *t_conf) {
                      if (return_value != CL_RETVAL_UNCOMPLETE_READ &&
                          return_value != CL_RETVAL_UNCOMPLETE_WRITE &&
                          return_value != CL_RETVAL_SELECT_ERROR) {
-                        DPRINTF_LAYER(COMMD_LAYER, "connection establish error: %s", cl_get_error_text(return_value));
+                        DPRINTF_LAYER(COMMD_LAYER, "connection establish error: %s",
+                                      ocs::comm::error_text(return_value));
                         connection->connection_state = CL_CLOSING;
                         connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                      } else if (cl_com_get_ignore_timeouts_flag()) {
@@ -8195,7 +8199,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
                         connection->connection_state = CL_CLOSING;
                         connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                         DPRINTF_LAYER(COMMD_LAYER, "read from connection: setting close flag! Reason: %s",
-                                      cl_get_error_text(return_value));
+                                      ocs::comm::error_text(return_value));
                         std::string error_text;
                         ocs::uti::sprintf_assign(error_text, MSG_CL_COMMLIB_CLOSING_SSL,
                                                  connection->remote->comp_host.c_str(),
@@ -8272,7 +8276,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
             if (append_ret != CL_RETVAL_OK) {
                // not in the list, so nothing else closes the accepted connection (CS-3347)
                DPRINTF_LAYER(COMMD_LAYER, "can't add new client connection into connection list: %s",
-                             cl_get_error_text(append_ret));
+                             ocs::comm::error_text(append_ret));
                ocs::comm::Connection::destroy(&new_con);
             }
             handle->statistic->new_connections = handle->statistic->new_connections + 1;
@@ -8311,7 +8315,7 @@ static void *cl_com_handle_read_thread(void *t_conf) {
                   DPRINTF_LAYER(COMMD_LAYER, "READ THREAD GOT CONDITION WAIT TIMEOUT");
                   break;
                default:
-                  DPRINTF_LAYER(COMMD_LAYER, ">got error<: %s", cl_get_error_text(ret_val));
+                  DPRINTF_LAYER(COMMD_LAYER, ">got error<: %s", ocs::comm::error_text(ret_val));
                   do_exit = 1;
             }
          }
@@ -8447,7 +8451,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
                         if (return_value != CL_RETVAL_OK) {
                            if (return_value != CL_RETVAL_UNCOMPLETE_WRITE) {
                               DPRINTF_LAYER(COMMD_LAYER, "could not open connection: %s",
-                                            cl_get_error_text(return_value));
+                                            ocs::comm::error_text(return_value));
                               connection->connection_state = CL_CLOSING;
                               connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                            } else if (cl_com_get_ignore_timeouts_flag()) {
@@ -8488,7 +8492,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
                                return_value != CL_RETVAL_UNCOMPLETE_WRITE &&
                                return_value != CL_RETVAL_SELECT_ERROR) {
                               DPRINTF_LAYER(COMMD_LAYER, "connection accept error: %s",
-                                            cl_get_error_text(return_value));
+                                            ocs::comm::error_text(return_value));
                               connection->connection_state = CL_CLOSING;
                               connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                            } else if (cl_com_get_ignore_timeouts_flag()) {
@@ -8530,7 +8534,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
                                return_value != CL_RETVAL_UNCOMPLETE_WRITE &&
                                return_value != CL_RETVAL_SELECT_ERROR) {
                               DPRINTF_LAYER(COMMD_LAYER, "connection establish error: %s",
-                                            cl_get_error_text(return_value));
+                                            ocs::comm::error_text(return_value));
                               connection->connection_state = CL_CLOSING;
                               connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                            } else if (cl_com_get_ignore_timeouts_flag()) {
@@ -8576,7 +8580,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
                               connection->connection_state = CL_CLOSING;
                               connection->connection_sub_state = CL_COM_DO_SHUTDOWN;
                               DPRINTF_LAYER(COMMD_LAYER, "write to connection: setting close flag! Reason: %s",
-                                            cl_get_error_text(return_value));
+                                            ocs::comm::error_text(return_value));
                               std::string error_text;
                               ocs::uti::sprintf_assign(error_text, MSG_CL_COMMLIB_CLOSING_SSL,
                                                        connection->remote->comp_host.c_str(),
@@ -8639,7 +8643,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
             break;
          default:
             wait_for_events = 1;
-            DPRINTF_LAYER(COMMD_LAYER, "got error: %s", cl_get_error_text(ret_val));
+            DPRINTF_LAYER(COMMD_LAYER, "got error: %s", ocs::comm::error_text(ret_val));
             break;
       }  /* switch */
       /* look for write_ready external file descriptors and call their callback functions */
@@ -8653,7 +8657,7 @@ static void *cl_com_handle_write_thread(void *t_conf) {
                   DPRINTF_LAYER(COMMD_LAYER, "WRITE THREAD GOT CONDITION WAIT TIMEOUT");
                   break;
                default:
-                  DPRINTF_LAYER(COMMD_LAYER, ">got error<: %s", cl_get_error_text(ret_val));
+                  DPRINTF_LAYER(COMMD_LAYER, ">got error<: %s", ocs::comm::error_text(ret_val));
                   do_exit = 1;
             }
          }

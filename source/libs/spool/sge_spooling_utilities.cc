@@ -385,11 +385,13 @@ bool spool_default_validate_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
             if (cl_ret != CL_RETVAL_OK) {
                if (cl_ret != CL_RETVAL_GETHOSTNAME_ERROR) {
                   answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                                          MSG_SPOOL_CANTRESOLVEHOSTNAME_SS, old_name.c_str(), cl_get_error_text(ret));
+                                          MSG_SPOOL_CANTRESOLVEHOSTNAME_SS, old_name.c_str(),
+                                          ocs::comm::error_text(ret));
                   ret = false;
                } else {
                   answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_WARNING,
-                                          MSG_SPOOL_CANTRESOLVEHOSTNAME_SS, old_name.c_str(), cl_get_error_text(ret));
+                                          MSG_SPOOL_CANTRESOLVEHOSTNAME_SS, old_name.c_str(),
+                                          ocs::comm::error_text(ret));
                }
             } else {
                /* if hostname resolving changed hostname: spool */
@@ -451,13 +453,13 @@ bool spool_default_validate_func(ocs::tom::ListPtr<ocs::tom::AN> *answer_list,
                   answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN,
                                           ANSWER_QUALITY_ERROR,
                                           MSG_SPOOL_CANTRESOLVEHOSTNAME_SS,
-                                          old_name.c_str(), cl_get_error_text(ret));
+                                          old_name.c_str(), ocs::comm::error_text(ret));
                   ret = false;
                } else {
                   answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN,
                                           ANSWER_QUALITY_WARNING,
                                           MSG_SPOOL_CANTRESOLVEHOSTNAME_SS,
-                                          old_name.c_str(), cl_get_error_text(ret));
+                                          old_name.c_str(), ocs::comm::error_text(ret));
                }
             } else {
                /* if hostname resolving changed hostname: spool */

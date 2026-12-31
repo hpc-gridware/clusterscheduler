@@ -401,7 +401,7 @@ ocs_gdi_report_qmaster_failure(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, con
       answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR,
                               MSG_GDI_QMASTER_RESTARTING_SUSS, to_cstr(QMASTER), bootstrap_get_sge_qmaster_port(),
                               mastername != nullptr ? mastername : "<nullptr>",
-                              not_ready_reason.empty() ? cl_get_error_text(CL_RETVAL_SERVICE_NOT_READY)
+                              not_ready_reason.empty() ? ocs::comm::error_text(CL_RETVAL_SERVICE_NOT_READY)
                                                        : not_ready_reason.c_str());
       DRETURN(false);
    }
@@ -420,7 +420,8 @@ ocs_gdi_report_qmaster_failure(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, con
          /* For unusual errors, give more detail */
          answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR,
                                  MSG_GDI_CANT_SEND_MSG_TO_PORT_ON_HOST_SUSS, to_cstr(QMASTER), sge_qmaster_port,
-                                 mastername != nullptr ? mastername : "<nullptr>", cl_get_error_text(commlib_error));
+                                 mastername != nullptr ? mastername : "<nullptr>",
+                                 ocs::comm::error_text(commlib_error));
       }
    } else {
       answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR, SFNMAX, alive_text);
@@ -729,7 +730,7 @@ bool ocs::gdi::Packet::execute_external(ocs::tom::ListPtr<ocs::tom::AN> *answer_
              * (CS-3522). */
             std::string receive_failed;
             ocs::uti::sprintf_assign(receive_failed, MSG_GDI_RECEIVEGDIREQUESTFAILED_US, message_id,
-                                     cl_get_error_text(gdi_error));
+                                     ocs::comm::error_text(gdi_error));
             not_ready = ocs_gdi_report_qmaster_failure(answer_list, receive_failed.c_str(), request_serial, false,
                                                        not_ready_reason);
          }
@@ -745,7 +746,7 @@ bool ocs::gdi::Packet::execute_external(ocs::tom::ListPtr<ocs::tom::AN> *answer_
          answer_list_add_sprintf(answer_list, STATUS_NOQMASTER, ANSWER_QUALITY_ERROR,
                                  MSG_GDI_QMASTER_NOT_READY_SUSUS, to_cstr(QMASTER), bootstrap_get_sge_qmaster_port(),
                                  mastername != nullptr ? mastername : "<nullptr>", waited,
-                                 not_ready_reason.empty() ? cl_get_error_text(CL_RETVAL_SERVICE_NOT_READY)
+                                 not_ready_reason.empty() ? ocs::comm::error_text(CL_RETVAL_SERVICE_NOT_READY)
                                                           : not_ready_reason.c_str());
          break;
       }

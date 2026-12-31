@@ -1630,7 +1630,7 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
    if (ret != CL_RETVAL_OK) {
       err_msg.clear();
       ocs::uti::sprintf_append(err_msg, "can't create tty_to_commlib thread: %s",
-         cl_get_error_text(ret));
+         ocs::comm::error_text(ret));
       ret_val = 4;
       goto cleanup;
    }
@@ -1641,7 +1641,7 @@ int run_ijs_server(COMM_HANDLE *handle, const char *remote_host, int nostdin, in
    if (ret != CL_RETVAL_OK) {
       err_msg.clear();
       ocs::uti::sprintf_append(err_msg, "can't create commlib_to_tty thread: %s",
-         cl_get_error_text(ret));
+         ocs::comm::error_text(ret));
       ret_val = 5;
       goto cleanup;
    }
@@ -1867,7 +1867,7 @@ int stop_ijs_server(COMM_HANDLE **phandle, std::string &err_msg) {
       if (ret != CL_RETVAL_OK) {
          err_msg.clear();
          ocs::uti::sprintf_append(err_msg, "error shutting down the connection: %s",
-            cl_get_error_text(ret));
+            ocs::comm::error_text(ret));
          ret = 2;
       }
       *phandle = nullptr;

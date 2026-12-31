@@ -358,7 +358,7 @@ sge_del_configuration(ocs::gdi::Packet *packet, ocs::gdi::Task *task,
     */
    ret = sge_resolve_hostname(tmp_name, unique_name, EH_name);
    if (ret != CL_RETVAL_OK) {
-      DPRINTF("%s: error %s resolving host %s\n", __func__, cl_get_error_text(ret), tmp_name);
+      DPRINTF("%s: error %s resolving host %s\n", __func__, ocs::comm::error_text(ret), tmp_name);
 
       const auto conf_obj = sge_get_configuration_for_host(tmp_name);
       if (conf_obj) {
@@ -534,7 +534,7 @@ sge_mod_configuration(const ocs::tom::Element<ocs::tom::CONF> aConf, ocs::tom::L
    }
 
    if ((ret = sge_resolve_hostname(tmp_name, unique_name, EH_name)) != CL_RETVAL_OK) {
-      DPRINTF("%s: error %s resolving host %s\n", __func__, cl_get_error_text(ret), tmp_name);
+      DPRINTF("%s: error %s resolving host %s\n", __func__, ocs::comm::error_text(ret), tmp_name);
       ERROR_ANSWER(anAnswer, STATUS_EUNKNOWN, MSG_SGETEXT_CANTRESOLVEHOST_S, tmp_name);
       DRETURN(STATUS_EUNKNOWN);
    }
@@ -1290,7 +1290,7 @@ sge_get_config_version_for_host(const char *aName) {
        */
       ret = sge_resolve_hostname(aName, unique_name, EH_name);
       if (CL_RETVAL_OK != ret) {
-         DPRINTF("%s: error %s resolving host %s\n", __func__, cl_get_error_text(ret), aName);
+         DPRINTF("%s: error %s resolving host %s\n", __func__, ocs::comm::error_text(ret), aName);
       }
       // CS-3214: an over-long name leaves unique_name empty - no configuration has it
       if (unique_name[0] != '\0') {
@@ -1341,7 +1341,7 @@ sge_get_configuration_for_host(const char *aName) {
     */
    const int ret = sge_resolve_hostname(aName, unique_name, EH_name);
    if (CL_RETVAL_OK != ret) {
-      DPRINTF("%s: error %s resolving host %s\n", __func__, cl_get_error_text(ret), aName);
+      DPRINTF("%s: error %s resolving host %s\n", __func__, ocs::comm::error_text(ret), aName);
       sge_strlcpy(unique_name, aName, sizeof(unique_name));
    }
 

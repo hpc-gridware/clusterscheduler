@@ -21,7 +21,7 @@
 # source/libs/comm/lists
 set(LIBRARY_NAME commlists)
 set(LIBRARY_SOURCES
-        cl_errors.cc
+        ocs_Errors.cc
         ocs_ParameterList.cc
         ocs_StringList.cc
         ocs_Thread.cc

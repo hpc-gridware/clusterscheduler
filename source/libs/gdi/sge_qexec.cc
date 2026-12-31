@@ -263,7 +263,7 @@ sge_qexecve(const char *hostname, const char *queuename, const char *cwd,
       petrep.reset();
 
       if (ret != CL_RETVAL_OK) {
-         ocs::uti::sprintf_assign(lasterror, MSG_GDI_SENDTASKTOEXECDFAILED_SS, hostname, cl_get_error_text(ret));
+         ocs::uti::sprintf_assign(lasterror, MSG_GDI_SENDTASKTOEXECDFAILED_SS, hostname, ocs::comm::error_text(ret));
          DRETURN(nullptr);
       }
    }
@@ -372,7 +372,7 @@ static int rcv_from_execd(int options, ocs::gdi::ClientServerBase::ClientServerB
                                                         &tag, &msg, ocs::uti::has_all(options, OPT_SYNCHRON) ? 1 : 0);
 
       if (ret != CL_RETVAL_OK && ret != CL_RETVAL_SYNC_RECEIVE_TIMEOUT) {
-         ocs::uti::sprintf_assign(lasterror, MSG_GDI_MESSAGERECEIVEFAILED_SI, cl_get_error_text(ret), ret);
+         ocs::uti::sprintf_assign(lasterror, MSG_GDI_MESSAGERECEIVEFAILED_SI, ocs::comm::error_text(ret), ret);
          DRETURN(-1);
       }
    } while (ocs::uti::has_all(options, OPT_SYNCHRON) && ret == CL_RETVAL_SYNC_RECEIVE_TIMEOUT);

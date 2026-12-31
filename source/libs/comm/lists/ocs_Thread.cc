@@ -53,7 +53,7 @@
 #include "uti/sge_component.h"
 #include "uti/sge_rmon_macros.h"
 
-#include "comm/lists/cl_errors.h"
+#include "comm/lists/ocs_Errors.h"
 #include "comm/lists/ocs_Thread.h"
 
 /** @def CL_DO_THREAD_DEBUG

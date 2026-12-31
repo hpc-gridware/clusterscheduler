@@ -254,37 +254,37 @@ ocs::gdi::ClientBase::general_communication_error(const cl_application_error_lis
          switch (commlib_error->cl_err_type) {
             case CL_LOG_ERROR: {
                if (!commlib_error->cl_info.empty()) {
-                  ERROR(MSG_GDI_GENERAL_COM_ERROR_SS, cl_get_error_text(commlib_error->cl_error),
+                  ERROR(MSG_GDI_GENERAL_COM_ERROR_SS, ocs::comm::error_text(commlib_error->cl_error),
                         commlib_error->cl_info.c_str());
                } else {
-                  ERROR(MSG_GDI_GENERAL_COM_ERROR_S, cl_get_error_text(commlib_error->cl_error));
+                  ERROR(MSG_GDI_GENERAL_COM_ERROR_S, ocs::comm::error_text(commlib_error->cl_error));
                }
                break;
             }
             case CL_LOG_WARNING: {
                if (!commlib_error->cl_info.empty()) {
-                  WARNING(MSG_GDI_GENERAL_COM_ERROR_SS, cl_get_error_text(commlib_error->cl_error),
+                  WARNING(MSG_GDI_GENERAL_COM_ERROR_SS, ocs::comm::error_text(commlib_error->cl_error),
                           commlib_error->cl_info.c_str());
                } else {
-                  WARNING(MSG_GDI_GENERAL_COM_ERROR_S, cl_get_error_text(commlib_error->cl_error));
+                  WARNING(MSG_GDI_GENERAL_COM_ERROR_S, ocs::comm::error_text(commlib_error->cl_error));
                }
                break;
             }
             case CL_LOG_INFO: {
                if (!commlib_error->cl_info.empty()) {
-                  INFO(MSG_GDI_GENERAL_COM_ERROR_SS, cl_get_error_text(commlib_error->cl_error),
+                  INFO(MSG_GDI_GENERAL_COM_ERROR_SS, ocs::comm::error_text(commlib_error->cl_error),
                        commlib_error->cl_info.c_str());
                } else {
-                  INFO(MSG_GDI_GENERAL_COM_ERROR_S, cl_get_error_text(commlib_error->cl_error));
+                  INFO(MSG_GDI_GENERAL_COM_ERROR_S, ocs::comm::error_text(commlib_error->cl_error));
                }
                break;
             }
             case CL_LOG_DEBUG: {
                if (!commlib_error->cl_info.empty()) {
-                  DEBUG(MSG_GDI_GENERAL_COM_ERROR_SS, cl_get_error_text(commlib_error->cl_error),
+                  DEBUG(MSG_GDI_GENERAL_COM_ERROR_SS, ocs::comm::error_text(commlib_error->cl_error),
                         commlib_error->cl_info.c_str());
                } else {
-                  DEBUG(MSG_GDI_GENERAL_COM_ERROR_S, cl_get_error_text(commlib_error->cl_error));
+                  DEBUG(MSG_GDI_GENERAL_COM_ERROR_S, ocs::comm::error_text(commlib_error->cl_error));
                }
                break;
             }
@@ -446,7 +446,7 @@ int ocs::gdi::ClientBase::prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer
 
       if (cl_ret != CL_RETVAL_OK) {
          answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                                 "cl_com_setup_commlib failed: %s", cl_get_error_text(cl_ret));
+                                 "cl_com_setup_commlib failed: %s", ocs::comm::error_text(cl_ret));
          DRETURN(cl_ret);
       }
    }
@@ -455,7 +455,7 @@ int ocs::gdi::ClientBase::prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer
    cl_ret = cl_com_set_alias_file(bootstrap_get_alias_file());
    if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                              "cl_com_set_alias_file failed: %s", cl_get_error_text(cl_ret));
+                              "cl_com_set_alias_file failed: %s", ocs::comm::error_text(cl_ret));
       DRETURN(cl_ret);
    }
 
@@ -474,7 +474,7 @@ int ocs::gdi::ClientBase::prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer
    cl_ret = ocs::comm::HostResolve::set_method(resolve_method, (char *) default_domain);
    if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                              "HostResolve::set_method failed: %s", cl_get_error_text(cl_ret));
+                              "HostResolve::set_method failed: %s", ocs::comm::error_text(cl_ret));
       DRETURN(cl_ret);
    }
 
@@ -484,7 +484,7 @@ int ocs::gdi::ClientBase::prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer
    if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
                               "cl_commlib_set_address_from_hostname failed: %s",
-                              cl_get_error_text(cl_ret));
+                              ocs::comm::error_text(cl_ret));
       DRETURN(cl_ret);
    }
 
@@ -492,7 +492,7 @@ int ocs::gdi::ClientBase::prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer
                                         Bootstrap::get_trust_client_hostname());
    if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                              "cl_commlib_set_global_param failed: %s", cl_get_error_text(cl_ret));
+                              "cl_commlib_set_global_param failed: %s", ocs::comm::error_text(cl_ret));
       DRETURN(cl_ret);
    }
 
@@ -509,7 +509,7 @@ int ocs::gdi::ClientBase::prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer
       } else if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
          answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
                                  "cl_com_set_host_list_times failed: %s",
-                                 cl_get_error_text(cl_ret));
+                                 ocs::comm::error_text(cl_ret));
          DRETURN(cl_ret);
       }
    }
@@ -521,21 +521,21 @@ int ocs::gdi::ClientBase::prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer
    cl_ret = reresolve_qualified_hostname();
    if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_WARNING,
-                              "reresolve hostname failed: %s", cl_get_error_text(cl_ret));
+                              "reresolve hostname failed: %s", ocs::comm::error_text(cl_ret));
       DRETURN(cl_ret);
    }
 
    cl_ret = cl_com_set_error_func(general_communication_error);
    if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                              "cl_com_set_error_func failed: %s", cl_get_error_text(cl_ret));
+                              "cl_com_set_error_func failed: %s", ocs::comm::error_text(cl_ret));
       DRETURN(cl_ret);
    }
 
    cl_ret = cl_com_set_tag_name_func(ocs::gdi::ClientServerBase::to_string);
    if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
       answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
-                              "cl_com_set_tag_name_func failed: %s", cl_get_error_text(cl_ret));
+                              "cl_com_set_tag_name_func failed: %s", ocs::comm::error_text(cl_ret));
       DRETURN(cl_ret);
    }
 
@@ -624,7 +624,8 @@ int ocs::gdi::ClientBase::prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer
             cl_com_set_wait_for_ccrm_ignored_timeouts(handle, true);
             if (handle == nullptr) {
                if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
-                  ERROR(MSG_GDI_CANT_GET_COM_HANDLE_SSUUS, qualified_hostname, component_get_component_name(), static_cast<uint32_t>(my_component_id), sge_execd_port, cl_get_error_text(cl_ret));
+                  ERROR(MSG_GDI_CANT_GET_COM_HANDLE_SSUUS, qualified_hostname, component_get_component_name(),
+                        static_cast<uint32_t>(my_component_id), sge_execd_port, ocs::comm::error_text(cl_ret));
                }
             }
             break;
@@ -655,7 +656,8 @@ int ocs::gdi::ClientBase::prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer
                                           0); /* select timeout is set to 1 second 0 usec */
             if (handle == nullptr) {
                if (cl_ret != CL_RETVAL_OK && cl_ret != gdi_data_get_last_commlib_error()) {
-                  ERROR(MSG_GDI_CANT_GET_COM_HANDLE_SSUUS, qualified_hostname, component_get_component_name(), static_cast<uint32_t>(my_component_id), sge_qmaster_port, cl_get_error_text(cl_ret));
+                  ERROR(MSG_GDI_CANT_GET_COM_HANDLE_SSUUS, qualified_hostname, component_get_component_name(),
+                        static_cast<uint32_t>(my_component_id), sge_qmaster_port, ocs::comm::error_text(cl_ret));
                }
             } else {
                char act_resolved_qmaster_name[CL_MAXHOSTNAMELEN];
@@ -679,7 +681,7 @@ int ocs::gdi::ClientBase::prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer
 
                      cl_ret = cl_com_set_error_func(general_communication_error);
                      if (cl_ret != CL_RETVAL_OK) {
-                        ERROR(SFNMAX, cl_get_error_text(cl_ret));
+                        ERROR(SFNMAX, ocs::comm::error_text(cl_ret));
                      }
 
                      // sge_shadowd takes over a qmaster that still answers only if its startup stood still; the
@@ -724,7 +726,7 @@ int ocs::gdi::ClientBase::prepare_enroll(ocs::tom::ListPtr<ocs::tom::AN> *answer
                answer_list_add_sprintf(answer_list, STATUS_EUNKNOWN, ANSWER_QUALITY_ERROR,
                                        MSG_GDI_CANT_CONNECT_HANDLE_SSUUS, component_get_qualified_hostname(),
                                        component_get_component_name(), static_cast<uint32_t>(my_component_id),
-                                       sge_qmaster_port, cl_get_error_text(cl_ret));
+                                       sge_qmaster_port, ocs::comm::error_text(cl_ret));
             } else {
                // sge_qmaster deletes the messages of a closed connection which its listener has received but not
                // yet taken, e.g. the exit message of an event client. It answers the connection close message only

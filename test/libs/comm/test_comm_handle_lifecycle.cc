@@ -160,7 +160,7 @@ namespace {
                                                      "server", SERVER_ID, 0, 10000);
       int port = 0;
       if (server == nullptr || cl_com_get_service_port(server, &port) != CL_RETVAL_OK || port <= 0) {
-         printf("   no server handle: %s\n", cl_get_error_text(error));
+         printf("   no server handle: %s\n", ocs::comm::error_text(error));
          if (server != nullptr) {
             cl_commlib_shutdown_handle(server, false);
          }
@@ -173,7 +173,7 @@ namespace {
       cl_com_handle_t *client = cl_com_create_handle(&error, framework, CL_CM_CT_MESSAGE, false, port,
                                                      CL_TCP_DEFAULT, "client", 1, 0, 10000);
       if (client == nullptr) {
-         printf("   no client handle: %s\n", cl_get_error_text(error));
+         printf("   no client handle: %s\n", ocs::comm::error_text(error));
          cl_commlib_shutdown_handle(server, false);
          return false;
       }
@@ -194,7 +194,7 @@ namespace {
       const bool gone = cl_com_get_handle("server", SERVER_ID) == nullptr && cl_com_get_handle("client", 1) == nullptr;
       if (!found || !exchanged || !gone || !clean || client_down != CL_RETVAL_OK || server_down != CL_RETVAL_OK) {
          printf("   found %d, exchanged %d, gone %d, clean %d, client shutdown %s, server shutdown %s\n", found,
-                exchanged, gone, clean, cl_get_error_text(client_down), cl_get_error_text(server_down));
+                exchanged, gone, clean, ocs::comm::error_text(client_down), ocs::comm::error_text(server_down));
          return false;
       }
       return true;
@@ -541,7 +541,7 @@ namespace {
             threads_after = ocs_test_thread_count();
          }
          printf("   start of the %s thread fails: %s, %d threads before, %d after\n", suffix + 1,
-                cl_get_error_text(error), threads_before, threads_after);
+                ocs::comm::error_text(error), threads_before, threads_after);
          const std::string label = std::string("a failing start of the ") + (suffix + 1) +
                                    " thread refuses the handle with CL_RETVAL_THREAD_CREATE_ERROR, lists nothing and "
                                    "leaves no handle thread running";

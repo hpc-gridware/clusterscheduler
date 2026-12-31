@@ -283,9 +283,9 @@ static void qping_general_communication_error(const cl_application_error_list_el
    if (commlib_error != nullptr) {
       if (!commlib_error->cl_already_logged) {
          if (!commlib_error->cl_info.empty()) {
-            fprintf(stderr,"%s: %s\n", cl_get_error_text(commlib_error->cl_error), commlib_error->cl_info.c_str());
+            fprintf(stderr,"%s: %s\n", ocs::comm::error_text(commlib_error->cl_error), commlib_error->cl_info.c_str());
          } else {
-            fprintf(stderr,"error: %s\n", cl_get_error_text(commlib_error->cl_error));
+            fprintf(stderr,"error: %s\n", ocs::comm::error_text(commlib_error->cl_error));
          }
          if (commlib_error->cl_error == CL_RETVAL_ACCESS_DENIED) {
             do_shutdown = 1;
@@ -1214,13 +1214,13 @@ int main(int argc, char *argv[]) {
 
    retval = cl_com_setup_commlib(CL_RW_THREAD);
    if (retval != CL_RETVAL_OK) {
-      fprintf(stderr,"%s\n",cl_get_error_text(retval));
+      fprintf(stderr,"%s\n",ocs::comm::error_text(retval));
       exit(1);
    }
 
    retval = cl_com_set_error_func(qping_general_communication_error);
    if (retval != CL_RETVAL_OK) {
-      fprintf(stderr,"%s\n",cl_get_error_text(retval));
+      fprintf(stderr,"%s\n",ocs::comm::error_text(retval));
    }
 
 
@@ -1229,7 +1229,7 @@ int main(int argc, char *argv[]) {
       const std::string alias_path = sge_get_alias_path();
       retval = cl_com_set_alias_file(alias_path.c_str());
       if (retval != CL_RETVAL_OK) {
-         fprintf(stderr,"%s\n",cl_get_error_text(retval));
+         fprintf(stderr,"%s\n",ocs::comm::error_text(retval));
       }
    }
 
@@ -1284,7 +1284,7 @@ int main(int argc, char *argv[]) {
          cl_ret = cl_com_specify_ssl_configuration(sec_ssl_setup_config.get());
          sec_ssl_setup_config.reset();
          if (cl_ret != CL_RETVAL_OK) {
-            fprintf(stderr,"cannot set ssl configuration: %s\n", cl_get_error_text(cl_ret));
+            fprintf(stderr,"cannot set ssl configuration: %s\n", ocs::comm::error_text(cl_ret));
             exit(EXIT_FAILURE);
          }
 #else
@@ -1300,14 +1300,14 @@ int main(int argc, char *argv[]) {
 
    retval = cl_com_set_error_func(qping_general_communication_error);
    if (retval != CL_RETVAL_OK) {
-      fprintf(stderr,"%s\n",cl_get_error_text(retval));
+      fprintf(stderr,"%s\n",ocs::comm::error_text(retval));
    }
 
 
    handle=cl_com_create_handle(&commlib_error, communication_framework, connection_type, false, comp_port, connect_type, client_name, 0, 1,0 );
 
    if (handle == nullptr) {
-      fprintf(stderr, "could not create communication handle: %s\n", cl_get_error_text(commlib_error));
+      fprintf(stderr, "could not create communication handle: %s\n", ocs::comm::error_text(commlib_error));
       cl_com_cleanup_commlib();
       exit(1);
    }
@@ -1324,7 +1324,7 @@ int main(int argc, char *argv[]) {
          if (retval != CL_RETVAL_OK) {
             printf("endpoint %s/%s/%d at port %d: %s\n",
                    resolved_comp_host, comp_name, comp_id, comp_port,
-                   cl_get_error_text(retval) );  
+                   ocs::comm::error_text(retval) );  
             exit_value = 1;
          } else {
             if (status != nullptr) {
@@ -1381,7 +1381,7 @@ int main(int argc, char *argv[]) {
                 char command_buffer[256];
                 printf("open connection to \"%s/%s/%d\" ... " ,resolved_comp_host , comp_name, comp_id);
                 retval = cl_commlib_open_connection(handle, resolved_comp_host , comp_name, comp_id);
-                printf("%s\n", cl_get_error_text(retval));
+                printf("%s\n", ocs::comm::error_text(retval));
                 if (retval == CL_RETVAL_CREATE_RESERVED_PORT_SOCKET) {
                    printf("please start qping as root\n");
                    break;       
@@ -1484,7 +1484,7 @@ int main(int argc, char *argv[]) {
    }
    retval = cl_commlib_shutdown_handle(handle,false);
    if (retval != CL_RETVAL_OK) {
-      fprintf(stderr,"%s\n",cl_get_error_text(retval));
+      fprintf(stderr,"%s\n",ocs::comm::error_text(retval));
       resolved_comp_host_name = std::string{};
       resolved_comp_host = nullptr;
       cl_com_cleanup_commlib();
@@ -1493,7 +1493,7 @@ int main(int argc, char *argv[]) {
 
    retval = cl_com_cleanup_commlib();
    if (retval != CL_RETVAL_OK) {
-      fprintf(stderr,"%s\n",cl_get_error_text(retval));
+      fprintf(stderr,"%s\n",ocs::comm::error_text(retval));
       resolved_comp_host_name = std::string{};
       resolved_comp_host = nullptr;
       exit(1);

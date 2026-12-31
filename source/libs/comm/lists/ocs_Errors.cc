@@ -42,7 +42,7 @@
 
 #include <cinttypes>
 
-#include "comm/lists/cl_errors.h"
+#include "comm/lists/ocs_Errors.h"
 #include "comm/lists/msg_commlistslib.h"
 
 /** @brief The message text belonging to a commlib code
@@ -53,7 +53,7 @@
  *         see the warnings on #CL_RETVAL_DUP_SOCKET_FD_ERROR and
  *         #CL_RETVAL_SSL_CANT_GET_LIB_PATH
  */
-const char *cl_get_error_text(int error_id) {
+const char *ocs::comm::error_text(int error_id) {
    switch (error_id) {
       case CL_RETVAL_OK                        : {
          return MSG_CL_RETVAL_OK;

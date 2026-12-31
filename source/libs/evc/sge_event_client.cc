@@ -2415,7 +2415,7 @@ ec2_get(sge_evc_class_t *thiz, ocs::tom::ListData **event_list, bool exit_on_qma
                case CL_RETVAL_SYNC_RECEIVE_TIMEOUT:
                   break;
                default:
-                  DPRINTF("COMMUNICATION ERROR: %s\n", cl_get_error_text(commlib_error));
+                  DPRINTF("COMMUNICATION ERROR: %s\n", ocs::comm::error_text(commlib_error));
                   ret = false;
                   break;
             }
@@ -2603,10 +2603,10 @@ get_event_list(sge_evc_class_t *thiz, const int sync, int *commlib_error) {
                                                                    nullptr)) != CL_RETVAL_OK) {
       if (help == CL_RETVAL_NO_MESSAGE || help == CL_RETVAL_SYNC_RECEIVE_TIMEOUT) {
          DEBUG("commlib returns after %fs: %s\n", sge_gmt64_to_gmt32_double(sge_get_gmt64() - now),
-               cl_get_error_text(help));
+               ocs::comm::error_text(help));
       } else {
          WARNING("commlib returns after %fs: %s\n", sge_gmt64_to_gmt32_double(sge_get_gmt64() - now),
-                 cl_get_error_text(help));
+                 ocs::comm::error_text(help));
       }
    } else {
       // CS-3710: in Munge mode require the event package to carry the qmaster's own sender identity,

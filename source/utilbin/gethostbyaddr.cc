@@ -76,9 +76,10 @@ static void gethostbyaddr_communication_error(const cl_application_error_list_el
       switch (commlib_error->cl_err_type) {
          case CL_LOG_ERROR: {
             if (!commlib_error->cl_info.empty()) {
-               fprintf(stderr, "%s: %s\n", cl_get_error_text(commlib_error->cl_error), commlib_error->cl_info.c_str());
+               fprintf(stderr, "%s: %s\n", ocs::comm::error_text(commlib_error->cl_error),
+                       commlib_error->cl_info.c_str());
             } else {
-               fprintf(stderr, "%s\n", cl_get_error_text(commlib_error->cl_error));
+               fprintf(stderr, "%s\n", ocs::comm::error_text(commlib_error->cl_error));
             }
             error_reported = 1;
             break;
@@ -151,7 +152,7 @@ int main(int argc, char *argv[]) {
 
    retval = cl_com_setup_commlib(CL_NO_THREAD);
    if (retval != CL_RETVAL_OK) {
-      fprintf(stderr, "%s\n", cl_get_error_text(retval));
+      fprintf(stderr, "%s\n", ocs::comm::error_text(retval));
       exit(1);
    }
 
@@ -163,7 +164,7 @@ int main(int argc, char *argv[]) {
 
    retval = cl_com_set_error_func(gethostbyaddr_communication_error);
    if (retval != CL_RETVAL_OK) {
-      fprintf(stderr, "%s\n", cl_get_error_text(retval));
+      fprintf(stderr, "%s\n", ocs::comm::error_text(retval));
       exit(1);
    }
 
@@ -179,7 +180,7 @@ int main(int argc, char *argv[]) {
          const char *err_text = h_err_text != nullptr ? h_err_text : ocs_strerror(system_error);
          fprintf(stderr, "error resolving ip " SFQ ": %s (%s)\n",
                  ip_string != nullptr ? ip_string : "nullptr",
-                 cl_get_error_text(retval), err_text);
+                 ocs::comm::error_text(retval), err_text);
       }
       exit(1);
    }
@@ -233,7 +234,7 @@ int main(int argc, char *argv[]) {
    resolved_name = std::string{};
    retval = cl_com_cleanup_commlib();
    if (retval != CL_RETVAL_OK) {
-      fprintf(stderr, "%s\n", cl_get_error_text(retval));
+      fprintf(stderr, "%s\n", ocs::comm::error_text(retval));
       exit(1);
    }
    return 0;

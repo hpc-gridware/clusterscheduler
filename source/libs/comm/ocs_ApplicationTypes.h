@@ -61,7 +61,7 @@ typedef enum cl_log_type {
  * connection that fails once a second from filling the log.
  */
 struct cl_application_error_list_elem_t {
-   int cl_error{0};                   ///< The commlib code, resolve with #cl_get_error_text
+   int cl_error{0};                   ///< The commlib code, resolve with #ocs::comm::error_text
    std::string cl_info;               ///< Additional error information
    struct timeval cl_log_time{};      ///< When the message was added
    /// Set when this error was already logged within the last `CL_DEFINE_MESSAGE_DUP_LOG_TIMEOUT` seconds

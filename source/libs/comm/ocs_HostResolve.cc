@@ -114,7 +114,7 @@ cl_com_hostent_t ocs::comm::HostResolve::hostent_value(const struct hostent &he)
 int ocs::comm::HostResolve::free_hostspec(cl_com_host_spec_t **hostspec) {
 
    if (hostspec == nullptr || *hostspec == nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_PARAMS));
       return CL_RETVAL_PARAMS;
    }
 
@@ -167,7 +167,7 @@ int ocs::comm::HostResolve::gethostname(std::string *unique_hostname, struct in_
       if (system_error_value != nullptr) {
          *system_error_value = errno;
       }
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_LOCAL_HOSTNAME_ERROR));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_LOCAL_HOSTNAME_ERROR));
       DRETURN(CL_RETVAL_LOCAL_HOSTNAME_ERROR);
    }
    // POSIX leaves a cut name unterminated
@@ -189,7 +189,7 @@ static int cl_com_gethostbyname(const char *hostname_unresolved, std::optional<c
                                 int *system_error) {
    hostent.reset();
    if (hostname_unresolved == nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_PARAMS));
       return CL_RETVAL_PARAMS;    /* we don't accept nullptr pointers */
    }
 
@@ -210,7 +210,7 @@ static int cl_com_gethostbyname(const char *hostname_unresolved, std::optional<c
 
    struct hostent *he = sge_gethostbyname(hostname, system_error);
    if (he == nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_UNKNOWN_HOST_ERROR));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_UNKNOWN_HOST_ERROR));
       return CL_RETVAL_UNKNOWN_HOST_ERROR;
    }
    hostent = ocs::comm::HostResolve::hostent_value(*he);
@@ -237,13 +237,13 @@ static int cl_com_gethostbyaddr(const struct in_addr *addr, std::optional<cl_com
                                 int *system_error_retval) {
    hostent.reset();
    if (addr == nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_PARAMS));
       return CL_RETVAL_PARAMS;    /* we don't accept nullptr pointers */
    }
 
    struct hostent *he = sge_gethostbyaddr(addr, system_error_retval);
    if (he == nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_UNKNOWN_HOST_ERROR));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_UNKNOWN_HOST_ERROR));
       return CL_RETVAL_UNKNOWN_HOST_ERROR;
    }
    hostent = ocs::comm::HostResolve::hostent_value(*he);
@@ -760,7 +760,7 @@ int ocs::comm::HostResolve::cached_by_name(const char *unresolved_host, std::str
       unique_hostname->clear();
    }
    if (unresolved_host == nullptr || unique_hostname == nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_PARAMS));
       DRETURN(CL_RETVAL_PARAMS);
    }
 
@@ -1204,7 +1204,7 @@ static int cl_com_cached_gethostbyaddr_resolve(struct in_addr *addr, std::string
       unique_hostname->clear();
    }
    if (addr == nullptr || unique_hostname == nullptr) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_PARAMS));
       return CL_RETVAL_PARAMS;
    }
 
@@ -1365,7 +1365,7 @@ int ocs::comm::HostResolve::cached_by_addr(struct in_addr *addr, std::string *un
       if (unique_hostname != nullptr) {
          unique_hostname->clear();
       }
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_PARAMS));
       DRETURN(CL_RETVAL_PARAMS);
    }
    const int ret = cl_com_cached_gethostbyaddr_resolve(addr, unique_hostname, he_copy, system_error_val);
@@ -1409,7 +1409,7 @@ int ocs::comm::HostResolve::cached_by_addr(struct in_addr *addr, std::string *un
  */
 int ocs::comm::HostResolve::print_host_info(const cl_com_hostent_t *hostent_p) {
    if (hostent_p == nullptr || hostent_p->addresses.empty()) {
-      DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
+      DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_PARAMS));
       return CL_RETVAL_PARAMS;
    }
 

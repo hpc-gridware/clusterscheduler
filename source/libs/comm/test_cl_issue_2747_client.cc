@@ -178,7 +178,7 @@ extern int main(int argc, char **argv) {
       if (ret_val != CL_RETVAL_OK) {
          exit_state = 1;
       }
-      printf("cl_commlib_send_message (nr: %d): %s\n", i, cl_get_error_text(ret_val));
+      printf("cl_commlib_send_message (nr: %d): %s\n", i, ocs::comm::error_text(ret_val));
    }
 
    printf("receiving one message from server ...\n");
@@ -187,11 +187,11 @@ extern int main(int argc, char **argv) {
    if (message != nullptr) {
       printf("received message from \"%s/%s/%ld\" (%s)\n", sender->comp_host.c_str(), sender->comp_name.c_str(),
              sender->comp_id,
-             cl_get_error_text(ret_val));
+             ocs::comm::error_text(ret_val));
       cl_com_free_message(&message);
       cl_com_free_endpoint(&sender);
    } else {
-      printf("cl_commlib_receive_message: %s\n", cl_get_error_text(ret_val));
+      printf("cl_commlib_receive_message: %s\n", ocs::comm::error_text(ret_val));
       exit_state = 2;
    }
 
@@ -209,7 +209,7 @@ extern int main(int argc, char **argv) {
       if (ret_val != CL_RETVAL_OK) {
          exit_state = 1;
       }
-      printf("cl_commlib_send_message (nr: %d): %s\n", i, cl_get_error_text(ret_val));
+      printf("cl_commlib_send_message (nr: %d): %s\n", i, ocs::comm::error_text(ret_val));
    }
 
    printf("commlib cleanup ...\n");

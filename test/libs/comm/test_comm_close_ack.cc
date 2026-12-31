@@ -112,7 +112,7 @@ namespace {
                                               to->local->comp_id, ack_type, std::move(payload), nullptr, 0, TEST_TAG,
                                               false);
       if (ret != CL_RETVAL_OK) {
-         printf("   send returned %s\n", cl_get_error_text(ret));
+         printf("   send returned %s\n", ocs::comm::error_text(ret));
       }
       return ret == CL_RETVAL_OK;
    }
@@ -239,7 +239,7 @@ test_waiter_keeps_acknowledge() {
       if (send_result == CL_RETVAL_OK) {
          ++acknowledged;
       } else {
-         printf("   round %d: the synchronous send returned %s\n", round, cl_get_error_text(send_result));
+         printf("   round %d: the synchronous send returned %s\n", round, ocs::comm::error_text(send_result));
       }
       ocs_test_wait_no_connection(CLOSE_TIMEOUT + WAIT_SECONDS);
    }
@@ -269,14 +269,14 @@ int main(int argc, char *argv[]) {
                                  0, 100000);
    int port = 0;
    if (server == nullptr || cl_com_get_service_port(server, &port) != CL_RETVAL_OK || port <= 0) {
-      printf("no server handle: %s\n", cl_get_error_text(error));
+      printf("no server handle: %s\n", ocs::comm::error_text(error));
       cl_com_cleanup_commlib();
       return 1;
    }
    client = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, false, port, CL_TCP_DEFAULT, "client",
                                  CLIENT_ID, 0, 100000);
    if (client == nullptr) {
-      printf("no client handle: %s\n", cl_get_error_text(error));
+      printf("no client handle: %s\n", ocs::comm::error_text(error));
       cl_commlib_shutdown_handle(server, false);
       cl_com_cleanup_commlib();
       return 1;

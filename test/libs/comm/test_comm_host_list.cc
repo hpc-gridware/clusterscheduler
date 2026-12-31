@@ -361,7 +361,7 @@ test_resolve_race() {
    const cl_com_host_spec_t *first = list->entries(lock).empty() ? nullptr : list->entries(lock).front().get();
    lock.unlock();
    printf("   first resolution: %s (%s), second resolution: %s (%s), entries for %s: %d\n",
-          cl_get_error_text(ret), !name.empty() ? name.c_str() : "no name", cl_get_error_text(race_result),
+          ocs::comm::error_text(ret), !name.empty() ? name.c_str() : "no name", ocs::comm::error_text(race_result),
           race_done_in_time ? "while the first one waited" : "after the first one", RACE_HOST, count);
 
    CHECK(31, "HCACHE: the second resolution ran while the first one was resolving the name",
@@ -420,7 +420,7 @@ test_refresh_keeps_added() {
    const int ret = ocs::comm::HostResolve::refresh(cl_com_get_host_list().get());
    refresh_armable = false;
 
-   printf("   refresh: %s, entries: %d\n", cl_get_error_text(ret), count_entries());
+   printf("   refresh: %s, entries: %d\n", ocs::comm::error_text(ret), count_entries());
    CHECK(42, "HCACHE: an entry was added while the refresh resolved its copy", refresh_added);
    CHECK(43, "HCACHE: the refresh succeeds and resolved the due entry again",
          ret == CL_RETVAL_OK && resolve_time(RACE_HOST) >= before);
@@ -465,7 +465,7 @@ test_addr_mismatch_returns_nothing() {
    std::string name;
    struct hostent *he = nullptr;
    const int ret = ocs::comm::HostResolve::cached_by_addr(&addr, &name, &he, nullptr);
-   printf("   HostResolve::cached_by_addr() returned %s\n", cl_get_error_text(ret));
+   printf("   HostResolve::cached_by_addr() returned %s\n", ocs::comm::error_text(ret));
    CHECK(52, "HCACHE: resolving the address fails", ret == CL_RETVAL_GETHOSTADDR_ERROR);
    CHECK(53, "HCACHE: no name and no resolver result is returned with the error", name.empty() && he == nullptr);
 

@@ -391,7 +391,7 @@ namespace ocs::comm {
          *only_one_read = data_read;
 
          if (retval != CL_RETVAL_OK) {
-            DPRINTF_LAYER(COMMT_LAYER, "uncomplete read: %s", cl_get_error_text(retval));
+            DPRINTF_LAYER(COMMT_LAYER, "uncomplete read: %s", ocs::comm::error_text(retval));
             return retval;
          }
       }
@@ -476,7 +476,7 @@ namespace ocs::comm {
       }
 
       if (connect_to_port <= 0) {
-         DPRINTF_LAYER(COMMT_LAYER, "%s", cl_get_error_text(CL_RETVAL_NO_PORT_ERROR));
+         DPRINTF_LAYER(COMMT_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_NO_PORT_ERROR));
          return CL_RETVAL_NO_PORT_ERROR;
       }
 
@@ -838,7 +838,7 @@ namespace ocs::comm {
 #endif
 
       if (server_port < 0) {
-         DPRINTF_LAYER(COMMT_LAYER, "%s", cl_get_error_text(CL_RETVAL_NO_PORT_ERROR));
+         DPRINTF_LAYER(COMMT_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_NO_PORT_ERROR));
          return CL_RETVAL_NO_PORT_ERROR;
       }
 

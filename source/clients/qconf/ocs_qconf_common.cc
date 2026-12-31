@@ -504,7 +504,7 @@ qconf_names_conf_hosts(const qconf_op &op, std::vector<std::string> &names, bool
       host_ep->set<EH_name>(ocs::tom::Host(cp));
       const int ret = ocs_resolve_host<EH_name>(*host_ep);
       if (ret != CL_RETVAL_OK) {
-         qconf_answer(alpp, ANSWER_QUALITY_ERROR, MSG_SGETEXT_CANTRESOLVEHOST_SS, cp, cl_get_error_text(ret));
+         qconf_answer(alpp, ANSWER_QUALITY_ERROR, MSG_SGETEXT_CANTRESOLVEHOST_SS, cp, ocs::comm::error_text(ret));
          if (!keep_unresolved) {
             failed = true;
             continue;

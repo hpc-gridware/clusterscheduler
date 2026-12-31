@@ -91,7 +91,7 @@ static ocs::tom::ElementPtr<ocs::tom::CONF> sge_get_configuration_for_host(const
     */
    int ret = sge_resolve_hostname(aName, unique_name, EH_name);
    if (CL_RETVAL_OK != ret) {
-      DPRINTF("%s: error %s resolving host %s\n", __func__, cl_get_error_text(ret), aName);
+      DPRINTF("%s: error %s resolving host %s\n", __func__, ocs::comm::error_text(ret), aName);
       if (unique_name[0] == '\0') {
          // over-long: sge_resolve_hostname() left it empty, no configuration has such a name
          DRETURN(nullptr);

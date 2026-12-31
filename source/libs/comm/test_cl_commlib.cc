@@ -288,7 +288,7 @@ extern int main(int argc, char **argv) {
       // TODO: check the behaviour for an unknown host and for a host which is down
 
       ret_val = cl_commlib_receive_message(handle, nullptr, nullptr, 0, false, 0, &message, &sender);
-      DPRINTF_LAYER(COMMD_LAYER, "cl_commlib_receive_message() returned %s", cl_get_error_text(ret_val));
+      DPRINTF_LAYER(COMMD_LAYER, "cl_commlib_receive_message() returned %s", ocs::comm::error_text(ret_val));
 
       if (message != nullptr) {
          DPRINTF_LAYER(COMMD_LAYER, "received message from %s", sender->comp_host.c_str());
@@ -314,7 +314,7 @@ extern int main(int argc, char **argv) {
                                               false);
             if (ret_val != CL_RETVAL_OK) {
                DPRINTF_LAYER(COMMD_LAYER, "sent message response for message id %d", (int) message->message_id);
-               DPRINTF_LAYER(COMMD_LAYER, "cl_commlib_send_message() returned: %s", cl_get_error_text(ret_val));
+               DPRINTF_LAYER(COMMD_LAYER, "cl_commlib_send_message() returned: %s", ocs::comm::error_text(ret_val));
             } else {
                DPRINTF_LAYER(COMMD_LAYER, "sent message response for message id %d", (int) message->message_id);
             }

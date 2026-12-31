@@ -123,7 +123,7 @@ int main(int argc, char *argv[]) {
      
   retval = cl_com_setup_commlib(CL_NO_THREAD);
   if (retval != CL_RETVAL_OK) {
-     fprintf(stderr,"%s\n", cl_get_error_text(retval));
+     fprintf(stderr,"%s\n", ocs::comm::error_text(retval));
      exit(1);
   }
 
@@ -142,7 +142,7 @@ int main(int argc, char *argv[]) {
      if (unresolved_name == nullptr) {
         unresolved_name = "nullptr";
      }
-     fprintf(stderr,"error resolving host " SFQ ": %s (%s)\n",unresolved_name,cl_get_error_text(retval),err_text );
+     fprintf(stderr,"error resolving host " SFQ ": %s (%s)\n",unresolved_name,ocs::comm::error_text(retval),err_text );
      cl_com_cleanup_commlib();
      exit(1);
   }
@@ -189,7 +189,7 @@ int main(int argc, char *argv[]) {
 
   retval = cl_com_cleanup_commlib();
   if (retval != CL_RETVAL_OK) {
-     fprintf(stderr,"%s\n",cl_get_error_text(retval));
+     fprintf(stderr,"%s\n",ocs::comm::error_text(retval));
      exit(1);
   }
   return 0;  

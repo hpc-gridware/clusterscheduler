@@ -53,7 +53,7 @@
 #include <unistd.h>
 #include <utility>
 
-#include "comm/lists/cl_errors.h"
+#include "comm/lists/ocs_Errors.h"
 #include "comm/ocs_ApplicationTypes.h"
 #include "comm/lists/ocs_Thread.h"
 #include "comm/lists/ocs_ThreadList.h"
@@ -433,7 +433,7 @@ void *my_event_thread(void *t_conf) {
                DPRINTF_LAYER(COMMD_LAYER, "condition wait timeout");
                break;
             default:
-               DPRINTF_LAYER(COMMD_LAYER, ">got error<: %s", cl_get_error_text(ret_val));
+               DPRINTF_LAYER(COMMD_LAYER, ">got error<: %s", ocs::comm::error_text(ret_val));
                do_exit = 1;
          }
       }

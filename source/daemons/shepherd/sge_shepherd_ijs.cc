@@ -337,7 +337,7 @@ wait_for_send_queue_drained(std::string &err_msg) {
          err_msg.clear();
          ocs::uti::sprintf_append(err_msg,
                                   "wait_for_send_queue_drained(): cl_commlib_trigger() failed: %s - after %d retries",
-                                  cl_get_error_text(trigger_ret), retries);
+                                  ocs::comm::error_text(trigger_ret), retries);
          return trigger_ret;
       }
       retries++;

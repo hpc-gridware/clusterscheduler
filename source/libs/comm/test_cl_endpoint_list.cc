@@ -114,12 +114,12 @@ main(int argc, char **argv) {
       ocs_comm_enable_debug_messages();
    }
    retval = cl_com_setup_commlib(CL_NO_THREAD);
-   printf("%s\n\n", cl_get_error_text(retval));
+   printf("%s\n\n", ocs::comm::error_text(retval));
 
 
    printf("setup endpoint list ...\n");
    endpoint_list = new ocs::comm::EndpointList(5, 2);
-   printf("%s\n\n", cl_get_error_text(CL_RETVAL_OK));
+   printf("%s\n\n", ocs::comm::error_text(CL_RETVAL_OK));
 
 
    while (argv[arg] != nullptr) {
@@ -128,9 +128,9 @@ main(int argc, char **argv) {
       printf("append \"%s\" (static):\n", argv[arg]);
       new_ep = cl_com_create_endpoint(argv[arg], "name", 1, &in_addr);
       endpoint_list->define(*new_ep, 1024 + arg, CL_CM_AC_DISABLED, true, time(nullptr));
-      printf("%s\n\n", cl_get_error_text(CL_RETVAL_OK));
+      printf("%s\n\n", ocs::comm::error_text(CL_RETVAL_OK));
       endpoint_list->define(*new_ep, 1024 + arg, CL_CM_AC_DISABLED, true, time(nullptr));
-      printf("%s\n\n", cl_get_error_text(CL_RETVAL_OK));
+      printf("%s\n\n", ocs::comm::error_text(CL_RETVAL_OK));
 
       cl_com_free_endpoint(&new_ep);
 
@@ -138,7 +138,7 @@ main(int argc, char **argv) {
       printf("append \"%s\" (non static):\n", argv[arg]);
       new_ep = cl_com_create_endpoint(argv[arg], "name", 2, &in_addr);
       endpoint_list->define(*new_ep, 1024 + arg, CL_CM_AC_DISABLED, false, time(nullptr));
-      printf("%s\n\n", cl_get_error_text(CL_RETVAL_OK));
+      printf("%s\n\n", ocs::comm::error_text(CL_RETVAL_OK));
       cl_com_free_endpoint(&new_ep);
 
       arg++;
@@ -174,14 +174,14 @@ main(int argc, char **argv) {
          printf("touch endpoint %s/%s/%ld:\n", last_endpoint->comp_host.c_str(), last_endpoint->comp_name.c_str(),
                 last_endpoint->comp_id);
          endpoint_list->define(*last_endpoint, 1024 + arg, CL_CM_AC_DISABLED, false, time(nullptr));
-         printf("%s\n\n", cl_get_error_text(CL_RETVAL_OK));
+         printf("%s\n\n", ocs::comm::error_text(CL_RETVAL_OK));
       }
 
       printf("try to get port for endpoint %s/%s/%ld:\n", last_endpoint->comp_host.c_str(),
              last_endpoint->comp_name.c_str(),
              last_endpoint->comp_id);
       retval = get_service_port(*endpoint_list, *last_endpoint, &service_port);
-      printf("%s\n", cl_get_error_text(retval));
+      printf("%s\n", ocs::comm::error_text(retval));
       printf("-> port is %d\n\n", service_port);
 
       cl_com_endpoint_list_refresh(endpoint_list);
@@ -195,7 +195,7 @@ main(int argc, char **argv) {
       printf("error this endpoint should not be in list\n");
       exit(1);
    } else {
-      printf("%s (hint: last action must have produced an error)\n\n", cl_get_error_text(retval));
+      printf("%s (hint: last action must have produced an error)\n\n", ocs::comm::error_text(retval));
    }
 
    printf("try to get port for endpoint %s/%s/%ld:\n", last_endpoint->comp_host.c_str(),
@@ -206,7 +206,7 @@ main(int argc, char **argv) {
       printf("error this endpoint should not be in list\n");
       exit(1);
    } else {
-      printf("%s (hint: last action must have produced an error)\n\n", cl_get_error_text(retval));
+      printf("%s (hint: last action must have produced an error)\n\n", ocs::comm::error_text(retval));
    }
 
 
@@ -220,7 +220,7 @@ main(int argc, char **argv) {
       printf("delete %s/%s/%ld (static):\n", argv[arg], "name", (unsigned long) 1);
       new_ep = cl_com_create_endpoint(argv[arg], "name", 1, &in_addr);
       retval = endpoint_list->undefine(*new_ep) ? CL_RETVAL_OK : CL_RETVAL_UNKNOWN_ENDPOINT;
-      printf("%s\n\n", cl_get_error_text(retval));
+      printf("%s\n\n", ocs::comm::error_text(retval));
       cl_com_free_endpoint(&new_ep);
       arg++;
       printf("elements in list: %lu\n", static_cast<unsigned long>(endpoint_list->size()));
@@ -230,12 +230,12 @@ main(int argc, char **argv) {
    printf("cleanup endpoint list ...\n");
    delete endpoint_list;
    endpoint_list = nullptr;
-   printf("%s\n\n", cl_get_error_text(CL_RETVAL_OK));
+   printf("%s\n\n", ocs::comm::error_text(CL_RETVAL_OK));
 
 
    printf("commlib cleanup ...\n");
    retval = cl_com_cleanup_commlib();
-   printf("%s\n\n", cl_get_error_text(retval));
+   printf("%s\n\n", ocs::comm::error_text(retval));
 
 
    printf("\nnow testing commlib endpoint list functionality without threads ...\n");
@@ -247,7 +247,7 @@ main(int argc, char **argv) {
       ocs_comm_enable_debug_messages();
    }
    retval = cl_com_setup_commlib(CL_NO_THREAD);
-   printf("%s\n\n", cl_get_error_text(retval));
+   printf("%s\n\n", ocs::comm::error_text(retval));
 
    handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, true, 4545, CL_TCP_DEFAULT, "client", 1, 1, 0);
    if (handle == nullptr) {
@@ -265,17 +265,17 @@ main(int argc, char **argv) {
 
    printf("append endpoint host/name/1 on (port 1024) (not static)...\n");
    retval = cl_com_append_known_endpoint_from_name(local_host.c_str(), "name", 1, 1024, CL_CM_AC_DISABLED, false);
-   printf("%s\n\n", cl_get_error_text(retval));
+   printf("%s\n\n", ocs::comm::error_text(retval));
 
    printf("append endpoint host/name/2 on (port 1025) (static)...\n");
    retval = cl_com_append_known_endpoint_from_name(local_host.c_str(), "name", 2, 1025, CL_CM_AC_DISABLED, true);
-   printf("%s\n\n", cl_get_error_text(retval));
+   printf("%s\n\n", ocs::comm::error_text(retval));
 
    printf("try to get port for endpoint host/name/1...\n");
    service_port = 0;
    retval = cl_com_get_known_endpoint_port_from_name(local_host.c_str(), "name", 1, &service_port);
    printf("port is %d\n", service_port);
-   printf("%s\n\n", cl_get_error_text(retval));
+   printf("%s\n\n", ocs::comm::error_text(retval));
    if (service_port != 1024) {
       printf("port is not 1024\n");
       exit(1);
@@ -285,7 +285,7 @@ main(int argc, char **argv) {
    service_port = 0;
    retval = cl_com_get_known_endpoint_port_from_name(local_host.c_str(), "name", 2, &service_port);
    printf("port is %d\n", service_port);
-   printf("%s\n\n", cl_get_error_text(retval));
+   printf("%s\n\n", ocs::comm::error_text(retval));
    if (service_port != 1025) {
       printf("port is not 1025\n");
       exit(1);
@@ -298,7 +298,7 @@ main(int argc, char **argv) {
           CL_RETVAL_OK) {
       printf("try to get port for endpoint host/name/1...\n");
       printf("port is %d\n", service_port);
-      printf("%s\n\n", cl_get_error_text(retval));
+      printf("%s\n\n", ocs::comm::error_text(retval));
       cl_commlib_trigger(handle, 1);
       service_port = 0;
    }
@@ -309,14 +309,14 @@ main(int argc, char **argv) {
    service_port = 0;
    retval = cl_com_get_known_endpoint_port_from_name(local_host.c_str(), "name", 1, &service_port);
    printf("port is %d\n", service_port);
-   printf("%s\n", cl_get_error_text(retval));
+   printf("%s\n", ocs::comm::error_text(retval));
    printf("(last error was expected!)\n");
 
    printf("try to get port for endpoint host/name/2...\n");
    service_port = 0;
    retval = cl_com_get_known_endpoint_port_from_name(local_host.c_str(), "name", 2, &service_port);
    printf("port is %d\n", service_port);
-   printf("%s\n\n", cl_get_error_text(retval));
+   printf("%s\n\n", ocs::comm::error_text(retval));
    if (service_port != 1025) {
       printf("port is not 1025\n");
       exit(1);
@@ -329,7 +329,7 @@ main(int argc, char **argv) {
 
    printf("remove known endpoint ... host/name/2\n");
    retval = cl_com_remove_known_endpoint_from_name(local_host.c_str(), "name", 2);
-   printf("%s\n\n", cl_get_error_text(retval));
+   printf("%s\n\n", ocs::comm::error_text(retval));
 
    if (static_cast<unsigned long>(cl_com_get_endpoint_list()->size()) != 1) {
       printf("error: number of endpoint entries should be 1, but is %lu\n",
@@ -339,7 +339,7 @@ main(int argc, char **argv) {
 
    printf("commlib cleanup ...\n");
    retval = cl_com_cleanup_commlib();
-   printf("%s\n\n", cl_get_error_text(retval));
+   printf("%s\n\n", ocs::comm::error_text(retval));
 
 
    printf("\nnow testing commlib endpoint list functionality with threads ...\n");
@@ -351,7 +351,7 @@ main(int argc, char **argv) {
       ocs_comm_enable_debug_messages();
    }
    retval = cl_com_setup_commlib(CL_RW_THREAD);
-   printf("%s\n\n", cl_get_error_text(retval));
+   printf("%s\n\n", ocs::comm::error_text(retval));
 
    handle = cl_com_create_handle(nullptr, CL_CT_TCP, CL_CM_CT_MESSAGE, true, 4545, CL_TCP_DEFAULT, "client", 1, 1, false);
    if (handle == nullptr) {
@@ -369,17 +369,17 @@ main(int argc, char **argv) {
 
    printf("append endpoint host/name/1 on (port 1024) (not static)...\n");
    retval = cl_com_append_known_endpoint_from_name(local_host.c_str(), "name", 1, 1024, CL_CM_AC_DISABLED, false);
-   printf("%s\n\n", cl_get_error_text(retval));
+   printf("%s\n\n", ocs::comm::error_text(retval));
 
    printf("append endpoint host/name/2 on (port 1025) (static)...\n");
    retval = cl_com_append_known_endpoint_from_name(local_host.c_str(), "name", 2, 1025, CL_CM_AC_DISABLED, true);
-   printf("%s\n\n", cl_get_error_text(retval));
+   printf("%s\n\n", ocs::comm::error_text(retval));
 
    printf("try to get port for endpoint host/name/1...\n");
    service_port = 0;
    retval = cl_com_get_known_endpoint_port_from_name(local_host.c_str(), "name", 1, &service_port);
    printf("port is %d\n", service_port);
-   printf("%s\n\n", cl_get_error_text(retval));
+   printf("%s\n\n", ocs::comm::error_text(retval));
    if (service_port != 1024) {
       printf("port is not 1024\n");
       exit(1);
@@ -389,7 +389,7 @@ main(int argc, char **argv) {
    service_port = 0;
    retval = cl_com_get_known_endpoint_port_from_name(local_host.c_str(), "name", 2, &service_port);
    printf("port is %d\n", service_port);
-   printf("%s\n\n", cl_get_error_text(retval));
+   printf("%s\n\n", ocs::comm::error_text(retval));
    if (service_port != 1025) {
       printf("port is not 1025\n");
       exit(1);
@@ -402,7 +402,7 @@ main(int argc, char **argv) {
           CL_RETVAL_OK) {
       printf("try to get port for endpoint host/name/1...\n");
       printf("port is %d\n", service_port);
-      printf("%s\n\n", cl_get_error_text(retval));
+      printf("%s\n\n", ocs::comm::error_text(retval));
       cl_commlib_trigger(handle, 1);
       service_port = 0;
    }
@@ -413,14 +413,14 @@ main(int argc, char **argv) {
    service_port = 0;
    retval = cl_com_get_known_endpoint_port_from_name(local_host.c_str(), "name", 1, &service_port);
    printf("port is %d\n", service_port);
-   printf("%s\n", cl_get_error_text(retval));
+   printf("%s\n", ocs::comm::error_text(retval));
    printf("(last error was expected!)\n");
 
    printf("try to get port for endpoint host/name/2...\n");
    service_port = 0;
    retval = cl_com_get_known_endpoint_port_from_name(local_host.c_str(), "name", 2, &service_port);
    printf("port is %d\n", service_port);
-   printf("%s\n\n", cl_get_error_text(retval));
+   printf("%s\n\n", ocs::comm::error_text(retval));
    if (service_port != 1025) {
       printf("port is not 1025\n");
       exit(1);
@@ -433,7 +433,7 @@ main(int argc, char **argv) {
 
    printf("remove known endpoint ... host/name/2\n");
    retval = cl_com_remove_known_endpoint_from_name(local_host.c_str(), "name", 2);
-   printf("%s\n\n", cl_get_error_text(retval));
+   printf("%s\n\n", ocs::comm::error_text(retval));
 
    if (static_cast<unsigned long>(cl_com_get_endpoint_list()->size()) != 1) {
       printf("error: number of endpoint entries should be 1\n");
@@ -442,7 +442,7 @@ main(int argc, char **argv) {
 
    printf("commlib cleanup ...\n");
    retval = cl_com_cleanup_commlib();
-   printf("%s\n\n", cl_get_error_text(retval));
+   printf("%s\n\n", ocs::comm::error_text(retval));
 
    printf("main done\n");
    return 0;

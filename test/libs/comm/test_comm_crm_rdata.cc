@@ -88,7 +88,8 @@ ocs_test_error(const cl_application_error_list_elem_t *commlib_error) {
    if (commlib_error == nullptr) {
       return;
    }
-   printf("   commlib error: %s (%s)\n", cl_get_error_text(commlib_error->cl_error), commlib_error->cl_info.c_str());
+   printf("   commlib error: %s (%s)\n", ocs::comm::error_text(commlib_error->cl_error),
+          commlib_error->cl_info.c_str());
    ++reported_count;
    if (reported_error == 0) {
       reported_info = commlib_error->cl_info;
@@ -209,10 +210,10 @@ ocs_test_connect(const std::string &crm, const unsigned long comp_id = 1) {
       // close handshake the service does not answer
       may_close = true;
       printf("   client component id %lu, parameter %s, first error %s\n", client_comp_id,
-             ocs_test_parameter_set() ? "set" : "not set", cl_get_error_text(client_error));
+             ocs_test_parameter_set() ? "set" : "not set", ocs::comm::error_text(client_error));
       cl_commlib_shutdown_handle(client, false);
    } else {
-      printf("   no client handle: %s\n", cl_get_error_text(error));
+      printf("   no client handle: %s\n", ocs::comm::error_text(error));
    }
    may_close = true;
    shutdown(listener, SHUT_RDWR);

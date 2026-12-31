@@ -184,7 +184,7 @@ namespace {
    void
    ocs_test_print_errors() {
       for (const SeenError &error : errors_seen) {
-         printf("   error function: %s (%s)\n", cl_get_error_text(error.code), error.info.c_str());
+         printf("   error function: %s (%s)\n", ocs::comm::error_text(error.code), error.info.c_str());
       }
    }
 
@@ -557,7 +557,7 @@ namespace {
                                     SERVER_ID, 0, 10000);
       int port = 0;
       if (server == nullptr || cl_com_get_service_port(server, &port) != CL_RETVAL_OK || port <= 0) {
-         printf("   no server handle: %s\n", cl_get_error_text(error));
+         printf("   no server handle: %s\n", ocs::comm::error_text(error));
          return false;
       }
       return true;
@@ -574,7 +574,7 @@ namespace {
       client = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, false, port, CL_TCP_DEFAULT, "client",
                                     CLIENT_ID, 0, 10000);
       if (client == nullptr) {
-         printf("   no client handle: %s\n", cl_get_error_text(error));
+         printf("   no client handle: %s\n", ocs::comm::error_text(error));
          return false;
       }
       return true;
@@ -661,7 +661,7 @@ namespace {
    ocs_test_error_arrives(const int code, const std::string &info) {
       const bool seen = ocs_test_wait_until([code, &info]() { return ocs_test_error_seen(code, info); }, 3.0);
       if (!seen) {
-         printf("   the error function did not get %s (%s)\n", cl_get_error_text(code), info.c_str());
+         printf("   the error function did not get %s (%s)\n", ocs::comm::error_text(code), info.c_str());
          ocs_test_print_errors();
       }
       return seen;

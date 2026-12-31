@@ -402,7 +402,7 @@ namespace {
       cl_com_handle_t *client = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, false, server_port,
                                                      CL_TCP_DEFAULT, "client", CLIENT_ID, 1, 0);
       if (client == nullptr) {
-         printf("   no client handle: %s\n", cl_get_error_text(error));
+         printf("   no client handle: %s\n", ocs::comm::error_text(error));
          return false;
       }
 
@@ -423,7 +423,7 @@ namespace {
                                        CL_MIH_MAT_NAK, std::move(payload), nullptr, 0, tag, false);
       }
       if (ret != CL_RETVAL_OK) {
-         printf("   send returned %s\n", cl_get_error_text(ret));
+         printf("   send returned %s\n", ocs::comm::error_text(ret));
          cl_commlib_shutdown_handle(client, false);
          return false;
       }
@@ -577,7 +577,7 @@ ocs_test_answer_and_close() {
    cl_com_handle_t *client = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, false, server_port,
                                                   CL_TCP_DEFAULT, "client", CLIENT_ID, 1, 0);
    if (client == nullptr) {
-      printf("   no client handle: %s\n", cl_get_error_text(error));
+      printf("   no client handle: %s\n", ocs::comm::error_text(error));
       cl_com_cleanup_commlib();
       return false;
    }
@@ -689,7 +689,7 @@ ocs_test_connect_and_send(const unsigned long tag, unsigned long *mid) {
    cl_com_handle_t *client = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, false, server_port,
                                                   CL_TCP_DEFAULT, "client", CLIENT_ID, 1, 0);
    if (client == nullptr) {
-      printf("   no client handle: %s\n", cl_get_error_text(error));
+      printf("   no client handle: %s\n", ocs::comm::error_text(error));
       return nullptr;
    }
    if (cl_commlib_send_message(client, client->local->comp_host.c_str(), "server", SERVER_ID, CL_MIH_MAT_NAK,
@@ -778,7 +778,7 @@ ocs_test_response_wait_skips_carrier(const int first_check) {
    ok = ok && ocs_test_write_all(to_server, &receive, sizeof(receive)) &&
         ocs_test_read_all(from_server, &drained, sizeof(drained));
    printf("   the response wait returned %s with %d message(s), tag %lu; then %d message(s), tags %lu %lu\n",
-          cl_get_error_text(answer.receive_ret), answer.count, answer.tags[0], drained.count, drained.tags[0],
+          ocs::comm::error_text(answer.receive_ret), answer.count, answer.tags[0], drained.count, drained.tags[0],
           drained.tags[1]);
    CHECK(first_check, "the server receives the response on the new connection, not a protocol error",
          ok && answer.receive_ret == CL_RETVAL_OK && answer.count == 1 && answer.tags[0] == 73);

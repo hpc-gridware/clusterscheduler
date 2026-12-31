@@ -51,7 +51,7 @@
 #include <csignal>
 #include <utility>
 
-#include "comm/lists/cl_errors.h"
+#include "comm/lists/ocs_Errors.h"
 #include "comm/ocs_ApplicationTypes.h"
 #include "comm/cl_commlib.h"
 
@@ -256,14 +256,14 @@ extern int main(int argc, char **argv) {
             } else {
                /* shutdown when virtual qmaster is not running anymore */
                if (rcv_messages > 0) {
-                  printf("cl_commlib_receive_message returned: %s\n", cl_get_error_text(retval));
+                  printf("cl_commlib_receive_message returned: %s\n", ocs::comm::error_text(retval));
                   do_shutdown = 1;
                }
             }
          } else {
             /* shutdown when virtual qmaster is not running anymore */
             if (rcv_messages > 0) {
-               printf("cl_commlib_send_message returned: %s\n", cl_get_error_text(retval));
+               printf("cl_commlib_send_message returned: %s\n", ocs::comm::error_text(retval));
                do_shutdown = 1;
             } else {
                if (!no_output) {

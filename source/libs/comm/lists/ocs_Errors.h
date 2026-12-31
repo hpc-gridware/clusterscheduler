@@ -37,11 +37,11 @@
  * @brief The commlib return codes and their texts
  *
  * Every commlib function returns one of these rather than `errno`, so that a
- * caller can tell a communication failure from a system one. #cl_get_error_text
+ * caller can tell a communication failure from a system one. #ocs::comm::error_text
  * turns a code into the sentence a user sees.
  *
  * The descriptions below are the message texts themselves, taken from
- * `msg_commlistslib.h` through the mapping in `cl_errors.cc` - not written by
+ * `msg_commlistslib.h` through the mapping in `ocs_Errors.cc` - not written by
  * hand, so they cannot drift from what the program actually prints.
  */
 
@@ -177,14 +177,14 @@
 #define CL_RETVAL_SSL_SET_CERT_PEM_BYTE_IS_NULL    (CL_RETVAL_START_ID + 122)   ///< Certificate bytes are nullptr
 #define CL_RETVAL_SSL_CANT_SET_KEY_PEM_BYTE        (CL_RETVAL_START_ID + 123)   ///< Can't set key bytes
 #define CL_RETVAL_UNKNOWN_PARAMETER                (CL_RETVAL_START_ID + 124)   ///< Parameter not found
-/** @warning Has no case in #cl_get_error_text, so a caller that hits it is
+/** @warning Has no case in #ocs::comm::error_text, so a caller that hits it is
  *           told `"undefined commlib error code"` and nothing more. It is
  *           returned by `ocs_TcpConnection.cc` and `cl_commlib.cc` whenever
  *           `dup()` on a socket fails.
  */
 #define CL_RETVAL_DUP_SOCKET_FD_ERROR              (CL_RETVAL_START_ID + 125)
 
-/** @warning Has no case in #cl_get_error_text either, same consequence.
+/** @warning Has no case in #ocs::comm::error_text either, same consequence.
  *           No longer returned anywhere; the code is kept so that the numeric
  *           values of the codes around it do not shift.
  */
@@ -203,7 +203,15 @@
  */
 #define CL_RETVAL_LAST_ID                     (CL_RETVAL_START_ID + 128)
 
-/** @brief What #cl_get_error_text returns for a code it has no case for */
+/** @brief What #ocs::comm::error_text returns for a code it has no case for */
 #define CL_RETVAL_UNDEFINED_STR "undefined commlib error code"
 
-const char *cl_get_error_text(int error_id);
+namespace ocs::comm {
+   /** @brief The message text belonging to a commlib code
+    *
+    * @param error_id the code
+    *
+    * @return the text, or #CL_RETVAL_UNDEFINED_STR for a code with no case
+    */
+   const char *error_text(int error_id);
+}

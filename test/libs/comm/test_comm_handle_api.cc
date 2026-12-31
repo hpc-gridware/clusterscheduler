@@ -570,14 +570,14 @@ main(int argc, char *argv[]) {
                                  0, 10000);
    int port = 0;
    if (server == nullptr || cl_com_get_service_port(server, &port) != CL_RETVAL_OK || port <= 0) {
-      printf("no server handle: %s\n", cl_get_error_text(error));
+      printf("no server handle: %s\n", ocs::comm::error_text(error));
       cl_com_cleanup_commlib();
       return 1;
    }
    client = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, false, port, CL_TCP_DEFAULT, "client",
                                  CLIENT_ID, 0, 10000);
    if (client == nullptr) {
-      printf("no client handle: %s\n", cl_get_error_text(error));
+      printf("no client handle: %s\n", ocs::comm::error_text(error));
       cl_commlib_shutdown_handle(server, false);
       cl_com_cleanup_commlib();
       return 1;

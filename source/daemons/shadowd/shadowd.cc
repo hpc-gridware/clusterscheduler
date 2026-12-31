@@ -298,7 +298,7 @@ shadowd_is_old_master_enrolled(int sge_test_heartbeat, int sge_qmaster_port, cha
    handle = cl_com_create_handle(&commlib_error, framework, CL_CM_CT_MESSAGE, false, sge_qmaster_port, CL_TCP_DEFAULT,
                                  to_cstr(SHADOWD), 0, 1, 0);
    if (handle == nullptr) {
-      ocs_shadowd_log_status_unknown(oldqmaster, cl_get_error_text(commlib_error));
+      ocs_shadowd_log_status_unknown(oldqmaster, ocs::comm::error_text(commlib_error));
       probe.answered = true;
       DRETURN(probe);
    }
@@ -307,7 +307,7 @@ shadowd_is_old_master_enrolled(int sge_test_heartbeat, int sge_qmaster_port, cha
            sge_qmaster_port);
    ret = cl_commlib_get_endpoint_status(handle, oldqmaster, to_cstr(QMASTER), 1, status);
    if (ret != CL_RETVAL_OK) {
-      DPRINTF("cl_commlib_get_endpoint_status() returned " SFN4 "\n", cl_get_error_text(ret));
+      DPRINTF("cl_commlib_get_endpoint_status() returned " SFN4 "\n", ocs::comm::error_text(ret));
       DPRINTF("old qmaster not responding - No master found\n");
    } else {
       DPRINTF("old qmaster is still running\n");

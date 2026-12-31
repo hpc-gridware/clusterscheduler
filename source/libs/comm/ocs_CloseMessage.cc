@@ -26,7 +26,7 @@
 #include <optional>
 #include <string>
 
-#include "comm/lists/cl_errors.h"
+#include "comm/lists/ocs_Errors.h"
 #include "comm/ocs_CloseMessage.h"
 #include "comm/ocs_XmlText.h"
 #include "uti/sge_rmon_macros.h"

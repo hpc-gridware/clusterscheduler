@@ -55,7 +55,7 @@
 #include "uti/sge_rmon_macros.h"
 #include "uti/ocs_string_format.h"
 
-#include "comm/lists/cl_errors.h"
+#include "comm/lists/ocs_Errors.h"
 #include "uti/ocs_hex.h"
 #include "comm/cl_commlib.h"
 #include "comm/ocs_CommLimits.h"
@@ -508,7 +508,7 @@ ocs::comm::Connection::get_fd(int *fd) const {
       ret_val = CL_RETVAL_NO_PORT_ERROR;
    }
    if (ret_val != CL_RETVAL_OK) {
-      DPRINTF_LAYER(COMMD_LAYER, "Cannot get fd for connection: %s", cl_get_error_text(ret_val));
+      DPRINTF_LAYER(COMMD_LAYER, "Cannot get fd for connection: %s", ocs::comm::error_text(ret_val));
    }
    return ret_val;
 }
@@ -628,7 +628,7 @@ ocs::comm::Connection::open(int timeout, cl_com_endpoint_t *remote_endpoint, cl_
       /* check endpoint structure pointer to be free */
       if (local != nullptr ||
           remote != nullptr) {
-         DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_PARAMS));
+         DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_PARAMS));
          return CL_RETVAL_PARAMS;
       }
 
@@ -701,7 +701,7 @@ ocs::comm::Connection::open(int timeout, cl_com_endpoint_t *remote_endpoint, cl_
       /* check if connection count is reached */
       if (handler != nullptr) {
          if (handler->max_connection_count_reached) {
-            DPRINTF_LAYER(COMMD_LAYER, "%s", cl_get_error_text(CL_RETVAL_MAX_CON_COUNT_REACHED));
+            DPRINTF_LAYER(COMMD_LAYER, "%s", ocs::comm::error_text(CL_RETVAL_MAX_CON_COUNT_REACHED));
             return CL_RETVAL_UNCOMPLETE_WRITE;  /* wait till connection count is ok */
          }
       }

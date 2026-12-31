@@ -205,7 +205,7 @@ namespace {
       cl_com_handle_t *client = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, false, server_port,
                                                      CL_TCP_DEFAULT, "client", CLIENT_ID, 1, 0);
       if (client == nullptr) {
-         printf("   no client handle: %s\n", cl_get_error_text(error));
+         printf("   no client handle: %s\n", ocs::comm::error_text(error));
          cl_com_cleanup_commlib();
          return false;
       }
@@ -218,7 +218,7 @@ namespace {
       const int ret = cl_commlib_send_message(client, client->local->comp_host.c_str(), "server", SERVER_ID,
                                               CL_MIH_MAT_NAK, std::move(payload), nullptr, 0, TEST_TAG, false);
       if (ret != CL_RETVAL_OK) {
-         printf("   send returned %s\n", cl_get_error_text(ret));
+         printf("   send returned %s\n", ocs::comm::error_text(ret));
          cl_commlib_shutdown_handle(client, false);
          cl_com_cleanup_commlib();
          return false;

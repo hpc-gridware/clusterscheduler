@@ -496,7 +496,7 @@ namespace {
                                     10000);
       int port = 0;
       if (server == nullptr || cl_com_get_service_port(server, &port) != CL_RETVAL_OK || port <= 0) {
-         printf("   no server handle: %s\n", cl_get_error_text(error));
+         printf("   no server handle: %s\n", ocs::comm::error_text(error));
          return false;
       }
       return true;
@@ -516,7 +516,7 @@ namespace {
       client = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, false, port, CL_TCP_DEFAULT, "client", 1, 0,
                                     10000);
       if (client == nullptr) {
-         printf("   no client handle: %s\n", cl_get_error_text(error));
+         printf("   no client handle: %s\n", ocs::comm::error_text(error));
          return false;
       }
       return true;
@@ -672,7 +672,7 @@ namespace {
          cl_com_free_message(&message);
       }
       if (!arrived) {
-         printf("   round trip of %zu bytes: send returned %s, %s\n", size, cl_get_error_text(ret),
+         printf("   round trip of %zu bytes: send returned %s, %s\n", size, ocs::comm::error_text(ret),
                 message == nullptr ? "nothing arrived" : "the message differs");
       }
       return arrived;
@@ -878,7 +878,7 @@ ocs_test_write_failure(const WriteMode mode, const int error, const int expected
    clock_offset = 0;
    if (!closed || altered == 0) {
       printf("   %s: %d before, %d after, %d writes changed, connections client %lu server %lu\n",
-             cl_get_error_text(expected), before, ocs_test_errors(expected), altered, ocs_test_connections(client),
+             ocs::comm::error_text(expected), before, ocs_test_errors(expected), altered, ocs_test_connections(client),
              ocs_test_connections(server));
    }
    return closed && altered > 0;
@@ -1018,7 +1018,7 @@ ocs_test_broken_header(const std::string &header, const int expected) {
                        });
    if (!closed) {
       printf("   \"%s\": admitted %s, %s %d before, %d after, %lu server connections\n", header.c_str(),
-             admitted ? "yes" : "no", cl_get_error_text(expected), before, ocs_test_errors(expected),
+             admitted ? "yes" : "no", ocs::comm::error_text(expected), before, ocs_test_errors(expected),
              ocs_test_connections(server));
    }
    ocs_test_raw_close(fd);
@@ -1079,8 +1079,8 @@ test_connect_timeout() {
       // the error reaches the error function with the next call of the application
       cl_commlib_trigger(client, 0);
       clock_offset = 0;
-      printf("   open steps returned %s, %s, %s\n", cl_get_error_text(first), cl_get_error_text(second),
-             cl_get_error_text(third));
+      printf("   open steps returned %s, %s, %s\n", ocs::comm::error_text(first), ocs::comm::error_text(second),
+             ocs::comm::error_text(third));
    }
    if (connection != nullptr) {
       ocs::comm::Connection::destroy(&connection);
@@ -1256,7 +1256,7 @@ test_setup_failure_closes_socket() {
       fail_reuseaddr = false;
       client_after = ocs_test_open_fds();
       printf("   client: open returned %s, %d descriptors before, %d after, %d setsockopt calls failed\n",
-             cl_get_error_text(open_ret), client_before, client_after, reuseaddr_failed.load());
+             ocs::comm::error_text(open_ret), client_before, client_after, reuseaddr_failed.load());
    }
    if (connection != nullptr) {
       ocs::comm::Connection::destroy(&connection);

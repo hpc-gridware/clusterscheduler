@@ -63,31 +63,31 @@ extern int main() {
    ocs_comm_enable_debug_messages();
    retval = cl_com_setup_commlib(CL_NO_THREAD);
    if (retval != CL_RETVAL_OK) {
-      printf("%s\n\n", cl_get_error_text(retval));
+      printf("%s\n\n", ocs::comm::error_text(retval));
       exit(1);
    }
 
    retval = cl_com_set_parameter_list_value(param2, val2);
    if (retval != CL_RETVAL_OK) {
-      printf("%s\n\n", cl_get_error_text(retval));
+      printf("%s\n\n", ocs::comm::error_text(retval));
       exit(1);
    }
 
    retval = cl_com_set_parameter_list_value(param3, val3);
    if (retval != CL_RETVAL_OK) {
-      printf("%s\n\n", cl_get_error_text(retval));
+      printf("%s\n\n", ocs::comm::error_text(retval));
       exit(1);
    }
 
    retval = cl_com_get_parameter_list_value(param3, &ret_char);
    if (retval != CL_RETVAL_OK) {
-      printf("%s\n\n", cl_get_error_text(retval));
+      printf("%s\n\n", ocs::comm::error_text(retval));
       exit(1);
    }
 
    retval = cl_com_remove_parameter_list_value(param2);
    if (retval != CL_RETVAL_OK) {
-      printf("%s\n\n", cl_get_error_text(retval));
+      printf("%s\n\n", ocs::comm::error_text(retval));
       exit(1);
    }
 
@@ -98,20 +98,20 @@ extern int main() {
    printf("\nappend parameter ...\n");
    retval = cl_com_set_parameter_list_value(param2, val2);
    if (retval != CL_RETVAL_OK) {
-      printf("%s\n\n", cl_get_error_text(retval));
+      printf("%s\n\n", ocs::comm::error_text(retval));
       exit(1);
    }
 
    printf("\nappend parameter ...\n");
    retval = cl_com_set_parameter_list_value("param11", "val11");
    if (retval != CL_RETVAL_OK) {
-      printf("%s\n\n", cl_get_error_text(retval));
+      printf("%s\n\n", ocs::comm::error_text(retval));
       exit(1);
    }
 
    retval = cl_com_get_parameter_list_string(&ret_char);
    if (retval != CL_RETVAL_OK) {
-      printf("%s\n\n", cl_get_error_text(retval));
+      printf("%s\n\n", ocs::comm::error_text(retval));
       exit(1);
    }
    printf("Print string got from commlib:\n");
@@ -120,7 +120,7 @@ extern int main() {
    printf("commlib cleanup ...\n");
    retval = cl_com_cleanup_commlib();
    if (retval != CL_RETVAL_OK) {
-      printf("%s\n\n", cl_get_error_text(retval));
+      printf("%s\n\n", ocs::comm::error_text(retval));
       exit(1);
    }
 

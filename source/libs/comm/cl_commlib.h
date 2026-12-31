@@ -49,7 +49,7 @@
  * #cl_commlib_trigger from its main loop, or nothing moves.
  *
  * Almost everything here returns a `CL_RETVAL_*` code from
- * `comm/lists/cl_errors.h`; #cl_get_error_text turns one into a sentence.
+ * `comm/lists/ocs_Errors.h`; #ocs::comm::error_text turns one into a sentence.
  *
  * @see @ref cl_data_types.h for the handle, connection and message types
  */
@@ -86,7 +86,7 @@
 #include <string>
 #include <vector>
 
-#include "comm/lists/cl_errors.h"
+#include "comm/lists/ocs_Errors.h"
 #include "comm/ocs_ApplicationTypes.h"
 #include "comm/cl_data_types.h"
 #include "comm/ocs_CommLimits.h"

@@ -543,7 +543,7 @@ send_slave_jobs_wc(const ocs::tom::Element<ocs::tom::JB> jep, monitoring_t *moni
       if (failed != CL_RETVAL_OK) {
          /* we failed to send the job to the execd */
          ERROR(MSG_COM_SENDJOBTOHOST_US, jep.get<JB_job_number>(), hostname);
-         ERROR("commlib error: %s\n", cl_get_error_text(failed));
+         ERROR("commlib error: %s\n", ocs::comm::error_text(failed));
          sge_mark_unheard(hep, gdi_session);
          ret = -1;
          break;
@@ -704,7 +704,7 @@ send_job(const char *rhost, const ocs::tom::Element<ocs::tom::JB> jep,
    if (failed != CL_RETVAL_OK) {
       /* we failed sending the job to the execd */
       ERROR(MSG_COM_SENDJOBTOHOST_US, jep.get<JB_job_number>(), rhost);
-      ERROR("commlib error: %s\n", cl_get_error_text(failed));
+      ERROR("commlib error: %s\n", ocs::comm::error_text(failed));
       sge_mark_unheard(hep, gdi_session);
       DRETURN(-1);
    } else {

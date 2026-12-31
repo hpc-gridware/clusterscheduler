@@ -247,7 +247,7 @@ namespace {
          if (ret == CL_RETVAL_OK && message != nullptr) {
             return message;
          }
-         printf("   synchronous receive returned %s\n", cl_get_error_text(ret));
+         printf("   synchronous receive returned %s\n", ocs::comm::error_text(ret));
          if (message != nullptr) {
             cl_com_free_message(&message);
          }
@@ -306,7 +306,7 @@ namespace {
          cl_com_free_message(&message);
       }
       if (ret != CL_RETVAL_OK) {
-         printf("   send of %zu bytes returned %s\n", size, cl_get_error_text(ret));
+         printf("   send of %zu bytes returned %s\n", size, ocs::comm::error_text(ret));
       }
       return ret == CL_RETVAL_OK && taken && arrived;
    }
@@ -487,7 +487,7 @@ test_peer_sized_connect() {
                                   CLIENT2_ID, 0, 10000);
    CHECK(40, "a second client handle is created", client2 != nullptr);
    if (client2 == nullptr) {
-      printf("   no second client handle: %s\n", cl_get_error_text(error));
+      printf("   no second client handle: %s\n", ocs::comm::error_text(error));
       return;
    }
    client2->close_connection_timeout = 1;
@@ -541,7 +541,7 @@ ocs_test_wait_for_ack(const unsigned long mid) {
       const int ret = cl_commlib_check_for_ack(client, server->local->comp_host.c_str(), "server", SERVER_ID, mid,
                                                true);
       if (ret != CL_RETVAL_OK) {
-         printf("   acknowledgement of message %lu: %s\n", mid, cl_get_error_text(ret));
+         printf("   acknowledgement of message %lu: %s\n", mid, ocs::comm::error_text(ret));
       }
       return ret == CL_RETVAL_OK;
    }
@@ -562,7 +562,7 @@ ocs_test_wait_for_ack(const unsigned long mid) {
          return true;
       }
       if (ret != CL_RETVAL_MESSAGE_WAIT_FOR_ACK) {
-         printf("   acknowledgement of message %lu: %s\n", mid, cl_get_error_text(ret));
+         printf("   acknowledgement of message %lu: %s\n", mid, ocs::comm::error_text(ret));
          return false;
       }
       struct timeval now{};
@@ -802,7 +802,7 @@ ocs_test_commlib_up(const cl_thread_mode_t mode) {
                                  0, 10000);
    int port = 0;
    if (server == nullptr || cl_com_get_service_port(server, &port) != CL_RETVAL_OK || port <= 0) {
-      printf("no server handle: %s\n", cl_get_error_text(error));
+      printf("no server handle: %s\n", ocs::comm::error_text(error));
       if (server != nullptr) {
          cl_commlib_shutdown_handle(server, false);
          server = nullptr;
@@ -813,7 +813,7 @@ ocs_test_commlib_up(const cl_thread_mode_t mode) {
    client = cl_com_create_handle(&error, CL_CT_TCP, CL_CM_CT_MESSAGE, false, port, CL_TCP_DEFAULT, "client", 1, 0,
                                  10000);
    if (client == nullptr) {
-      printf("no client handle: %s\n", cl_get_error_text(error));
+      printf("no client handle: %s\n", ocs::comm::error_text(error));
       cl_commlib_shutdown_handle(server, false);
       server = nullptr;
       cl_com_cleanup_commlib();

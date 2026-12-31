@@ -95,7 +95,7 @@ main(int argc, char **argv) {
       ocs_comm_enable_debug_messages();
    }
    retval = cl_com_setup_commlib(CL_NO_THREAD);
-   printf("%s\n\n", cl_get_error_text(retval));
+   printf("%s\n\n", ocs::comm::error_text(retval));
 
    printf("reslovling host addr 129.157.141.10 ...\n");
    addr = inet_makeaddr(129 * 256 + 157, 141 * 256 + 10);
@@ -111,7 +111,7 @@ main(int argc, char **argv) {
       while (argv[arg] != nullptr) {
          printf("resolving host \"%s\" ...\n", argv[arg]);
          retval = ocs::comm::HostResolve::cached_by_name(argv[arg], &rhost, nullptr, nullptr, nullptr);
-         printf("%s\n", cl_get_error_text(retval));
+         printf("%s\n", ocs::comm::error_text(retval));
 
          if (!rhost.empty()) {
             printf(" -> host resolved as \"%s\"\n", rhost.c_str());
@@ -120,7 +120,7 @@ main(int argc, char **argv) {
          printf("cl_com_gethostbyaddr ... %s\n", inet_ntoa(addr)); /* inet_ntoa() is not MT save */
 
          retval = ocs::comm::HostResolve::cached_by_addr(&addr, &rhost, nullptr, nullptr);
-         printf("%s\n", cl_get_error_text(retval));
+         printf("%s\n", ocs::comm::error_text(retval));
 
          if (retval == CL_RETVAL_OK) {
             printf(" -> host name is \"%s\"\n", rhost.c_str());
@@ -130,7 +130,7 @@ main(int argc, char **argv) {
 
 
          retval = ocs::comm::HostResolve::cached_by_addr(&addr2, &rhost, nullptr, nullptr);
-         printf("%s\n", cl_get_error_text(retval));
+         printf("%s\n", ocs::comm::error_text(retval));
 
          if (retval == CL_RETVAL_OK) {
             printf(" -> host name is \"%s\"\n", rhost.c_str());
@@ -147,7 +147,7 @@ main(int argc, char **argv) {
 
    printf("commlib cleanup ...\n");
    retval = cl_com_cleanup_commlib();
-   printf("%s\n\n", cl_get_error_text(retval));
+   printf("%s\n\n", ocs::comm::error_text(retval));
 
 
    printf("main done\n");

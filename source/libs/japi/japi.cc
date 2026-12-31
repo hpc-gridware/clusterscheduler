@@ -632,7 +632,7 @@ int japi_init(const char *contact, const char *session_key_in,
          handle = cl_com_get_handle(component_name, 0);
       }
       if (handle == nullptr) {
-         ocs::uti::sprintf_assign(diag, MSG_JAPI_NO_HANDLE_S, cl_get_error_text(commlib_error));
+         ocs::uti::sprintf_assign(diag, MSG_JAPI_NO_HANDLE_S, ocs::comm::error_text(commlib_error));
          DRETURN(DRMAA_ERRNO_INTERNAL_ERROR);
       }
    } else {
@@ -1057,7 +1057,7 @@ int japi_exit(int flag, std::string &diag) {
    handle = cl_com_get_handle(component_get_component_name(), 0);
    cl_errno = cl_commlib_shutdown_handle(handle, false);
    if (cl_errno != CL_RETVAL_OK) {
-      ocs::uti::sprintf_assign(diag, MSG_JAPI_CANNOT_CLOSE_COMMLIB_S, cl_get_error_text(cl_errno));
+      ocs::uti::sprintf_assign(diag, MSG_JAPI_CANNOT_CLOSE_COMMLIB_S, ocs::comm::error_text(cl_errno));
    }
    DPRINTF (("After commlib shutdown\n"));
 

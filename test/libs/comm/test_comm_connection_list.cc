@@ -41,7 +41,7 @@
 
 #include "uti/sge_stdlib.h"
 
-#include "comm/lists/cl_errors.h"
+#include "comm/lists/ocs_Errors.h"
 #include "comm/cl_commlib.h"
 #include "comm/ocs_Endpoint.h"
 #include "comm/ocs_Connection.h"

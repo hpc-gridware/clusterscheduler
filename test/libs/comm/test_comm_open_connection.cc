@@ -223,7 +223,7 @@ test_open_while_closing() {
       CHECK(4, "OPENCON: the closing connection was added after the first search of the connection list", injected);
       CHECK(5, "OPENCON: the open returns CL_RETVAL_ENDPOINT_NOT_UNIQUE", ret == CL_RETVAL_ENDPOINT_NOT_UNIQUE);
       if (ret != CL_RETVAL_ENDPOINT_NOT_UNIQUE) {
-         printf("   cl_commlib_open_connection() returned %s\n", cl_get_error_text(ret));
+         printf("   cl_commlib_open_connection() returned %s\n", ocs::comm::error_text(ret));
       }
 
       inject_handle = nullptr;
@@ -316,7 +316,7 @@ test_open_append_fails() {
    const int fds_after = ocs_test_count_fds();
    const unsigned long created_after = client->statistic->new_connections;
    printf("   cl_commlib_open_connection() returned %s, descriptors %d before and %d after, "
-          "\"%s\" %slogged\n", cl_get_error_text(ret), fds_before, fds_after, CREATED_MESSAGE,
+          "\"%s\" %slogged\n", ocs::comm::error_text(ret), fds_before, fds_after, CREATED_MESSAGE,
           created_logged ? "" : "not ");
 
    CHECK(13, "OPENCON: the append fault point was armed after the first search", armed);
@@ -464,7 +464,7 @@ test_hash_key_unique() {
       const int ret_second = list.append(lock, second);
       const ocs::comm::Connection *found_first = list.find(lock, *first->remote);
       const ocs::comm::Connection *found_second = list.find(lock, *second->remote);
-      printf("   adds returned %s and %s\n", cl_get_error_text(ret_first), cl_get_error_text(ret_second));
+      printf("   adds returned %s and %s\n", ocs::comm::error_text(ret_first), ocs::comm::error_text(ret_second));
 
       CHECK(54, "OPENCON: both connections are added", ret_first == CL_RETVAL_OK && ret_second == CL_RETVAL_OK);
       CHECK(55, "OPENCON: the lookup of execd1/2 finds its own connection", found_first == first);
@@ -495,7 +495,8 @@ test_hash_store_duplicate() {
 
    if (prepared) {
       const int ret = list.append(lock, second);
-      printf("   the second add returned %s, %zu connections in the list\n", cl_get_error_text(ret), list.size(lock));
+      printf("   the second add returned %s, %zu connections in the list\n", ocs::comm::error_text(ret),
+             list.size(lock));
 
       CHECK(62, "OPENCON: the second add returns CL_RETVAL_ENDPOINT_NOT_UNIQUE", ret == CL_RETVAL_ENDPOINT_NOT_UNIQUE);
       CHECK(63, "OPENCON: the second connection is not in the list", !list.contains(lock, second));

@@ -41,7 +41,7 @@
 #include <cstring>
 #include <string>
 
-#include "comm/lists/cl_errors.h"
+#include "comm/lists/ocs_Errors.h"
 #include "comm/ocs_CommDebug.h"
 #include "comm/ocs_Endpoint.h"
 #include "comm/ocs_HostResolve.h"

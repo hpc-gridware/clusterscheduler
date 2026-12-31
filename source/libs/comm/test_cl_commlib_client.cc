@@ -247,7 +247,7 @@ extern int main(int argc, char **argv) {
 
 #if 1
       if (my_sent_error != CL_RETVAL_OK) {
-         printf("cl_commlib_send_message() returned %s\n", cl_get_error_text(my_sent_error));
+         printf("cl_commlib_send_message() returned %s\n", ocs::comm::error_text(my_sent_error));
 #ifdef CREATE_SERVICE
          cl_com_get_known_endpoint_port_from_name(argv[1], "server", 1, &i);
          printf("connecting to port \"%d\" on host \"%s\"\n", i, argv[1]);
@@ -286,7 +286,7 @@ extern int main(int argc, char **argv) {
 
          retval = cl_commlib_check_for_ack(handle, argv[1], "server", 1, mid, true);
          if (retval != CL_RETVAL_MESSAGE_WAIT_FOR_ACK && retval != CL_RETVAL_OK) {
-            printf("retval of cl_commlib_check_for_ack(%ld) is %s\n", mid, cl_get_error_text(retval));
+            printf("retval of cl_commlib_check_for_ack(%ld) is %s\n", mid, ocs::comm::error_text(retval));
             /* exit(1);  */
             break;
          }
@@ -303,7 +303,7 @@ extern int main(int argc, char **argv) {
 
 
 
-/*        printf("retval of cl_commlib_check_for_ack(%ld) is %s\n",mid,cl_get_error_text(retval));  */
+/*        printf("retval of cl_commlib_check_for_ack(%ld) is %s\n",mid,ocs::comm::error_text(retval));  */
       }
       if (retval == CL_RETVAL_CONNECTION_NOT_FOUND) {
          cl_commlib_trigger(handle, 1);
@@ -325,7 +325,7 @@ extern int main(int argc, char **argv) {
          retval = cl_commlib_receive_message(handle, nullptr, nullptr, 0, false, mid, &message, &sender);
 
 
-         DPRINTF_LAYER(COMMD_LAYER, "waiting for bytes ... %s", cl_get_error_text(retval));
+         DPRINTF_LAYER(COMMD_LAYER, "waiting for bytes ... %s", ocs::comm::error_text(retval));
          if (retval == CL_RETVAL_CONNECTION_NOT_FOUND) {
 #if CL_DO_SLOW
 /*           CL_LOG(CL_LOG_ERROR,"connection not found"); */
