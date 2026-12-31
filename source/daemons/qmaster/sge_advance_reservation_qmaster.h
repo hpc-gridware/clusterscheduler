@@ -93,7 +93,10 @@ void
 sge_init_ar_id();
 
 int
-ar_do_reservation(ocs::tom::Element<ocs::tom::AR> ar, bool incslots, uint64_t gdi_session);
+ar_do_reservation(ocs::tom::Element<ocs::tom::AR> ar, bool incslots, uint64_t gdi_session, bool is_startup = false);
+
+void
+ocs_ar_restore_reservation(ocs::tom::Element<ocs::tom::AR> ar);
 
 void
 ar_initialize_resource_booking(ocs::tom::Element<ocs::tom::AR> ar);

@@ -1164,14 +1164,15 @@ sge_qmaster_qinstance_set_initial_state(const ocs::tom::Element<ocs::tom::QU> th
 }
 
 /**
- * @brief As it says
+ * @brief Reinitialize the consumable actual values of a queue instance
  *
- * Reinitialize the consumable actual values.
+ * Discards the utilization and books the running jobs and the advance reservations again. A reservation is booked
+ * exactly as ar_do_reservation() books it, which takes the booking back when the reservation ends (CS-3764).
  *
- * @param this_elem QU element
- * @param answer_list AN element
+ * @param this_elem the queue instance (QU), nothing is done for an empty handle
+ * @param answer_list not used, no message is added
  *
- * @return error result true  - success false - error
+ * @return always true
  *
  * @note MT-NOTE: qinstance_reinit_consumable_actual_list() is MT safe
  */
@@ -1187,7 +1188,6 @@ qinstance_reinit_consumable_actual_list(const ocs::tom::Element<ocs::tom::QU> th
       const auto job_list = ocs::DataStore::master_list<SGE_TYPE_JOB>();
       const auto centry_list = ocs::DataStore::master_list<SGE_TYPE_CENTRY>();
       const auto ar_list = ocs::DataStore::master_list<SGE_TYPE_AR>();
-      const auto master_pe_list = ocs::DataStore::master_list<SGE_TYPE_PE>();
 
       this_elem.set<QU_resource_utilization>(nullptr);
       qinstance_set_conf_slots_used(this_elem);
@@ -1234,20 +1234,23 @@ qinstance_reinit_consumable_actual_list(const ocs::tom::Element<ocs::tom::QU> th
                is_master_task = true;
             }
 
-            const char *pe_name = ep.get<AR_granted_pe>();
-            ocs::tom::ConstElement<ocs::tom::PE> pe = nullptr;
-            if (pe_name != nullptr) {
-               pe = master_pe_list.find_first<PE_name>(pe_name);
-            }
+            // the granted PE with the settings it had when the reservation was granted
+            const ocs::tom::ConstElement<ocs::tom::PE> pe = ep.get<AR_pe_object>();
+
+            // per host consumables are booked in the first queue instance of a host only
+            const ocs::tom::ConstElement<ocs::tom::JG> prev = gdil_ep.prev();
+            const bool do_per_host_booking =
+                    prev == nullptr ||
+                    sge_strnullcmp(gdil_ep.get<JG_qhostname>(), prev.get<JG_qhostname>()) != 0;
 
             job_set_hard_resource_list(*dummy_job, ep.get<AR_resource_list>().clone());
 
-            rc_add_job_utilization(ocs::tom::ConstElement<ocs::tom::JG>(), *dummy_job,
+            rc_add_job_utilization(gdil_ep, *dummy_job,
                                    pe, 0, SCHEDULING_RECORD_ENTRY_TYPE_RESERVING,
                                    this_elem, centry_list,
                                    gdil_ep.get<JG_slots>(), name, ep.get<AR_start_time>(),
-                                   ep.get<AR_duration>(), QUEUE_TAG, false, is_master_task, false,
-                                   ocs::tom::ConstList<ocs::tom::GRU>());
+                                   ep.get<AR_duration>(), QUEUE_TAG, false, is_master_task, do_per_host_booking,
+                                   ep.get<AR_granted_resources_list>());
          }
       }
    }

@@ -1279,12 +1279,14 @@ ar_reserve_queues(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element
 /**
  * @brief Do the reservation in the selected queue instances
  *
- * This function does the (un)reserveration in the selected parallel environment
- * and the selected queue instances
+ * This function does the (un)reserveration in the selected parallel environment,
+ * on the global host, the execution hosts and the selected queue instances
  *
  * @param ar ar object (AR)
  * @param incslots increase or decrease usage: true to book the slots, false to give them back
  * @param gdi_session the session the change belongs to
+ * @param is_startup true to book a reservation read from the spool, see ocs_ar_restore_reservation(): no events are
+ *        sent, and a parallel environment which does not exist any more is reported only
  *
  * @return 0
  *
@@ -1293,7 +1295,8 @@ ar_reserve_queues(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const ocs::tom::Element
  * @see `rqs_add_job_utilization()`
  */
 int
-ar_do_reservation(const ocs::tom::Element<ocs::tom::AR> ar, const bool incslots, const uint64_t gdi_session) {
+ar_do_reservation(const ocs::tom::Element<ocs::tom::AR> ar, const bool incslots, const uint64_t gdi_session,
+                  const bool is_startup) {
    DENTER(TOP_LAYER);
 
    uint64_t start_time = ar.get<AR_start_time>();
@@ -1322,7 +1325,9 @@ ar_do_reservation(const ocs::tom::Element<ocs::tom::AR> ar, const bool incslots,
       if (!pe) {
          CRITICAL(MSG_AR_HAS_NO_PEOBJECT_US, ar.get<AR_id>(), granted_pe);
 #if defined(ENABLE_DEBUG_CHECKS)
-         ocs::TerminationManager::trigger_abort();
+         if (!is_startup) {
+            ocs::TerminationManager::trigger_abort();
+         }
 #endif
          // In product build we continue without PE - this is the old behavior but should never happen
       }
@@ -1357,7 +1362,7 @@ ar_do_reservation(const ocs::tom::Element<ocs::tom::AR> ar, const bool incslots,
                                  global_host_ep, master_centry_list, tmp_slots,
                                  SGE_GLOBAL_NAME, start_time, duration, GLOBAL_TAG,
                                  false, is_master_task, do_per_host_booking,
-                                 granted_resources) != 0) {
+                                 granted_resources) != 0 && !is_startup) {
          /* this info is not spooled */
          sge_add_event(0, sgeE_EXECHOST_MOD, 0, 0,
                        SGE_GLOBAL_NAME, nullptr, nullptr, global_host_ep, gdi_session);
@@ -1368,7 +1373,7 @@ ar_do_reservation(const ocs::tom::Element<ocs::tom::AR> ar, const bool incslots,
       if (rc_add_job_utilization(gdil_ep, *dummy_job, pe, 0, SCHEDULING_RECORD_ENTRY_TYPE_RESERVING,
                                  host_ep, master_centry_list, tmp_slots, queue_hostname,
                                  start_time, duration, HOST_TAG, false, is_master_task, do_per_host_booking,
-                                 granted_resources) != 0) {
+                                 granted_resources) != 0 && !is_startup) {
          /* this info is not spooled */
          sge_add_event(0, sgeE_EXECHOST_MOD, 0, 0,
                        queue_hostname, nullptr, nullptr, host_ep, gdi_session);
@@ -1381,8 +1386,10 @@ ar_do_reservation(const ocs::tom::Element<ocs::tom::AR> ar, const bool incslots,
                              granted_resources);
 
       qinstance_increase_qversion(queue);
-      /* this info is not spooled */
-      qinstance_add_event(queue, sgeE_QINSTANCE_MOD, gdi_session);
+      if (!is_startup) {
+         /* this info is not spooled */
+         qinstance_add_event(queue, sgeE_QINSTANCE_MOD, gdi_session);
+      }
       is_master_task = false;
    }
 
@@ -1393,21 +1400,62 @@ ar_do_reservation(const ocs::tom::Element<ocs::tom::AR> ar, const bool incslots,
       if (!master_pe) {
          CRITICAL(MSG_OBJ_UNABLE2FINDPE_S, granted_pe);
 #if defined(ENABLE_DEBUG_CHECKS)
-         ocs::TerminationManager::trigger_abort();
+         if (!is_startup) {
+            ocs::TerminationManager::trigger_abort();
+         }
 #endif
       } else {
+         // a PE just read from the spool has no utilization yet
+         if (!master_pe.get<PE_resource_utilization>().front()) {
+            pe_set_slots_used(master_pe, 0);
+         }
          utilization_add(master_pe.get<PE_resource_utilization>().front(), start_time,
                          duration, pe_slots, 0, 0, PE_TAG, granted_pe,
                          SCHEDULING_RECORD_ENTRY_TYPE_RESERVING, false, false, ocs::tom::ConstList<ocs::tom::ST>(),
                          ocs::tom::ConstList<ocs::tom::RESL>());
-         // the event has to carry the master PE, which holds the booking, not the AR's copy
-         sge_add_event(0, sgeE_PE_MOD, 0, 0, granted_pe, nullptr, nullptr, master_pe, gdi_session);
+         if (!is_startup) {
+            // the event has to carry the master PE, which holds the booking, not the AR's copy
+            sge_add_event(0, sgeE_PE_MOD, 0, 0, granted_pe, nullptr, nullptr, master_pe, gdi_session);
+         }
       }
    }
 
    dummy_job.reset();
 
    DRETURN(0);
+}
+
+/**
+ * @brief Restore the bookings of an advance reservation read from the spool at startup
+ *
+ * The utilization of hosts, parallel environments and queue instances is not spooled. This books the reservation
+ * again on all of them, as it was booked when it was granted (CS-3764). The queue instances need their
+ * configuration values, see OcsQinstanceModify::STARTUP.
+ *
+ * No events are sent: there are no event clients yet, each one gets the complete lists when it registers. The events
+ * would be kept until the event master runs, each with a copy of the whole host or parallel environment.
+ *
+ * To be called for one reservation after the other, before the jobs are debited: a reservation whose resource map
+ * instances are not known from the spool is given instances which the reservations restored before it do not hold.
+ *
+ * @param ar the advance reservation (AR)
+ */
+void
+ocs_ar_restore_reservation(const ocs::tom::Element<ocs::tom::AR> ar) {
+   DENTER(TOP_LAYER);
+
+   // classic spooling does not keep the copy of the granted PE, the configured PE is the best replacement
+   if (const char *granted_pe = ar.get<AR_granted_pe>(); granted_pe != nullptr && !ar.get<AR_pe_object>()) {
+      const auto master_pe = ocs::DataStore::master_list<SGE_TYPE_PE>().find_first<PE_name>(granted_pe);
+      if (master_pe) {
+         ar.set<AR_pe_object>(master_pe.clone());
+      }
+   }
+
+   ar_initialize_resource_booking(ar);
+   ar_do_reservation(ar, true, ocs::SessionManager::GDI_SESSION_NONE, true);
+
+   DRETURN_VOID;
 }
 
 /**

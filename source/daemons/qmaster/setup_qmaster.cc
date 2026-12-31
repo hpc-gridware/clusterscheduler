@@ -1741,10 +1741,11 @@ setup_qmaster() {
    spool_read_list(&answer_list, spooling_context, ocs::DataStore::master_list_slot(SGE_TYPE_AR), SGE_TYPE_AR);
    answer_list_output(&answer_list);
 
-   /* initialize cached advance reservations structures */
+   /* initialize cached advance reservations structures and book the reservations */
    {
       for (const auto ar : ocs::DataStore::master_list_rw<SGE_TYPE_AR>()) {
-         ar_initialize_resource_booking(ar);
+         ocs_ar_restore_reservation(ar);
+         ocs_startup_progress_tick();
       }
    }
 
@@ -1815,8 +1816,6 @@ setup_qmaster() {
       const auto master_cqueue_list = ocs::DataStore::master_list_rw<SGE_TYPE_CQUEUE>();
       for (const auto cqueue : master_cqueue_list) {
          for (const auto qinstance : cqueue.get<CQ_qinstances>()) {
-            // book the reservations in the queue instances
-            qinstance_reinit_consumable_actual_list(qinstance, nullptr);
             ocs_qinstance_startup_calendar_action(qinstance, master_calendar_list, &monitor);
          }
          ocs_startup_progress_tick(cqueue.get<CQ_qinstances>().size());
