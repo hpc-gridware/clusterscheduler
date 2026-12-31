@@ -258,6 +258,25 @@ ocs::BindingSchedd::ignore_binding(const sge_assignment_t *a, const ocs::tom::Co
    DRETURN(false);
 }
 
+/**
+ * @brief Whether the free topology units limit the slots a request can get on a host
+ *
+ * That is only the case when the request carries a binding with at least one unit and the binding has to be
+ * respected on this host. For every other request the booked slots alone decide how many are left, no matter which
+ * units are in use. An implicit binding is part of the request already, qmaster adds it at submission.
+ *
+ * @param[in] a     the assignment being built, may be nullptr
+ * @param[in] host  the execution host (`EH`), may be an empty handle
+ *
+ * @return true if a free unit has to be found for the slots, false if units do not matter for this request
+ */
+bool
+ocs::BindingSchedd::binding_limits_slots(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::tom::EH> host) {
+   DENTER(TOP_LAYER);
+   const bool limits = !ignore_binding(a, host) && Job::binding_get_amount(a->job) != 0;
+   DRETURN(limits);
+}
+
 int
 ocs::BindingSchedd::slots_reduced_to_available_maximum(const sge_assignment_t *a, int slots_max_available) {
    DENTER(TOP_LAYER);
@@ -340,26 +359,15 @@ ocs::BindingSchedd::test_strategy(const sge_assignment_t *a, const ocs::tom::Con
                                   double slots, const TopologyString &binding_in_use) {
    DENTER(TOP_LAYER);
 
-   // We can handle all slots (with respect to binding) if binding can or has to be ignored
-   if (ignore_binding(a, host)) {
-      DPRINTF("max_binding_idleness: binding ignored for host %s\n", host.get<EH_name>().c_str());
-      DRETURN(slots);
-   }
-
-   // No units requested?
-   unsigned binding_amount = Job::binding_get_amount(a->job);
-   if (binding_amount == 0) {
-      DPRINTF("max_binding_idleness: no binding amount requested\n");
+   // Without a binding to respect the units in use do not matter
+   if (!binding_limits_slots(a, host)) {
+      DPRINTF("max_binding_idleness: slots are not limited by binding\n");
       DRETURN(slots);
    }
 
    // Reduce slots to available maximum (available or according to allocation rule)
+   const unsigned binding_amount = Job::binding_get_amount(a->job);
    slots = slots_reduced_to_available_maximum(a, static_cast<int>(slots));
-
-   // We can handle all slots (with respect to binding) if binding can or has to be ignored
-   if (ignore_binding(a, host)) {
-      DRETURN(slots);
-   }
 
    // Use the given binding in use and apply additional filter based on context and do sort
    TopologyString tmp_binding_in_use(binding_in_use.to_string(true, true, true, false, false, false));

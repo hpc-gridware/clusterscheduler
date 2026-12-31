@@ -47,6 +47,9 @@ namespace ocs {
       slots_reduced_to_available_maximum(const sge_assignment_t *a, int slots_max_available);
    public:
 
+      static bool
+      binding_limits_slots(const sge_assignment_t *a, ocs::tom::ConstElement<ocs::tom::EH> host);
+
       static double
       test_strategy(const sge_assignment_t *a, ocs::tom::ConstElement<ocs::tom::EH> host, double slots,
                     const TopologyString &binding_in_use);

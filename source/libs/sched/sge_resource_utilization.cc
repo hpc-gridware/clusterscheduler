@@ -924,9 +924,12 @@ static void utilization_normalize(const ocs::tom::List<ocs::tom::RDE> diagram) {
  * to. This returns the larger of the booked utilization and the one implied
  * by the binding.
  *
- * @param[in]     a             the assignment, or nullptr to leave `util` as
- *                              it is
- * @param[in]     host          the execution host, or nullptr as above
+ * Call this only if ocs::BindingSchedd::binding_limits_slots() is true for the
+ * request. Any other request needs no free units, so for it the booked
+ * utilization is all that counts (CS-3771).
+ *
+ * @param[in]     a             the assignment
+ * @param[in]     host          the execution host
  * @param[in,out] binding_inuse the topology units already taken
  * @param[in]     util          the utilization booked so far
  * @param[in]     total         the total capacity of the resource
@@ -938,12 +941,8 @@ static double increase_util_depending_on_binding(const sge_assignment_t *a,
                                                  const ocs::tom::ConstElement<ocs::tom::EH> host,
                                                  ocs::TopologyString &binding_inuse, double util, double total,
                                                  double slots) {
-   // no binding string => no util change
-   if (a != nullptr && host != nullptr) {
-      double util_candidate = total - ocs::BindingSchedd::test_strategy(a, host, slots, binding_inuse);
-      util = std::max(util, util_candidate);
-   }
-   return util;
+   const double util_candidate = total - ocs::BindingSchedd::test_strategy(a, host, slots, binding_inuse);
+   return std::max(util, util_candidate);
 }
 
 /**
@@ -960,7 +959,10 @@ static double increase_util_depending_on_binding(const sge_assignment_t *a,
  * @param request          the amount the job requests
  * @param slots            the number of slots in question
  * @param for_excl_request For exclusive request
- * @param[out] binding_inuse receives the topology units in use at that time
+ * @param use_binding      whether the topology units in use limit the slots of
+ *                         the request, see ocs::BindingSchedd::binding_limits_slots()
+ * @param[out] binding_inuse receives the topology units in use at that time;
+ *                         not changed if `use_binding` is false
  *
  * @return queue end utilization
  *
@@ -968,7 +970,7 @@ static double increase_util_depending_on_binding(const sge_assignment_t *a,
  */
 static double utilization_queue_end(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::tom::EH> host,
                                     const ocs::tom::ConstElement<ocs::tom::RUE> cr, double total, double request,
-                                    double slots, bool for_excl_request,
+                                    double slots, bool for_excl_request, bool use_binding,
                                     ocs::TopologyString &binding_inuse) {
    DENTER(TOP_LAYER);
 
@@ -982,14 +984,14 @@ static double utilization_queue_end(const sge_assignment_t *a, const ocs::tom::C
    if (ep != nullptr) {
       if (ep.get<RDE_time>() != std::numeric_limits<uint64_t>::max()) {
          max = ep.get<RDE_amount>();
-         binding_inuse_str = ep.get<RDE_binding_inuse>();
+         binding_inuse_str = use_binding ? ep.get<RDE_binding_inuse>() : nullptr;
          if (binding_inuse_str != nullptr) {
             ocs::TopologyString tmp_binding_inuse(binding_inuse_str);
             max = increase_util_depending_on_binding(a, host, tmp_binding_inuse, max, total, slots);
          }
       } else {
          max = ep.prev().get<RDE_amount>();
-         binding_inuse_str = ep.prev().get<RDE_binding_inuse>();
+         binding_inuse_str = use_binding ? ep.prev().get<RDE_binding_inuse>() : nullptr;
          if (binding_inuse_str != nullptr) {
             ocs::TopologyString tmp_binding_inuse(binding_inuse_str);
             max = increase_util_depending_on_binding(a, host, tmp_binding_inuse, max, total, slots);
@@ -1004,14 +1006,14 @@ static double utilization_queue_end(const sge_assignment_t *a, const ocs::tom::C
       if (ep != nullptr) {
          if (ep.get<RDE_time>() != std::numeric_limits<uint64_t>::max()) {
             max_nonexclusive = ep.get<RDE_amount>();
-            binding_inuse_nonexclusive_str = ep.get<RDE_binding_inuse>();
+            binding_inuse_nonexclusive_str = use_binding ? ep.get<RDE_binding_inuse>() : nullptr;
             if (binding_inuse_nonexclusive_str != nullptr) {
                ocs::TopologyString tmp_binding_inuse_nonexclusive(binding_inuse_nonexclusive_str);
                max_nonexclusive = increase_util_depending_on_binding(a, host, tmp_binding_inuse_nonexclusive, max_nonexclusive, total, slots);
             }
          } else {
             max_nonexclusive = ep.prev().get<RDE_amount>();
-            binding_inuse_nonexclusive_str = ep.prev().get<RDE_binding_inuse>();
+            binding_inuse_nonexclusive_str = use_binding ? ep.prev().get<RDE_binding_inuse>() : nullptr;
             if (binding_inuse_nonexclusive_str != nullptr) {
                ocs::TopologyString tmp_binding_inuse_nonexclusive(binding_inuse_nonexclusive_str);
                max_nonexclusive = increase_util_depending_on_binding(a, host, tmp_binding_inuse_nonexclusive, max_nonexclusive, total, slots);
@@ -1050,7 +1052,8 @@ static double utilization_queue_end(const sge_assignment_t *a, const ocs::tom::C
  * @param slots           the number of slots in question
  * @param for_excl_request Whether to check for exclusive requests
  * @param[out] combined_binding_inuse the topology units in use over the
- *                        timeframe; only filled for slots at host level
+ *                        timeframe; only filled for slots at host level and
+ *                        for a request that has to be bound
  *
  * @return Maximum utilization value
  */
@@ -1067,11 +1070,15 @@ utilization_max(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::tom
    const char *binding_inuse_str = nullptr;
    bool found_requested_max = false;
 
+   // the units in use matter only for a request which has to be bound; a parallel request asks with 0 slots, so it
+   // would find the host full as soon as any unit information is in the diagram
+   const bool use_binding = ocs::BindingSchedd::binding_limits_slots(a, host);
+
    // ----------------------------------------------------------------------------------------------------------------
    // find current utilization
    if (start_time == DISPATCH_TIME_NOW) {
       max = cr.get<RUE_utilized_now>();
-      binding_inuse_str = cr.get<RUE_utilized_now_binding_inuse>();
+      binding_inuse_str = use_binding ? cr.get<RUE_utilized_now_binding_inuse>() : nullptr;
       if (binding_inuse_str != nullptr) {
          ocs::TopologyString tmp_binding_inuse(binding_inuse_str);
          max = increase_util_depending_on_binding(a, host, tmp_binding_inuse, max, total, slots);
@@ -1092,7 +1099,8 @@ utilization_max(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::tom
    // ----------------------------------------------------------------------------------------------------------------
    // find utilization at the queue end
    if (!found_requested_max && start_time == DISPATCH_TIME_QUEUE_END) {
-      max = utilization_queue_end(a, host, cr, total, request, slots, for_excl_request, combined_binding_inuse);
+      max = utilization_queue_end(a, host, cr, total, request, slots, for_excl_request, use_binding,
+                                  combined_binding_inuse);
       // increase_util_depending_on_binding was done in utilization_queue_end()
       DPRINTF("utilization_max: queue end utilization is %f\n", max);
       found_requested_max = true;
@@ -1117,7 +1125,7 @@ utilization_max(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::tom
          DPRINTF("utilization_max: found entry with exact start time  %s (" sge_u64 ")\n", ocs_ctime64(time).c_str(),
                  time);
 
-         binding_inuse_str = start.get<RDE_binding_inuse>();
+         binding_inuse_str = use_binding ? start.get<RDE_binding_inuse>() : nullptr;
          if (binding_inuse_str != nullptr) {
             combined_binding_inuse.reset_topology(binding_inuse_str);
             max = increase_util_depending_on_binding(a, host, combined_binding_inuse, max, total, slots);
@@ -1128,7 +1136,7 @@ utilization_max(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::tom
          time = prev.get<RDE_time>();
          DPRINTF("utilization_max: found entry before start time  %s (" sge_u64 ")\n", ocs_ctime64(time).c_str(), time);
 
-         binding_inuse_str = prev.get<RDE_binding_inuse>();
+         binding_inuse_str = use_binding ? prev.get<RDE_binding_inuse>() : nullptr;
          if (binding_inuse_str != nullptr) {
             combined_binding_inuse.reset_topology(binding_inuse_str);
             max = increase_util_depending_on_binding(a, host, combined_binding_inuse, max, total, slots);
@@ -1142,7 +1150,7 @@ utilization_max(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::tom
          double candidate_max = rde.get<RDE_amount>();
          uint64_t candidate_time = rde.get<RDE_time>();
 
-         binding_inuse_str = rde.get<RDE_binding_inuse>();
+         binding_inuse_str = use_binding ? rde.get<RDE_binding_inuse>() : nullptr;
          if (binding_inuse_str != nullptr) {
             ocs::TopologyString tmp_binding_inuse(binding_inuse_str);
             combined_binding_inuse.mark_nodes_as_used_or_unused(tmp_binding_inuse, true);
@@ -1171,7 +1179,7 @@ utilization_max(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::tom
             rde = start_ne.next();
             max_nonexclusive = start_ne.get<RDE_amount>();
             time_nonexclusive = start_ne.get<RDE_time>();
-            binding_inuse_str = start_ne.get<RDE_binding_inuse>();
+            binding_inuse_str = use_binding ? start_ne.get<RDE_binding_inuse>() : nullptr;
             if (binding_inuse_str != nullptr) {
                combined_binding_inuse_nonexclusive.reset_topology(binding_inuse_str);
                max_nonexclusive = increase_util_depending_on_binding(a, host, combined_binding_inuse_nonexclusive, max_nonexclusive, total, slots);
@@ -1181,7 +1189,7 @@ utilization_max(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::tom
 
             max_nonexclusive = prev_ne.get<RDE_amount>();
             time_nonexclusive = prev_ne.get<RDE_time>();
-            binding_inuse_str = prev_ne.get<RDE_binding_inuse>();
+            binding_inuse_str = use_binding ? prev_ne.get<RDE_binding_inuse>() : nullptr;
             if (binding_inuse_str != nullptr) {
                combined_binding_inuse_nonexclusive.reset_topology(binding_inuse_str);
                max_nonexclusive = increase_util_depending_on_binding(a, host, combined_binding_inuse_nonexclusive, max_nonexclusive, total, slots);
@@ -1194,7 +1202,7 @@ utilization_max(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::tom
          while (rde != nullptr && end_time > rde.get<RDE_time>()) {
             double candidate_max_nonexclusive = rde.get<RDE_amount>();
 
-            binding_inuse_str = rde.get<RDE_binding_inuse>();
+            binding_inuse_str = use_binding ? rde.get<RDE_binding_inuse>() : nullptr;
             if (binding_inuse_str != nullptr) {
                ocs::TopologyString tmp_binding_inuse_nonexclusive(binding_inuse_str);
                combined_binding_inuse_nonexclusive.mark_nodes_as_used_or_unused(tmp_binding_inuse_nonexclusive, true);
@@ -1278,7 +1286,7 @@ utilization_fits_duration(const sge_assignment_t *a, const ocs::tom::ConstElemen
  * @param slots The number of slots on the host (required for binding consideration)
  * @param object_name Name of the queue/host/global for monitoring purposes.
  * @param for_excl_request match for exclusive request
- * @param combined_binding_inuse Only available for slots on the host level.
+ * @param combined_binding_inuse Only available for slots on the host level and for a request that has to be bound.
  *                               Show the combined binding of all entries below the earliest time
  * @return The earliest time or DISPATCH_TIME_NOW.
  */
@@ -1290,6 +1298,10 @@ utilization_below(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::t
    double util = 0;
    uint64_t when = DISPATCH_TIME_NOW;
    const char *binding_inuse_str = nullptr;
+
+   // the units in use matter only for a request which has to be bound; a parallel request asks with 0 slots, so it
+   // would find the host full as soon as any unit information is in the diagram
+   const bool use_binding = ocs::BindingSchedd::binding_limits_slots(a, host);
 
 #if 1
    DPRINTF("utilization_below:\n");
@@ -1303,7 +1315,7 @@ utilization_below(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::t
       // avoid doing work twice: reuse fetched data once and look at each binding pattern also only once
       if (!reuse_prev_util) {
          util = rde.get<RDE_amount>();
-         binding_inuse_str = rde.get<RDE_binding_inuse>();
+         binding_inuse_str = use_binding ? rde.get<RDE_binding_inuse>() : nullptr;
          if (binding_inuse_str != nullptr) {
             combined_binding_inuse.reset_topology(binding_inuse_str);
             DPRINTF("XXX combined_binding_inuse: %s\n", combined_binding_inuse.to_product_topology_string().c_str());
@@ -1326,7 +1338,7 @@ utilization_below(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::t
          if (p != nullptr) {
 
             util = p.get<RDE_amount>();
-            binding_inuse_str = p.get<RDE_binding_inuse>();
+            binding_inuse_str = use_binding ? p.get<RDE_binding_inuse>() : nullptr;
             if (binding_inuse_str != nullptr) {
                ocs::TopologyString tmp_binding_inuse(binding_inuse_str);
                tmp_binding_inuse.mark_nodes_as_used_or_unused(combined_binding_inuse, true);
@@ -1357,7 +1369,7 @@ utilization_below(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::t
       for (auto rde = cr.get<RUE_utilized_nonexclusive>().back(); rde != nullptr; rde = rde.prev()) {
          if (!reuse_prev_util) {
             util = rde.get<RDE_amount>();
-            binding_inuse_str_nonexclusive = rde.get<RDE_binding_inuse>();
+            binding_inuse_str_nonexclusive = use_binding ? rde.get<RDE_binding_inuse>() : nullptr;
             if (binding_inuse_str_nonexclusive != nullptr) {
                combined_binding_inuse_nonexclusive.reset_topology(binding_inuse_str_nonexclusive);
                DPRINTF("combined_binding_inuse: %s\n", combined_binding_inuse_nonexclusive.to_product_topology_string().c_str());
@@ -1376,7 +1388,7 @@ utilization_below(const sge_assignment_t *a, const ocs::tom::ConstElement<ocs::t
             if (p != nullptr) {
 
                util = p.get<RDE_amount>();
-               binding_inuse_str_nonexclusive = p.get<RDE_binding_inuse>();
+               binding_inuse_str_nonexclusive = use_binding ? p.get<RDE_binding_inuse>() : nullptr;
                if (binding_inuse_str_nonexclusive != nullptr) {
                   ocs::TopologyString tmp_binding_inuse_nonexclusive(binding_inuse_str_nonexclusive);
                   tmp_binding_inuse_nonexclusive.mark_nodes_as_used_or_unused(combined_binding_inuse_nonexclusive, true);

@@ -36,22 +36,32 @@
  * @brief Unit tests for resource utilization in `libs/sched`
  */
 
+#include <algorithm>
 #include <cstdio>
 #include <limits>
+#include <utility>
 
 #include "uti/sge_component.h"
 #include "uti/sge_rmon_macros.h"
 
+#include "sgeobj/ocs_BindingStart.h"
+#include "sgeobj/ocs_BindingStop.h"
+#include "sgeobj/ocs_BindingType.h"
+#include "sgeobj/ocs_BindingUnit.h"
 #include "sgeobj/sge_centry.h"
 #include "sgeobj/tom/ocs_tom_all.h"
 #include "sgeobj/tom/ocs_tom_model.h"
 #include "tom/ocs_Element.h"
+#include "sgeobj/tom/ocs_tom_BN.h"
+#include "sgeobj/tom/ocs_tom_EH.h"
+#include "sgeobj/tom/ocs_tom_JB.h"
 #include "sgeobj/tom/ocs_tom_RDE.h"
 #include "sgeobj/tom/ocs_tom_CE.h"
 #include "sgeobj/tom/ocs_tom_RESL.h"
 #include "sgeobj/tom/ocs_tom_RUE.h"
 
 #include "sge_resource_utilization.h"
+#include "sge_pe_schedd.h"
 #include "sge_qeti.h"
 #include "sge_select_queue.h"
 
@@ -325,6 +335,7 @@ static int test_rsmap_utilization();
 static int test_rsmap_below();
 static int test_below_window_before_closed_period();
 static int test_binding_release();
+static int test_binding_limits_slots();
 static int test_unbound_booking_keeps_instances();
 
 /**
@@ -379,6 +390,7 @@ int main(int /*argc*/, char * /*argv*/[]) {
    s_fail += test_rsmap_below();
    s_fail += test_below_window_before_closed_period();
    s_fail += test_binding_release();
+   s_fail += test_binding_limits_slots();
    s_fail += test_unbound_booking_keeps_instances();
 
    printf("\n%s - %d failure(s)\n", s_fail == 0 ? "PASS" : "FAIL", s_fail);
@@ -987,6 +999,130 @@ static int test_binding_release() {
    if (entries != 0) {
       printf("   FAIL: the diagram still has %zu entries\n", static_cast<size_t>(entries));
       ret++;
+   }
+
+   return ret;
+}
+
+/**
+ * @brief Creates a job which is bound to a number of cores per slot
+ *
+ * @param amount the number of cores per slot; 0 gives a job with a binding request that asks for no unit
+ * @return the job
+ */
+static ocs::tom::ElementPtr<ocs::tom::JB>
+make_bound_job(const uint32_t amount) {
+   auto binding = ocs::tom::ElementPtr<ocs::tom::BN>::create();
+   binding->set<BN_new_type>(ocs::BindingType::SLOT);
+   binding->set<BN_unit>(ocs::BindingUnit::CCORE);
+   binding->set<BN_amount>(amount);
+   binding->set<BN_start>(ocs::BindingStart::NONE);
+   binding->set<BN_stop>(ocs::BindingStop::NONE);
+   binding->set<BN_filter>(NONE_STR);
+   binding->set<BN_sort>(NONE_STR);
+
+   auto job = ocs::tom::ElementPtr<ocs::tom::JB>::create();
+   job->set<JB_binding>(std::move(binding));
+   return job;
+}
+
+/**
+ * @brief Cores in use limit the slots of a request with binding only (CS-3771)
+ *
+ * A host with 4 cores offers 10 slots. A booking holds 1 slot and 1 core now, and a second one does so from 1000 for
+ * 200s. A parallel request asks with 0 slots, as the number is what it wants to know. Without a binding the request
+ * must see the booked slots alone: that is 1 while a booking is there and 0 afterwards, although the diagram still has
+ * an entry with core information (all cores free) then.
+ *
+ * @return the number of failed checks
+ */
+static int test_binding_limits_slots() {
+   int ret = 0;
+
+   printf("\n - test the influence of bound cores on the slots - \n\n");
+
+   const char *all_free = "(N(S(X(Y(C(T))(C(T))(C(T))(C(T))))))";
+   const char *one_used = "(N(s(x(y(c(t))(C(T))(C(T))(C(T))))))";
+   constexpr double total = 10.0;
+
+   auto cr = ocs::tom::ElementPtr<ocs::tom::RUE>::create();
+   cr->set<RUE_name>("slots");
+   cr->set<RUE_utilized_now>(1.0);
+   cr->set<RUE_utilized_now_binding_inuse>(one_used);
+   auto core0 = make_binding(one_used);
+   utilization_add(*cr, 1000, 200, 1, 100, 1, HOST_TAG, "node01", "RESERVING", false, false, core0, no_rsmap);
+
+   auto host = ocs::tom::ElementPtr<ocs::tom::EH>::create();
+   host->set<EH_name>(ocs::tom::Host("node01"));
+   host->set<EH_internal_topology>(all_free);
+   auto host_no_topology = ocs::tom::ElementPtr<ocs::tom::EH>::create();
+   host_no_topology->set<EH_name>(ocs::tom::Host("node01"));
+
+   auto unbound_job = ocs::tom::ElementPtr<ocs::tom::JB>::create();
+   auto bound_job = make_bound_job(1);
+   auto zero_job = make_bound_job(0);
+
+   // the points in time a request can ask for
+   struct {
+      uint64_t    start;
+      const char *what;
+      double      booked;      // slots in use then
+      double      bound_free;  // slots a request with one core per slot still finds a free core for
+   } times[] = {
+      {DISPATCH_TIME_NOW,       "now",                    1.0, 3.0},
+      {1100,                    "during the booking",     1.0, 3.0},
+      {1500,                    "after the booking",      0.0, 4.0},
+      {DISPATCH_TIME_QUEUE_END, "at the diagram's end",   0.0, 4.0},
+   };
+
+   // the requests which must not care about cores
+   struct {
+      const char *what;
+      ocs::tom::Element<ocs::tom::JB> job;
+      ocs::tom::ConstElement<ocs::tom::EH> host;
+      bool is_binding_enabled;
+      bool do_binding_on_any_host;
+   } unlimited[] = {
+      {"no binding",                      *unbound_job, *host,             true,  false},
+      {"binding of 0 units",              *zero_job,    *host,             true,  false},
+      {"binding switched off",            *bound_job,   *host,             false, false},
+      {"host without topology, allowed",  *bound_job,   *host_no_topology, true,  true},
+   };
+
+   for (const auto &time : times) {
+      for (const double slots : {0.0, 1.0, 4.0}) {
+         sge_assignment_t a{};
+         a.now = 50;
+         a.duration = 50;
+         a.allocation_rule = "$fill_up";
+         a.allocation_parsed = ALLOC_RULE_FILLUP;
+
+         for (const auto &request : unlimited) {
+            a.job = request.job;
+            a.is_binding_enabled = request.is_binding_enabled;
+            a.do_binding_on_any_host = request.do_binding_on_any_host;
+            ocs::TopologyString binding_inuse;
+            const double util = utilization_max(&a, request.host, *cr, time.start, a.duration, total, 1.0, slots,
+                                                false, binding_inuse);
+            const bool ok = util == time.booked;
+            printf("   %s: %s, asked with %.0f slots, %s: expected %.0f used slots, got %.0f\n", ok ? "ok" : "FAIL",
+                   request.what, slots, time.what, time.booked, util);
+            ret += ok ? 0 : 1;
+         }
+
+         // with a binding the free cores limit the slots, 0 slots means as many as possible
+         a.job = *bound_job;
+         a.is_binding_enabled = true;
+         a.do_binding_on_any_host = false;
+         const double offered = slots == 0.0 ? time.bound_free : std::min(slots, time.bound_free);
+         ocs::TopologyString binding_inuse;
+         const double util = utilization_max(&a, *host, *cr, time.start, a.duration, total, 1.0, slots, false,
+                                             binding_inuse);
+         const bool ok = util == total - offered;
+         printf("   %s: one core per slot, asked with %.0f slots, %s: expected %.0f used slots, got %.0f\n",
+                ok ? "ok" : "FAIL", slots, time.what, total - offered, util);
+         ret += ok ? 0 : 1;
+      }
    }
 
    return ret;

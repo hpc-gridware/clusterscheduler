@@ -859,6 +859,28 @@ so a running cluster and its backups keep the shorter value; the change matters 
 again from a file or with `qconf -mconf` that still has the tab. The upgrade procedure writes a warning to its
 log for every attribute of a configuration file that contains a tab between two words.
 
+## Parallel Jobs Without Core Binding Start Beside Bound Jobs
+
+As soon as cores of an execution host were bound, by a job or by an advance reservation, the host offered no slot
+for a parallel request without core binding, although slots were free. This happened
+
+* for advance reservations (*qrsub -pe*) in any case, and
+* for jobs if the cluster had an advance reservation on the host or if *max_reservation* in
+  xxqs_name_sxx_sched_conf(5) was greater than 0.
+
+Such requests are now limited by the free slots only, as sequential requests were before. Requests with core
+binding still need free cores. This includes the implicit binding that *binding_params* in
+xxqs_name_sxx_conf(5) can switch on.
+
+**Impact:** Parallel jobs that stayed pending before now start on hosts where other jobs or advance reservations
+have bound cores. A job without core binding may use every core of the host, also the bound ones. Request core
+binding for these jobs, or switch on implicit binding, if they have to stay on cores of their own.
+
+A job or an advance reservation without core binding no longer hides the cores that others have bound at the same
+time. Before, a request with core binding could get cores that were already bound to an advance reservation. Such a
+request outside of an advance reservation now stays pending, or is refused, until cores are free. Jobs that request
+core binding inside an advance reservation that itself has no core binding are not covered by this change.
+
 ## Event Clients: Job Urgency and Task Tickets Have Events of Their Own
 
 The scheduler recalculates the urgency and the tickets of the jobs in each scheduling run.
