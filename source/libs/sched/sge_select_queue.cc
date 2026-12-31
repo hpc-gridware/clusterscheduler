@@ -108,6 +108,7 @@
 #include <algorithm>
 
 #include "sge_select_queue_rqs.h"
+#include "valid_queue_user.h"
 
 #include "sgeobj/tom/ocs_tom_LDR.h"
 #include "sgeobj/tom/ocs_tom_QRL.h"
@@ -118,7 +119,6 @@
 #include "sgeobj/ocs_BindingIo.h"
 #include "sgeobj/sge_conf.h"
 #include "tom/ocs_Element.h"
-#include "sgeobj/tom/ocs_tom_ARA.h"
 #include "sgeobj/tom/ocs_tom_CCT.h"
 #include "sgeobj/tom/ocs_tom_CE.h"
 #include "sgeobj/tom/ocs_tom_CQ.h"
@@ -7426,7 +7426,8 @@ void sge_remove_queue_from_load_list(ocs::tom::ListPtr<ocs::tom::LDR> &load_list
  *
  * Checks whether a job that requests a advance reservation can be scheduled.
  * The job can be scheduled if the advance reservation is in state "running"
- * and the job owner passes its access lists.
+ * and the job owner passes its access lists. A userset that does not exist
+ * or is not of type ACL is the reason shown for the job, see ocs_ar_user_has_access().
  *
  * @param a assignment to match
  *
@@ -7441,8 +7442,6 @@ static dispatch_t match_static_advance_reservation(const sge_assignment_t *a) {
 
    if (a->ar_id != 0) {
       if (a->ar != nullptr) {
-         ocs::tom::ConstList<ocs::tom::ARA> acl_list;
-
          if (!(a->is_job_verify)) {
             /* is ar in error and error handling is not soft? */
             if (a->ar.get<AR_state>() == AR_ERROR && a->ar.get<AR_error_handling>() != 0) {
@@ -7460,64 +7459,19 @@ static dispatch_t match_static_advance_reservation(const sge_assignment_t *a) {
          }
 
          /* has user access? */
-         if ((acl_list = a->ar.get<AR_xacl_list>())) {
-            ocs::tom::ConstElement<ocs::tom::ARA> acl_ep;
-            for (auto acl : acl_list) {
-               const char* user = acl.get<ARA_name>();
-
-               if (!ocs::is_hgroup_name(user)) {
-                  if (strcmp(a->user, user) == 0) {
-                     acl_ep = acl;
-                     break;
-                  }
-               } else {
-                  /* skip preattached \@ sign */
-                  const char *acl_name = ++user;
-                  auto userset_list = a->acl_list.find_first<US_name>(acl_name);
-
-                  if (sge_contained_in_access_list(a->user, a->group, a->grp_list, userset_list) == 1) {
-                     acl_ep = acl;
-                     break;
-                  }
-               }
-            }
-            if (acl_ep != nullptr){
+         std::string missing_list;
+         if (!ocs_ar_user_has_access(a->ar, a->user, a->group, a->grp_list, a->acl_list, missing_list)) {
+            if (!missing_list.empty()) {
+               // CS-3785: the reservation names a userset that was deleted or is no access list
+               schedd_mes_add(a->monitor_alpp, a->monitor_next_run, a->job_id,
+                              SCHEDD_INFO_ARNOACL_SI, missing_list.c_str(), a->ar_id);
+            } else {
                std::string ar_id;
                ocs::uti::append_number(ar_id, a->ar_id);
                schedd_mes_add(a->monitor_alpp, a->monitor_next_run, a->job_id,
                               SCHEDD_INFO_HASNOPERMISSION_SS, SGE_OBJ_AR, ar_id.c_str());
-               DRETURN(DISPATCH_NEVER_CAT);
             }
-         }
-
-         if ((acl_list = a->ar.get<AR_acl_list>())) {
-            ocs::tom::ConstElement<ocs::tom::ARA> acl_ep;
-            for (auto acl : acl_list) {
-               const char *user = acl.get<ARA_name>();
-
-               if (!ocs::is_hgroup_name(user)) {
-                  if (strcmp(a->user, user) == 0) {
-                     acl_ep = acl;
-                     break;
-                  }
-               } else {
-                  /* skip preattached \@ sign */
-                  const char *acl_name = ++user;
-                  auto userset_list = a->acl_list.find_first<US_name>(acl_name);
-
-                  if (sge_contained_in_access_list(a->user, a->group, a->grp_list, userset_list) == 1) {
-                     acl_ep = acl;
-                     break;
-                  }
-               }
-            }
-            if (acl_ep == nullptr){
-               std::string ar_id;
-               ocs::uti::append_number(ar_id, a->ar_id);
-               schedd_mes_add(a->monitor_alpp, a->monitor_next_run, a->job_id,
-                              SCHEDD_INFO_HASNOPERMISSION_SS, SGE_OBJ_AR, ar_id.c_str());
-               DRETURN(DISPATCH_NEVER_CAT);
-            }
+            DRETURN(DISPATCH_NEVER_CAT);
          }
       } else {
          /* should never happen */

@@ -44,6 +44,7 @@
 #include <fnmatch.h>
 #include <string>
 
+#include "uti/ocs_Bits.h"
 #include "uti/ocs_Pattern.h"
 #include "uti/ocs_string_format.h"
 #include "uti/sge_hostname.h"
@@ -60,6 +61,7 @@
 #include "sgeobj/sge_qinstance.h"
 #include "sgeobj/msg_sgeobjlib.h"
 #include "tom/ocs_Element.h"
+#include "sgeobj/tom/ocs_tom_ARA.h"
 #include "sgeobj/tom/ocs_tom_UE.h"
 #include "sgeobj/tom/ocs_tom_US.h"
 #include "sgeobj/tom/ocs_tom_QU.h"
@@ -164,6 +166,42 @@ int userset_list_validate_access(const ocs::tom::ConstList<ocs::tom::ARA> acl_li
    }
 
    DRETURN(STATUS_OK);
+}
+
+/** @brief Check that the usersets in an access list of an advance reservation are of type ACL
+ *
+ * Only a userset whose type contains ACL can say who has access. A userset that is a department as well is fine.
+ * A userset that does not exist is not reported here, see userset_list_validate_access().
+ *
+ * @param acl_list the access list to check, AR_acl_list or AR_xacl_list; may be an empty handle
+ * @param alpp receives an error message for every userset of another type
+ * @param master_userset_list the defined usersets
+ * @return true if all usersets are of type ACL, else false
+ *
+ * @note MT-NOTE: ocs_userset_list_validate_acl_type() is MT safe
+ */
+bool ocs_userset_list_validate_acl_type(const ocs::tom::ConstList<ocs::tom::ARA> acl_list,
+                                        ocs::tom::ListPtr<ocs::tom::AN> *alpp,
+                                        const ocs::tom::ConstList<ocs::tom::US> master_userset_list) {
+   DENTER(TOP_LAYER);
+
+   bool ret = true;
+
+   for (const auto entry : acl_list) {
+      const char *name = entry.get<ARA_name>();
+      if (!ocs::is_hgroup_name(name)) {
+         continue;
+      }
+      name++; // skip the @ sign
+
+      const auto userset = master_userset_list.find_first<US_name>(name);
+      if (userset && !ocs::uti::has_all(userset.get<US_type>(), US_ACL)) {
+         ERROR_ANSWER(alpp, STATUS_ESEMANTIC, MSG_AR_USERSETNOACL_S, name);
+         ret = false;
+      }
+   }
+
+   DRETURN(ret);
 }
 
 

@@ -834,5 +834,7 @@
 #define MSG_CQUEUE_CEVALUEMISSING_SS           _MESSAGE(34052, _("denied: " SFQ " in " SFQ " has no value, write it as name=value"))
 // CS-3710: a request carries the qmaster's own Munge sender identity - a reflected answer credential
 #define MSG_QMASTER_REFLECTEDCREDENTIAL_SS     _MESSAGE(34053, _("rejecting a request from host " SFQ " component " SFQ " that carries the qmaster's own credential (a reflected answer or event credential)"))
+// CS-3785: follows the messages naming the advance reservations
+#define MSG_USERSET_ACLUSEDBYAR_S              _MESSAGE(34054, _("denied: the type of userset " SFQ " must contain ACL while an advance reservation uses it"))
 
 // clang-format on

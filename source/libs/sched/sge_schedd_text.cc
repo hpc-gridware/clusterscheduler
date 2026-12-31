@@ -236,6 +236,8 @@ const char *sge_get_schedd_text(int nr) {
          return MSG_SCHEDD_INFO_CONSUMABLENOVALUE_SS;
       case SCHEDD_INFO_CANNOTBOOKRESOURCE_SS:
          return MSG_SCHEDD_INFO_CANNOTBOOKRESOURCE_SS;
+      case SCHEDD_INFO_ARNOACL_SI:
+         return MSG_SCHEDD_INFO_ARNOACL_SI;
 
 /* */
 
@@ -408,6 +410,8 @@ const char *sge_get_schedd_text(int nr) {
          return MSG_SCHEDD_INFO_CONSUMABLENOVALUE;
       case SCHEDD_INFO_CANNOTBOOKRESOURCE:
          return MSG_SCHEDD_INFO_CANNOTBOOKRESOURCE;
+      case SCHEDD_INFO_ARNOACL:
+         return MSG_SCHEDD_INFO_ARNOACL;
 
       default:
          return "";

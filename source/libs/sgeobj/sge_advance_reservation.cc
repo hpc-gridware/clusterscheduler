@@ -47,6 +47,8 @@
 #include <cstring>
 #include <string_view>
 
+#include "uti/ocs_Bits.h"
+#include "uti/ocs_Pattern.h"
 #include "uti/ocs_parse_number.h"
 #include "uti/sge_log.h"
 #include "uti/sge_rmon_macros.h"
@@ -71,9 +73,42 @@
 #include "sgeobj/tom/ocs_tom_JG.h"
 #include "sgeobj/tom/ocs_tom_QR.h"
 #include "sgeobj/tom/ocs_tom_RN.h"
+#include "sgeobj/tom/ocs_tom_US.h"
 
 #include "msg_qmaster.h"
 #include "uti/sge.h"
+
+/** @brief Log a warning for every userset of a reservation that cannot tell who has access
+ *
+ * Such a userset is missing or not of type ACL. The scheduler refuses the jobs in question, see
+ * ocs_ar_user_has_access().
+ *
+ * @param ar_id the id of the reservation
+ * @param acl_list its allowed or its excluded users; may be an empty handle
+ * @param master_userset_list the defined usersets
+ *
+ * @note MT-NOTE: ocs_ar_warn_unusable_usersets() is MT safe
+ */
+static void
+ocs_ar_warn_unusable_usersets(const uint32_t ar_id, const ocs::tom::ConstList<ocs::tom::ARA> acl_list,
+                              const ocs::tom::ConstList<ocs::tom::US> master_userset_list) {
+   DENTER(TOP_LAYER);
+
+   for (const auto entry : acl_list) {
+      const char *name = entry.get<ARA_name>();
+      if (!ocs::is_hgroup_name(name)) {
+         continue;
+      }
+      name++; // skip the @ sign
+
+      const auto userset = master_userset_list.find_first<US_name>(name);
+      if (!userset || !ocs::uti::has_all(userset.get<US_type>(), US_ACL)) {
+         WARNING(MSG_AR_USERSETMISSING_US, ar_id, name);
+      }
+   }
+
+   DRETURN_VOID;
+}
 
 /**
  * @brief Validate a advance reservation
@@ -262,14 +297,23 @@ bool ar_validate(const ocs::tom::Element<ocs::tom::AR> ar, ocs::tom::ListPtr<ocs
          }
       }
 
-      /*   AR_acl_list, SGE_LIST */
-      if (userset_list_validate_access(ar.get<AR_acl_list>(), alpp, master_userset_list) != STATUS_OK) {
-         goto ERROR;
-      }
-      
-      /*   AR_xacl_list, SGE_LIST */
-      if (userset_list_validate_access(ar.get<AR_xacl_list>(), alpp, master_userset_list) != STATUS_OK) {
-         goto ERROR;
+      /*   AR_acl_list, AR_xacl_list, SGE_LIST */
+      // CS-3785: a reservation read from the spool area is kept, it would be lost together with its jobs; the
+      // scheduler copes with a missing userset
+      if (is_spool) {
+         ocs_ar_warn_unusable_usersets(ar.get<AR_id>(), ar.get<AR_acl_list>(), master_userset_list);
+         ocs_ar_warn_unusable_usersets(ar.get<AR_id>(), ar.get<AR_xacl_list>(), master_userset_list);
+      } else {
+         if (userset_list_validate_access(ar.get<AR_acl_list>(), alpp, master_userset_list) != STATUS_OK ||
+             userset_list_validate_access(ar.get<AR_xacl_list>(), alpp, master_userset_list) != STATUS_OK) {
+            goto ERROR;
+         }
+
+         const bool acl_ok = ocs_userset_list_validate_acl_type(ar.get<AR_acl_list>(), alpp, master_userset_list);
+         const bool xacl_ok = ocs_userset_list_validate_acl_type(ar.get<AR_xacl_list>(), alpp, master_userset_list);
+         if (!acl_ok || !xacl_ok) {
+            goto ERROR;
+         }
       }
 
       if (is_spool) {

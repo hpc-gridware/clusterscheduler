@@ -57,6 +57,7 @@
 #include "tom/ocs_Element.h"
 #include "tom/ocs_List.h"
 #include "sgeobj/tom/ocs_tom_AR.h"
+#include "sgeobj/tom/ocs_tom_ARA.h"
 #include "sgeobj/tom/ocs_tom_AUSRLIST.h"
 #include "sgeobj/tom/ocs_tom_CQ.h"
 #include "sgeobj/tom/ocs_tom_EH.h"
@@ -100,7 +101,8 @@ static int acl_is_valid_acl(ocs::tom::ConstElement<ocs::tom::US> acl, ocs::tom::
  *
  * Qmaster code: deletes a user set from the global user set list.
  * Refuses while the set is still referenced - by a queue's access lists, a
- * project, or a resource quota - because a dangling reference would silently
+ * project, an advance reservation or another object, see
+ * verify_userset_deletion() - because a dangling reference would silently
  * change who may run where.
  *
  * @param packet the client request
@@ -459,15 +461,51 @@ job_set_department(const ocs::tom::Element<ocs::tom::JB> job, ocs::tom::ListPtr<
    DRETURN(false);
 }
 
+/** @brief Check that no advance reservation references a user set that is to be deleted or to lose the type ACL
+ *
+ * A reservation keeps the name of the access list, in its allowed or its excluded users, as `@<name>` and looks the
+ * list up whenever a job requests the reservation. Every reservation in question is reported, whatever its state is.
+ *
+ * @param alpp receives an error message per reference found
+ * @param userset_name the user set to be deleted or changed
+ * @param ar_list the advance reservations to check
+ * @return true if a reservation references the user set, else false
+ */
+static bool
+ocs_userset_is_referenced_in_ars(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *userset_name,
+                                 const ocs::tom::ConstList<ocs::tom::AR> ar_list) {
+   DENTER(TOP_LAYER);
+
+   bool is_referenced = false;
+   const std::string entry_name = std::string("@") + userset_name;
+
+   for (const auto ar : ar_list) {
+      const std::string ar_id = std::to_string(ar.get<AR_id>());
+
+      if (ar.get<AR_acl_list>().find_first<ARA_name>(entry_name.c_str())) {
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_USERLIST,
+                      SGE_OBJ_AR, ar_id.c_str());
+         is_referenced = true;
+      }
+      if (ar.get<AR_xacl_list>().find_first<ARA_name>(entry_name.c_str())) {
+         ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_XUSERLIST,
+                      SGE_OBJ_AR, ar_id.c_str());
+         is_referenced = true;
+      }
+   }
+
+   DRETURN(is_referenced);
+}
+
 /** @brief Check that no object still references a user set that is to be deleted
  *
  * Checks the cluster queue configurations (fix for bug 6422335: the cq
- * configuration instead of the qinstances), PEs, projects, exec hosts, roles
- * and the global configuration.
+ * configuration instead of the qinstances), PEs, projects, advance
+ * reservations, exec hosts, roles and the global configuration.
  *
  * @param alpp receives an error message per reference found
  * @param userset_name the user set to be deleted
- * @return STATUS_OK if unreferenced, STATUS_EUNKNOWN or STATUS_EEXIST (exec host reference) otherwise
+ * @return STATUS_OK if unreferenced, STATUS_EUNKNOWN otherwise
  */
 static int
 verify_userset_deletion(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *userset_name) {
@@ -526,17 +564,22 @@ verify_userset_deletion(ocs::tom::ListPtr<ocs::tom::AN> *alpp, const char *users
       }
    }
 
+   // advance reservations
+   if (ocs_userset_is_referenced_in_ars(alpp, userset_name, ocs::DataStore::master_list<SGE_TYPE_AR>())) {
+      ret = STATUS_EUNKNOWN;
+   }
+
    /* hosts */
    for (const auto ep : master_ehost_list) {
       if (ep.get<EH_acl>().find_first<US_name>(userset_name)) {
          ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_USERLIST,
                       MSG_OBJ_EH, ep.get<EH_name>().c_str());
-         DRETURN(STATUS_EEXIST);
+         ret = STATUS_EUNKNOWN;
       }
       if (ep.get<EH_xacl>().find_first<US_name>(userset_name)) {
          ERROR_ANSWER(alpp, STATUS_EUNKNOWN, MSG_SGETEXT_USERSETSTILLREFERENCED_SSSS, userset_name, MSG_OBJ_XUSERLIST,
                       MSG_OBJ_EH, ep.get<EH_name>().c_str());
-         DRETURN(STATUS_EEXIST);
+         ret = STATUS_EUNKNOWN;
       }
    }
 
@@ -734,9 +777,19 @@ int userset_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPt
    new_us.copy_if_present<US_oticket>(delta_us);
 
    /* ---- US_type */
-   new_us.copy_if_present<US_type>(delta_us);
+   {
+      const bool was_acl = !add && ocs::uti::has_all(ocs_userset_effective_type(new_us.get<US_type>()), US_ACL);
 
-   new_us.set<US_type>(ocs_userset_effective_type(new_us.get<US_type>()));
+      new_us.copy_if_present<US_type>(delta_us);
+      new_us.set<US_type>(ocs_userset_effective_type(new_us.get<US_type>()));
+
+      // CS-3785: an advance reservation finds its access lists only while they are of type ACL
+      if (was_acl && !ocs::uti::has_all(new_us.get<US_type>(), US_ACL) &&
+          ocs_userset_is_referenced_in_ars(alpp, userset_name, master_ar_list)) {
+         ERROR_ANSWER(alpp, STATUS_ESEMANTIC, MSG_USERSET_ACLUSEDBYAR_S, userset_name);
+         goto ERROR;
+      }
+   }
 
    /* ---- US_entries: a request without the list leaves the entries alone */
    if (delta_us.has<US_entries>() &&

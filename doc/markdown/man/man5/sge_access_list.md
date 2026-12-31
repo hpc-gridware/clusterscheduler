@@ -92,6 +92,10 @@ Usernames and names of user sets can share the same namespace. In order to avoid
 The type of the access list, currently one of *ACL,* or *DEPT* or a combination of both in a comma separated list. 
 Depending on this parameter the access list can be used as access list only or as a department.
 
+An advance reservation accepts only access lists whose *type* contains *ACL* (see `-u` in qrsub(1)). While an advance
+reservation uses the access list, removing *ACL* from its *type* is refused, and the message names every advance
+reservation in question.
+
 ## *oticket*
 
 The amount of override tickets currently assigned to the department. Only a department can have override tickets: if

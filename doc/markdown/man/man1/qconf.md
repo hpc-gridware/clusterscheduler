@@ -335,6 +335,10 @@ Object-specific notes:
 - `-dul` deletion is refused for the reserved *manager* and *operator* usersets, which
   hold the cluster's manager and operator lists (see xxqs_name_sxx_access_list(5)).
   Remove their members instead.
+- `-dul` deletion is refused while a cluster queue, parallel environment, project, host,
+  role, the global configuration or an advance reservation uses the userset. The message
+  names every advance reservation in question; the userset can be deleted once these
+  reservations have ended or have been deleted with qrdel(1).
 - `-dhgrp` deletion is refused for the three reserved host groups and for the host
   group of a cluster queue, whose name begins with "@@": that group is removed with
   its queue, so use `-dq` (see xxqs_name_sxx_hostgroup(5)).
@@ -576,6 +580,9 @@ Object-specific notes:
   host group, and likewise in the *hostlist* of another cluster queue under `-mq`: a
   queue host group belongs to its queue and cannot be referenced (see
   xxqs_name_sxx_hostgroup(5)).
+- `-mu` refuses to remove *ACL* from the *type* of a userset while an advance reservation
+  uses the userset. The message names every advance reservation in question. The same
+  applies to `-Mu` and `-Au` (see xxqs_name_sxx_access_list(5)).
 
 Requires root/manager privilege.
 

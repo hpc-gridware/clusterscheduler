@@ -104,6 +104,10 @@ int userset_list_validate_acl_list(ocs::tom::ConstList<ocs::tom::US> acl_list, o
 int userset_list_validate_access(ocs::tom::ConstList<ocs::tom::ARA> acl_list, ocs::tom::ListPtr<ocs::tom::AN> *alpp,
                                  ocs::tom::ConstList<ocs::tom::US> master_userset_list);
 
+bool ocs_userset_list_validate_acl_type(ocs::tom::ConstList<ocs::tom::ARA> acl_list,
+                                        ocs::tom::ListPtr<ocs::tom::AN> *alpp,
+                                        ocs::tom::ConstList<ocs::tom::US> master_userset_list);
+
 bool ocs_userset_type_append(std::string &out, uint32_t type);
 
 std::pair<bool, uint32_t> ocs_userset_type_parse(ocs::tom::ListPtr<ocs::tom::AN> *answer_list, const char *value);

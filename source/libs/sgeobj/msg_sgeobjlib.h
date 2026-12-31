@@ -470,5 +470,8 @@
 #define MSG_MAIL_RECIPIENT_EMPTY               _MESSAGE(64620, _("a mail recipient must contain a user name"))
 #define MSG_MAIL_RECIPIENT_LEADINGDASH_S       _MESSAGE(64621, _("the mail recipient " SFQ " must not start with a \"-\", it would be read as an option by the mailer"))
 #define MSG_MAIL_RECIPIENT_INVALIDCHAR_S       _MESSAGE(64622, _("the mail recipient " SFQ " may contain only letters, digits and the characters \".\", \"-\", \"_\", \"+\", \"%%\" and \"@\""))
+// CS-3785: an advance reservation looks its access lists up among the usersets of type ACL
+#define MSG_AR_USERSETNOACL_S                  _MESSAGE(64623, _("userset " SFQ " is not of type ACL, an advance reservation cannot use it as access list"))
+#define MSG_AR_USERSETMISSING_US               _MESSAGE(64624, _("advance reservation " sge_u32 " is kept although its userset " SFQ " is missing or not of type ACL"))
 
 // clang-format on

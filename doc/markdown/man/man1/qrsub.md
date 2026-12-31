@@ -169,6 +169,10 @@ Defines the users allowed to submit jobs requesting the AR. The access is specif
 containing UNIX users or ACLs (see xxqs_name_sxx_access_list(5)). prefixing the ACL name with an '@' sign.  
 By default only the AR owner is allowed to submit jobs requesting the AR.
 
+The *type* of each access list must contain *ACL* (*DEPT* may be set in addition), otherwise the AR is refused. This
+also applies to access lists prefixed with '!', whose users are excluded. As long as the AR exists, the access list
+can neither be deleted nor can *ACL* be removed from its *type*.
+
 Note: Only queues, where all users specified in the list have access, are considered for reservation (see
 xxqs_name_sxx_queue_conf(5)).
 

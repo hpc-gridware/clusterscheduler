@@ -170,6 +170,8 @@
 #define MSG_SCHEDD_INFO_HNOTARRESERVED                _MESSAGE(47153, _("Jobs can not run because host was not reserved by advance reservation"))
 #define MSG_SCHEDD_INFO_CONSUMABLENOVALUE_SS          _MESSAGE(47154, _("cannot run in queue instance " SFQ " because consumable " SFQ " used as load threshold has no value at queue, host or global level"))
 #define MSG_SCHEDD_INFO_CONSUMABLENOVALUE             _MESSAGE(47155, _("Jobs can not run because a consumable used as load threshold has no value"))
+#define MSG_SCHEDD_INFO_ARNOACL_SI                    _MESSAGE(47156, _("userset " SFQ " of AR " sge_u32 " is missing or not of type ACL"))
+#define MSG_SCHEDD_INFO_ARNOACL                       _MESSAGE(47157, _("Jobs dropped because a userset of the AR is missing or no ACL"))
 
 #define MSG_PE_XFAILEDPARSINGALLOCATIONRULEY_S        _MESSAGE(47168, _("failed parsing allocation rule " SFQ))
 #define MSG_PROJECT                                   _MESSAGE(47170, _("project"))

@@ -2061,7 +2061,8 @@ ocs_gdi_add_mod_no_memory(ocs::tom::ListPtr<ocs::tom::AN> *alpp) {
  * @brief Pass on what a failed modifier said
  *
  * Only the last message is passed on, the ones before may be success messages that are no longer true; an
- * advance reservation passes on all of them.
+ * advance reservation and a userset pass on all of them. The refusal to change a userset names every advance
+ * reservation using it in a message of its own (CS-3785).
  *
  * @param alpp receives the messages, nullptr to drop them
  * @param tmp_alp what the modifier said, taken over
@@ -2258,7 +2259,8 @@ ocs_gdi_add_mod(ocs::gdi::Packet *packet, ocs::gdi::Task *task, ocs::tom::ListPt
    ocs::tom::ListPtr<ocs::tom::AN> tmp_alp;
    if (H::modifier(packet, task, &tmp_alp, new_obj.get(), request, add, ruser, rhost, object, cmd, sub_command,
                    monitor) != 0) {
-      DRETURN(ocs_gdi_add_mod_modifier_failed(alpp, std::move(tmp_alp), std::is_same_v<T, ocs::tom::AR>));
+      constexpr bool pass_all = std::is_same_v<T, ocs::tom::AR> || std::is_same_v<T, ocs::tom::US>;
+      DRETURN(ocs_gdi_add_mod_modifier_failed(alpp, std::move(tmp_alp), pass_all));
    }
 
    /* no unique attribute of the resulting object may hold a key twice (CS-3053) */
