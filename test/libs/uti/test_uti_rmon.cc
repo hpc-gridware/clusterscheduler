@@ -23,11 +23,13 @@
  */
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <fcntl.h>
@@ -35,6 +37,7 @@
 #include <unistd.h>
 
 #include "uti/ocs_or_null.h"
+#include "uti/sge_component.h"
 #include "uti/sge_rmon_macros.h"
 #include "uti/sge_stdlib.h"
 #include "uti/sge_time.h"
@@ -64,15 +67,48 @@ traced_child_main() {
 }
 
 /**
- * @brief Run traced_child_main() in a child process with the given debug environment
+ * @brief Starting threads while tracing is on, and watching whether monitoring stays on (CS-3807)
+ *
+ * Each started thread asks for its thread name, which creates and initialises its thread-local component data.
+ * An observer thread reads the process-wide monitoring switch the whole time.
+ *
+ * @return 0 when the observer never saw monitoring switched off and it is still on at the end, 1 otherwise
+ */
+static int
+thread_start_child_main() {
+   DENTER_MAIN(TOP_LAYER, "test_uti_rmon");
+
+   constexpr int THREADS = 200;
+   std::atomic<bool> stop{false};
+   std::atomic<int> seen_off{0};
+   std::thread observer([&stop, &seen_off] {
+      while (!stop.load()) {
+         if (rmon_is_enabled() == 0) {
+            seen_off.fetch_add(1);
+         }
+      }
+   });
+   for (int i = 0; i < THREADS; ++i) {
+      std::thread starter([] { [[maybe_unused]] const char *name = component_get_thread_name(); });
+      starter.join();
+   }
+   stop.store(true);
+   observer.join();
+
+   DRETURN(seen_off.load() == 0 && rmon_is_enabled() != 0 ? 0 : 1);
+}
+
+/**
+ * @brief Run a traced function in a child process with the given debug environment
  *
  * The trace output goes to /dev/null. A crash shows as a signal in the exit status.
  *
  * @param thread_name_pattern value for `SGE_DEBUG_THREAD_NAME_PATTERN`, or nullptr to leave it unset
+ * @param child the function the child runs, traced_child_main() by default
  * @return true if the child exited with 0
  */
 static bool
-run_traced_child(const char *thread_name_pattern) {
+run_traced_child(const char *thread_name_pattern, int (*child)() = traced_child_main) {
    const pid_t pid = fork();
    if (pid < 0) {
       perror("fork");
@@ -92,7 +128,7 @@ run_traced_child(const char *thread_name_pattern) {
       } else {
          unsetenv("SGE_DEBUG_THREAD_NAME_PATTERN");
       }
-      _exit(traced_child_main());
+      _exit(child());
    }
 
    int status = 0;
@@ -538,6 +574,16 @@ test_layer_messages() {
 }
 
 /**
+ * @brief A starting thread does not switch monitoring off for the other threads (CS-3807)
+ * @return nothing
+ */
+static void
+test_thread_start_keeps_monitoring() {
+   CHECK(26, "while 200 threads initialise their component data, another thread always sees monitoring on",
+         run_traced_child(nullptr, thread_start_child_main));
+}
+
+/**
  * @brief Module-test entry point; runs the scenarios through the shared frame
  * @param argc argument count, see ocs_module_test.h for the frame's options
  * @param argv argument vector
@@ -570,5 +616,11 @@ int main(int argc, char *argv[]) {
        "only the messages of switched on layers are written, once each and with one newline; a hooked message "
        "goes only to the hook",
        {}, {20, 21, 22, 23, 24, 25}, test_layer_messages},
+      {"RMON-05", "thread start keeps monitoring on (CS-3807)",
+       "initialising the thread-local component data of a new thread does not touch the process-wide switch",
+       {"in a traced child process start 200 threads one after the other, each asks for its thread name",
+        "an observer thread reads rmon_is_enabled() all the time"},
+       "the observer never sees monitoring off and it is still on at the end",
+       {}, {26}, test_thread_start_keeps_monitoring},
    });
 }

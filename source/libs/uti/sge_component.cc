@@ -782,32 +782,20 @@ static void component_tl0_destroy(void *tl) {
 /**
  * @brief Initialize the thread-local component structure.
  *
- * The structure comes zeroed from ocs::uti::create() in GET_SPECIFIC, this sets the defaults.
+ * The structure comes zeroed from ocs::uti::create() in GET_SPECIFIC, this sets the defaults. Nothing here may
+ * trace: a trace message asks for the thread name, which would come back here before the structure is stored.
+ * The setters only assign, so monitoring stays as it is - switching it off here switched it off for every
+ * other thread of the process as well (CS-3807).
  *
  * @param[in] tl Pointer to the thread-local component structure.
+ * @return nothing
  */
 static void component_tl0_init(sge_component_tl0_t *tl) {
-   bool rmon_enabled = rmon_is_enabled();
-   if (rmon_enabled) {
-      rmon_disable();
-   }
-   static bool already_shown = false;
-
-   // some default values
    set_component_id(tl, UNKNOWN_APP);
    set_component_name(tl, "unknown");
    set_thread_name(tl, "unknown");
    set_daemonized(tl, false);
    set_qmaster_internal(tl, false);
-
-   if (!already_shown) {
-      //component_component_log(tl);
-      already_shown = true;
-   }
-
-   if (rmon_enabled) {
-      rmon_enable();
-   }
 }
 
 /**
