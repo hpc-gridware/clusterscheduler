@@ -673,18 +673,17 @@ parallel_rqs_slots_by_time(sge_assignment_t *a, int *slots, const ocs::tom::Elem
 }
 
 /**
- * @brief Match resource quota rule any queue instance
+ * @brief Check whether a resource quota rule applies to the job of an assignment
  *
- * Check whether a resource quota rule can match any queue instance. If
- * if does not match due to users/projects/pes scope one can rule this
- * out.
- * Note: As long as rqs_match_assignment() is not used for parallel jobs
- *       passing nullptr as PE request is perfectly fine.
+ * Only the filters that depend on the job alone are tested: users, projects and parallel environments. A rule
+ * that does not match them applies to none of the queue instances, whatever its queue and host filters are.
+ * The parallel environment is the one of the assignment (`a->pe_name`), `nullptr` for a sequential job, which is
+ * also what the scheduler passes when it searches the matching rule of a queue instance.
  *
- * @param rule Resource quota rule
- * @param a Scheduler assignment
+ * @param rule the resource quota rule (`RQR`)
+ * @param a the scheduler assignment holding the job
  *
- * @return True if it matches
+ * @return true if the rule applies to the job, false if one of its users, projects or pes filters excludes it
  *
  * @note MT-NOTE: rqs_match_assignment() is MT safe
  */
@@ -697,32 +696,33 @@ static bool rqs_match_assignment(const ocs::tom::ConstElement<ocs::tom::RQR> rul
                             no_hgroups, nullptr, no_groups) &&
            rqs_filter_match(rule.get<RQR_filter_users>(), FILTER_USERS, a->user, a->acl_list, no_hgroups,
                             a->group, a->grp_list) &&
-           rqs_filter_match(rule.get<RQR_filter_pes>(), FILTER_PES, nullptr, no_usersets, no_hgroups,
-                            nullptr, no_groups))?true:false;
+           rqs_filter_match(rule.get<RQR_filter_pes>(), FILTER_PES, a->pe_name, no_usersets, no_hgroups,
+                            nullptr, no_groups));
 }
 
 /**
  * @brief Poke whether a queue/host negation can be made
  *
- * A global limit was hit with 'rule'. This function helps to determine
- * to what exend we can profit from that situation. If there is no
- * previous matching rule within the same rule set any other queue/host
- * can be skipped.
+ * A global limit was hit with 'rule'. This function helps to determine to what extent we can profit from that
+ * situation. If no previous rule of the same rule set applies to the job and has a host or queue filter, any
+ * other queue instance can be skipped. Previous rules that do not apply to the job (users, projects, pes) are
+ * ignored, the job never reaches them.
  *
- * @param rule Rule
- * @param host Any previous rule with a host scope?
- * @param queue Any previous rule with a queue scope?
- * @param a Scheduler assignment
+ * @param rule the rule whose global limit was hit (`RQR`)
+ * @param[out] host true if a previous rule applying to the job has a host filter
+ * @param[out] queue true if a previous rule applying to the job has a queue filter
+ * @param a the scheduler assignment
  *
  * @note MT-NOTE: rqs_can_optimize() is MT safe
  */
-static void rqs_can_optimize(const ocs::tom::ConstElement<ocs::tom::RQR> rule, bool *host, bool *queue, sge_assignment_t *a) {
+static void rqs_can_optimize(const ocs::tom::ConstElement<ocs::tom::RQR> rule, bool *host, bool *queue,
+                             sge_assignment_t *a) {
    bool host_shadowed = false, queue_shadowed = false;
 
    for (auto prev = rule.prev(); prev != nullptr; prev = prev.prev()) {
-      // @todo CS-3104 tests the current rule instead of prev
-      if (!rqs_match_assignment(rule, a))
+      if (!rqs_match_assignment(prev, a)) {
          continue;
+      }
       if (!is_host_global(prev))
          host_shadowed = true;
       if (!is_cqueue_global(prev))
@@ -1174,15 +1174,17 @@ static bool host_shadowed(const ocs::tom::ConstElement<ocs::tom::RQR> rule, sge_
 /**
  * @brief Find excluded queues
  *
- * Find queues that are excluded by previous rules.
+ * Adds every cluster queue to `a->skip_cqueue_list` that is matched by the queue filter of none of the previous
+ * rules applying to the job: in such a queue the exceeded rule is the one the job meets. Previous rules that do
+ * not apply to the job (users, projects, pes) do not keep a queue.
  *
  * @code
  *  limit        projects {*} queues !Q001 to F001=1
- *  limit        to F001=0   ( ---> returns Q001 in a->skip_cqueue_list)
+ *  limit        to F001=0   ( ---> returns Q001 in a->skip_cqueue_list for a job with a project)
  * @endcode
  *
- * @param rule The rule
- * @param a Scheduler assignement
+ * @param rule the exceeded rule (`RQR`)
+ * @param a the scheduler assignment whose `skip_cqueue_list` is extended
  *
  * @note MT-NOTE: rqs_excluded_cqueues() is MT safe
  */
@@ -1201,9 +1203,9 @@ static void rqs_excluded_cqueues(const ocs::tom::ConstElement<ocs::tom::RQR> rul
       }
 
       for (auto prev = rule.prev(); prev != nullptr; prev = prev.prev()) {
-         // @todo CS-3104 tests the current rule instead of prev
-         if (!rqs_match_assignment(rule, a))
+         if (!rqs_match_assignment(prev, a)) {
             continue;
+         }
 
          if (rqs_filter_match(prev.get<RQR_filter_queues>(), FILTER_QUEUES, cqname,
                               ocs::tom::ConstList<ocs::tom::US>(), ocs::tom::ConstList<ocs::tom::HGRP>(), nullptr,
@@ -1231,15 +1233,17 @@ static void rqs_excluded_cqueues(const ocs::tom::ConstElement<ocs::tom::RQR> rul
 /**
  * @brief Find excluded hosts
  *
- * Find hosts that are excluded by previous rules.
+ * Adds every host to `a->skip_host_list` that is matched by the host filter of none of the previous rules
+ * applying to the job: on such a host the exceeded rule is the one the job meets. Previous rules that do not
+ * apply to the job (users, projects, pes) do not keep a host.
  *
  * @code
- *  limit        projects {*} queues !gridware to F001=1
- *  limit        to F001=0   ( ---> returns gridware in skip_host_list)
+ *  limit        projects {*} hosts !gridware to F001=1
+ *  limit        to F001=0   ( ---> returns gridware in skip_host_list for a job with a project)
  * @endcode
  *
- * @param rule The rule
- * @param a Scheduler assignement
+ * @param rule the exceeded rule (`RQR`)
+ * @param a the scheduler assignment whose `skip_host_list` is extended
  *
  * @note MT-NOTE: rqs_excluded_hosts() is MT safe
  */
@@ -1258,9 +1262,9 @@ static void rqs_excluded_hosts(const ocs::tom::ConstElement<ocs::tom::RQR> rule,
       }
 
       for (auto prev = rule.prev(); prev != nullptr; prev = prev.prev()) {
-         // @todo CS-3104 tests the current rule instead of prev
-         if (!rqs_match_assignment(rule, a))
+         if (!rqs_match_assignment(prev, a)) {
             continue;
+         }
 
          if (rqs_filter_match(prev.get<RQR_filter_hosts>(), FILTER_HOSTS, hname,
                               ocs::tom::ConstList<ocs::tom::US>(), a->hgrp_list, nullptr,
